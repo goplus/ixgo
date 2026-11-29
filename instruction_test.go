@@ -5979,3 +5979,76 @@ func Run()int{return Direct(7)+Deferred(8)+Escaping(9)()}
 		i.UnsafeRelease()
 	}
 }
+
+func TestInstructionCoverageConversionsAndDiagnostics(t *testing.T) {
+	type function func() int
+	type record struct{ N int }
+	type array [2]int
+	for _, tc := range []struct {
+		in     value
+		target reflect.Type
+		check  func(value) bool
+	}{
+		{func() int { return 7 }, reflect.TypeFor[function](), func(v value) bool { return v.(function)() == 7 }},
+		{struct{ N int }{9}, reflect.TypeFor[record](), func(v value) bool { return v.(record).N == 9 }},
+		{[2]int{3, 4}, reflect.TypeFor[array](), func(v value) bool { return v.(array) == array{3, 4} }},
+	} {
+		fr := &frame{stack: []value{tc.in, nil}}
+		run := makeInstruction(nil, typedInstruction{Op: opChangeType, Result: 1, Args: []register{0}, Aux: conversionAux{Source: reflect.TypeOf(tc.in), Target: tc.target}})
+		run(fr)
+		if !tc.check(fr.reg(1)) {
+			t.Fatalf("conversion to %v: %#v", tc.target, fr.reg(1))
+		}
+	}
+	for _, op := range []instructionOpcode{opGo, opDefer} {
+		if makeInstruction(nil, typedInstruction{Op: op, Aux: directCallAux{callAux: callAux{callSiteAux: callSiteAux{Target: -1}}}}) != nil {
+			t.Fatal("accepted missing direct call target")
+		}
+	}
+	i, err := NewContext(EnableInstructionExecution).LoadInterp("lazy_position.go", `package main;func Run()int{return 7}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		if p.Fn.Name() == "Run" {
+			fr := &frame{pfn: p, ipc: 1}
+			lazy := lazyFuncInstr{fr}
+			want := p.InstrForPC(0)
+			if lazy.Parent() != want.Parent() || lazy.Pos() != want.Pos() || lazy.String() != want.String() {
+				t.Fatal("lazy instruction forwarding mismatch")
+			}
+		}
+	}
+}
+
+func TestInstructionCoverageSelectGCTrackerAndDynamicRecover(t *testing.T) {
+	const source = `package main
+import "runtime"
+func factory()func()int{return func()(r int){defer func(){if recover()!=nil{r=42}}();panic("recover")}}
+func Run()int{
+ runtime.GC()
+ ch:=make(chan int,1)
+ select{case ch<-1:default:panic("send")}
+ select{case <-ch:default:panic("receive")}
+ f:=factory();return f()
+}`
+	tracker := NewExecutionTracker(func(ExecutionPosition) { t.Error("filtered tracker reported a position") }, ExecutionOptions{Filter: func(token.Position) bool { return false }})
+	defer tracker.Close()
+	ctx := NewContext(EnableInstructionExecution | ExperimentalSupportGC | EnableGCExecutionPlan | DisableMemo)
+	ctx.SetExecutionTracker(tracker)
+	i, err := ctx.LoadInterp("select_gc_dynamic.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if !i.gcEnabled {
+		t.Fatal("runtime.GC did not enable root cleanup")
+	}
+	for n := 0; n < 3; n++ {
+		got, err := i.RunFunc("Run")
+		if err != nil || got != 42 {
+			t.Fatalf("Run=%v,%v", got, err)
+		}
+	}
+}

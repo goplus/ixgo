@@ -665,3 +665,113 @@ func TestGCExecutionPlanModeWithoutGC(t *testing.T) {
 		t.Fatal("plan mode enabled GC implicitly")
 	}
 }
+
+func TestClosureElisionDefaultBackend(t *testing.T) {
+	const source = `package main
+import "runtime"
+func Run()(result int) {
+ defer func(){runtime.GC();result++}()
+ for j:=0;j<3;j++ {
+  p:=new(int);*p=j
+  f:=func()int{runtime.GC();return *p}
+  result+=f()
+  defer func(){runtime.GC();result+=*p}()
+ }
+ return
+}`
+	for _, mode := range []Mode{0, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			i, err := NewContext(DisableMemo|mode).LoadInterp("default_closure.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			for n := 0; n < 3; n++ {
+				got, err := i.RunFunc("Run")
+				if err != nil || got != 7 {
+					t.Fatalf("Run=%v,%v; want 7", got, err)
+				}
+			}
+			count := 0
+			for _, p := range i.funcs {
+				for _, block := range p.Fn.Blocks {
+					for _, instr := range block.Instrs {
+						closure, ok := instr.(*ssa.MakeClosure)
+						if !ok {
+							continue
+						}
+						count++
+						if _, ok := p.index[closure]; ok {
+							t.Fatalf("%s: call-only closure still owns a slot", p.Fn)
+						}
+					}
+				}
+			}
+			if count < 3 {
+				t.Fatalf("only %d closure fixtures", count)
+			}
+		})
+	}
+}
+
+func TestObservableClosureDefaultBackend(t *testing.T) {
+	const source = `package main
+import "runtime"
+func Escape(n int) func() int {
+ p:=new(int);*p=n
+ return func()int{runtime.GC();return *p}
+}
+func Returned()int {
+ f:=Escape(42)
+ runtime.GC()
+ return f()
+}
+func Spawn(n int)int {
+ p:=new(int);*p=n
+ ch:=make(chan int)
+ go func(){runtime.GC();ch<-*p}()
+ return <-ch
+}`
+	for _, mode := range []Mode{0, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			i, err := NewContext(DisableMemo|mode).LoadInterp("observable_closure.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			for n := 0; n < 3; n++ {
+				for _, tc := range []struct {
+					name string
+					args []value
+				}{{"Returned", nil}, {"Spawn", []value{42}}} {
+					got, err := i.RunFunc(tc.name, tc.args...)
+					if err != nil || got != 42 {
+						t.Fatalf("%s=%v,%v; want 42", tc.name, got, err)
+					}
+				}
+			}
+			retained := make(map[string]int)
+			for _, p := range i.funcs {
+				if p.Fn.Name() != "Escape" && p.Fn.Name() != "Spawn" {
+					continue
+				}
+				for _, block := range p.Fn.Blocks {
+					for _, instr := range block.Instrs {
+						closure, ok := instr.(*ssa.MakeClosure)
+						if !ok {
+							continue
+						}
+						encoded, ok := p.index[closure]
+						if !ok || int(encoded&0xffffff) >= len(p.stack) {
+							t.Fatalf("%s: observable closure has no valid frame slot", p.Fn)
+						}
+						retained[p.Fn.Name()]++
+					}
+				}
+			}
+			if retained["Escape"] != 1 || retained["Spawn"] != 1 {
+				t.Fatalf("retained closure fixtures: %v; want Escape=1, Spawn=1", retained)
+			}
+		})
+	}
+}
