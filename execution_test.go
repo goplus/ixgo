@@ -1962,7 +1962,7 @@ func TestExecutionDescriptionFallbacks(t *testing.T) {
 
 func TestExecutionBuiltinDescription(t *testing.T) {
 	b := &builtinDescription{name: "println"}
-	if b.Name() != "println" || b.String() != "println" || b.Pos() != token.NoPos || b.Parent() != nil {
+	if b.Name() != "println" || b.String() != "println" || b.Pos() != token.NoPos {
 		t.Fatalf("unexpected builtin description: %v", b)
 	}
 	interp := loadExecution(t, NewContext(0), "package main\nfunc Root() {}\n")

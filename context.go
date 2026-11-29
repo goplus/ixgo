@@ -342,7 +342,6 @@ func (i *PanicInfo) Position() token.Position {
 }
 
 type funcInstr interface {
-	Parent() *ssa.Function
 	Pos() token.Pos
 	String() string
 }

@@ -243,7 +243,7 @@ func asBound(x value) boundIndex {
 	panic(fmt.Sprintf("cannot convert %T to boundIndex", x))
 }
 
-func panicIndexBound(fr *frame, instr ssa.Instruction, idx boundIndex, length int) {
+func panicIndexBound(fr *frame, instr funcInstr, idx boundIndex, length int) {
 	if idx.signedNeg {
 		panic(fr.runtimeError(instr, fmt.Sprintf("index out of range [%v]", idx.msg())))
 	}
@@ -303,6 +303,15 @@ func asUint64(x value) uint64 {
 	panic(RuntimeError("negative shift amount"))
 }
 
+// bytecodeSource owns diagnostic metadata without retaining compiler objects.
+type bytecodeSource struct {
+	Position token.Pos
+	Text     string
+}
+
+func (s bytecodeSource) Pos() token.Pos { return s.Position }
+func (s bytecodeSource) String() string { return s.Text }
+
 // lazyFuncInstr resolves the currently executing instruction only on error.
 // Its single pointer can be passed as funcInstr without allocating a descriptor.
 type lazyFuncInstr struct {
@@ -313,9 +322,8 @@ func (i lazyFuncInstr) resolve() funcInstr {
 	return i.fr.pfn.InstrForPC(int(i.fr.ipc) - 1)
 }
 
-func (i lazyFuncInstr) Parent() *ssa.Function { return i.resolve().Parent() }
-func (i lazyFuncInstr) Pos() token.Pos        { return i.resolve().Pos() }
-func (i lazyFuncInstr) String() string        { return i.resolve().String() }
+func (i lazyFuncInstr) Pos() token.Pos { return i.resolve().Pos() }
+func (i lazyFuncInstr) String() string { return i.resolve().String() }
 
 // resolveFuncInstr preserves the SSA identity exposed to panic callbacks.
 func resolveFuncInstr(instr funcInstr) funcInstr {

@@ -1,10 +1,13 @@
 //go:build instruction
 
+//go:generate go run instruction_exec_gen.go
+
 package ixgo
 
 import (
 	"bytes"
 	"fmt"
+	"go/token"
 	"go/types"
 	"math"
 	"reflect"
@@ -14,13 +17,13 @@ import (
 	"unsafe"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
 // makeInstruction binds execution metadata to the supplied runtime context.
 // It returns nil when the description has no executor implementation.
 // The instruction compiler reports unsupported descriptions as build errors.
 func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
+	sourceInfo := &d.Source
 	result, args := d.Result, d.Args
 	if d.RuntimeBound {
 		result, args = d.RuntimeResult, d.RuntimeArgs
@@ -50,7 +53,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			buffer := asInt(fr.reg(size))
 			if buffer < 0 {
-				panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "makechan: size out of range"))
+				panic(fr.runtimeError(sourceInfo, "makechan: size out of range"))
 			}
 			ch := reflect.MakeChan(channelType, buffer)
 			if channelType != typ {
@@ -72,11 +75,11 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			n := asInt(fr.reg(length))
 			if n < 0 || n >= maxMemLen {
-				panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "makeslice: len out of range"))
+				panic(fr.runtimeError(sourceInfo, "makeslice: len out of range"))
 			}
 			c := asInt(fr.reg(capacity))
 			if c < 0 || c >= maxMemLen {
-				panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "makeslice: cap out of range"))
+				panic(fr.runtimeError(sourceInfo, "makeslice: cap out of range"))
 			}
 			fr.setReg(result, reflect.MakeSlice(typ, n, c).Interface())
 		}
@@ -165,17 +168,17 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) { fr.runDefers() }
 	case opDebugRef:
 		aux, ok := d.Aux.(instructionDebugRefAux)
-		if !ok || aux.Ref == nil {
+		if !ok || aux.Pos == token.NoPos {
 			return nil
 		}
 		fset := interp.ctx.FileSet
-		pos := fset.Position(aux.Ref.Pos())
+		pos := fset.Position(aux.Pos)
 		tracker := interp.execution
 		if tracker != nil && !tracker.accepts(pos) {
 			tracker = nil
 		}
 		var source register
-		if aux.Variable != nil {
+		if _, ok := aux.Object.(*types.Var); ok && len(args) != 0 {
 			source = args[0]
 		}
 		return func(fr *frame) {
@@ -183,9 +186,9 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				tracker.setPosition(fr, pos)
 			}
 			if debug := interp.ctx.debugFunc; debug != nil {
-				info := &DebugInfo{DebugRef: aux.Ref, fset: fset}
-				if aux.Variable != nil {
-					info.toValue = func() (*types.Var, interface{}, bool) { return aux.Variable, fr.reg(source), true }
+				info := &DebugInfo{pos: aux.Pos, object: aux.Object, Expr: aux.Expr, IsAddr: aux.IsAddr, fset: fset}
+				if variable, ok := aux.Object.(*types.Var); ok {
+					info.toValue = func() (*types.Var, interface{}, bool) { return variable, fr.reg(source), true }
 				}
 				debug(info)
 			}
@@ -416,7 +419,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 					}
 					v, err := fieldAddrAt(receiver, aux.Offset, aux.Field)
 					if err != nil {
-						panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), err.Error()))
+						panic(fr.runtimeError(sourceInfo, err.Error()))
 					}
 					fr.setReg(aux.ReceiverCache, receiver)
 					fr.setReg(result, v)
@@ -425,7 +428,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			return func(fr *frame) {
 				v, err := fieldAddrAt(fr.reg(source), aux.Offset, aux.Field)
 				if err != nil {
-					panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), err.Error()))
+					panic(fr.runtimeError(sourceInfo, err.Error()))
 				}
 				fr.setReg(result, v)
 			}
@@ -433,7 +436,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			v, err := fieldX(fr.reg(source), aux.Index)
 			if err != nil {
-				panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), err.Error()))
+				panic(fr.runtimeError(sourceInfo, err.Error()))
 			}
 			fr.setReg(result, v)
 		}
@@ -453,11 +456,11 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				v = v.Elem()
 			}
 			if !v.IsValid() {
-				panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "invalid memory address or nil pointer dereference"))
+				panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
 			}
 			idx := asBound(fr.reg(index))
 			if !idx.ok || idx.n >= v.Len() {
-				panicIndexBound(fr, fr.pfn.InstrForPC(int(fr.ipc)-1), idx, v.Len())
+				panicIndexBound(fr, sourceInfo, idx, v.Len())
 			}
 			if d.Op == opIndexAddr {
 				fr.setReg(result, v.Index(idx.n).Addr().Interface())
@@ -528,7 +531,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		}
 		isNamed := aux.Target.Kind() == reflect.Slice && aux.Target != reflect.SliceOf(aux.Target.Elem())
 		return func(fr *frame) {
-			v := slice(fr, lazyFuncInstr{fr: fr}, sliceOperands{low: aux.Low, high: aux.High, max: aux.Max}, aux.MakeSliceCheck, x, high, low, max)
+			v := slice(fr, sourceInfo, sliceOperands{low: aux.Low, high: aux.High, max: aux.Max}, aux.MakeSliceCheck, x, high, low, max)
 			if isNamed {
 				v = v.Convert(aux.Target)
 			}
@@ -621,7 +624,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			rv := reflect.ValueOf(fr.reg(source))
 			if rv.Len() < aux.Target.Elem().Len() {
-				panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), fmt.Sprintf(errSliceToArrayPointer, rv.Len(), aux.Target.Elem().Len())))
+				panic(fr.runtimeError(sourceInfo, fmt.Sprintf(errSliceToArrayPointer, rv.Len(), aux.Target.Elem().Len())))
 			}
 			fr.setReg(result, rv.Convert(aux.Target).Interface())
 		}
@@ -654,7 +657,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		}
 		operands := typeAssertOperands{typ: aux.Target, sourceType: aux.Source, assertedType: aux.AssertedType, commaOk: aux.CommaOk}
 		return func(fr *frame) {
-			fr.setReg(result, typeAssert(fr, lazyFuncInstr{fr: fr}, operands, fr.reg(source)))
+			fr.setReg(result, typeAssert(fr, sourceInfo, operands, fr.reg(source)))
 		}
 	case opReturn:
 		aux := d.Aux.(returnAux)
@@ -680,7 +683,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			var err error = PanicError{stack: debugStack(fr), Value: fr.reg(r)}
 			if interp.ctx.panicFunc != nil {
-				err = interp.ctx.handlePanic(fr, fr.pfn.InstrForPC(int(fr.ipc)-1), err)
+				err = interp.ctx.handlePanic(fr, sourceInfo, err)
 			}
 			panic(err)
 		}
@@ -836,12 +839,8 @@ func instructionDeferCall(interp *Interp, desc callDescription, id register, int
 // Layout builtins use independently computed constants/errors; unknown names
 // return nil so the compiler can report unsupported descriptions.
 func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallAux) func(*frame) {
-	var fn builtinFunction
-	if aux.Target != nil {
-		fn = aux.Target
-	} else {
-		fn = &builtinDescription{name: aux.Name}
-	}
+	sourceInfo := &bytecodeSource{Position: d.Source.Position, Text: "builtin " + aux.Name}
+	fn := &builtinDescription{name: aux.Name}
 	ir, ia := d.Result, aux.Arguments
 	if aux.Runtime.Bound {
 		ir, ia = aux.Runtime.Result, aux.Runtime.Arguments
@@ -865,7 +864,7 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 			i0 := v0.Len()
 			i1 := v1.Len()
 			if i0+i1 < i0 {
-				panic(fr.runtimeError(fn, errAppendOutOfRange))
+				panic(fr.runtimeError(sourceInfo, errAppendOutOfRange))
 			}
 			fr.setReg(ir, reflect.AppendSlice(v0, v1).Interface())
 		}
@@ -975,7 +974,7 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 			return func(fr *frame) {
 				arg0 := fr.reg(ia[0])
 				var err error = PanicError{stack: debugStack(fr), Value: arg0}
-				panic(interp.ctx.handlePanic(fr, fn, err))
+				panic(interp.ctx.handlePanic(fr, sourceInfo, err))
 			}
 		}
 		return func(fr *frame) {
@@ -1000,7 +999,7 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 				} else {
 					info = recvType
 				}
-				panic(fr.plainError(fn, fmt.Sprintf("value method %s.%s called using nil *%s pointer",
+				panic(fr.plainError(sourceInfo, fmt.Sprintf("value method %s.%s called using nil *%s pointer",
 					recvType, methodName, info)))
 			}
 			fr.setReg(ir, recv)
@@ -1028,11 +1027,11 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 					fr.setReg(ir, reflect.New(reflect.SliceOf(etyp)).Elem().Interface())
 					return
 				}
-				panic(fr.runtimeError(fn, "unsafe.Slice: ptr is nil and len is not zero"))
+				panic(fr.runtimeError(sourceInfo, "unsafe.Slice: ptr is nil and len is not zero"))
 			}
 			mem, overflow := mulUintptr(etyp.Size(), uintptr(length))
 			if overflow || mem > -uintptr(ptr.Pointer()) {
-				panic(fr.runtimeError(fn, "unsafe.Slice: len out of range"))
+				panic(fr.runtimeError(sourceInfo, "unsafe.Slice: len out of range"))
 			}
 			typ := reflect.ArrayOf(length, etyp)
 			v := reflect.NewAt(typ, ptr.UnsafePointer())
@@ -1078,11 +1077,11 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 					fr.setReg(ir, "")
 					return
 				}
-				panic(fr.runtimeError(fn, "unsafe.String: ptr is nil and len is not zero"))
+				panic(fr.runtimeError(sourceInfo, "unsafe.String: ptr is nil and len is not zero"))
 			}
 			mem, overflow := mulUintptr(1, uintptr(length))
 			if overflow || mem > -uintptr(unsafe.Pointer(ptr)) {
-				panic(fr.runtimeError(fn, "unsafe.String: len out of range"))
+				panic(fr.runtimeError(sourceInfo, "unsafe.String: len out of range"))
 			}
 			fr.setReg(ir, unsafe.String(ptr, length))
 		}
@@ -1098,7 +1097,9 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 		}
 	case "Sizeof", "Alignof", "Offsetof":
 		if message := aux.Error; message != "" {
-			return func(fr *frame) { panic(fr.plainError(fn, message)) }
+			return func(fr *frame) {
+				panic(fr.plainError(sourceInfo, message))
+			}
 		}
 		result := aux.Constant
 		return func(fr *frame) { fr.setReg(ir, result) }
@@ -1186,7 +1187,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 	return func(fr *frame) {
 		v := fr.reg(iv)
 		if v == nil {
-			panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "runtime error: invalid memory address or nil pointer dereference"))
+			panic(fr.runtimeError(d.Source, "runtime error: invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
 		if method, ok := methods.Load(rtype); ok {
@@ -1202,7 +1203,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 			} else {
 				ext, found := findUserMethod(rtype, mname)
 				if !found {
-					panic(fr.plainError(fr.pfn.InstrForPC(int(fr.ipc)-1), fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
+					panic(fr.plainError(d.Source, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 				}
 				method = func(fr *frame) {
 					interp.callExternalByStack(fr, ext, ir, ia, dests)
@@ -1211,7 +1212,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 		} else {
 			ext, found := findExternMethod(rtype, mname)
 			if !found {
-				panic(fr.plainError(fr.pfn.InstrForPC(int(fr.ipc)-1), fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
+				panic(fr.plainError(d.Source, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
 			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
 				method = func(fr *frame) {
@@ -1303,14 +1304,6 @@ func makeInstructionBodyCallSpecializer(body *function, args, dests []register) 
 		body.deleteFrameToCaller(fr, child)
 	}
 }
-
-// instructionDebugRefAux retains the source reference used by debug callbacks.
-type instructionDebugRefAux struct {
-	Ref      *ssa.DebugRef
-	Variable *types.Var
-}
-
-func (instructionDebugRefAux) instructionAux() {}
 
 // BEGIN GENERATED SCALAR CHANGE INSTRUCTION
 // Code generated by instruction_exec_gen.go; DO NOT EDIT.

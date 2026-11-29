@@ -956,18 +956,44 @@ func SetValue(v reflect.Value, x reflect.Value) {
 	}
 }
 
+// DebugInfo describes a source expression observed during execution.
+// Both backends supply source metadata without retaining an SSA instruction.
+// Variable values are read from the current frame when AsVar is called.
 type DebugInfo struct {
-	*ssa.DebugRef
+	pos     token.Pos
+	object  types.Object
+	Expr    ast.Expr // Source expression associated with this debug event.
+	IsAddr  bool     // The underlying runtime operand holds the expression's address.
 	fset    *token.FileSet
-	toValue func() (*types.Var, interface{}, bool) // var object value
+	toValue func() (*types.Var, interface{}, bool)
+}
+
+func (i *DebugInfo) Pos() token.Pos {
+	if i == nil {
+		return token.NoPos
+	}
+	return i.pos
+}
+
+func (i *DebugInfo) Object() types.Object {
+	if i == nil {
+		return nil
+	}
+	if i.object != nil {
+		return i.object
+	}
+	return nil
 }
 
 func (i *DebugInfo) Position() token.Position {
+	if i == nil || i.fset == nil {
+		return token.Position{}
+	}
 	return i.fset.Position(i.Pos())
 }
 
 func (i *DebugInfo) AsVar() (*types.Var, interface{}, bool) {
-	if i.toValue != nil {
+	if i != nil && i.toValue != nil {
 		return i.toValue()
 	}
 	return nil, nil, false
@@ -976,6 +1002,23 @@ func (i *DebugInfo) AsVar() (*types.Var, interface{}, bool) {
 func (i *DebugInfo) AsFunc() (*types.Func, bool) {
 	v, ok := i.Object().(*types.Func)
 	return v, ok
+}
+
+func (i *DebugInfo) Name() string {
+	if obj := i.Object(); obj != nil {
+		return obj.Name()
+	}
+	return ""
+}
+
+func (i *DebugInfo) String() string {
+	if obj := i.Object(); obj != nil {
+		return obj.String()
+	}
+	if i != nil && i.Expr != nil {
+		return fmt.Sprintf("%T", i.Expr)
+	}
+	return ""
 }
 
 // prepareGoCall transfers interpreted arguments and closure bindings to the

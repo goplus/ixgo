@@ -1392,7 +1392,8 @@ func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*fram
 		ix = pfn.regIndex(instr.X)
 	}
 	fset := interp.ctx.FileSet
-	pos := fset.Position(instr.Pos())
+	sourcePos, object, expr, isAddr := instr.Pos(), instr.Object(), instr.Expr, instr.IsAddr
+	pos := fset.Position(sourcePos)
 	tracker := interp.execution
 	if tracker != nil && !tracker.accepts(pos) {
 		tracker = nil
@@ -1405,7 +1406,7 @@ func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*fram
 		if debug == nil {
 			return
 		}
-		info := &DebugInfo{DebugRef: instr, fset: fset}
+		info := &DebugInfo{pos: sourcePos, object: object, Expr: expr, IsAddr: isAddr, fset: fset}
 		if v != nil {
 			info.toValue = func() (*types.Var, interface{}, bool) {
 				return v, fr.reg(ix), true
@@ -1977,10 +1978,9 @@ type builtinFunction interface {
 }
 type builtinDescription struct{ name string }
 
-func (b *builtinDescription) Name() string          { return b.name }
-func (b *builtinDescription) String() string        { return b.name }
-func (b *builtinDescription) Pos() token.Pos        { return token.NoPos }
-func (b *builtinDescription) Parent() *ssa.Function { return nil }
+func (b *builtinDescription) Name() string   { return b.name }
+func (b *builtinDescription) String() string { return b.name }
+func (b *builtinDescription) Pos() token.Pos { return token.NoPos }
 func (d *callDescription) builtinName() string {
 	if b, ok := d.target.(*builtinDescription); ok {
 		return b.name

@@ -3686,7 +3686,7 @@ func Run() int {
 			for _, d := range p.Code {
 				if aux, ok := d.Aux.(builtinCallAux); ok && aux.Name == "Offsetof" {
 					found = true
-					if aux.Constant != want || aux.Target == nil || makeInstruction(i, d) == nil {
+					if aux.Constant != want || makeInstruction(i, d) == nil {
 						t.Fatal("offset description not resolved")
 					}
 				}
@@ -3721,7 +3721,7 @@ func Run(n int) { var p *byte; _ = unsafe.Slice(p, n) }
 			if info.String() != "builtin Slice" {
 				t.Errorf("builtin identity=%s", info.String())
 			}
-			if _, ok := info.funcInstr.(*ssa.Builtin); !ok {
+			if _, ok := info.funcInstr.(*ssa.Builtin); mode == 0 && !ok {
 				t.Errorf("callback target=%T", info.funcInstr)
 			}
 		})
@@ -5165,9 +5165,9 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 			replacement := fmt.Errorf("replacement panic")
 			ctx.SetPanic(func(info *PanicInfo) {
 				switch info.funcInstr.(type) {
-				case *ssa.Slice, *ssa.TypeAssert:
+				case *ssa.Slice, *ssa.TypeAssert, bytecodeSource, *bytecodeSource:
 					seen = append(seen, info.funcInstr)
-					if info.Parent() == nil || info.Position().Filename != "pr598_slice_assert.go" {
+					if info.Position().Filename != "pr598_slice_assert.go" {
 						t.Errorf("invalid panic position: %v", info.Position())
 					}
 					if info.Error == nil {
@@ -5211,7 +5211,7 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 						}
 					}
 				}
-				if !found {
+				if mode == 0 && !found {
 					t.Fatalf("%s callback did not receive original SSA instruction", tc.name)
 				}
 			}
@@ -6015,7 +6015,7 @@ func TestInstructionCoverageConversionsAndDiagnostics(t *testing.T) {
 			fr := &frame{pfn: p, ipc: 1}
 			lazy := lazyFuncInstr{fr}
 			want := p.InstrForPC(0)
-			if lazy.Parent() != want.Parent() || lazy.Pos() != want.Pos() || lazy.String() != want.String() {
+			if lazy.Pos() != want.Pos() || lazy.String() != want.String() {
 				t.Fatal("lazy instruction forwarding mismatch")
 			}
 		}
@@ -6050,5 +6050,82 @@ func Run()int{
 		if err != nil || got != 42 {
 			t.Fatalf("Run=%v,%v", got, err)
 		}
+	}
+}
+
+func TestInstructionMetadataHasNoSSAFields(t *testing.T) {
+	const source = `package main
+func Run(n int)int{a:=make([]int,n);f:=func()int{return len(a)};return f()}`
+	ctx := NewContext(EnableInstructionExecution)
+	ctx.SetDebug(func(*DebugInfo) {})
+	i, err := ctx.LoadInterp("ssa_free.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	instructionType := reflect.TypeFor[ssa.Instruction]()
+	valueType := reflect.TypeFor[ssa.Value]()
+	var check func(reflect.Type)
+	check = func(typ reflect.Type) {
+		if typ.Implements(instructionType) || typ.Implements(valueType) {
+			t.Fatalf("bytecode field retains SSA: %v", typ)
+		}
+		switch typ.Kind() {
+		case reflect.Struct:
+			for n := 0; n < typ.NumField(); n++ {
+				check(typ.Field(n).Type)
+			}
+		case reflect.Slice, reflect.Array:
+			check(typ.Elem())
+		}
+	}
+	check(reflect.TypeFor[typedInstruction]())
+	for _, p := range i.funcs {
+		for _, d := range p.Code {
+			if d.Aux != nil {
+				check(reflect.TypeOf(d.Aux))
+			}
+		}
+	}
+	got, err := i.RunFunc("Run", 3)
+	if err != nil || got != 3 {
+		t.Fatalf("Run=%v,%v", got, err)
+	}
+}
+
+func TestInstructionCallbacksWithoutSSASourceTable(t *testing.T) {
+	ctx := NewContext(EnableInstructionExecution | DisableMemo)
+	debugEvents, panicEvents := 0, 0
+	ctx.SetDebug(func(info *DebugInfo) {
+		if info.Position().Filename != "native_source.go" {
+			return
+		}
+		debugEvents++
+	})
+	ctx.SetPanic(func(info *PanicInfo) {
+		if _, ok := info.funcInstr.(*bytecodeSource); ok {
+			panicEvents++
+			if info.Position().Filename != "native_source.go" {
+				t.Errorf("bad native source: %v", info.Position())
+			}
+		}
+	})
+	i, err := ctx.LoadInterp("native_source.go", `package main
+func Run(n int)[]int {x:=[]int{1,2};return x[:n]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		p.ssaInstrs = nil
+	}
+	if _, err := i.RunFunc("Run", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := i.RunFunc("Run", 3); err == nil {
+		t.Fatal("missing bounds error")
+	}
+	if debugEvents == 0 || panicEvents != 1 {
+		t.Fatalf("debug=%d panic=%d", debugEvents, panicEvents)
 	}
 }
