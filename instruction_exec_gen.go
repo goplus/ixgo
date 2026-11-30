@@ -87,11 +87,13 @@ func main() {
 	// MUL and ARROW have no reference lowering body suitable for extraction; keep their templates here.
 	out.WriteString(`
  case token.MUL:
+  source := d.Source
+  sourceInfo := &source
   if aux.Global {
    x:=reflect.ValueOf(aux.Value)
-   return func(fr *frame) { elem:=x.Elem();if !elem.IsValid(){panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "invalid memory address or nil pointer dereference"))};fr.setReg(ir,elem.Interface()) }
+   return func(fr *frame) { elem:=x.Elem();if !elem.IsValid(){panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))};fr.setReg(ir,elem.Interface()) }
   }
-  return func(fr *frame){elem:=reflect.ValueOf(fr.reg(ix)).Elem();if !elem.IsValid(){panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "invalid memory address or nil pointer dereference"))};fr.setReg(ir,elem.Interface())}
+  return func(fr *frame){elem:=reflect.ValueOf(fr.reg(ix)).Elem();if !elem.IsValid(){panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))};fr.setReg(ir,elem.Interface())}
  case token.ARROW:
   typ:=aux.Type.Elem()
   if aux.Global {

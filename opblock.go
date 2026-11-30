@@ -160,6 +160,7 @@ func (fr *frame) jump(target int32) {
 }
 
 type functionCompilation struct {
+	funcName        string
 	Fn              *ssa.Function
 	index           map[ssa.Value]uint32
 	ssaInstrs       []ssa.Instruction
@@ -199,6 +200,7 @@ func (p *function) UnsafeRelease() {
 	p.pool = nil
 	p.index = nil
 	p.descriptionIndex = nil
+	p.funcName = ""
 	p.fieldAddrCache = nil
 	p.cacheRegs = nil
 	p.gcPlan = nil
@@ -1392,7 +1394,9 @@ func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*fram
 		ix = pfn.regIndex(instr.X)
 	}
 	fset := interp.ctx.FileSet
-	pos := fset.Position(instr.Pos())
+	sourcePos, object, expr, isAddr := instr.Pos(), instr.Object(), instr.Expr, instr.IsAddr
+	functionName := pfn.Fn.String()
+	pos := fset.Position(sourcePos)
 	tracker := interp.execution
 	if tracker != nil && !tracker.accepts(pos) {
 		tracker = nil
@@ -1405,7 +1409,7 @@ func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*fram
 		if debug == nil {
 			return
 		}
-		info := &DebugInfo{DebugRef: instr, fset: fset}
+		info := &DebugInfo{function: functionName, pos: sourcePos, object: object, Expr: expr, IsAddr: isAddr, fset: fset}
 		if v != nil {
 			info.toValue = func() (*types.Var, interface{}, bool) {
 				return v, fr.reg(ix), true
@@ -1681,7 +1685,7 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 	return func(fr *frame) {
 		v := fr.reg(iv)
 		if v == nil {
-			panic(fr.runtimeError(instr, "runtime error: invalid memory address or nil pointer dereference"))
+			panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
 		if method, ok := methods.Load(rtype); ok {
@@ -1977,10 +1981,9 @@ type builtinFunction interface {
 }
 type builtinDescription struct{ name string }
 
-func (b *builtinDescription) Name() string          { return b.name }
-func (b *builtinDescription) String() string        { return b.name }
-func (b *builtinDescription) Pos() token.Pos        { return token.NoPos }
-func (b *builtinDescription) Parent() *ssa.Function { return nil }
+func (b *builtinDescription) Name() string   { return b.name }
+func (b *builtinDescription) String() string { return b.name }
+func (b *builtinDescription) Pos() token.Pos { return token.NoPos }
 func (d *callDescription) builtinName() string {
 	if b, ok := d.target.(*builtinDescription); ok {
 		return b.name

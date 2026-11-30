@@ -3686,7 +3686,7 @@ func Run() int {
 			for _, d := range p.Code {
 				if aux, ok := d.Aux.(builtinCallAux); ok && aux.Name == "Offsetof" {
 					found = true
-					if aux.Constant != want || aux.Target == nil || makeInstruction(i, d) == nil {
+					if aux.Constant != want || makeInstruction(i, d) == nil {
 						t.Fatal("offset description not resolved")
 					}
 				}
@@ -3721,7 +3721,7 @@ func Run(n int) { var p *byte; _ = unsafe.Slice(p, n) }
 			if info.String() != "builtin Slice" {
 				t.Errorf("builtin identity=%s", info.String())
 			}
-			if _, ok := info.funcInstr.(*ssa.Builtin); !ok {
+			if _, ok := info.funcInstr.(*ssa.Builtin); mode == 0 && !ok {
 				t.Errorf("callback target=%T", info.funcInstr)
 			}
 		})
@@ -5165,9 +5165,9 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 			replacement := fmt.Errorf("replacement panic")
 			ctx.SetPanic(func(info *PanicInfo) {
 				switch info.funcInstr.(type) {
-				case *ssa.Slice, *ssa.TypeAssert:
+				case *ssa.Slice, *ssa.TypeAssert, bytecodeSource, *bytecodeSource:
 					seen = append(seen, info.funcInstr)
-					if info.Parent() == nil || info.Position().Filename != "pr598_slice_assert.go" {
+					if info.Position().Filename != "pr598_slice_assert.go" {
 						t.Errorf("invalid panic position: %v", info.Position())
 					}
 					if info.Error == nil {
@@ -5211,7 +5211,7 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 						}
 					}
 				}
-				if !found {
+				if mode == 0 && !found {
 					t.Fatalf("%s callback did not receive original SSA instruction", tc.name)
 				}
 			}
@@ -6012,12 +6012,12 @@ func TestInstructionCoverageConversionsAndDiagnostics(t *testing.T) {
 	defer i.UnsafeRelease()
 	for _, p := range i.funcs {
 		if p.Fn.Name() == "Run" {
-			fr := &frame{pfn: p, ipc: 1}
-			lazy := lazyFuncInstr{fr}
+			source := p.Code[0].Source
 			want := p.InstrForPC(0)
-			if lazy.Parent() != want.Parent() || lazy.Pos() != want.Pos() || lazy.String() != want.String() {
-				t.Fatal("lazy instruction forwarding mismatch")
+			if source.Pos() != want.Pos() || source.FunctionName() != p.Fn.String() || !strings.HasPrefix(source.String(), "bytecode ") {
+				t.Fatal("native source mismatch")
 			}
+
 		}
 	}
 }
@@ -6050,5 +6050,510 @@ func Run()int{
 		if err != nil || got != 42 {
 			t.Fatalf("Run=%v,%v", got, err)
 		}
+	}
+}
+
+func TestInstructionMetadataHasNoSSAFields(t *testing.T) {
+	const source = `package main
+func Run(n int)int{a:=make([]int,n);f:=func()int{return len(a)};return f()}`
+	ctx := NewContext(EnableInstructionExecution)
+	ctx.SetDebug(func(*DebugInfo) {})
+	i, err := ctx.LoadInterp("ssa_free.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	instructionType := reflect.TypeFor[ssa.Instruction]()
+	valueType := reflect.TypeFor[ssa.Value]()
+	var check func(reflect.Type)
+	check = func(typ reflect.Type) {
+		if typ.Implements(instructionType) || typ.Implements(valueType) {
+			t.Fatalf("bytecode field retains SSA: %v", typ)
+		}
+		switch typ.Kind() {
+		case reflect.Struct:
+			for n := 0; n < typ.NumField(); n++ {
+				check(typ.Field(n).Type)
+			}
+		case reflect.Slice, reflect.Array:
+			check(typ.Elem())
+		}
+	}
+	check(reflect.TypeFor[typedInstruction]())
+	for _, p := range i.funcs {
+		for _, d := range p.Code {
+			if d.Aux != nil {
+				check(reflect.TypeOf(d.Aux))
+			}
+		}
+	}
+	got, err := i.RunFunc("Run", 3)
+	if err != nil || got != 3 {
+		t.Fatalf("Run=%v,%v", got, err)
+	}
+}
+
+func TestInstructionCallbacksWithoutSSASourceTable(t *testing.T) {
+	ctx := NewContext(EnableInstructionExecution | DisableMemo)
+	debugEvents, panicEvents := 0, 0
+	ctx.SetDebug(func(info *DebugInfo) {
+		if info.Position().Filename != "native_source.go" {
+			return
+		}
+		debugEvents++
+	})
+	ctx.SetPanic(func(info *PanicInfo) {
+		if _, ok := info.funcInstr.(*bytecodeSource); ok {
+			panicEvents++
+			if info.Position().Filename != "native_source.go" {
+				t.Errorf("bad native source: %v", info.Position())
+			}
+		}
+	})
+	i, err := ctx.LoadInterp("native_source.go", `package main
+func Run(n int)[]int {x:=[]int{1,2};return x[:n]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		p.ssaInstrs = nil
+	}
+	if _, err := i.RunFunc("Run", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := i.RunFunc("Run", 3); err == nil {
+		t.Fatal("missing bounds error")
+	}
+	if debugEvents == 0 || panicEvents != 1 {
+		t.Fatalf("debug=%d panic=%d", debugEvents, panicEvents)
+	}
+}
+
+func TestPR599DebugRefNoPosition(t *testing.T) {
+	for _, aux := range []instructionDebugRefAux{{}, {Object: types.NewVar(token.NoPos, nil, "x", types.Typ[types.Int])}} {
+		run := makeInstruction(nil, typedInstruction{Op: opDebugRef, Aux: aux})
+		if run == nil {
+			t.Fatal("no-position debug instruction must remain executable")
+		}
+		run(nil)
+	}
+}
+
+func TestPR599DebugRefVariableOperands(t *testing.T) {
+	fset := token.NewFileSet()
+	pos := fset.AddFile("debug.go", -1, 10).Pos(1)
+	variable := types.NewVar(pos, nil, "x", types.Typ[types.Int])
+	for _, tc := range []struct {
+		name        string
+		args        []register
+		runtimeArgs []register
+		bound       bool
+		want        bool
+	}{
+		{name: "missing"},
+		{name: "negative", args: []register{-1}},
+		{name: "valid", args: []register{1}, want: true},
+		{name: "boundMissing", args: []register{0}, bound: true},
+		{name: "boundNegative", args: []register{0}, runtimeArgs: []register{-1}, bound: true},
+		{name: "boundValid", args: []register{0}, runtimeArgs: []register{1}, bound: true, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(0)
+			ctx.FileSet = fset
+			calls := 0
+			ctx.SetDebug(func(info *DebugInfo) {
+				calls++
+				if info.Object() != variable || info.Pos() != pos {
+					t.Fatal("missing debug metadata")
+				}
+				v, got, ok := info.AsVar()
+				if ok != tc.want {
+					t.Fatalf("AsVar available = %v, want %v", ok, tc.want)
+				}
+				if ok {
+					if v != variable || got != 42 {
+						t.Fatalf("AsVar = (%v, %v, true)", v, got)
+					}
+				} else if v != nil || got != nil {
+					t.Fatalf("unavailable AsVar = (%v, %v, false)", v, got)
+				}
+			})
+			run := makeInstruction(&Interp{ctx: ctx}, typedInstruction{
+				Op: opDebugRef, Args: tc.args, RuntimeArgs: tc.runtimeArgs, RuntimeBound: tc.bound,
+				Aux: instructionDebugRefAux{Pos: pos, Object: variable},
+			})
+			run(&frame{stack: []value{"wrong register", 42}})
+			if calls != 1 {
+				t.Fatalf("callbacks = %d, want 1", calls)
+			}
+		})
+	}
+}
+
+func TestInstructionUnaryDerefWithoutSSASourceTable(t *testing.T) {
+	const source = `package main
+func Run(p *int) int {
+	return *p
+}`
+	for _, global := range []bool{false, true} {
+		t.Run(fmt.Sprintf("global=%t", global), func(t *testing.T) {
+			ctx := NewContext(EnableInstructionExecution | DisableMemo)
+			panicEvents := 0
+			ctx.SetPanic(func(info *PanicInfo) {
+				if _, ok := info.funcInstr.(*ssa.Function); ok {
+					return
+				}
+				panicEvents++
+				source, ok := info.funcInstr.(*bytecodeSource)
+				if !ok {
+					t.Errorf("panic source = %T, want *bytecodeSource", info.funcInstr)
+					return
+				}
+				if pos := info.Position(); pos.Filename != "unary_native_source.go" || pos.Line != 3 {
+					t.Errorf("panic position = %v", pos)
+				}
+				if source.String() == "" {
+					t.Error("missing unary source text")
+				}
+				if !strings.Contains(info.Error.Error(), "invalid memory address or nil pointer dereference") {
+					t.Errorf("panic error = %v", info.Error)
+				}
+			})
+			i, err := ctx.LoadInterp("unary_native_source.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			var p *function
+			var sourceInfo bytecodeSource
+			for _, fn := range i.funcs {
+				for _, d := range fn.Code {
+					if d.Op == opUnOp && d.Aux.(unaryOpAux).Op == token.MUL && d.Source.Position.IsValid() {
+						p, sourceInfo = fn, d.Source
+					}
+				}
+				fn.ssaInstrs = nil
+			}
+			if p == nil {
+				t.Fatal("missing unary dereference")
+			}
+			if global {
+				d := typedInstruction{Op: opUnOp, Source: sourceInfo, Result: 1, Args: []register{0}, Aux: unaryOpAux{Op: token.MUL, Global: true, Value: (*int)(nil)}}
+				execute := makeUnaryInstruction(d)
+				func() {
+					defer func() {
+						if got := recover(); got == nil {
+							t.Error("missing nil dereference panic")
+						}
+					}()
+					execute(&frame{pfn: p, stack: []value{nil, nil}})
+				}()
+			} else if _, err := i.RunFunc("Run", (*int)(nil)); err == nil {
+				t.Fatal("missing nil dereference error")
+			}
+			if panicEvents != 1 {
+				t.Fatalf("panic events = %d, want 1", panicEvents)
+			}
+		})
+	}
+}
+
+func TestInstructionUnaryReceiveWithoutSSASourceTable(t *testing.T) {
+	const source = `package main
+var Ch chan int
+func Single(ch chan int) int { return <-ch }
+func CommaOK(ch chan int) bool { v, ok := <-ch; return v == 0 && !ok }
+func GlobalSingle() int { return <-Ch }
+func GlobalCommaOK() bool { v, ok := <-Ch; return v == 0 && !ok }
+func Run() bool {
+	Ch = make(chan int)
+	close(Ch)
+	return Single(Ch) == 0 && CommaOK(Ch) && GlobalSingle() == 0 && GlobalCommaOK()
+}`
+	ctx := NewContext(EnableInstructionExecution | DisableMemo)
+	i, err := ctx.LoadInterp("unary_closed_channel.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		p.ssaInstrs = nil
+	}
+	if got, err := i.RunFunc("Run"); err != nil || got != true {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+}
+
+func TestNativeCallbackFunctionNames(t *testing.T) {
+	for _, mode := range []Mode{0, EnableInstructionExecution} {
+		ctx := NewContext(DisableMemo | mode)
+		seenDebug, seenPanic := false, false
+		ctx.SetDebug(func(info *DebugInfo) {
+			if info.Position().Filename == "function_names.go" {
+				seenDebug = true
+				if !strings.Contains(info.FunctionName(), "Run") {
+					t.Errorf("debug function=%q", info.FunctionName())
+				}
+			}
+		})
+		ctx.SetPanic(func(info *PanicInfo) {
+			if info.Position().Filename == "function_names.go" {
+				seenPanic = true
+				if !strings.Contains(info.FunctionName(), "Run") {
+					t.Errorf("panic function=%q type=%T", info.FunctionName(), info.funcInstr)
+				}
+			}
+		})
+		i, err := ctx.LoadInterp("function_names.go", `package main;func Run(n int)int{x:=[]int{1};return x[n]}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = i.RunFunc("Run", 3)
+		i.UnsafeRelease()
+		if err == nil || !seenDebug || !seenPanic {
+			t.Fatalf("mode %v: err=%v debug=%v panic=%v", mode, err, seenDebug, seenPanic)
+		}
+	}
+	if (&PanicInfo{}).FunctionName() != "" || (*PanicInfo)(nil).FunctionName() != "" || (*DebugInfo)(nil).FunctionName() != "" {
+		t.Fatal("empty function name")
+	}
+}
+
+func TestInstructionFunctionNameCache(t *testing.T) {
+	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("name_cache.go", `package main;func Run(n int)int{return n+1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		if p.Fn.Name() == "Run" {
+			want := p.Fn.String()
+			if p.funcName != want {
+				t.Fatalf("cached name=%q want %q", p.funcName, want)
+			}
+			for _, d := range p.Code {
+				if d.Source.Function != want {
+					t.Fatalf("instruction name=%q", d.Source.Function)
+				}
+				if d.Source.Text != "" || d.Source.Opcode != uint16(d.Op) {
+					t.Fatalf("unexpected source metadata: %+v", d.Source)
+				}
+			}
+			p.UnsafeRelease()
+			if p.funcName != "" {
+				t.Fatal("function name cache retained after release")
+			}
+			return
+		}
+	}
+	t.Fatal("Run not compiled")
+}
+
+func TestInstructionOpcodeNames(t *testing.T) {
+	cases := []struct {
+		op   instructionOpcode
+		name string
+	}{
+		{opInvalid, "invalid"}, {opAlloc, "alloc"}, {opPhi, "phi"},
+		{opCall, "call"}, {opBinOp, "binop"}, {opUnOp, "unop"},
+		{opChangeInterface, "changeinterface"}, {opChangeType, "changetype"},
+		{opConvert, "convert"}, {opMakeInterface, "makeinterface"},
+		{opMakeClosure, "makeclosure"}, {opMakeChan, "makechan"},
+		{opMakeMap, "makemap"}, {opMakeSlice, "makeslice"}, {opSlice, "slice"},
+		{opFieldAddr, "fieldaddr"}, {opField, "field"},
+		{opIndexAddr, "indexaddr"}, {opIndex, "index"}, {opLookup, "lookup"},
+		{opSelect, "select"}, {opSliceToArrayPointer, "slicetoarraypointer"},
+		{opRange, "range"}, {opNext, "next"}, {opTypeAssert, "typeassert"},
+		{opExtract, "extract"}, {opJump, "jump"}, {opIf, "if"},
+		{opReturn, "return"}, {opRunDefers, "rundefers"}, {opPanic, "panic"},
+		{opGo, "go"}, {opDefer, "defer"}, {opSend, "send"},
+		{opStore, "store"}, {opMapUpdate, "mapupdate"}, {opDebugRef, "debugref"},
+		{instructionOpcode(65535), "unknown"},
+	}
+	if len(cases) != int(opDebugRef)+2 {
+		t.Fatal("opcode name cases need updating")
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.op.String(); got != c.name {
+				t.Fatalf("opcode %d: got %q want %q", c.op, got, c.name)
+			}
+			source := bytecodeSource{Opcode: uint16(c.op)}
+			if got := source.String(); got != "bytecode "+c.name {
+				t.Fatalf("source: %q", got)
+			}
+			source.Text = "explicit diagnostic"
+			if got := source.String(); got != source.Text {
+				t.Fatalf("explicit source: %q", got)
+			}
+		})
+	}
+}
+
+func TestInstructionConstructionAllocations(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		d      typedInstruction
+		budget float64
+	}{
+		{"arithmetic", typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int]()}}, 1},
+		{"index", typedInstruction{Op: opIndex, Result: 2, Args: []register{0, 1}, Aux: indexAux{}}, 2},
+		{"indexaddr", typedInstruction{Op: opIndexAddr, Result: 2, Args: []register{0, 1}, Aux: indexAux{}}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Build outside execution to catch descriptor and diagnostic captures.
+			var execute func(*frame)
+			allocs := testing.AllocsPerRun(1000, func() { execute = makeInstruction(nil, c.d) })
+			if execute == nil {
+				t.Fatal("missing executor")
+			}
+			if allocs > c.budget {
+				t.Fatalf("construction allocations=%v, budget=%v", allocs, c.budget)
+			}
+		})
+	}
+}
+
+func TestInstructionPlannerIncompleteMetadata(t *testing.T) {
+	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("planner_edges.go", `package main
+import "unsafe"
+func offset[T any](x struct{ A byte; B T })uintptr{return unsafe.Offsetof(x.B)}
+func Dynamic(f func()int)int{return f()}
+func Layout()uintptr{return offset(struct{A byte;B int64}{})}
+func pair()(int,int){return 1,2}
+func Run()int{a,b:=pair();return a+b}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	var p *function
+	for _, fn := range i.funcs {
+		if fn.Fn.Name() == "Run" {
+			p = fn
+		}
+	}
+	if p == nil {
+		t.Fatal("missing Run")
+	}
+	x := &ssa.Parameter{}
+	for _, encoded := range []uint32{uint32(kindConst) << 30, 0xffffff} {
+		fake := &function{functionCompilation: functionCompilation{index: map[ssa.Value]uint32{x: encoded}}, Interp: i}
+		if k, v := descriptionOperand(fake, x); k != kindInvalid || v != nil {
+			t.Fatalf("operand=%v,%v", k, v)
+		}
+	}
+	d := typedInstruction{Aux: callAux{callSiteAux: callSiteAux{Target: 3, Arguments: []register{4, 5}}, ExtractResults: []register{6, 7}}}
+	bindRuntimeRegisters(&d)
+	bound := d.Aux.(callAux)
+	if bound.runtime.Target != 3 || !reflect.DeepEqual(bound.runtime.Arguments, []register{4, 5}) || !reflect.DeepEqual(bound.runtime.ExtractResults, []register{6, 7}) {
+		t.Fatalf("bound=%+v", bound)
+	}
+	bound.Arguments[0] = 99
+	if bound.runtime.Arguments[0] != 4 {
+		t.Fatal("runtime arguments alias plan")
+	}
+	foundPair := false
+	for _, block := range p.Fn.Blocks {
+		for _, instr := range block.Instrs {
+			if call, ok := instr.(*ssa.Call); ok && call.Call.StaticCallee() != nil && call.Call.StaticCallee().Name() == "pair" {
+				foundPair = true
+				copyCall := *call
+				refs := copyCall.Referrers()
+				*refs = append(append([]ssa.Instruction(nil), *refs...), &ssa.Return{})
+				got := describeCallResults(p, &copyCall)
+				if got != nil {
+					t.Fatalf("non-extract tuple use=%v", got)
+				}
+			}
+		}
+	}
+	if !foundPair {
+		t.Fatal("missing tuple call")
+	}
+	var foundOffset, foundDynamic bool
+	for _, fn := range i.funcs {
+		for _, block := range fn.Fn.Blocks {
+			for _, instr := range block.Instrs {
+				call, ok := instr.(*ssa.Call)
+				if !ok {
+					continue
+				}
+				if builtin, ok := call.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "Offsetof" {
+					foundOffset = true
+					aux := describeCall(fn, &ssa.CallCommon{Value: builtin, Args: []ssa.Value{ssa.NewConst(constant.MakeInt64(0), types.Typ[types.Int])}}, nil, nil).(builtinCallAux)
+					if aux.Error == "" {
+						t.Fatal("Offsetof with missing source accepted")
+					}
+				}
+				if fn.Fn.Name() == "Dynamic" {
+					foundDynamic = true
+					fake := &function{Interp: i}
+					aux, ok := describeCall(fake, &call.Call, nil, nil).(callAux)
+					if !ok || aux.Target != -1 || aux.Kind != callDynamic {
+						t.Fatalf("incomplete dynamic call=%+v", aux)
+					}
+				}
+			}
+		}
+	}
+	if !foundOffset || !foundDynamic {
+		t.Fatalf("offset=%v dynamic=%v", foundOffset, foundDynamic)
+	}
+	if got := (&PanicInfo{Frame: &frame{pfn: p}}).FunctionName(); got != p.Fn.String() {
+		t.Fatalf("fallback name=%q", got)
+	}
+}
+
+func TestInstructionNativeErrorBranches(t *testing.T) {
+	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("native_errors.go", `package main;func Run(){panic("sentinel")}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	var p *function
+	for _, fn := range i.funcs {
+		if fn.Fn.Name() == "Run" {
+			p = fn
+		}
+	}
+	if p == nil {
+		t.Fatal("missing Run")
+	}
+	seen := 0
+	i.ctx.SetPanic(func(info *PanicInfo) {
+		seen++
+		if info.FunctionName() != "main.Run" {
+			t.Errorf("function=%q", info.FunctionName())
+		}
+		if _, ok := info.funcInstr.(*bytecodeSource); !ok {
+			t.Errorf("source=%T", info.funcInstr)
+		}
+	})
+	if _, err := i.RunFunc("Run"); err == nil || seen == 0 {
+		t.Fatalf("panic err=%v callbacks=%d", err, seen)
+	}
+	for _, tc := range []struct {
+		name  string
+		d     typedInstruction
+		stack []value
+		want  string
+	}{
+		{"field", typedInstruction{Op: opField, Result: 1, Args: []register{0}, Aux: fieldAux{}}, []value{(*struct{ X int })(nil), nil}, "invalid memory address or nil pointer dereference"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.d.Source.Function = "main.Run"
+			run := makeInstruction(i, tc.d)
+			if run == nil {
+				t.Fatal("missing executor")
+			}
+			defer func() {
+				v := recover()
+				if v == nil || !strings.Contains(fmt.Sprint(v), tc.want) {
+					t.Errorf("panic=%v want %q", v, tc.want)
+				}
+			}()
+			run(&frame{pfn: p, stack: tc.stack})
+		})
 	}
 }

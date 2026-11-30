@@ -18,6 +18,7 @@ package ixgo
 
 import (
 	"fmt"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -1962,7 +1963,7 @@ func TestExecutionDescriptionFallbacks(t *testing.T) {
 
 func TestExecutionBuiltinDescription(t *testing.T) {
 	b := &builtinDescription{name: "println"}
-	if b.Name() != "println" || b.String() != "println" || b.Pos() != token.NoPos || b.Parent() != nil {
+	if b.Name() != "println" || b.String() != "println" || b.Pos() != token.NoPos {
 		t.Fatalf("unexpected builtin description: %v", b)
 	}
 	interp := loadExecution(t, NewContext(0), "package main\nfunc Root() {}\n")
@@ -2248,6 +2249,149 @@ func Run() int {
 				if got, err := i.RunFunc("Run"); err != nil || got != 42 {
 					t.Fatalf("Run=%v,%v want 42", got, err)
 				}
+			}
+		})
+	}
+}
+
+func TestPR599DebugInfoFormatting(t *testing.T) {
+	var absent *DebugInfo
+	if absent.Object() != nil || absent.String() != "" {
+		t.Fatal("nil debug metadata must be empty")
+	}
+	if (&DebugInfo{}).Object() != nil || (&DebugInfo{}).String() != "" {
+		t.Fatal("empty debug metadata must be empty")
+	}
+	for _, source := range []string{"x + f(2)", "items[index]", "pkg.Value"} {
+		expr, err := parser.ParseExpr(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fset := range []*token.FileSet{nil, token.NewFileSet()} {
+			info := &DebugInfo{Expr: expr, fset: fset}
+			if got := info.String(); got != source {
+				t.Errorf("String = %q, want %q", got, source)
+			}
+			obj := types.NewVar(token.NoPos, nil, "n", types.Typ[types.Int])
+			info.object = obj
+			if info.Object() != obj || info.String() != obj.String() {
+				t.Fatal("object must take precedence over expression formatting")
+			}
+		}
+	}
+}
+
+func TestDebugInfoEmptyAccessors(t *testing.T) {
+	for _, info := range []*DebugInfo{nil, {}} {
+		if info.Pos() != token.NoPos || info.Position() != (token.Position{}) || info.Name() != "" || info.FunctionName() != "" {
+			t.Fatalf("unexpected empty metadata: %+v", info)
+		}
+		if _, _, ok := info.AsVar(); ok {
+			t.Fatal("empty variable available")
+		}
+		if _, ok := info.AsFunc(); ok {
+			t.Fatal("empty function available")
+		}
+	}
+	obj := types.NewVar(token.NoPos, nil, "counter", types.Typ[types.Int])
+	if got := (&DebugInfo{object: obj}).Name(); got != "counter" {
+		t.Fatalf("Name=%q", got)
+	}
+}
+
+func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution)
+	}
+	for _, mode := range modes {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			ctx := NewContext(DisableMemo | mode)
+			seen := 0
+			ctx.SetPanic(func(info *PanicInfo) {
+				seen++
+				if got := info.Error.Error(); got != "runtime error: invalid memory address or nil pointer dereference" {
+					t.Errorf("diagnostic=%q", got)
+				}
+				if info.FunctionName() != "main.Run" || info.Position().Filename != "nil_invoke.go" {
+					t.Errorf("source=%s %v", info.FunctionName(), info.Position())
+				}
+			})
+			i, err := ctx.LoadInterp("nil_invoke.go", `package main; type I interface { M() }; func Run(){ var x I; x.M() }`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if _, err := i.RunFunc("Run"); err == nil || seen == 0 {
+				t.Fatalf("err=%v callbacks=%d", err, seen)
+			}
+		})
+	}
+}
+
+func TestTypeAssertionDifferentScopesDiagnostic(t *testing.T) {
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution)
+	}
+	for _, mode := range modes {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			i, err := NewContext(DisableMemo|mode).LoadInterp("scoped_types.go", `package main
+func first()interface{}{type T struct{A int};return T{}}
+func Run(){type T struct{B int};_ = first().(T)}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if _, err := i.RunFunc("Run"); err == nil || !strings.Contains(err.Error(), "types from different scopes") {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}
+
+func TestAppendLengthOverflowDiagnostic(t *testing.T) {
+	const source = `package main
+func Run(items []struct{}) {
+	_ = append(items, struct{}{})
+}`
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution)
+	}
+	for _, mode := range modes {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			ctx := NewContext(DisableMemo | mode)
+			seen, seenBytecode := false, false
+			ctx.SetPanic(func(info *PanicInfo) {
+				seen = true
+				if _, ok := info.funcInstr.(*bytecodeSource); ok {
+					seenBytecode = true
+					pos := info.Position()
+					if !info.Pos().IsValid() || pos.Filename != "append_overflow.go" || pos.Line != 3 {
+						t.Errorf("bytecode append position=%v, want append_overflow.go:3", pos)
+					}
+				}
+				if got := info.Error.Error(); got != RuntimeError(errAppendOutOfRange).Error() {
+					t.Errorf("diagnostic=%q", got)
+				}
+				if info.FunctionName() != "main.Run" || (info.Pos().IsValid() && info.Position().Filename != "append_overflow.go") {
+					t.Errorf("source=%s %v", info.FunctionName(), info.Position())
+				}
+			})
+			i, err := ctx.LoadInterp("append_overflow.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			// Zero-size elements allow the maximum length without allocating storage.
+			maxInt := int(^uint(0) >> 1)
+			items := reflect.MakeSlice(reflect.TypeFor[[]struct{}](), maxInt, maxInt).Interface()
+			if _, err := i.RunFunc("Run", items); err == nil || !seen {
+				t.Fatalf("err=%v callback=%v", err, seen)
+			}
+			if mode&EnableInstructionExecution != 0 && !seenBytecode {
+				t.Fatal("missing native bytecode panic callback")
 			}
 		})
 	}

@@ -243,7 +243,7 @@ func asBound(x value) boundIndex {
 	panic(fmt.Sprintf("cannot convert %T to boundIndex", x))
 }
 
-func panicIndexBound(fr *frame, instr ssa.Instruction, idx boundIndex, length int) {
+func panicIndexBound(fr *frame, instr funcInstr, idx boundIndex, length int) {
 	if idx.signedNeg {
 		panic(fr.runtimeError(instr, fmt.Sprintf("index out of range [%v]", idx.msg())))
 	}
@@ -303,27 +303,22 @@ func asUint64(x value) uint64 {
 	panic(RuntimeError("negative shift amount"))
 }
 
-// lazyFuncInstr resolves the currently executing instruction only on error.
-// Its single pointer can be passed as funcInstr without allocating a descriptor.
-type lazyFuncInstr struct {
-	fr *frame
+// bytecodeSource owns diagnostic metadata without retaining compiler objects.
+type bytecodeSource struct {
+	Position token.Pos
+	Text     string
+	Function string
+	Opcode   uint16
 }
 
-func (i lazyFuncInstr) resolve() funcInstr {
-	return i.fr.pfn.InstrForPC(int(i.fr.ipc) - 1)
-}
-
-func (i lazyFuncInstr) Parent() *ssa.Function { return i.resolve().Parent() }
-func (i lazyFuncInstr) Pos() token.Pos        { return i.resolve().Pos() }
-func (i lazyFuncInstr) String() string        { return i.resolve().String() }
-
-// resolveFuncInstr preserves the SSA identity exposed to panic callbacks.
-func resolveFuncInstr(instr funcInstr) funcInstr {
-	if i, ok := instr.(lazyFuncInstr); ok {
-		return i.resolve()
+func (s bytecodeSource) Pos() token.Pos { return s.Position }
+func (s bytecodeSource) String() string {
+	if s.Text != "" {
+		return s.Text
 	}
-	return instr
+	return "bytecode " + bytecodeOpcodeName(s.Opcode)
 }
+func (s bytecodeSource) FunctionName() string { return s.Function }
 
 // sliceOperands records optional bounds without retaining the SSA slice node.
 type sliceOperands struct {
@@ -366,42 +361,42 @@ func slice(fr *frame, instr funcInstr, bounds sliceOperands, makesliceCheck bool
 
 	if makesliceCheck {
 		if !hi.ok || hi.signedNeg {
-			panic(fr.runtimeError(resolveFuncInstr(instr), "makeslice: len out of range"))
+			panic(fr.runtimeError(instr, "makeslice: len out of range"))
 		} else if !max.ok || max.signedNeg || hi.n > max.n {
-			panic(fr.runtimeError(resolveFuncInstr(instr), "makeslice: cap out of range"))
+			panic(fr.runtimeError(instr, "makeslice: cap out of range"))
 		}
 	} else {
 		if slice3 {
 			if max.signedNeg {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [::%v]", max.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [::%v]", max.msg())))
 			} else if !max.ok || max.n > Cap {
 				if kind == reflect.Slice {
-					panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [::%v] with capacity %v", max.msg(), Cap)))
+					panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [::%v] with capacity %v", max.msg(), Cap)))
 				} else {
-					panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [::%v] with length %v", max.msg(), Cap)))
+					panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [::%v] with length %v", max.msg(), Cap)))
 				}
 			} else if hi.signedNeg {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [:%v:]", hi.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [:%v:]", hi.msg())))
 			} else if !hi.ok || hi.n > max.n {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [:%v:%v]", hi.msg(), max.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [:%v:%v]", hi.msg(), max.msg())))
 			} else if lo.signedNeg {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [%v::]", lo.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [%v::]", lo.msg())))
 			} else if !lo.ok || lo.n > hi.n {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [%v:%v:]", lo.msg(), hi.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [%v:%v:]", lo.msg(), hi.msg())))
 			}
 		} else {
 			if hi.signedNeg {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [:%v]", hi.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [:%v]", hi.msg())))
 			} else if !hi.ok || hi.n > Cap {
 				if kind == reflect.Slice {
-					panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [:%v] with capacity %v", hi.msg(), Cap)))
+					panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [:%v] with capacity %v", hi.msg(), Cap)))
 				} else {
-					panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [:%v] with length %v", hi.msg(), Cap)))
+					panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [:%v] with length %v", hi.msg(), Cap)))
 				}
 			} else if lo.signedNeg {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [%v:]", lo.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [%v:]", lo.msg())))
 			} else if !lo.ok || lo.n > hi.n {
-				panic(fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("slice bounds out of range [%v:%v]", lo.msg(), hi.msg())))
+				panic(fr.runtimeError(instr, fmt.Sprintf("slice bounds out of range [%v:%v]", lo.msg(), hi.msg())))
 			}
 		}
 	}
@@ -1449,11 +1444,11 @@ func typeAssert(fr *frame, instr funcInstr, operands typeAssertOperands, iv inte
 	var err error
 	if iv == nil {
 		if xtyp == tyErrorInterface {
-			err = fr.runtimeError(resolveFuncInstr(instr), "invalid memory address or nil pointer dereference")
+			err = fr.runtimeError(instr, "invalid memory address or nil pointer dereference")
 		} else if xtyp == typ {
-			err = fr.plainError(resolveFuncInstr(instr), fmt.Sprintf("interface conversion: interface is nil, not %v", typ))
+			err = fr.plainError(instr, fmt.Sprintf("interface conversion: interface is nil, not %v", typ))
 		} else {
-			err = fr.plainError(resolveFuncInstr(instr), fmt.Sprintf("interface conversion: %v is nil, not %v", xtyp, typ))
+			err = fr.plainError(instr, fmt.Sprintf("interface conversion: %v is nil, not %v", xtyp, typ))
 		}
 	} else {
 		rv := reflect.ValueOf(iv)
@@ -1462,11 +1457,11 @@ func typeAssert(fr *frame, instr funcInstr, operands typeAssertOperands, iv inte
 			v = iv
 		} else {
 			if !rt.AssignableTo(typ) {
-				err = fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("interface conversion: %v is %v, not %v", xtyp, rt, typ))
+				err = fr.runtimeError(instr, fmt.Sprintf("interface conversion: %v is %v, not %v", xtyp, rt, typ))
 				if itype, ok := operands.assertedType.Underlying().(*types.Interface); ok {
 					if it, ok := fr.pfn.Interp.findType(rt, false); ok {
 						if meth, _ := types.MissingMethod(it, itype, true); meth != nil {
-							err = fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("interface conversion: %v is not %v: missing method %s",
+							err = fr.runtimeError(instr, fmt.Sprintf("interface conversion: %v is not %v: missing method %s",
 								rt, operands.assertedType, meth.Name()))
 						}
 					}
@@ -1477,7 +1472,7 @@ func typeAssert(fr *frame, instr funcInstr, operands typeAssertOperands, iv inte
 						n1, ok1 := t1.(*types.Named)
 						n2, ok2 := t2.(*types.Named)
 						if ok1 && ok2 && n1.Obj().Parent() != n2.Obj().Parent() {
-							err = fr.runtimeError(resolveFuncInstr(instr), fmt.Sprintf("interface conversion: %v is %v, not %v (types from different scopes)", xtyp, rt, typ))
+							err = fr.runtimeError(instr, fmt.Sprintf("interface conversion: %v is %v, not %v (types from different scopes)", xtyp, rt, typ))
 						}
 					}
 				}
@@ -1598,4 +1593,22 @@ func convert(x interface{}, typ reflect.Type) interface{} {
 		}
 	}
 	return v.Convert(typ).Interface()
+}
+
+var bytecodeOpcodeNames = [...]string{
+	"invalid", "alloc", "phi", "call", "binop", "unop",
+	"changeinterface", "changetype", "convert", "makeinterface",
+	"makeclosure", "makechan", "makemap", "makeslice", "slice",
+	"fieldaddr", "field", "indexaddr", "index", "lookup", "select",
+	"slicetoarraypointer", "range", "next", "typeassert", "extract",
+	"jump", "if", "return", "rundefers", "panic", "go", "defer",
+	"send", "store", "mapupdate", "debugref",
+}
+
+// bytecodeOpcodeName is shared by diagnostics in tagged and default builds.
+func bytecodeOpcodeName(op uint16) string {
+	if int(op) >= len(bytecodeOpcodeNames) {
+		return "unknown"
+	}
+	return bytecodeOpcodeNames[op]
 }

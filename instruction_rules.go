@@ -1,6 +1,6 @@
-package ixgo
-
 //go:generate go run instruction_exec_gen.go
+
+package ixgo
 
 import (
 	"go/types"
