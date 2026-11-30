@@ -2362,9 +2362,16 @@ func Run(items []struct{}) {
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			ctx := NewContext(DisableMemo | mode)
-			seen := false
+			seen, seenBytecode := false, false
 			ctx.SetPanic(func(info *PanicInfo) {
 				seen = true
+				if _, ok := info.funcInstr.(*bytecodeSource); ok {
+					seenBytecode = true
+					pos := info.Position()
+					if !info.Pos().IsValid() || pos.Filename != "append_overflow.go" || pos.Line != 3 {
+						t.Errorf("bytecode append position=%v, want append_overflow.go:3", pos)
+					}
+				}
 				if got := info.Error.Error(); got != RuntimeError(errAppendOutOfRange).Error() {
 					t.Errorf("diagnostic=%q", got)
 				}
@@ -2382,6 +2389,9 @@ func Run(items []struct{}) {
 			items := reflect.MakeSlice(reflect.TypeFor[[]struct{}](), maxInt, maxInt).Interface()
 			if _, err := i.RunFunc("Run", items); err == nil || !seen {
 				t.Fatalf("err=%v callback=%v", err, seen)
+			}
+			if mode&EnableInstructionExecution != 0 && !seenBytecode {
+				t.Fatal("missing native bytecode panic callback")
 			}
 		})
 	}
