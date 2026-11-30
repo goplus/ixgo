@@ -2349,3 +2349,40 @@ func Run(){type T struct{B int};_ = first().(T)}`)
 		})
 	}
 }
+
+func TestAppendLengthOverflowDiagnostic(t *testing.T) {
+	const source = `package main
+func Run(items []struct{}) {
+	_ = append(items, struct{}{})
+}`
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution)
+	}
+	for _, mode := range modes {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			ctx := NewContext(DisableMemo | mode)
+			seen := false
+			ctx.SetPanic(func(info *PanicInfo) {
+				seen = true
+				if got := info.Error.Error(); got != RuntimeError(errAppendOutOfRange).Error() {
+					t.Errorf("diagnostic=%q", got)
+				}
+				if info.FunctionName() != "main.Run" || (info.Pos().IsValid() && info.Position().Filename != "append_overflow.go") {
+					t.Errorf("source=%s %v", info.FunctionName(), info.Position())
+				}
+			})
+			i, err := ctx.LoadInterp("append_overflow.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			// Zero-size elements allow the maximum length without allocating storage.
+			maxInt := int(^uint(0) >> 1)
+			items := reflect.MakeSlice(reflect.TypeFor[[]struct{}](), maxInt, maxInt).Interface()
+			if _, err := i.RunFunc("Run", items); err == nil || !seen {
+				t.Fatalf("err=%v callback=%v", err, seen)
+			}
+		})
+	}
+}

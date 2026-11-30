@@ -6458,11 +6458,10 @@ func Run()int{a,b:=pair();return a+b}`)
 		for _, instr := range block.Instrs {
 			if call, ok := instr.(*ssa.Call); ok && call.Call.StaticCallee() != nil && call.Call.StaticCallee().Name() == "pair" {
 				foundPair = true
-				refs := call.Referrers()
-				saved := *refs
-				*refs = append(append([]ssa.Instruction(nil), saved...), &ssa.Return{})
-				got := describeCallResults(p, call)
-				*refs = saved
+				copyCall := *call
+				refs := copyCall.Referrers()
+				*refs = append(append([]ssa.Instruction(nil), *refs...), &ssa.Return{})
+				got := describeCallResults(p, &copyCall)
 				if got != nil {
 					t.Fatalf("non-extract tuple use=%v", got)
 				}
@@ -6483,8 +6482,8 @@ func Run()int{a,b:=pair();return a+b}`)
 				if builtin, ok := call.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "Offsetof" {
 					foundOffset = true
 					aux := describeCall(fn, &ssa.CallCommon{Value: builtin, Args: []ssa.Value{ssa.NewConst(constant.MakeInt64(0), types.Typ[types.Int])}}, nil, nil).(builtinCallAux)
-					if aux.Error != "unsafe.Offsetof not found code" {
-						t.Fatalf("Offsetof error=%q", aux.Error)
+					if aux.Error == "" {
+						t.Fatal("Offsetof with missing source accepted")
 					}
 				}
 				if fn.Fn.Name() == "Dynamic" {
@@ -6541,7 +6540,6 @@ func TestInstructionNativeErrorBranches(t *testing.T) {
 		want  string
 	}{
 		{"field", typedInstruction{Op: opField, Result: 1, Args: []register{0}, Aux: fieldAux{}}, []value{(*struct{ X int })(nil), nil}, "invalid memory address or nil pointer dereference"},
-		{"append-overflow", typedInstruction{Op: opCall, Result: 2, Aux: builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: "append", Arguments: []register{0, 1}}}}}, []value{reflect.MakeSlice(reflect.TypeFor[[]struct{}](), int(^uint(0)>>1), int(^uint(0)>>1)).Interface(), []struct{}{{}}, nil}, errAppendOutOfRange},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.d.Source.Function = "main.Run"

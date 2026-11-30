@@ -1076,7 +1076,7 @@ func TestInterpreterReceiverAffine(t *testing.T) {
 					t.Fatal("affine proof", p.Fn)
 				}
 			}
-			for _, initial := range []int{0, 1, -3, 127, 255, math.MaxInt64 - 1} {
+			for _, initial := range []int{0, 1, -3, 127, 255, math.MaxInt - 1} {
 				for _, factor := range []int{0, 1, -1, 2, -3, 129} {
 					for n := 0; n <= 7; n++ {
 						var want Value
