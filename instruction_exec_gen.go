@@ -692,6 +692,48 @@ func generateRawNumericOperations() {
 		out.WriteString("}\n")
 	}
 	out.WriteString("}\n}\nreturn nil\n}\n\n")
+
+	out.WriteString("func bindNumericConversion(a conversionAux) func([]uint64, *numericInstruction) {\nif a.Source == nil || a.Target == nil { return nil }; switch a.Source.Kind() {\n")
+	for _, source := range types {
+		if source.name == "bool" {
+			continue
+		}
+		fmt.Fprintf(&out, "case reflect.%s:\nswitch a.Target.Kind() {\n", source.kind)
+		for _, target := range types {
+			if target.name == "bool" || (strings.HasPrefix(source.name, "complex") != strings.HasPrefix(target.name, "complex")) {
+				continue
+			}
+			name := "numericConvert" + source.kind + "To" + target.kind
+			fmt.Fprintf(&out, "case reflect.%s: return %s\n", target.kind, name)
+			expression := target.name + "(x)"
+			// Match the reflection-backed conversion path at implementation-dependent boundaries.
+			if strings.HasPrefix(source.name, "float") && target.integer {
+				intermediate := "int64"
+				if strings.HasPrefix(target.name, "uint") {
+					intermediate = "uint64"
+				}
+				expression = target.name + "(" + intermediate + "(float64(x)))"
+			} else if source.integer && strings.HasPrefix(target.name, "float") {
+				expression = target.name + "(float64(x))"
+			}
+			fmt.Fprintf(&functions, "func %s(slots []uint64, p *numericInstruction) {\nx := %s\nv := %s\n", name, decode(source.name, "slots[p.x]", "slots[p.x+1]"), expression)
+			switch target.name {
+			case "float32":
+				functions.WriteString("slots[p.result] = uint64(math.Float32bits(v))\n")
+			case "float64":
+				functions.WriteString("slots[p.result] = math.Float64bits(v)\n")
+			case "complex64":
+				functions.WriteString("slots[p.result] = uint64(math.Float32bits(real(v))) | uint64(math.Float32bits(imag(v))) << 32\n")
+			case "complex128":
+				functions.WriteString("slots[p.result] = math.Float64bits(real(v))\nslots[p.result+1] = math.Float64bits(imag(v))\n")
+			default:
+				functions.WriteString("slots[p.result] = uint64(v)\n")
+			}
+			functions.WriteString("}\n\n")
+		}
+		out.WriteString("}\n")
+	}
+	out.WriteString("}\nreturn nil\n}\n\n")
 	out.Write(functions.Bytes())
 	data, err := format.Source(out.Bytes())
 	check(err)

@@ -7357,3 +7357,85 @@ func TestBytecodeNumericLeafCalls(t *testing.T) {
 		i.UnsafeRelease()
 	}
 }
+
+func TestBytecodeNumericConversions(t *testing.T) {
+	const src = `package main
+ type N int32; type B bool
+ func Run(x int64) int64 { var n N=N(x); return int64(uint16(n))+int64(float32(n))+int64(uint8(x)) }
+ func Complex(x complex128)complex128{return complex128(complex64(x))}
+ func Bool(x bool)bool{return bool(B(x))}
+ func Text(x int)string{return string(rune(x))}`
+	var wants []string
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		ctx := NewContext(DisableMemo | mode)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("numeric_conversions.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases := []struct {
+			name string
+			arg  interface{}
+		}{{"Run", int64(-1234567)}, {"Run", int64(1<<40 + 123)}, {"Complex", complex128(1.23456789 - 9.87654321i)}, {"Bool", true}, {"Bool", false}, {"Text", 65}}
+		for j, tc := range cases {
+			for repeat := 0; repeat < 3; repeat++ {
+				got, err := i.RunFunc(tc.name, tc.arg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == EnableInstructionExecution {
+					if repeat == 0 {
+						wants = append(wants, fmt.Sprint(got))
+					}
+				} else if fmt.Sprint(got) != wants[j] {
+					t.Fatalf("%s=%v want %s", tc.name, got, wants[j])
+				}
+			}
+		}
+		if mode == EnableBytecodeDispatch {
+			count := 0
+			for _, p := range i.funcs {
+				if p.numeric == nil {
+					continue
+				}
+				for _, n := range p.numeric.code {
+					if (n.op == opConvert || n.op == opChangeType) && n.run != nil {
+						count++
+					}
+				}
+			}
+			if count < 8 {
+				t.Fatalf("only %d raw conversions", count)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestNumericConversionMatrix(t *testing.T) {
+	values := []interface{}{int(-37), int8(-37), int16(-37), int32(-37), int64(-37), uint(237), uint8(237), uint16(237), uint32(237), uint64(237), uintptr(237), float32(-37.75), float64(-37.75), complex64(3.25 - 7.5i), complex128(3.25 - 7.5i)}
+	for _, source := range values {
+		for _, target := range values {
+			st, tt := reflect.TypeOf(source), reflect.TypeOf(target)
+			if !st.ConvertibleTo(tt) {
+				continue
+			}
+			t.Run(st.String()+"To"+tt.String(), func(t *testing.T) {
+				run := bindNumericConversion(conversionAux{Source: st, Target: tt})
+				if run == nil {
+					t.Fatal("missing raw conversion")
+				}
+				slots := make([]uint64, 4)
+				bits := numericBits(source)
+				copy(slots, bits[:])
+				n := numericInstruction{x: 0, result: 2}
+				run(slots, &n)
+				got := numericValue(tt, slots[2:])
+				want := reflect.ValueOf(source).Convert(tt).Interface()
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("got %v want %v", got, want)
+				}
+			})
+		}
+	}
+}

@@ -2461,6 +2461,406 @@ func bindNumericOperation(d *typedInstruction) func([]uint64, *numericInstructio
 	return nil
 }
 
+func bindNumericConversion(a conversionAux) func([]uint64, *numericInstruction) {
+	if a.Source == nil || a.Target == nil {
+		return nil
+	}
+	switch a.Source.Kind() {
+	case reflect.Int:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertIntToInt
+		case reflect.Int8:
+			return numericConvertIntToInt8
+		case reflect.Int16:
+			return numericConvertIntToInt16
+		case reflect.Int32:
+			return numericConvertIntToInt32
+		case reflect.Int64:
+			return numericConvertIntToInt64
+		case reflect.Uint:
+			return numericConvertIntToUint
+		case reflect.Uint8:
+			return numericConvertIntToUint8
+		case reflect.Uint16:
+			return numericConvertIntToUint16
+		case reflect.Uint32:
+			return numericConvertIntToUint32
+		case reflect.Uint64:
+			return numericConvertIntToUint64
+		case reflect.Uintptr:
+			return numericConvertIntToUintptr
+		case reflect.Float32:
+			return numericConvertIntToFloat32
+		case reflect.Float64:
+			return numericConvertIntToFloat64
+		}
+	case reflect.Int8:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertInt8ToInt
+		case reflect.Int8:
+			return numericConvertInt8ToInt8
+		case reflect.Int16:
+			return numericConvertInt8ToInt16
+		case reflect.Int32:
+			return numericConvertInt8ToInt32
+		case reflect.Int64:
+			return numericConvertInt8ToInt64
+		case reflect.Uint:
+			return numericConvertInt8ToUint
+		case reflect.Uint8:
+			return numericConvertInt8ToUint8
+		case reflect.Uint16:
+			return numericConvertInt8ToUint16
+		case reflect.Uint32:
+			return numericConvertInt8ToUint32
+		case reflect.Uint64:
+			return numericConvertInt8ToUint64
+		case reflect.Uintptr:
+			return numericConvertInt8ToUintptr
+		case reflect.Float32:
+			return numericConvertInt8ToFloat32
+		case reflect.Float64:
+			return numericConvertInt8ToFloat64
+		}
+	case reflect.Int16:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertInt16ToInt
+		case reflect.Int8:
+			return numericConvertInt16ToInt8
+		case reflect.Int16:
+			return numericConvertInt16ToInt16
+		case reflect.Int32:
+			return numericConvertInt16ToInt32
+		case reflect.Int64:
+			return numericConvertInt16ToInt64
+		case reflect.Uint:
+			return numericConvertInt16ToUint
+		case reflect.Uint8:
+			return numericConvertInt16ToUint8
+		case reflect.Uint16:
+			return numericConvertInt16ToUint16
+		case reflect.Uint32:
+			return numericConvertInt16ToUint32
+		case reflect.Uint64:
+			return numericConvertInt16ToUint64
+		case reflect.Uintptr:
+			return numericConvertInt16ToUintptr
+		case reflect.Float32:
+			return numericConvertInt16ToFloat32
+		case reflect.Float64:
+			return numericConvertInt16ToFloat64
+		}
+	case reflect.Int32:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertInt32ToInt
+		case reflect.Int8:
+			return numericConvertInt32ToInt8
+		case reflect.Int16:
+			return numericConvertInt32ToInt16
+		case reflect.Int32:
+			return numericConvertInt32ToInt32
+		case reflect.Int64:
+			return numericConvertInt32ToInt64
+		case reflect.Uint:
+			return numericConvertInt32ToUint
+		case reflect.Uint8:
+			return numericConvertInt32ToUint8
+		case reflect.Uint16:
+			return numericConvertInt32ToUint16
+		case reflect.Uint32:
+			return numericConvertInt32ToUint32
+		case reflect.Uint64:
+			return numericConvertInt32ToUint64
+		case reflect.Uintptr:
+			return numericConvertInt32ToUintptr
+		case reflect.Float32:
+			return numericConvertInt32ToFloat32
+		case reflect.Float64:
+			return numericConvertInt32ToFloat64
+		}
+	case reflect.Int64:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertInt64ToInt
+		case reflect.Int8:
+			return numericConvertInt64ToInt8
+		case reflect.Int16:
+			return numericConvertInt64ToInt16
+		case reflect.Int32:
+			return numericConvertInt64ToInt32
+		case reflect.Int64:
+			return numericConvertInt64ToInt64
+		case reflect.Uint:
+			return numericConvertInt64ToUint
+		case reflect.Uint8:
+			return numericConvertInt64ToUint8
+		case reflect.Uint16:
+			return numericConvertInt64ToUint16
+		case reflect.Uint32:
+			return numericConvertInt64ToUint32
+		case reflect.Uint64:
+			return numericConvertInt64ToUint64
+		case reflect.Uintptr:
+			return numericConvertInt64ToUintptr
+		case reflect.Float32:
+			return numericConvertInt64ToFloat32
+		case reflect.Float64:
+			return numericConvertInt64ToFloat64
+		}
+	case reflect.Uint:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertUintToInt
+		case reflect.Int8:
+			return numericConvertUintToInt8
+		case reflect.Int16:
+			return numericConvertUintToInt16
+		case reflect.Int32:
+			return numericConvertUintToInt32
+		case reflect.Int64:
+			return numericConvertUintToInt64
+		case reflect.Uint:
+			return numericConvertUintToUint
+		case reflect.Uint8:
+			return numericConvertUintToUint8
+		case reflect.Uint16:
+			return numericConvertUintToUint16
+		case reflect.Uint32:
+			return numericConvertUintToUint32
+		case reflect.Uint64:
+			return numericConvertUintToUint64
+		case reflect.Uintptr:
+			return numericConvertUintToUintptr
+		case reflect.Float32:
+			return numericConvertUintToFloat32
+		case reflect.Float64:
+			return numericConvertUintToFloat64
+		}
+	case reflect.Uint8:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertUint8ToInt
+		case reflect.Int8:
+			return numericConvertUint8ToInt8
+		case reflect.Int16:
+			return numericConvertUint8ToInt16
+		case reflect.Int32:
+			return numericConvertUint8ToInt32
+		case reflect.Int64:
+			return numericConvertUint8ToInt64
+		case reflect.Uint:
+			return numericConvertUint8ToUint
+		case reflect.Uint8:
+			return numericConvertUint8ToUint8
+		case reflect.Uint16:
+			return numericConvertUint8ToUint16
+		case reflect.Uint32:
+			return numericConvertUint8ToUint32
+		case reflect.Uint64:
+			return numericConvertUint8ToUint64
+		case reflect.Uintptr:
+			return numericConvertUint8ToUintptr
+		case reflect.Float32:
+			return numericConvertUint8ToFloat32
+		case reflect.Float64:
+			return numericConvertUint8ToFloat64
+		}
+	case reflect.Uint16:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertUint16ToInt
+		case reflect.Int8:
+			return numericConvertUint16ToInt8
+		case reflect.Int16:
+			return numericConvertUint16ToInt16
+		case reflect.Int32:
+			return numericConvertUint16ToInt32
+		case reflect.Int64:
+			return numericConvertUint16ToInt64
+		case reflect.Uint:
+			return numericConvertUint16ToUint
+		case reflect.Uint8:
+			return numericConvertUint16ToUint8
+		case reflect.Uint16:
+			return numericConvertUint16ToUint16
+		case reflect.Uint32:
+			return numericConvertUint16ToUint32
+		case reflect.Uint64:
+			return numericConvertUint16ToUint64
+		case reflect.Uintptr:
+			return numericConvertUint16ToUintptr
+		case reflect.Float32:
+			return numericConvertUint16ToFloat32
+		case reflect.Float64:
+			return numericConvertUint16ToFloat64
+		}
+	case reflect.Uint32:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertUint32ToInt
+		case reflect.Int8:
+			return numericConvertUint32ToInt8
+		case reflect.Int16:
+			return numericConvertUint32ToInt16
+		case reflect.Int32:
+			return numericConvertUint32ToInt32
+		case reflect.Int64:
+			return numericConvertUint32ToInt64
+		case reflect.Uint:
+			return numericConvertUint32ToUint
+		case reflect.Uint8:
+			return numericConvertUint32ToUint8
+		case reflect.Uint16:
+			return numericConvertUint32ToUint16
+		case reflect.Uint32:
+			return numericConvertUint32ToUint32
+		case reflect.Uint64:
+			return numericConvertUint32ToUint64
+		case reflect.Uintptr:
+			return numericConvertUint32ToUintptr
+		case reflect.Float32:
+			return numericConvertUint32ToFloat32
+		case reflect.Float64:
+			return numericConvertUint32ToFloat64
+		}
+	case reflect.Uint64:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertUint64ToInt
+		case reflect.Int8:
+			return numericConvertUint64ToInt8
+		case reflect.Int16:
+			return numericConvertUint64ToInt16
+		case reflect.Int32:
+			return numericConvertUint64ToInt32
+		case reflect.Int64:
+			return numericConvertUint64ToInt64
+		case reflect.Uint:
+			return numericConvertUint64ToUint
+		case reflect.Uint8:
+			return numericConvertUint64ToUint8
+		case reflect.Uint16:
+			return numericConvertUint64ToUint16
+		case reflect.Uint32:
+			return numericConvertUint64ToUint32
+		case reflect.Uint64:
+			return numericConvertUint64ToUint64
+		case reflect.Uintptr:
+			return numericConvertUint64ToUintptr
+		case reflect.Float32:
+			return numericConvertUint64ToFloat32
+		case reflect.Float64:
+			return numericConvertUint64ToFloat64
+		}
+	case reflect.Uintptr:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertUintptrToInt
+		case reflect.Int8:
+			return numericConvertUintptrToInt8
+		case reflect.Int16:
+			return numericConvertUintptrToInt16
+		case reflect.Int32:
+			return numericConvertUintptrToInt32
+		case reflect.Int64:
+			return numericConvertUintptrToInt64
+		case reflect.Uint:
+			return numericConvertUintptrToUint
+		case reflect.Uint8:
+			return numericConvertUintptrToUint8
+		case reflect.Uint16:
+			return numericConvertUintptrToUint16
+		case reflect.Uint32:
+			return numericConvertUintptrToUint32
+		case reflect.Uint64:
+			return numericConvertUintptrToUint64
+		case reflect.Uintptr:
+			return numericConvertUintptrToUintptr
+		case reflect.Float32:
+			return numericConvertUintptrToFloat32
+		case reflect.Float64:
+			return numericConvertUintptrToFloat64
+		}
+	case reflect.Float32:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertFloat32ToInt
+		case reflect.Int8:
+			return numericConvertFloat32ToInt8
+		case reflect.Int16:
+			return numericConvertFloat32ToInt16
+		case reflect.Int32:
+			return numericConvertFloat32ToInt32
+		case reflect.Int64:
+			return numericConvertFloat32ToInt64
+		case reflect.Uint:
+			return numericConvertFloat32ToUint
+		case reflect.Uint8:
+			return numericConvertFloat32ToUint8
+		case reflect.Uint16:
+			return numericConvertFloat32ToUint16
+		case reflect.Uint32:
+			return numericConvertFloat32ToUint32
+		case reflect.Uint64:
+			return numericConvertFloat32ToUint64
+		case reflect.Uintptr:
+			return numericConvertFloat32ToUintptr
+		case reflect.Float32:
+			return numericConvertFloat32ToFloat32
+		case reflect.Float64:
+			return numericConvertFloat32ToFloat64
+		}
+	case reflect.Float64:
+		switch a.Target.Kind() {
+		case reflect.Int:
+			return numericConvertFloat64ToInt
+		case reflect.Int8:
+			return numericConvertFloat64ToInt8
+		case reflect.Int16:
+			return numericConvertFloat64ToInt16
+		case reflect.Int32:
+			return numericConvertFloat64ToInt32
+		case reflect.Int64:
+			return numericConvertFloat64ToInt64
+		case reflect.Uint:
+			return numericConvertFloat64ToUint
+		case reflect.Uint8:
+			return numericConvertFloat64ToUint8
+		case reflect.Uint16:
+			return numericConvertFloat64ToUint16
+		case reflect.Uint32:
+			return numericConvertFloat64ToUint32
+		case reflect.Uint64:
+			return numericConvertFloat64ToUint64
+		case reflect.Uintptr:
+			return numericConvertFloat64ToUintptr
+		case reflect.Float32:
+			return numericConvertFloat64ToFloat32
+		case reflect.Float64:
+			return numericConvertFloat64ToFloat64
+		}
+	case reflect.Complex64:
+		switch a.Target.Kind() {
+		case reflect.Complex64:
+			return numericConvertComplex64ToComplex64
+		case reflect.Complex128:
+			return numericConvertComplex64ToComplex128
+		}
+	case reflect.Complex128:
+		switch a.Target.Kind() {
+		case reflect.Complex64:
+			return numericConvertComplex128ToComplex64
+		case reflect.Complex128:
+			return numericConvertComplex128ToComplex128
+		}
+	}
+	return nil
+}
+
 func numericIntADD0(slots []uint64, p *numericInstruction) {
 	x := int(slots[p.x])
 	y := int(slots[p.y])
@@ -9387,4 +9787,1044 @@ func numericUnaryBoolNOT1(slots []uint64, p *numericInstruction) {
 	} else {
 		slots[p.result] = 0
 	}
+}
+
+func numericConvertIntToInt(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToInt8(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToInt16(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToInt32(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToInt64(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToUint(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToUint8(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToUint16(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToUint32(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToUint64(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToUintptr(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertIntToFloat32(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertIntToFloat64(slots []uint64, p *numericInstruction) {
+	x := int(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertInt8ToInt(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToInt8(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToInt16(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToInt32(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToInt64(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToUint(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToUint8(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToUint16(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToUint32(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToUint64(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToUintptr(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt8ToFloat32(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertInt8ToFloat64(slots []uint64, p *numericInstruction) {
+	x := int8(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertInt16ToInt(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToInt8(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToInt16(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToInt32(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToInt64(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToUint(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToUint8(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToUint16(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToUint32(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToUint64(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToUintptr(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt16ToFloat32(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertInt16ToFloat64(slots []uint64, p *numericInstruction) {
+	x := int16(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertInt32ToInt(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToInt8(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToInt16(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToInt32(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToInt64(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToUint(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToUint8(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToUint16(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToUint32(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToUint64(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToUintptr(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt32ToFloat32(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertInt32ToFloat64(slots []uint64, p *numericInstruction) {
+	x := int32(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertInt64ToInt(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToInt8(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToInt16(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToInt32(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToInt64(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToUint(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToUint8(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToUint16(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToUint32(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToUint64(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToUintptr(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertInt64ToFloat32(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertInt64ToFloat64(slots []uint64, p *numericInstruction) {
+	x := int64(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertUintToInt(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToInt8(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToInt16(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToInt32(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToInt64(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToUint(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToUint8(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToUint16(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToUint32(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToUint64(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToUintptr(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintToFloat32(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertUintToFloat64(slots []uint64, p *numericInstruction) {
+	x := uint(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertUint8ToInt(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToInt8(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToInt16(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToInt32(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToInt64(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToUint(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToUint8(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToUint16(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToUint32(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToUint64(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToUintptr(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint8ToFloat32(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertUint8ToFloat64(slots []uint64, p *numericInstruction) {
+	x := uint8(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertUint16ToInt(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToInt8(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToInt16(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToInt32(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToInt64(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToUint(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToUint8(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToUint16(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToUint32(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToUint64(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToUintptr(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint16ToFloat32(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertUint16ToFloat64(slots []uint64, p *numericInstruction) {
+	x := uint16(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertUint32ToInt(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToInt8(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToInt16(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToInt32(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToInt64(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToUint(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToUint8(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToUint16(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToUint32(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToUint64(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToUintptr(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint32ToFloat32(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertUint32ToFloat64(slots []uint64, p *numericInstruction) {
+	x := uint32(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertUint64ToInt(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToInt8(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToInt16(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToInt32(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToInt64(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToUint(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToUint8(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToUint16(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToUint32(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToUint64(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToUintptr(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUint64ToFloat32(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertUint64ToFloat64(slots []uint64, p *numericInstruction) {
+	x := uint64(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertUintptrToInt(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := int(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToInt8(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := int8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToInt16(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := int16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToInt32(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := int32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToInt64(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := int64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToUint(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := uint(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToUint8(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := uint8(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToUint16(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := uint16(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToUint32(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := uint32(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToUint64(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := uint64(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToUintptr(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := uintptr(x)
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertUintptrToFloat32(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := float32(float64(x))
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertUintptrToFloat64(slots []uint64, p *numericInstruction) {
+	x := uintptr(slots[p.x])
+	v := float64(float64(x))
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertFloat32ToInt(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := int(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToInt8(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := int8(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToInt16(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := int16(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToInt32(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := int32(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToInt64(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := int64(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToUint(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := uint(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToUint8(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := uint8(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToUint16(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := uint16(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToUint32(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := uint32(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToUint64(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := uint64(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToUintptr(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := uintptr(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat32ToFloat32(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := float32(x)
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertFloat32ToFloat64(slots []uint64, p *numericInstruction) {
+	x := math.Float32frombits(uint32(slots[p.x]))
+	v := float64(x)
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertFloat64ToInt(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := int(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToInt8(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := int8(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToInt16(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := int16(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToInt32(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := int32(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToInt64(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := int64(int64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToUint(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := uint(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToUint8(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := uint8(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToUint16(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := uint16(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToUint32(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := uint32(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToUint64(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := uint64(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToUintptr(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := uintptr(uint64(float64(x)))
+	slots[p.result] = uint64(v)
+}
+
+func numericConvertFloat64ToFloat32(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := float32(x)
+	slots[p.result] = uint64(math.Float32bits(v))
+}
+
+func numericConvertFloat64ToFloat64(slots []uint64, p *numericInstruction) {
+	x := math.Float64frombits(slots[p.x])
+	v := float64(x)
+	slots[p.result] = math.Float64bits(v)
+}
+
+func numericConvertComplex64ToComplex64(slots []uint64, p *numericInstruction) {
+	x := complex(math.Float32frombits(uint32(slots[p.x])), math.Float32frombits(uint32(slots[p.x]>>32)))
+	v := complex64(x)
+	slots[p.result] = uint64(math.Float32bits(real(v))) | uint64(math.Float32bits(imag(v)))<<32
+}
+
+func numericConvertComplex64ToComplex128(slots []uint64, p *numericInstruction) {
+	x := complex(math.Float32frombits(uint32(slots[p.x])), math.Float32frombits(uint32(slots[p.x]>>32)))
+	v := complex128(x)
+	slots[p.result] = math.Float64bits(real(v))
+	slots[p.result+1] = math.Float64bits(imag(v))
+}
+
+func numericConvertComplex128ToComplex64(slots []uint64, p *numericInstruction) {
+	x := complex(math.Float64frombits(slots[p.x]), math.Float64frombits(slots[p.x+1]))
+	v := complex64(x)
+	slots[p.result] = uint64(math.Float32bits(real(v))) | uint64(math.Float32bits(imag(v)))<<32
+}
+
+func numericConvertComplex128ToComplex128(slots []uint64, p *numericInstruction) {
+	x := complex(math.Float64frombits(slots[p.x]), math.Float64frombits(slots[p.x+1]))
+	v := complex128(x)
+	slots[p.result] = math.Float64bits(real(v))
+	slots[p.result+1] = math.Float64bits(imag(v))
 }

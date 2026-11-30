@@ -198,6 +198,23 @@ func finishNumericPlan(p *function) {
 			if n.run == nil {
 				n.host = makeInstruction(p.Interp, *d)
 			}
+		case opConvert, opChangeType:
+			aux := d.Aux.(conversionAux)
+			source := aux.RuntimeSource
+			if !d.RuntimeBound && len(args) > 0 {
+				source = args[0]
+			}
+			if source >= 0 && numericType(aux.Source) && numericType(aux.Target) {
+				n.x = plan.offsets[source]
+				if aux.Source.Kind() == reflect.Bool && aux.Target.Kind() == reflect.Bool {
+					n.run = numericCopyBool
+				} else {
+					n.run = bindNumericConversion(aux)
+				}
+			}
+			if n.run == nil {
+				n.host = makeInstruction(p.Interp, *d)
+			}
 		case opPhi:
 			aux := d.Aux.(phiAux)
 			if d.RuntimeBound {
@@ -287,6 +304,7 @@ func finishNumericPlan(p *function) {
 			default:
 				plan.leaf = false
 			}
+		case opConvert, opChangeType:
 		case opReturn:
 			if pc != len(plan.code)-1 {
 				plan.leaf = false
@@ -352,7 +370,7 @@ func executeNumeric(fr *frame, rawReturn bool) {
 		}
 		switch n.op {
 
-		case opBinOp, opUnOp:
+		case opBinOp, opUnOp, opConvert, opChangeType:
 			n.run(slots, n)
 			dirty[n.logicalResult] = true
 		case opJump:
@@ -578,3 +596,5 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 	body.deleteFrame(caller, child)
 	return true
 }
+
+func numericCopyBool(slots []uint64, n *numericInstruction) { slots[n.result] = slots[n.x] }
