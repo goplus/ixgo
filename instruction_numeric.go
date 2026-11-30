@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"math"
 	"reflect"
+	"sync"
 	"sync/atomic"
 )
 
@@ -22,6 +23,7 @@ func (p *function) bytecodeRecoverOffset() int32 { return p.dispatchRecover }
 
 // Numeric buffers exist only in instruction-enabled builds.
 type numericFrameStorage struct {
+	child        *frame
 	slots, phi   []uint64
 	numericDirty []bool
 }
@@ -34,6 +36,7 @@ type numericInstruction struct {
 	aux           interface{}
 	host          *dispatchInstruction
 	logicalResult register
+	invokeCalls   *sync.Map
 	invoke        *dispatchRuntimeInvoke
 	index         *numericIndexPlan
 	length        *numericLengthPlan
@@ -303,6 +306,7 @@ func finishNumericPlan(p *function) {
 
 			if invoke, ok := p.dispatch[pc].aux.(*dispatchRuntimeInvoke); ok {
 				n.invoke = invoke
+				n.invokeCalls = &sync.Map{}
 			}
 			if aux, ok := d.Aux.(bodyCallAux); ok && aux.Body != nil && aux.Body.nenv == 0 && aux.Body.Recover == nil {
 				call := &numericCallPlan{body: aux.Body, result: result, args: aux.Arguments, dests: aux.ExtractResults}
@@ -448,8 +452,12 @@ func executeNumeric(fr *frame, rawReturn bool) {
 			}
 			method := resolveDispatchRuntimeInvoke(fr, n.invoke)
 			if method.body != nil {
-				call := numericCallPlan{body: method.body, args: method.args, dests: method.dests, result: method.result}
-				if callNumeric(fr, plan, slots, dirty, &call) {
+				cached, ok := n.invokeCalls.Load(method.body)
+				if !ok {
+					candidate := &numericCallPlan{body: method.body, args: method.args, dests: method.dests, result: method.result}
+					cached, _ = n.invokeCalls.LoadOrStore(method.body, candidate)
+				}
+				if callNumeric(fr, plan, slots, dirty, cached.(*numericCallPlan)) {
 					continue
 				}
 			}
@@ -534,6 +542,13 @@ func executeNumeric(fr *frame, rawReturn bool) {
 		case opReturn:
 			if rawReturn {
 				results := n.aux.([]register)
+				if len(results) == 1 {
+					w := register(plan.widths[0])
+					src, dst := plan.offsets[results[0]], plan.offsets[0]
+					copy(slots[dst:dst+w], slots[src:src+w])
+					pc = -1
+					continue
+				}
 				count := 0
 				for j := range results {
 					count += int(plan.widths[j])
@@ -601,7 +616,15 @@ func importNumeric(fr *frame, plan *numericPlan, slots []uint64) {
 	}
 }
 
+type numericCallLayout struct {
+	args, results           []numericMove
+	objects                 []numericObjectArgument
+	dirtyArgs, dirtyResults []register
+}
+type numericObjectArgument struct{ dst, src register }
+
 type numericCallPlan struct {
+	layout      atomic.Pointer[numericCallLayout]
 	body        *function
 	args, dests []register
 	result      register
@@ -614,25 +637,13 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 	if target == nil || body.nenv != 0 || body.Recover != nil || len(call.args) != body.narg {
 		return false
 	}
-	for j, r := range call.args {
-		if r < 0 || plan.widths[r] != target.widths[body.nres+j] {
+	layout := call.layout.Load()
+	if layout == nil {
+		layout = bindNumericCallLayout(plan, target, call)
+		if layout == nil {
 			return false
 		}
-	}
-	if body.nres > 1 && len(call.dests) != body.nres {
-		return false
-	}
-	for j := 0; j < body.nres; j++ {
-		if !numericType(target.resultTypes[j]) {
-			return false
-		}
-		r := call.result
-		if body.nres > 1 {
-			r = call.dests[j]
-		}
-		if r >= 0 && (int(r) >= len(plan.widths) || plan.widths[r] != target.widths[j]) {
-			return false
-		}
+		call.layout.CompareAndSwap(nil, layout)
 	}
 	if target.leaf {
 		if cap(caller.extension.phi) < len(target.initial) {
@@ -640,10 +651,8 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 		}
 		raw := caller.extension.phi[:len(target.initial)]
 		copy(raw, target.initial)
-		for j, r := range call.args {
-			dst, src := target.offsets[body.nres+j], plan.offsets[r]
-			w := register(plan.widths[r])
-			copy(raw[dst:dst+w], slots[src:src+w])
+		for _, m := range layout.args {
+			copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
 		}
 		for j := 0; j < len(target.code)-1; j++ {
 			n := &target.code[j]
@@ -663,7 +672,7 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 		}
 		return true
 	}
-	child := body.allocFrame(caller)
+	child := allocNumericChild(caller, body)
 	// Initialize raw storage without reading stale boxed arguments from a pooled frame.
 	if child.extension == nil {
 		child.extension = &frameExtension{}
@@ -677,34 +686,25 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 		child.extension.numericDirty = make([]bool, len(body.stack))
 	}
 	clear(child.extension.numericDirty[:len(body.stack)])
-	for j, r := range call.args {
-		if plan.widths[r] == 0 {
-			child.stack[body.nres+j] = caller.reg(r)
-			continue
-		}
-		dst := target.offsets[body.nres+j]
-		src := plan.offsets[r]
-		w := register(plan.widths[r])
-		copy(raw[dst:dst+w], slots[src:src+w])
-		child.extension.numericDirty[body.nres+j] = true
+	for _, m := range layout.args {
+		copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
+	}
+	for _, r := range layout.dirtyArgs {
+		child.extension.numericDirty[r] = true
+	}
+	for _, m := range layout.objects {
+		child.stack[m.dst] = caller.reg(m.src)
 	}
 	executeNumeric(child, true)
 	if child.ipc == -1 {
-		for j := 0; j < body.nres; j++ {
-			r := call.result
-			if body.nres > 1 {
-				r = call.dests[j]
-			}
-			if r < 0 {
-				continue
-			}
-			w := register(plan.widths[r])
-			dst, src := plan.offsets[r], target.offsets[j]
-			copy(slots[dst:dst+w], raw[src:src+w])
+		for _, m := range layout.results {
+			copy(slots[m.dst:m.dst+register(m.width)], raw[m.src:m.src+register(m.width)])
+		}
+		for _, r := range layout.dirtyResults {
 			dirty[r] = true
 		}
 	}
-	body.deleteFrame(caller, child)
+	releaseNumericChild(caller, child)
 	return true
 }
 
@@ -830,4 +830,95 @@ func executeNumericIndex(fr *frame, slots []uint64, p *numericIndexPlan) {
 	}
 	memory := numericMemoryPlan{slot: p.slot, typ: elem.Type()}
 	executeNumericValue(slots, &memory, elem)
+}
+
+// Calls are bound lazily because recursive and forward targets may finish planning later.
+func bindNumericCallLayout(plan, target *numericPlan, call *numericCallPlan) *numericCallLayout {
+	body := call.body
+	for j, r := range call.args {
+		if r < 0 || plan.widths[r] != target.widths[body.nres+j] {
+			return nil
+		}
+	}
+	if body.nres > 1 && len(call.dests) != body.nres {
+		return nil
+	}
+	for j := 0; j < body.nres; j++ {
+		if !numericType(target.resultTypes[j]) {
+			return nil
+		}
+		r := call.result
+		if body.nres > 1 {
+			r = call.dests[j]
+		}
+		if r >= 0 && (int(r) >= len(plan.widths) || plan.widths[r] != target.widths[j]) {
+			return nil
+		}
+	}
+
+	layout := &numericCallLayout{}
+	for j, r := range call.args {
+		dst := register(body.nres + j)
+		if plan.widths[r] == 0 {
+			layout.objects = append(layout.objects, numericObjectArgument{dst, r})
+			continue
+		}
+		layout.args = append(layout.args, numericMove{target.offsets[dst], plan.offsets[r], int(plan.widths[r])})
+		layout.dirtyArgs = append(layout.dirtyArgs, dst)
+	}
+	for j := 0; j < body.nres; j++ {
+		r := call.result
+		if body.nres > 1 {
+			r = call.dests[j]
+		}
+		if r < 0 {
+			continue
+		}
+		layout.results = append(layout.results, numericMove{plan.offsets[r], target.offsets[j], int(plan.widths[r])})
+		layout.dirtyResults = append(layout.dirtyResults, r)
+	}
+	return layout
+}
+
+// A caller owns one idle child; active children remain linked for panic unwinding.
+func allocNumericChild(caller *frame, body *function) *frame {
+	child := caller.extension.child
+	if child != nil && child.pfn == body {
+		caller.extension.child = nil
+		child.block, child.ipc, child.pred = 0, 0, 0
+		child.caller = caller
+		child.deferid = caller.deferid
+		caller.callee = child
+		return child
+	}
+	return body.allocFrame(caller)
+}
+func releaseNumericChild(caller, child *frame) {
+	body := child.pfn
+	if caller.extension.child != nil || atomic.LoadInt32(&body.cached) != 1 {
+		body.deleteFrame(caller, child)
+		return
+	}
+	if body.memoFlags != 0 {
+		child.extension.reset()
+	}
+	for _, regs := range body.clearRanges {
+		clear(child.stack[regs.start:regs.end])
+	}
+	for _, reg := range body.localRefs {
+		if local := child.stack[reg]; local != nil {
+			reflect.ValueOf(local).Elem().SetZero()
+		}
+	}
+	if caller.deferid != 0 {
+		body.Interp.trackDeferFrame(caller)
+	}
+	if caller.callee == child {
+		caller.callee = nil
+	}
+	clear(child.phiVals)
+	child.caller, child.callee = nil, nil
+	child._defer, child._panic = nil, nil
+	child.deferid = 0
+	caller.extension.child = child
 }

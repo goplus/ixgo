@@ -2402,6 +2402,8 @@ func BenchmarkBackendGuard(b *testing.B) {
 func add(x int)int{return x+1}
 func Arithmetic(n int)int{x:=0;for j:=0;j<n;j++{x=(x+j)*3-j};return x}
 func Calls(n int)int{x:=0;for j:=0;j<n;j++{x=add(x)};return x}
+func branch(x int)int{if x<0{return -x};return x+1}
+func General(n int)int{x:=0;for j:=0;j<n;j++{x=branch(x)};return x}
 func Slice(n int)int{s:=make([]int,n);for j:=range s{s[j]=j+1};x:=0;for _,v:=range s{x+=v};return x}
 type I interface{Next(int)int};type T struct{};func(T)Next(x int)int{return x+1}
 func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x}
@@ -2421,7 +2423,7 @@ func Recursive(n int)int{return rec(n)}`
 		}{"dispatch", DisableMemo | EnableBytecodeDispatch})
 	}
 	for _, m := range modes {
-		for _, name := range []string{"Arithmetic", "Calls", "Slice", "Interface", "Recursive"} {
+		for _, name := range []string{"Arithmetic", "Calls", "General", "Slice", "Interface", "Recursive"} {
 			b.Run(name+"/"+m.name, func(b *testing.B) {
 				ctx := NewContext(m.mode)
 				ctx.SetLeastCallForEnablePool(0)

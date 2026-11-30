@@ -7600,3 +7600,78 @@ func TestBytecodeInvokePolymorphicCache(t *testing.T) {
 		t.Fatalf("nil=%v,%v", got, err)
 	}
 }
+
+func TestBytecodeNumericBoundCalls(t *testing.T) {
+	const src = `package main
+ func branch(x int)int{if x<0{return -x};return x+1}
+ func rec(n int)int{if n==0{return 1};return n*rec(n-1)}
+ func complexRec(n int,x complex128)complex128{if n==0{return x};return complexRec(n-1,x*(1+1i))}
+ func pair(x int)(int,int){return branch(x),rec(5)}
+ func Run(x int)int{a,b:=pair(x);return a+b+rec(7)}
+ func Complex()complex128{return complexRec(3,2-1i)}`
+	for _, pool := range []int{0, 100000} {
+		ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+		ctx.SetLeastCallForEnablePool(pool)
+		i, err := ctx.LoadInterp("bound_calls.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 10; j++ {
+			got, err := i.RunFunc("Run", -3)
+			if err != nil || got != 5163 {
+				t.Fatalf("run=%v,%v", got, err)
+			}
+			got, err = i.RunFunc("Complex")
+			if err != nil || got != complex128(-2+6i) {
+				t.Fatalf("complex=%v,%v", got, err)
+			}
+		}
+		bound := 0
+		for _, p := range i.funcs {
+			if p.numeric == nil {
+				continue
+			}
+			for _, n := range p.numeric.code {
+				if n.call != nil && n.call.layout.Load() != nil {
+					bound++
+				}
+			}
+		}
+		if bound < 3 {
+			t.Fatalf("only %d bound calls", bound)
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeNumericChildReuse(t *testing.T) {
+	const src = `package main
+ func branch(x int)int{if x<0{return -x};return x+1}
+ func other(x int)int{if x>0{return x+2};return 2}
+ func rec(n int)int{if n==0{return 1};return n*rec(n-1)}
+ func General(n int)int{x:=0;for j:=0;j<n;j++{x=branch(x)};return x}
+ func Mixed(n int)int{x:=0;for j:=0;j<n;j++{x=branch(x);x=other(x)};return x+rec(5)}
+ func Fail(n int)int{if n==0{panic("x")};return Fail(n-1)}
+ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();return Fail(3)}`
+	for _, pool := range []int{0, 100000} {
+		ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+		ctx.SetLeastCallForEnablePool(pool)
+		i, err := ctx.LoadInterp("child_reuse.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 10; j++ {
+			for _, tc := range []struct {
+				name string
+				args []Value
+				want int
+			}{{"General", []Value{40}, 40}, {"Mixed", []Value{10}, 150}, {"Recover", nil, 42}} {
+				got, err := i.RunFunc(tc.name, tc.args...)
+				if err != nil || got != tc.want {
+					t.Fatalf("pool=%d %s=%v,%v", pool, tc.name, got, err)
+				}
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
