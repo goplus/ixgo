@@ -7330,7 +7330,7 @@ func TestBytecodeNumericLeafCalls(t *testing.T) {
 				if p.numeric == nil || !p.numeric.leaf {
 					t.Fatalf("%s missing leaf plan", p.Fn.Name())
 				}
-			case "div", "shift", "branch":
+			case "div", "shift":
 				if p.numeric != nil && p.numeric.leaf {
 					t.Fatalf("%s requires a frame", p.Fn.Name())
 				}
@@ -7897,4 +7897,40 @@ func TestBytecodeRangeFuncInjectedDefers(t *testing.T) {
 		}
 		i.UnsafeRelease()
 	}
+}
+
+func TestBytecodeBoundedBranchCalls(t *testing.T) {
+	const src = `package main
+ func branch(x int)(int,int){if x<0{return -x,3};if x==0{return 7,4};return x+1,5}
+ func loop(n int)int{x:=0;for j:=0;j<n;j++{x+=j};return x}
+ func Run(x int)int{a,b:=branch(x);return a+b}
+ func Rec(n int)int{if n==0{return 1};return Rec(n-1)+1}`
+	ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+	ctx.SetLeastCallForEnablePool(0)
+	i, err := ctx.LoadInterp("bounded_branch.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		if p.Fn.Name() == "branch" && (p.numeric == nil || !p.numeric.leaf) {
+			t.Fatal("missing bounded branch plan")
+		}
+		if p.Fn.Name() == "loop" && p.numeric != nil && p.numeric.leaf {
+			t.Fatal("loop must retain frame")
+		}
+	}
+	for _, tc := range []struct{ x, want int }{{-9, 12}, {0, 11}, {10, 16}} {
+		got, err := i.RunFunc("Run", tc.x)
+		if err != nil || got != tc.want {
+			t.Fatalf("run=%v,%v", got, err)
+		}
+	}
+	for j := 0; j < 10; j++ {
+		got, err := i.RunFunc("Rec", 30)
+		if err != nil || got != 31 {
+			t.Fatalf("rec=%v,%v", got, err)
+		}
+	}
+
 }

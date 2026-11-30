@@ -47,6 +47,7 @@ type numericInstruction struct {
 
 type numericPlan struct {
 	leaf          bool
+	leafBranches  bool
 	registerTypes []reflect.Type
 	resultTypes   []reflect.Type
 	code          []numericInstruction
@@ -365,7 +366,7 @@ func finishNumericPlan(p *function) {
 		b := numericBits(p.stack[r])
 		copy(plan.initial[plan.offsets[r]:], b[:plan.widths[r]])
 	}
-	// Only straight-line, non-panicking arithmetic can execute without a frame.
+	// Bounded acyclic, non-panicking arithmetic can execute without a frame.
 	plan.leaf = len(plan.code) > 0 && len(plan.code) <= 32 && plan.code[len(plan.code)-1].op == opReturn
 	for pc := range plan.code {
 		n := &plan.code[pc]
@@ -387,10 +388,20 @@ func finishNumericPlan(p *function) {
 				plan.leaf = false
 			}
 		case opConvert, opChangeType:
-		case opReturn:
-			if pc != len(plan.code)-1 {
+		case opIf:
+			plan.leafBranches = true
+			a := n.aux.(ifAux)
+			for _, b := range a.Targets {
+				if p.Blocks[b] <= pc {
+					plan.leaf = false
+				}
+			}
+		case opJump:
+			plan.leafBranches = true
+			if p.Blocks[n.aux.(jumpAux).Target] <= pc {
 				plan.leaf = false
 			}
+		case opReturn:
 		default:
 			plan.leaf = false
 		}
@@ -670,11 +681,43 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 		for _, m := range layout.args {
 			copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
 		}
-		for j := 0; j < len(target.code)-1; j++ {
-			n := &target.code[j]
-			n.run(raw, n)
+		var results []register
+		if !target.leafBranches {
+			for j := 0; j < len(target.code)-1; j++ {
+				n := &target.code[j]
+				n.run(raw, n)
+			}
+			results = target.code[len(target.code)-1].aux.([]register)
+		} else {
+			pc := 0
+			for {
+				n := &target.code[pc]
+				pc++
+				switch n.op {
+				case opIf:
+					a := n.aux.(ifAux)
+					condition := a.Condition
+					if !a.Constant {
+						condition = raw[n.x] != 0
+					}
+					block := a.Targets[1]
+					if condition {
+						block = a.Targets[0]
+					}
+					pc = body.Blocks[block]
+				case opJump:
+					pc = body.Blocks[n.aux.(jumpAux).Target]
+				case opReturn:
+					results = n.aux.([]register)
+				default:
+					n.run(raw, n)
+				}
+				if n.op == opReturn {
+					break
+				}
+			}
 		}
-		for j, src := range target.code[len(target.code)-1].aux.([]register) {
+		for j, src := range results {
 			dst := call.result
 			if body.nres > 1 {
 				dst = call.dests[j]
@@ -912,7 +955,19 @@ func allocNumericChild(caller *frame, body *function) *frame {
 func releaseNumericChild(caller, child *frame) {
 	// Retain at most one idle descendant, independent of recursion depth.
 	if child.extension != nil {
+		idle := child.extension.child
 		child.extension.child = nil
+		for idle != nil {
+			var next *frame
+			if idle.extension != nil {
+				next = idle.extension.child
+				idle.extension.child = nil
+			}
+			if atomic.LoadInt32(&idle.pfn.cached) == 1 {
+				idle.pfn.pool.Put(idle)
+			}
+			idle = next
+		}
 	}
 	body := child.pfn
 	if caller.extension.child != nil || atomic.LoadInt32(&body.cached) != 1 {
