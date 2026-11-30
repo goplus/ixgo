@@ -134,6 +134,9 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 	bindRuntimeRegisters(&d)
 	var execute func(*frame)
 	if pfn.Interp.ctx.Mode&EnableBytecodeDispatch != 0 && canDispatch(d) {
+		if !supportedDispatchDescription(&d) {
+			panic(fmt.Errorf("instruction backend: unsupported %T: %s", instr, instr))
+		}
 		execute = executeDispatchedInstruction
 	} else {
 		execute = makeInstruction(pfn.Interp, d)
@@ -814,4 +817,60 @@ func numericResultTypes(p *function) []reflect.Type {
 		result[j] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
 	}
 	return result
+}
+
+// Keep unsupported operator shapes and missing interface operands as load-time errors.
+func supportedDispatchDescription(d *typedInstruction) bool {
+	switch d.Op {
+	case opBinOp:
+		a := d.Aux.(binaryOpAux)
+		if a.Type == nil {
+			return false
+		}
+		k := a.Type.Kind()
+		integer := k >= reflect.Int && k <= reflect.Uintptr
+		real := integer || k == reflect.Float32 || k == reflect.Float64
+		number := real || k == reflect.Complex64 || k == reflect.Complex128
+		switch a.Op {
+		case token.ADD:
+			return number || k == reflect.String
+		case token.SUB, token.MUL, token.QUO:
+			return number
+		case token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR:
+			return integer
+		case token.LSS, token.LEQ, token.GTR, token.GEQ:
+			return real || k == reflect.String
+		case token.EQL, token.NEQ:
+			return true
+		}
+		return false
+	case opUnOp:
+		a := d.Aux.(unaryOpAux)
+		if a.Type == nil {
+			return false
+		}
+		k := a.Type.Kind()
+		switch a.Op {
+		case token.SUB:
+			return k >= reflect.Int && k <= reflect.Complex128 && k != reflect.String
+		case token.XOR:
+			return k >= reflect.Int && k <= reflect.Uintptr
+		case token.NOT:
+			return k == reflect.Bool
+		case token.MUL:
+			return k == reflect.Ptr
+		case token.ARROW:
+			return k == reflect.Chan
+		}
+		return false
+	case opChangeInterface, opMakeInterface:
+		r := register(-1)
+		if d.RuntimeBound {
+			r = d.Aux.(conversionAux).RuntimeSource
+		} else if len(d.Args) > 0 {
+			r = d.Args[0]
+		}
+		return r >= 0
+	}
+	return true
 }

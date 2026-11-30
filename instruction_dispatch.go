@@ -260,9 +260,15 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 		out.op = dispatchRunDefers
 	case opChangeInterface, opMakeInterface:
 		out.op = dispatchMove
-		out.x = d.Aux.(conversionAux).RuntimeSource
+		out.x = -1
+		if d.RuntimeBound {
+			out.x = d.Aux.(conversionAux).RuntimeSource
+		}
 		if !d.RuntimeBound && len(args) > 0 {
 			out.x = args[0]
+		}
+		if out.x < 0 {
+			return out, false
 		}
 	case opPhi:
 		aux := d.Aux.(phiAux)
@@ -296,8 +302,7 @@ func finishDispatch(p *function) {
 		}
 		if reflect.ValueOf(p.Instrs[pc]).Pointer() != marker {
 			entry.execute = p.Instrs[pc]
-		} else if !ok {
-			panic("invalid direct bytecode instruction")
+
 		}
 		if inlined, ok := inlineDispatchLeaf(p, &p.Code[pc]); ok {
 			entry = inlined

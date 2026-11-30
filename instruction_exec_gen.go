@@ -23,6 +23,8 @@ const (
 // Binary and unary operator bodies are generated; unary MUL and ARROW use the
 // hand-written runtime templates below. Scalar ChangeType uses the scalar kinds
 // from the reference equality operation.
+// Also emits direct/scalar dispatch and numeric operations and updates the
+// marked regions in instruction_exec.go and instruction_dispatch.go.
 // Run with: go run instruction_exec_gen.go
 func main() {
 	fset := token.NewFileSet()

@@ -46,14 +46,15 @@ type numericInstruction struct {
 }
 
 type numericPlan struct {
-	leaf        bool
-	resultTypes []reflect.Type
-	code        []numericInstruction
-	initial     []uint64
-	types       map[register]reflect.Type
-	registers   []register
-	offsets     []register
-	widths      []uint8
+	leaf          bool
+	registerTypes []reflect.Type
+	resultTypes   []reflect.Type
+	code          []numericInstruction
+	initial       []uint64
+	types         map[register]reflect.Type
+	registers     []register
+	offsets       []register
+	widths        []uint8
 }
 
 func numericType(t reflect.Type) bool {
@@ -156,16 +157,25 @@ func finishNumericPlan(p *function) {
 	if p.nenv != 0 || p.Recover != nil || ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || p.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 {
 		return
 	}
+	// Wrapped instructions may run injected defers or reload named results.
+	// The dispatch loop preserves their single-step execution protocol.
+	for _, d := range p.dispatch {
+		if d.execute != nil {
+			return
+		}
+	}
 	plan := &numericPlan{types: numericRegisterTypes(p)}
 	plan.resultTypes = numericResultTypes(p)
 
 	plan.offsets = make([]register, len(p.stack))
 	plan.widths = make([]uint8, len(p.stack))
+	plan.registerTypes = make([]reflect.Type, len(p.stack))
 	size := 0
 	for j := range p.stack {
 		plan.offsets[j] = register(size)
 		width := 0
 		if t := plan.types[register(j)]; numericType(t) {
+			plan.registerTypes[j] = t
 			width = 1
 			if t.Kind() == reflect.Complex128 {
 				width = 2
@@ -297,7 +307,7 @@ func finishNumericPlan(p *function) {
 			if a, ok := d.Aux.(builtinCallAux); ok && (a.Name == "len" || a.Name == "cap") {
 				arguments := a.Arguments
 				if d.RuntimeBound {
-					arguments = a.runtime.Arguments
+					arguments = a.Runtime.Arguments
 				}
 				if len(arguments) == 1 {
 					n.length = &numericLengthPlan{source: arguments[0], slot: n.result, capacity: a.Name == "cap"}
@@ -324,6 +334,9 @@ func finishNumericPlan(p *function) {
 			aux := d.Aux.(returnAux)
 			if d.RuntimeBound && aux.RuntimeResults != nil {
 				args = aux.RuntimeResults
+			}
+			if len(args) > aux.Results {
+				args = args[:aux.Results]
 			}
 			n.aux = append([]register(nil), args...)
 		default:
@@ -602,12 +615,15 @@ func flushNumeric(fr *frame, plan *numericPlan, slots []uint64, dirty []bool, re
 			continue
 		}
 		offset := plan.offsets[r]
-		fr.stack[r] = numericValue(plan.types[r], slots[offset:offset+register(plan.widths[r])])
+		fr.stack[r] = numericValue(plan.registerTypes[r], slots[offset:offset+register(plan.widths[r])])
 		dirty[r] = false
 	}
 }
 func importNumeric(fr *frame, plan *numericPlan, slots []uint64) {
-	for _, r := range plan.registers {
+	for r := register(fr.pfn.nres); r < register(fr.pfn.nres+fr.pfn.narg); r++ {
+		if plan.widths[r] == 0 {
+			continue
+		}
 		if fr.stack[r] == nil {
 			continue
 		}
@@ -894,6 +910,10 @@ func allocNumericChild(caller *frame, body *function) *frame {
 	return body.allocFrame(caller)
 }
 func releaseNumericChild(caller, child *frame) {
+	// Retain at most one idle descendant, independent of recursion depth.
+	if child.extension != nil {
+		child.extension.child = nil
+	}
 	body := child.pfn
 	if caller.extension.child != nil || atomic.LoadInt32(&body.cached) != 1 {
 		body.deleteFrame(caller, child)
