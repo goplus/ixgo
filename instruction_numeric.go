@@ -689,33 +689,7 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 			}
 			results = target.code[len(target.code)-1].aux.([]register)
 		} else {
-			pc := 0
-			for {
-				n := &target.code[pc]
-				pc++
-				switch n.op {
-				case opIf:
-					a := n.aux.(ifAux)
-					condition := a.Condition
-					if !a.Constant {
-						condition = raw[n.x] != 0
-					}
-					block := a.Targets[1]
-					if condition {
-						block = a.Targets[0]
-					}
-					pc = body.Blocks[block]
-				case opJump:
-					pc = body.Blocks[n.aux.(jumpAux).Target]
-				case opReturn:
-					results = n.aux.([]register)
-				default:
-					n.run(raw, n)
-				}
-				if n.op == opReturn {
-					break
-				}
-			}
+			results = executeNumericLeafBranches(raw, body)
 		}
 		for j, src := range results {
 			dst := call.result
@@ -996,4 +970,32 @@ func releaseNumericChild(caller, child *frame) {
 	child._defer, child._panic = nil, nil
 	child.deferid = 0
 	caller.extension.child = child
+}
+
+func executeNumericLeafBranches(slots []uint64, body *function) []register {
+	code := body.numeric.code
+	pc := 0
+	for {
+		n := &code[pc]
+		pc++
+		switch n.op {
+		case opIf:
+			a := n.aux.(ifAux)
+			condition := a.Condition
+			if !a.Constant {
+				condition = slots[n.x] != 0
+			}
+			block := a.Targets[1]
+			if condition {
+				block = a.Targets[0]
+			}
+			pc = body.Blocks[block]
+		case opJump:
+			pc = body.Blocks[n.aux.(jumpAux).Target]
+		case opReturn:
+			return n.aux.([]register)
+		default:
+			n.run(slots, n)
+		}
+	}
 }
