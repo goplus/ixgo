@@ -781,6 +781,12 @@ func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writ
 		call = &aux.callAux
 	case closureCallAux:
 		call = &aux.callAux
+	case dynamicCallAux:
+		call = &aux.callAux
+	case externalCallAux:
+		call = &aux.callAux
+	case directCallAux:
+		call = &aux.callAux
 	}
 	if call != nil {
 		r := call.ExtractResults

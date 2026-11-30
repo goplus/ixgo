@@ -3295,7 +3295,7 @@ func TestDescriptionDynamicCalls(t *testing.T) {
  ext:=strings.ToUpper
  return a+b+c+x+len(ext("ab"))+deferred()+recovered(nil)
  }`
-	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
+	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution, EnableBytecodeDispatch} {
 		for _, extra := range []Mode{0, EnableCachedReg, ExperimentalSupportGC | EnableGCExecutionPlan, DisableDynamicFuncCallAnalysis} {
 			t.Run(fmt.Sprintf("mode=%v/extra=%v", mode, extra), func(t *testing.T) {
 				i, err := NewContext(DisableMemo|mode|extra).LoadInterp("dynamic.go", source)
@@ -6640,7 +6640,7 @@ func TestBytecodeDispatchModes(t *testing.T) {
 						}
 					}
 				}
-				if direct == 0 || host == 0 {
+				if direct == 0 || host != 0 {
 					t.Fatalf("direct=%d host=%d", direct, host)
 				}
 			} else {
@@ -6764,7 +6764,7 @@ func TestBytecodeDispatchIntegerShapes(t *testing.T) {
 				}
 				reference := &frame{stack: []value{pair[0], pair[1], nil}}
 				makeInstruction(nil, d)(reference)
-				p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}
+				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
 				fr := &frame{pfn: p, stack: []value{pair[0], pair[1], nil}}
 				runBytecodeDispatch(fr)
 				if !reflect.DeepEqual(fr.stack[2], reference.stack[2]) {
@@ -6782,7 +6782,7 @@ func TestBytecodeDispatchBoundOperands(t *testing.T) {
 		t.Fatalf("entry=%+v ok=%v", entry, ok)
 	}
 	// Execution uses the lowered operands after planning metadata is released.
-	p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}
+	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
 	fr := &frame{pfn: p, stack: []value{11, 31, nil}}
 	runBytecodeDispatch(fr)
 	if fr.stack[2] != 42 {
@@ -6809,7 +6809,7 @@ func TestBytecodeDispatchFusedComparisons(t *testing.T) {
 				t.Fatalf("not fused: %v", op)
 			}
 			run := func(code []dispatchInstruction) []value {
-				p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: code, Blocks: []int{0, 2, 3}}}
+				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: code}, Blocks: []int{0, 2, 3}}}
 				fr := &frame{pfn: p, stack: []value{inputs[0], inputs[1], nil}}
 				runBytecodeDispatch(fr)
 				return fr.stack
@@ -6882,7 +6882,7 @@ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();return Run(2)}
 		t.Fatal("missing child panic position")
 	}
 	// A direct operation can panic before crossing a host boundary.
-	p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: []dispatchInstruction{{op: dispatchAdd, result: 2, x: 0, y: 1}}}}
+	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{{op: dispatchAdd, result: 2, x: 0, y: 1}}}}}
 	fr := &frame{pfn: p, stack: []value{"wrong", 1, nil}}
 	func() {
 		defer func() {
@@ -6923,10 +6923,10 @@ func Unsafe(x int)int{return divide(x)}
 				for pc, d := range p.Code {
 					if aux, ok := d.Aux.(bodyCallAux); ok && d.Op == opCall && aux.Body != nil {
 						entry := p.dispatch[pc]
-						if aux.Body.Fn.Name() == "divide" && entry.execute == nil {
+						if aux.Body.Fn.Name() == "divide" && entry.op != dispatchRuntime {
 							t.Fatal("inlined possibly panicking division")
 						}
-						if entry.execute == nil {
+						if entry.op != dispatchRuntime {
 							inlined++
 						}
 					}
@@ -7437,5 +7437,166 @@ func TestNumericConversionMatrix(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestBytecodeDispatchObjectInstructions(t *testing.T) {
+	const src = `package main
+ type S struct{N int; A [3]int};type N int;type I interface{Get()int};func(n N)Get()int{return int(n)}
+ func Objects(n int)int{
+  p:=new(S);p.N=n;p.A[1]=n+1;a:=p.A
+  s:=make([]int,3,5);s[0]=a[1];s[1]=p.N;v:=s[0:2:4];q:=(*[2]int)(v)
+  m:=make(map[int]int,2);m[1]=q[0];m[2]=v[1];r:=0
+  for k,x:=range m{r+=k+x};for _,c:=range "a世"{r+=int(c)}
+  x,ok:=m[1];if ok{r+=x};var z interface{}=N(n);b,ok:=z.(N);if ok{r+=int(b)}
+  var i I=N(n);r+=i.Get();ch:=make(chan int,1);ch<-r
+  select{case x:=<-ch:r=x+1;default:r=-1};select{case ch<-2:default:};close(ch)
+  return r
+ }
+ func Async(n int)int{ch:=make(chan int);go func(){ch<-n+3}();return <-ch}
+ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();panic("x")}
+ func Closure(n int)int{f:=func(x int)int{return x+n};return f(3)}
+ func Missing()int{ch:=make(chan int);select{case <-ch:return 1;default:return 2}}
+ func NilAssert()bool{var x interface{};_,ok:=x.(int);return ok}`
+	cases := []struct {
+		name string
+		args []Value
+	}{{"Objects", []Value{7}}, {"Async", []Value{8}}, {"Recover", nil}, {"Closure", []Value{9}}, {"Missing", nil}, {"NilAssert", nil}}
+	var wants []Value
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch, EnableBytecodeDispatch | ExperimentalSupportGC | EnableGCExecutionPlan} {
+		ctx := NewContext(DisableMemo | mode)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("all_objects.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j, tc := range cases {
+			for repeat := 0; repeat < 3; repeat++ {
+				got, err := i.RunFunc(tc.name, tc.args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == 0 {
+					if repeat == 0 {
+						wants = append(wants, got)
+					}
+				} else if !reflect.DeepEqual(got, wants[j]) {
+					t.Fatalf("mode %v %s=%v want %v", mode, tc.name, got, wants[j])
+				}
+			}
+		}
+		if mode&EnableBytecodeDispatch != 0 {
+			for _, p := range i.funcs {
+				for pc, d := range p.dispatch {
+					if d.execute != nil || d.op == dispatchHost {
+						t.Fatalf("%s pc %d retained closure fallback", p.Fn.Name(), pc)
+					}
+				}
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeNumericMemory(t *testing.T) {
+	const src = `package main
+ type N int32
+ var g complex128
+ func Run(x int)int{n:=N(x);p:=&n;*p+=3;g=complex(float64(*p),2);return int(*p)+int(real(g))}
+ func Nil()(r int){defer func(){if recover()!=nil{r=42}}();var p *int;return *p}`
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch, EnableBytecodeDispatch | ExperimentalSupportGC | EnableGCExecutionPlan} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("numeric_memory.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 3; j++ {
+			got, err := i.RunFunc("Run", 7)
+			if err != nil || got != 20 {
+				t.Fatalf("run=%v,%v", got, err)
+			}
+			got, err = i.RunFunc("Nil")
+			if err != nil || got != 42 {
+				t.Fatalf("nil=%v,%v", got, err)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeNumericMemoryTypes(t *testing.T) {
+	values := []interface{}{true, int(-37), int8(-37), int16(-37), int32(-37), int64(-37), uint(237), uint8(237), uint16(237), uint32(237), uint64(237), uintptr(237), float32(-37.75), float64(-37.75), complex64(3.25 - 7.5i), complex128(3.25 - 7.5i)}
+	for _, want := range values {
+		t.Run(reflect.TypeOf(want).String(), func(t *testing.T) {
+			typ := reflect.TypeOf(want)
+			ptr := reflect.New(typ)
+			p := numericMemoryPlan{typ: typ, store: true, global: true, value: ptr.Interface()}
+			slots := make([]uint64, 2)
+			bits := numericBits(want)
+			copy(slots, bits[:])
+			executeNumericMemory(nil, slots, &p)
+			if !reflect.DeepEqual(ptr.Elem().Interface(), want) {
+				t.Fatalf("store=%v want %v", ptr.Elem().Interface(), want)
+			}
+			clear(slots)
+			p.store = false
+			executeNumericMemory(nil, slots, &p)
+			if got := numericValue(typ, slots); !reflect.DeepEqual(got, want) {
+				t.Fatalf("load=%v want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestBytecodeNumericSliceEdges(t *testing.T) {
+	const src = `package main
+ type N int16
+ func Run(n int)int{s:=make([]N,n,n+3);for j:=range s{s[j]=N(j+2)};r:=len(s)+cap(s);for j:=range s{r+=int(s[j])};return r}
+ func Bounds(n int)(r int){defer func(){if recover()!=nil{r=42}}();s:=[]int{1,2};return s[n]}
+ func Unsigned(n uint64)(r int){defer func(){if recover()!=nil{r=43}}();s:=[]int{1,2};return s[n]}
+ func NilArray()(r int){defer func(){if recover()!=nil{r=44}}();var p *[2]int;return p[0]}
+ func Text()int{s:="abc";return int(s[1])+len(s)}
+ func Nil()int{var s []int;return len(s)+cap(s)}
+ `
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch, EnableBytecodeDispatch | ExperimentalSupportGC | EnableGCExecutionPlan} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("slice_edges.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases := []struct {
+			name string
+			args []Value
+			want int
+		}{{"Run", []Value{0}, 3}, {"Run", []Value{4}, 25}, {"Bounds", []Value{-1}, 42}, {"Bounds", []Value{2}, 42}, {"Unsigned", []Value{uint64(1 << 63)}, 43}, {"NilArray", nil, 44}, {"Text", nil, 101}, {"Nil", nil, 0}}
+		for _, tc := range cases {
+			got, err := i.RunFunc(tc.name, tc.args...)
+			if err != nil || got != tc.want {
+				t.Fatalf("%v %s=%v,%v want %d", mode, tc.name, got, err, tc.want)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeInvokePolymorphicCache(t *testing.T) {
+	const src = `package main
+ type I interface{Next(int)int};type A struct{};type B struct{}
+ func(A)Next(x int)int{return x+1};func(B)Next(x int)int{return x+2}
+ func call(i I,x int)int{return i.Next(x)}
+ func Run(n int)int{x:=0;for j:=0;j<n;j++{x=call(A{},x);x=call(B{},x)};return x}
+ func Nil()(r int){defer func(){if recover()!=nil{r=42}}();var i I;return call(i,0)}`
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("invoke_cache.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for j := 0; j < 10; j++ {
+		got, err := i.RunFunc("Run", 20)
+		if err != nil || got != 60 {
+			t.Fatalf("run=%v,%v", got, err)
+		}
+	}
+	got, err := i.RunFunc("Nil")
+	if err != nil || got != 42 {
+		t.Fatalf("nil=%v,%v", got, err)
 	}
 }

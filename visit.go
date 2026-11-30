@@ -462,7 +462,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		}
 		if b == fn.Recover && visit.intp.ctx.Mode&DisableRecover == 0 {
 			pfn.Recover = pfn.Instrs[offset:]
-			pfn.dispatchRecover = int32(offset)
+			pfn.setBytecodeRecover(int32(offset))
 		}
 	}
 	if leave != nil {

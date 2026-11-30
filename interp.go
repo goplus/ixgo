@@ -1211,7 +1211,7 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
 	}
-	if len(fr.pfn.dispatch) != 0 {
+	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
 		for fr.ipc != -1 {
@@ -1228,7 +1228,7 @@ func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+1] = caller.reg(ia[i])
 	}
-	if len(fr.pfn.dispatch) != 0 {
+	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
 		for fr.ipc != -1 {
@@ -1246,7 +1246,7 @@ func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
-	if len(fr.pfn.dispatch) != 0 {
+	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
 		for fr.ipc != -1 {
@@ -1280,7 +1280,7 @@ func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *functio
 	for i := 0; i < pfn.nenv; i++ {
 		fr.stack[pfn.narg+i+pfn.nres] = env[i]
 	}
-	if len(fr.pfn.dispatch) != 0 {
+	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
 		for fr.ipc != -1 {
@@ -1475,9 +1475,9 @@ func (fr *frame) run() {
 				callee = callee.callee
 			}
 			fr.runDefers()
-			if len(fr.pfn.dispatch) != 0 {
+			if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 				if len(fr.pfn.Recover) != 0 {
-					fr.ipc = fr.pfn.dispatchRecover
+					fr.ipc = fr.pfn.bytecodeRecoverOffset()
 					runBytecodeDispatch(fr)
 				}
 			} else {
@@ -1488,7 +1488,7 @@ func (fr *frame) run() {
 		}()
 	}
 
-	if len(fr.pfn.dispatch) != 0 {
+	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
 		for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {

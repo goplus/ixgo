@@ -31,3 +31,12 @@ func finishDispatch(*function)   {}
 func runBytecodeDispatch(*frame) { panic("instruction backend requires the instruction build tag") }
 
 type numericPlan struct{}
+
+type numericFrameStorage struct{}
+
+type bytecodeExecution struct{}
+
+func (*function) hasBytecodeDispatch() bool    { return false }
+func (*function) clearBytecodeExecution()      {}
+func (*function) setBytecodeRecover(int32)     {}
+func (*function) bytecodeRecoverOffset() int32 { return 0 }

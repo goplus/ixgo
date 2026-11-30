@@ -9,14 +9,35 @@ import (
 	"sync/atomic"
 )
 
+type bytecodeExecution struct {
+	dispatch        []dispatchInstruction
+	numeric         *numericPlan
+	dispatchRecover int32
+}
+
+func (p *function) hasBytecodeDispatch() bool    { return len(p.dispatch) != 0 }
+func (p *function) clearBytecodeExecution()      { p.dispatch = nil; p.numeric = nil }
+func (p *function) setBytecodeRecover(pc int32)  { p.dispatchRecover = pc }
+func (p *function) bytecodeRecoverOffset() int32 { return p.dispatchRecover }
+
+// Numeric buffers exist only in instruction-enabled builds.
+type numericFrameStorage struct {
+	slots, phi   []uint64
+	numericDirty []bool
+}
+
 type numericInstruction struct {
 	op            instructionOpcode
 	result, x, y  register
 	left, right   [2]uint64
 	run           func([]uint64, *numericInstruction)
 	aux           interface{}
-	host          func(*frame)
+	host          *dispatchInstruction
 	logicalResult register
+	invoke        *dispatchRuntimeInvoke
+	index         *numericIndexPlan
+	length        *numericLengthPlan
+	memory        *numericMemoryPlan
 	call          *numericCallPlan
 	reads, writes []register
 }
@@ -172,7 +193,7 @@ func finishNumericPlan(p *function) {
 		case opBinOp:
 			aux := d.Aux.(binaryOpAux)
 			if !numericType(aux.Type) {
-				n.host = makeInstruction(p.Interp, *d)
+				n.host = &p.dispatch[pc]
 				break
 			}
 			if aux.Constant[0] {
@@ -183,12 +204,43 @@ func finishNumericPlan(p *function) {
 			}
 			n.run = bindNumericOperation(d)
 			if n.run == nil {
-				n.host = makeInstruction(p.Interp, *d)
+				n.host = &p.dispatch[pc]
+			}
+		case opIndex, opIndexAddr:
+			a := d.Aux.(indexAux)
+			source, index := a.RuntimeSource, a.RuntimeIndex
+			if !d.RuntimeBound && len(args) >= 2 {
+				source, index = args[0], args[1]
+			}
+			if source >= 0 && index >= 0 && numericType(plan.types[index]) {
+				n.index = &numericIndexPlan{source: source, index: plan.offsets[index], indexType: plan.types[index], result: result, slot: n.result, address: d.Op == opIndexAddr, sourceInfo: d.Source}
+				if d.Op == opIndex && !numericType(a.Target) {
+					n.index = nil
+				}
+			}
+			if n.index == nil {
+				n.host = &p.dispatch[pc]
+			}
+		case opStore:
+			a := d.Aux.(storeAux)
+			source, address := a.RuntimeValue, a.RuntimeAddress
+			if !d.RuntimeBound && len(args) >= 2 {
+				address, source = args[0], args[1]
+			}
+			if numericType(a.Value) && source >= 0 {
+				n.memory = &numericMemoryPlan{address: address, slot: plan.offsets[source], typ: a.Value, store: true}
+			} else {
+				n.host = &p.dispatch[pc]
 			}
 		case opUnOp:
 			aux := d.Aux.(unaryOpAux)
+			if aux.Op == token.MUL && aux.Type != nil && aux.Type.Kind() == reflect.Ptr && numericType(aux.Type.Elem()) {
+				address := args[0]
+				n.memory = &numericMemoryPlan{address: address, slot: n.result, typ: aux.Type.Elem(), global: aux.Global, value: aux.Value}
+				break
+			}
 			if !numericType(aux.Type) {
-				n.host = makeInstruction(p.Interp, *d)
+				n.host = &p.dispatch[pc]
 				break
 			}
 			if aux.Constant {
@@ -196,7 +248,7 @@ func finishNumericPlan(p *function) {
 			}
 			n.run = bindNumericOperation(d)
 			if n.run == nil {
-				n.host = makeInstruction(p.Interp, *d)
+				n.host = &p.dispatch[pc]
 			}
 		case opConvert, opChangeType:
 			aux := d.Aux.(conversionAux)
@@ -213,7 +265,7 @@ func finishNumericPlan(p *function) {
 				}
 			}
 			if n.run == nil {
-				n.host = makeInstruction(p.Interp, *d)
+				n.host = &p.dispatch[pc]
 			}
 		case opPhi:
 			aux := d.Aux.(phiAux)
@@ -222,7 +274,7 @@ func finishNumericPlan(p *function) {
 			}
 			for _, r := range aux.Results {
 				if !numericType(plan.types[r]) {
-					n.host = makeInstruction(p.Interp, *d)
+					n.host = &p.dispatch[pc]
 					break
 				}
 			}
@@ -239,6 +291,19 @@ func finishNumericPlan(p *function) {
 			}
 			n.aux = &phi
 		case opCall:
+			if a, ok := d.Aux.(builtinCallAux); ok && (a.Name == "len" || a.Name == "cap") {
+				arguments := a.Arguments
+				if d.RuntimeBound {
+					arguments = a.runtime.Arguments
+				}
+				if len(arguments) == 1 {
+					n.length = &numericLengthPlan{source: arguments[0], slot: n.result, capacity: a.Name == "cap"}
+				}
+			}
+
+			if invoke, ok := p.dispatch[pc].aux.(*dispatchRuntimeInvoke); ok {
+				n.invoke = invoke
+			}
 			if aux, ok := d.Aux.(bodyCallAux); ok && aux.Body != nil && aux.Body.nenv == 0 && aux.Body.Recover == nil {
 				call := &numericCallPlan{body: aux.Body, result: result, args: aux.Arguments, dests: aux.ExtractResults}
 				if d.RuntimeBound {
@@ -246,7 +311,7 @@ func finishNumericPlan(p *function) {
 				}
 				n.call = call
 			}
-			n.host = makeInstruction(p.Interp, *d)
+			n.host = &p.dispatch[pc]
 		case opIf:
 			n.aux = d.Aux.(ifAux)
 		case opJump:
@@ -258,7 +323,7 @@ func finishNumericPlan(p *function) {
 			}
 			n.aux = append([]register(nil), args...)
 		default:
-			n.host = makeInstruction(p.Interp, *d)
+			n.host = &p.dispatch[pc]
 		}
 		if n.host != nil {
 			reads, writes := numericHostRegisters(p, pc, d)
@@ -287,7 +352,7 @@ func finishNumericPlan(p *function) {
 	plan.leaf = len(plan.code) > 0 && len(plan.code) <= 32 && plan.code[len(plan.code)-1].op == opReturn
 	for pc := range plan.code {
 		n := &plan.code[pc]
-		if n.host != nil {
+		if n.host != nil || n.memory != nil || n.index != nil || n.length != nil {
 			plan.leaf = false
 			break
 		}
@@ -347,6 +412,48 @@ func executeNumeric(fr *frame, rawReturn bool) {
 	for pc != -1 && atomic.LoadInt32(&p.Interp.exited) == 0 {
 		n := &plan.code[pc]
 		pc++
+		if n.index != nil {
+			fr.ipc = pc
+			executeNumericIndex(fr, slots, n.index)
+			if !n.index.address {
+				dirty[n.logicalResult] = true
+			}
+			continue
+		}
+		if n.length != nil {
+			fr.ipc = pc
+			v := reflect.ValueOf(fr.reg(n.length.source))
+			length := 0
+			if n.length.capacity {
+				length = v.Cap()
+			} else {
+				length = v.Len()
+			}
+			slots[n.length.slot] = uint64(length)
+			dirty[n.logicalResult] = true
+			continue
+		}
+		if n.memory != nil {
+			fr.ipc = pc
+			executeNumericMemory(fr, slots, n.memory)
+			if !n.memory.store {
+				dirty[n.logicalResult] = true
+			}
+			continue
+		}
+		if n.invoke != nil {
+			fr.ipc = pc
+			if plan.widths[n.invoke.target] != 0 && dirty[n.invoke.target] {
+				flushNumeric(fr, plan, slots, dirty, []register{n.invoke.target})
+			}
+			method := resolveDispatchRuntimeInvoke(fr, n.invoke)
+			if method.body != nil {
+				call := numericCallPlan{body: method.body, args: method.args, dests: method.dests, result: method.result}
+				if callNumeric(fr, plan, slots, dirty, &call) {
+					continue
+				}
+			}
+		}
 		if n.call != nil {
 			fr.ipc = pc
 			if callNumeric(fr, plan, slots, dirty, n.call) {
@@ -356,7 +463,7 @@ func executeNumeric(fr *frame, rawReturn bool) {
 		if n.host != nil {
 			flushNumeric(fr, plan, slots, dirty, n.reads)
 			fr.ipc = pc
-			n.host(fr)
+			executeNumericBoundary(fr, n.host)
 			pc = fr.ipc
 			for _, r := range n.writes {
 				if fr.stack[r] == nil {
@@ -508,7 +615,7 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 		return false
 	}
 	for j, r := range call.args {
-		if r < 0 || plan.widths[r] == 0 || plan.widths[r] != target.widths[body.nres+j] {
+		if r < 0 || plan.widths[r] != target.widths[body.nres+j] {
 			return false
 		}
 	}
@@ -571,6 +678,10 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 	}
 	clear(child.extension.numericDirty[:len(body.stack)])
 	for j, r := range call.args {
+		if plan.widths[r] == 0 {
+			child.stack[body.nres+j] = caller.reg(r)
+			continue
+		}
 		dst := target.offsets[body.nres+j]
 		src := plan.offsets[r]
 		w := register(plan.widths[r])
@@ -598,3 +709,125 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 }
 
 func numericCopyBool(slots []uint64, n *numericInstruction) { slots[n.result] = slots[n.x] }
+
+// Boundaries share the direct dispatch executors and retain typed Go object storage.
+func executeNumericBoundary(fr *frame, d *dispatchInstruction) {
+	switch d.op {
+	case dispatchObject:
+		executeDispatchObject(fr, d.aux)
+	case dispatchRuntime:
+		executeDispatchRuntime(fr, d.aux)
+	case dispatchConversion:
+		executeDispatchConversion(fr, d.aux.(*dispatchConversionPlan))
+	case dispatchScalarValue:
+		p := d.aux.(*dispatchScalarPlan)
+		p.run(fr, p)
+	case dispatchBinaryValue:
+		executeBinaryDispatch(fr, d.aux.(*typedInstruction))
+	case dispatchUnaryValue:
+		executeUnaryDispatch(fr, d.aux.(*typedInstruction))
+	default:
+		fr.ipc--
+		dispatchLoop(fr, true)
+	}
+}
+
+type numericMemoryPlan struct {
+	address, slot register
+	typ           reflect.Type
+	store, global bool
+	value         value
+}
+
+func executeNumericMemory(fr *frame, slots []uint64, p *numericMemoryPlan) {
+	address := p.value
+	if !p.global {
+		address = fr.reg(p.address)
+	}
+	v := reflect.ValueOf(address).Elem()
+	if !v.IsValid() {
+		d := &fr.pfn.dispatch[fr.ipc-1]
+		// The direct unary executor retains the precise source diagnostic.
+		executeNumericBoundary(fr, d)
+		return
+	}
+	executeNumericValue(slots, p, v)
+}
+
+func executeNumericValue(slots []uint64, p *numericMemoryPlan, v reflect.Value) {
+	x := slots[p.slot]
+	if p.store {
+		switch p.typ.Kind() {
+		case reflect.Bool:
+			v.SetBool(x != 0)
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			v.SetInt(int64(x))
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+			v.SetUint(x)
+		case reflect.Float32:
+			v.SetFloat(float64(math.Float32frombits(uint32(x))))
+		case reflect.Float64:
+			v.SetFloat(math.Float64frombits(x))
+		case reflect.Complex64:
+			v.SetComplex(complex128(complex(math.Float32frombits(uint32(x)), math.Float32frombits(uint32(x>>32)))))
+		case reflect.Complex128:
+			v.SetComplex(complex(math.Float64frombits(x), math.Float64frombits(slots[p.slot+1])))
+		}
+	} else {
+		switch p.typ.Kind() {
+		case reflect.Bool:
+			slots[p.slot] = 0
+			if v.Bool() {
+				slots[p.slot] = 1
+			}
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			slots[p.slot] = uint64(v.Int())
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+			slots[p.slot] = v.Uint()
+		case reflect.Float32:
+			slots[p.slot] = uint64(math.Float32bits(float32(v.Float())))
+		case reflect.Float64:
+			slots[p.slot] = math.Float64bits(v.Float())
+		case reflect.Complex64:
+			c := complex64(v.Complex())
+			slots[p.slot] = uint64(math.Float32bits(real(c))) | uint64(math.Float32bits(imag(c)))<<32
+		case reflect.Complex128:
+			c := v.Complex()
+			slots[p.slot] = math.Float64bits(real(c))
+			slots[p.slot+1] = math.Float64bits(imag(c))
+		}
+	}
+}
+
+type numericLengthPlan struct {
+	source, slot register
+	capacity     bool
+}
+type numericIndexPlan struct {
+	source, index, result, slot register
+	indexType                   reflect.Type
+	address                     bool
+	sourceInfo                  bytecodeSource
+}
+
+func executeNumericIndex(fr *frame, slots []uint64, p *numericIndexPlan) {
+	v := reflect.ValueOf(fr.reg(p.source))
+	if v.Kind() == reflect.Ptr {
+		v = v.Elem()
+	}
+	if !v.IsValid() {
+		panic(fr.runtimeError(&p.sourceInfo, "invalid memory address or nil pointer dereference"))
+	}
+	x := slots[p.index]
+	if x >= uint64(v.Len()) {
+		boxed := numericValue(p.indexType, slots[p.index:p.index+1])
+		panicIndexBound(fr, &p.sourceInfo, asBound(boxed), v.Len())
+	}
+	elem := v.Index(int(x))
+	if p.address {
+		fr.setReg(p.result, elem.Addr().Interface())
+		return
+	}
+	memory := numericMemoryPlan{slot: p.slot, typ: elem.Type()}
+	executeNumericValue(slots, &memory, elem)
+}

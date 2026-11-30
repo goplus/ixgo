@@ -19,11 +19,10 @@ const interpreterMemoCacheLimit = 4096
 
 // frameExtension holds optional memo state and reusable numeric storage.
 type frameExtension struct {
-	slots, phi   []uint64
-	numericDirty []bool
-	memo         *interpreterMemo
-	accumulator  *interpreterAccumulatorState
-	receiver     *interpreterReceiverState
+	numericFrameStorage
+	memo        *interpreterMemo
+	accumulator *interpreterAccumulatorState
+	receiver    *interpreterReceiverState
 }
 
 type interpreterAccumulatorState struct {

@@ -2396,3 +2396,72 @@ func Run(items []struct{}) {
 		})
 	}
 }
+
+func BenchmarkBackendGuard(b *testing.B) {
+	const src = `package main
+func add(x int)int{return x+1}
+func Arithmetic(n int)int{x:=0;for j:=0;j<n;j++{x=(x+j)*3-j};return x}
+func Calls(n int)int{x:=0;for j:=0;j<n;j++{x=add(x)};return x}
+func Slice(n int)int{s:=make([]int,n);for j:=range s{s[j]=j+1};x:=0;for _,v:=range s{x+=v};return x}
+type I interface{Next(int)int};type T struct{};func(T)Next(x int)int{return x+1}
+func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x}
+func rec(n int)int{if n==0{return 1};return n*rec(n-1)}
+func Recursive(n int)int{return rec(n)}`
+	modes := []struct {
+		name string
+		mode Mode
+	}{{"stack", 0}, {"stack_no_memo", DisableMemo}}
+	if instructionSupported {
+		modes = append(modes, struct {
+			name string
+			mode Mode
+		}{"closure", DisableMemo | EnableInstructionExecution}, struct {
+			name string
+			mode Mode
+		}{"dispatch", DisableMemo | EnableBytecodeDispatch})
+	}
+	for _, m := range modes {
+		for _, name := range []string{"Arithmetic", "Calls", "Slice", "Interface", "Recursive"} {
+			b.Run(name+"/"+m.name, func(b *testing.B) {
+				ctx := NewContext(m.mode)
+				ctx.SetLeastCallForEnablePool(0)
+				i, e := ctx.LoadInterp("guard.go", src)
+				if e != nil {
+					b.Fatal(e)
+				}
+				b.Cleanup(i.UnsafeRelease)
+				n := 40
+				if name == "Recursive" {
+					n = 10
+				}
+				want, e := i.RunFunc(name, n)
+				if e != nil {
+					b.Fatal(e)
+				}
+				for j := 0; j < 20; j++ {
+					i.RunFunc(name, n)
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for b.Loop() {
+					got, e := i.RunFunc(name, n)
+					if e != nil || got != want {
+						b.Fatal(got, e, want)
+					}
+				}
+			})
+		}
+		b.Run("Load/"+m.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				ctx := NewContext(m.mode)
+				ctx.SetLeastCallForEnablePool(0)
+				i, e := ctx.LoadInterp("guard.go", src)
+				if e != nil {
+					b.Fatal(e)
+				}
+				i.UnsafeRelease()
+			}
+		})
+	}
+}

@@ -426,7 +426,8 @@ func generateDispatchValueOperations() {
 		})
 		var body bytes.Buffer
 		check(format.Node(&body, fset, fn))
-		for _, line := range strings.Split(body.String(), "\n") {
+		text := strings.ReplaceAll(body.String(), "source := d.Source\n\t\tsourceInfo := &source", "sourceInfo := &d.Source")
+		for _, line := range strings.Split(text, "\n") {
 			if strings.TrimSpace(line) != "" {
 				out.WriteString(line)
 				out.WriteByte('\n')

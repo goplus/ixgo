@@ -14,6 +14,9 @@ type dispatchOpcode uint8
 
 const (
 	dispatchHost dispatchOpcode = iota
+	dispatchObject
+	dispatchRuntime
+	dispatchConversion
 	dispatchJump
 	dispatchIf
 	dispatchNamedIf
@@ -132,21 +135,40 @@ func lowerValueDispatch(d *typedInstruction, op dispatchOpcode) dispatchInstruct
 	return dispatchInstruction{op: op, aux: d}
 }
 
-func canDispatch(d typedInstruction) bool {
-	switch d.Op {
-	case opJump, opIf, opPhi, opReturn, opExtract, opRunDefers, opChangeInterface, opMakeInterface, opBinOp, opUnOp:
-		return true
-	}
-	return false
-}
+func canDispatch(d typedInstruction) bool { return d.Op > opInvalid && d.Op <= opDebugRef }
 
-func lowerDispatch(d *typedInstruction) (dispatchInstruction, bool) {
+func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction, bool) {
+	if d == nil || (d.Aux == nil && d.Op != opRunDefers) {
+		return dispatchInstruction{}, false
+	}
 	result, args := d.Result, d.Args
 	if d.RuntimeBound {
 		result, args = d.RuntimeResult, d.RuntimeArgs
 	}
 	out := dispatchInstruction{result: result}
 	switch d.Op {
+	case opConvert, opChangeType:
+		plan, ok := bindDispatchConversion(d)
+		if !ok {
+			return out, false
+		}
+		out.op, out.aux = dispatchConversion, plan
+	case opAlloc, opMakeChan, opMakeMap, opMakeSlice, opRange, opNext, opMapUpdate, opField, opFieldAddr, opIndex, opIndexAddr, opLookup, opSlice, opSliceToArrayPointer, opSend, opStore:
+		plan, ok := bindDispatchObject(d)
+		if !ok {
+			return out, false
+		}
+		out.op, out.aux = dispatchObject, plan
+	case opCall, opGo, opDefer, opMakeClosure, opPanic, opSelect, opTypeAssert, opDebugRef:
+		var interp *Interp
+		if len(context) > 0 {
+			interp = context[0]
+		}
+		plan, ok := bindDispatchRuntime(interp, d)
+		if !ok {
+			return out, false
+		}
+		out.op, out.aux = dispatchRuntime, plan
 	case opBinOp:
 		aux := d.Aux.(binaryOpAux)
 		if aux.Type != reflect.TypeFor[int]() {
@@ -268,9 +290,9 @@ func finishDispatch(p *function) {
 	p.dispatch = make([]dispatchInstruction, len(p.Code))
 	marker := reflect.ValueOf(executeDispatchedInstruction).Pointer()
 	for pc := range p.Code {
-		entry, ok := lowerDispatch(&p.Code[pc])
+		entry, ok := lowerDispatch(&p.Code[pc], p.Interp)
 		if !ok {
-			entry.op = dispatchHost
+			panic("unsupported direct bytecode instruction: " + p.Code[pc].Op.String())
 		}
 		if reflect.ValueOf(p.Instrs[pc]).Pointer() != marker {
 			entry.execute = p.Instrs[pc]
@@ -379,6 +401,19 @@ func dispatchLoop(fr *frame, single bool) {
 			continue
 		}
 		switch d.op {
+		case dispatchObject:
+			fr.ipc = pc
+			executeDispatchObject(fr, d.aux)
+			pc = fr.ipc
+			regs = fr.stack
+		case dispatchRuntime:
+			fr.ipc = pc
+			executeDispatchRuntime(fr, d.aux)
+			pc = fr.ipc
+			regs = fr.stack
+		case dispatchConversion:
+			fr.ipc = pc
+			executeDispatchConversion(fr, d.aux.(*dispatchConversionPlan))
 		case dispatchScalarValue:
 			fr.ipc = pc
 			p := d.aux.(*dispatchScalarPlan)

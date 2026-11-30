@@ -13345,8 +13345,7 @@ func executeUnaryDispatch(fr *frame, d *typedInstruction) {
 			return
 		}
 	case token.MUL:
-		source := d.Source
-		sourceInfo := &source
+		sourceInfo := &d.Source
 		if aux.Global {
 			x := reflect.ValueOf(aux.Value)
 			elem := x.Elem()
