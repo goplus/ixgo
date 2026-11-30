@@ -6014,7 +6014,7 @@ func TestInstructionCoverageConversionsAndDiagnostics(t *testing.T) {
 		if p.Fn.Name() == "Run" {
 			source := p.Code[0].Source
 			want := p.InstrForPC(0)
-			if source.Pos() != want.Pos() || source.FunctionName() != p.Fn.String() || !strings.Contains(source.String(), "bytecode opcode") {
+			if source.Pos() != want.Pos() || source.FunctionName() != p.Fn.String() || !strings.HasPrefix(source.String(), "bytecode ") {
 				t.Fatal("native source mismatch")
 			}
 
@@ -6317,5 +6317,100 @@ func TestNativeCallbackFunctionNames(t *testing.T) {
 	}
 	if (&PanicInfo{}).FunctionName() != "" || (*PanicInfo)(nil).FunctionName() != "" || (*DebugInfo)(nil).FunctionName() != "" {
 		t.Fatal("empty function name")
+	}
+}
+
+func TestInstructionFunctionNameCache(t *testing.T) {
+	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("name_cache.go", `package main;func Run(n int)int{return n+1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		if p.Fn.Name() == "Run" {
+			want := p.Fn.String()
+			if p.instructionFunctionName != want {
+				t.Fatalf("cached name=%q want %q", p.instructionFunctionName, want)
+			}
+			for _, d := range p.Code {
+				if d.Source.Function != want {
+					t.Fatalf("instruction name=%q", d.Source.Function)
+				}
+				if d.Source.Text != "" || d.Source.Opcode != uint16(d.Op) {
+					t.Fatalf("unexpected source metadata: %+v", d.Source)
+				}
+			}
+			p.UnsafeRelease()
+			if p.instructionFunctionName != "" {
+				t.Fatal("function name cache retained after release")
+			}
+			return
+		}
+	}
+	t.Fatal("Run not compiled")
+}
+
+func TestInstructionOpcodeNames(t *testing.T) {
+	cases := []struct {
+		op   instructionOpcode
+		name string
+	}{
+		{opInvalid, "invalid"}, {opAlloc, "alloc"}, {opPhi, "phi"},
+		{opCall, "call"}, {opBinOp, "binop"}, {opUnOp, "unop"},
+		{opChangeInterface, "changeinterface"}, {opChangeType, "changetype"},
+		{opConvert, "convert"}, {opMakeInterface, "makeinterface"},
+		{opMakeClosure, "makeclosure"}, {opMakeChan, "makechan"},
+		{opMakeMap, "makemap"}, {opMakeSlice, "makeslice"}, {opSlice, "slice"},
+		{opFieldAddr, "fieldaddr"}, {opField, "field"},
+		{opIndexAddr, "indexaddr"}, {opIndex, "index"}, {opLookup, "lookup"},
+		{opSelect, "select"}, {opSliceToArrayPointer, "slicetoarraypointer"},
+		{opRange, "range"}, {opNext, "next"}, {opTypeAssert, "typeassert"},
+		{opExtract, "extract"}, {opJump, "jump"}, {opIf, "if"},
+		{opReturn, "return"}, {opRunDefers, "rundefers"}, {opPanic, "panic"},
+		{opGo, "go"}, {opDefer, "defer"}, {opSend, "send"},
+		{opStore, "store"}, {opMapUpdate, "mapupdate"}, {opDebugRef, "debugref"},
+		{instructionOpcode(65535), "unknown"},
+	}
+	if len(cases) != int(opDebugRef)+2 {
+		t.Fatal("opcode name cases need updating")
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.op.String(); got != c.name {
+				t.Fatalf("opcode %d: got %q want %q", c.op, got, c.name)
+			}
+			source := bytecodeSource{Opcode: uint16(c.op)}
+			if got := source.String(); got != "bytecode "+c.name {
+				t.Fatalf("source: %q", got)
+			}
+			source.Text = "explicit diagnostic"
+			if got := source.String(); got != source.Text {
+				t.Fatalf("explicit source: %q", got)
+			}
+		})
+	}
+}
+
+func TestInstructionConstructionAllocations(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		d      typedInstruction
+		budget float64
+	}{
+		{"arithmetic", typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int]()}}, 1},
+		{"index", typedInstruction{Op: opIndex, Result: 2, Args: []register{0, 1}, Aux: indexAux{}}, 2},
+		{"indexaddr", typedInstruction{Op: opIndexAddr, Result: 2, Args: []register{0, 1}, Aux: indexAux{}}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Build outside execution to catch descriptor and diagnostic captures.
+			var execute func(*frame)
+			allocs := testing.AllocsPerRun(1000, func() { execute = makeInstruction(nil, c.d) })
+			if execute == nil {
+				t.Fatal("missing executor")
+			}
+			if allocs > c.budget {
+				t.Fatalf("construction allocations=%v, budget=%v", allocs, c.budget)
+			}
+		})
 	}
 }

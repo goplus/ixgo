@@ -21,8 +21,6 @@ import (
 // It returns nil when the description has no executor implementation.
 // The instruction compiler reports unsupported descriptions as build errors.
 func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
-	source := d.Source
-	sourceInfo := &source
 	result, args := d.Result, d.Args
 	if d.RuntimeBound {
 		result, args = d.RuntimeResult, d.RuntimeArgs
@@ -44,6 +42,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 		}
 	case opMakeChan:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
 		typ, size := d.Aux.(creationAux).Target, args[0]
 		channelType := typ
 		if typ.ChanDir() != reflect.BothDir {
@@ -70,6 +70,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			fr.setReg(result, reflect.MakeMapWithSize(typ, asInt(fr.reg(reserve))).Interface())
 		}
 	case opMakeSlice:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
 		typ, length, capacity := d.Aux.(creationAux).Target, args[0], args[1]
 		return func(fr *frame) {
 			n := asInt(fr.reg(length))
@@ -166,6 +168,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 	case opRunDefers:
 		return func(fr *frame) { fr.runDefers() }
 	case opDebugRef:
+		functionName := d.Source.Function
 		aux, ok := d.Aux.(instructionDebugRefAux)
 		if !ok {
 			return nil
@@ -188,7 +191,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				tracker.setPosition(fr, pos)
 			}
 			if debug := interp.ctx.debugFunc; debug != nil {
-				info := &DebugInfo{function: source.Function, pos: aux.Pos, object: aux.Object, Expr: aux.Expr, IsAddr: aux.IsAddr, fset: fset}
+				info := &DebugInfo{function: functionName, pos: aux.Pos, object: aux.Object, Expr: aux.Expr, IsAddr: aux.IsAddr, fset: fset}
 				if variable, ok := aux.Object.(*types.Var); ok && operand >= 0 {
 					info.toValue = func() (*types.Var, interface{}, bool) { return variable, fr.reg(operand), true }
 				}
@@ -400,6 +403,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 		}
 	case opField, opFieldAddr:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
 		aux := d.Aux.(fieldAux)
 		source := aux.RuntimeSource
 		if !d.RuntimeBound && len(d.Args) > 0 {
@@ -443,6 +448,9 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			fr.setReg(result, v)
 		}
 	case opIndex, opIndexAddr:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
+		isAddr := d.Op == opIndexAddr
 		aux := d.Aux.(indexAux)
 		source, index := aux.RuntimeSource, aux.RuntimeIndex
 		if !d.RuntimeBound && len(d.Args) >= 2 {
@@ -464,7 +472,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			if !idx.ok || idx.n >= v.Len() {
 				panicIndexBound(fr, sourceInfo, idx, v.Len())
 			}
-			if d.Op == opIndexAddr {
+			if isAddr {
 				fr.setReg(result, v.Index(idx.n).Addr().Interface())
 			} else {
 				fr.setReg(result, v.Index(idx.n).Interface())
@@ -502,6 +510,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 		}
 	case opSlice:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
 		aux := d.Aux.(sliceAux)
 		x, low, high, max := aux.RuntimeSource, aux.RuntimeLow, aux.RuntimeHigh, aux.RuntimeMax
 		if !d.RuntimeBound {
@@ -611,6 +621,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 		}
 	case opSliceToArrayPointer:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
 		aux := d.Aux.(conversionAux)
 		source := aux.RuntimeSource
 		if !d.RuntimeBound && len(d.Args) > 0 {
@@ -645,6 +657,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		}
 		return func(fr *frame) { fr.setReg(result, fr.reg(source)) }
 	case opTypeAssert:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
 		aux := d.Aux.(typeAssertAux)
 		source := aux.RuntimeSource
 		if !d.RuntimeBound && len(d.Args) > 0 {
@@ -677,6 +691,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			fr.ipc = -1
 		}
 	case opPanic:
+		diagnostic := d.Source
+		sourceInfo := &diagnostic
 		aux := d.Aux.(panicAux)
 		r := aux.RuntimeValue
 		if !d.RuntimeBound && len(d.Args) > 0 {

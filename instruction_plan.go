@@ -336,11 +336,13 @@ func bindRuntimeRegisters(d *typedInstruction) {
 	}
 }
 
-func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) (d typedInstruction) {
-	d = typedInstruction{Result: -1, RuntimeResult: -1}
-	defer func() { d.Source.Opcode = uint16(d.Op) }()
+func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) typedInstruction {
+	d := typedInstruction{Result: -1, RuntimeResult: -1}
 	if instr != nil && instr.Block() != nil && pfn.Fn != nil {
-		d.Source.Function = pfn.Fn.String()
+		if pfn.instructionFunctionName == "" {
+			pfn.instructionFunctionName = pfn.Fn.String()
+		}
+		d.Source.Function = pfn.instructionFunctionName
 		if ref, ok := instr.(*ssa.DebugRef); ok {
 			if ref.Expr != nil {
 				d.Source.Position = ref.Expr.Pos()
@@ -577,6 +579,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = instructionDebugRefAux{Pos: pos, Object: v.Object(), Expr: v.Expr, IsAddr: v.IsAddr}
 	}
+	d.Source.Opcode = uint16(d.Op)
 	return d
 }
 

@@ -316,7 +316,7 @@ func (s bytecodeSource) String() string {
 	if s.Text != "" {
 		return s.Text
 	}
-	return fmt.Sprintf("bytecode opcode %d", s.Opcode)
+	return "bytecode " + bytecodeOpcodeName(s.Opcode)
 }
 func (s bytecodeSource) FunctionName() string { return s.Function }
 
@@ -1593,4 +1593,21 @@ func convert(x interface{}, typ reflect.Type) interface{} {
 		}
 	}
 	return v.Convert(typ).Interface()
+}
+
+// bytecodeOpcodeName is shared by diagnostics in tagged and default builds.
+func bytecodeOpcodeName(op uint16) string {
+	names := [...]string{
+		"invalid", "alloc", "phi", "call", "binop", "unop",
+		"changeinterface", "changetype", "convert", "makeinterface",
+		"makeclosure", "makechan", "makemap", "makeslice", "slice",
+		"fieldaddr", "field", "indexaddr", "index", "lookup", "select",
+		"slicetoarraypointer", "range", "next", "typeassert", "extract",
+		"jump", "if", "return", "rundefers", "panic", "go", "defer",
+		"send", "store", "mapupdate", "debugref",
+	}
+	if int(op) >= len(names) {
+		return "unknown"
+	}
+	return names[op]
 }

@@ -160,17 +160,18 @@ func (fr *frame) jump(target int32) {
 }
 
 type functionCompilation struct {
-	Fn              *ssa.Function
-	index           map[ssa.Value]uint32
-	ssaInstrs       []ssa.Instruction
-	gcLiveOnce      sync.Once
-	closureCaptures []closureCapture
-	closureByResult map[int]int
-	hasRunDefers    bool
-	hasDeferStack   bool
-	needInject      bool
-	elidedTuples    []register
-	elidedExtract   map[*ssa.Extract]struct{}
+	instructionFunctionName string
+	Fn                      *ssa.Function
+	index                   map[ssa.Value]uint32
+	ssaInstrs               []ssa.Instruction
+	gcLiveOnce              sync.Once
+	closureCaptures         []closureCapture
+	closureByResult         map[int]int
+	hasRunDefers            bool
+	hasDeferStack           bool
+	needInject              bool
+	elidedTuples            []register
+	elidedExtract           map[*ssa.Extract]struct{}
 	// descriptionIndex caches registers when instruction metadata is enabled.
 	descriptionIndex map[ssa.Value]register
 	// fieldAddrCache reserves receiver cache slots during instruction planning.
@@ -199,6 +200,7 @@ func (p *function) UnsafeRelease() {
 	p.pool = nil
 	p.index = nil
 	p.descriptionIndex = nil
+	p.instructionFunctionName = ""
 	p.fieldAddrCache = nil
 	p.cacheRegs = nil
 	p.gcPlan = nil

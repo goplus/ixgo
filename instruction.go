@@ -56,6 +56,9 @@ const (
 	opDebugRef
 )
 
+// String returns the stable diagnostic name of an opcode.
+func (op instructionOpcode) String() string { return bytecodeOpcodeName(uint16(op)) }
+
 // instructionAux stores metadata whose shape depends on the opcode. Keeping
 // it typed makes each instruction's execution inputs explicit before encoding.
 type instructionAux interface {
