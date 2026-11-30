@@ -203,7 +203,7 @@ type frame struct {
 	ipc       int32
 	pred      int32 // zero-based predecessor block ID used by Phi
 	deferid   uint64
-	memoState *interpreterMemoState
+	extension *frameExtension
 }
 
 func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
@@ -1211,10 +1211,14 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
 	}
-	for fr.ipc != -1 {
-		fn := fr.pfn.Instrs[int(fr.ipc)]
-		fr.ipc++
-		fn(fr)
+	if len(fr.pfn.dispatch) != 0 {
+		runBytecodeDispatch(fr)
+	} else {
+		for fr.ipc != -1 {
+			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fr.ipc++
+			fn(fr)
+		}
 	}
 	pfn.deleteFrame(caller, fr)
 }
@@ -1224,10 +1228,14 @@ func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+1] = caller.reg(ia[i])
 	}
-	for fr.ipc != -1 {
-		fn := fr.pfn.Instrs[int(fr.ipc)]
-		fr.ipc++
-		fn(fr)
+	if len(fr.pfn.dispatch) != 0 {
+		runBytecodeDispatch(fr)
+	} else {
+		for fr.ipc != -1 {
+			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fr.ipc++
+			fn(fr)
+		}
 	}
 	caller.setReg(ir, fr.stack[0])
 	pfn.deleteFrame(caller, fr)
@@ -1238,10 +1246,14 @@ func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
-	for fr.ipc != -1 {
-		fn := fr.pfn.Instrs[int(fr.ipc)]
-		fr.ipc++
-		fn(fr)
+	if len(fr.pfn.dispatch) != 0 {
+		runBytecodeDispatch(fr)
+	} else {
+		for fr.ipc != -1 {
+			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fr.ipc++
+			fn(fr)
+		}
 	}
 	copyCallResults(caller, fr, ir, dests)
 	pfn.deleteFrameToCaller(caller, fr)
@@ -1268,10 +1280,14 @@ func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *functio
 	for i := 0; i < pfn.nenv; i++ {
 		fr.stack[pfn.narg+i+pfn.nres] = env[i]
 	}
-	for fr.ipc != -1 {
-		fn := fr.pfn.Instrs[int(fr.ipc)]
-		fr.ipc++
-		fn(fr)
+	if len(fr.pfn.dispatch) != 0 {
+		runBytecodeDispatch(fr)
+	} else {
+		for fr.ipc != -1 {
+			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fr.ipc++
+			fn(fr)
+		}
 	}
 	copyCallResults(caller, fr, ir, dests)
 	pfn.deleteFrame(caller, fr)
@@ -1459,16 +1475,27 @@ func (fr *frame) run() {
 				callee = callee.callee
 			}
 			fr.runDefers()
-			for _, fn := range fr.pfn.Recover {
-				fn(fr)
+			if len(fr.pfn.dispatch) != 0 {
+				if len(fr.pfn.Recover) != 0 {
+					fr.ipc = fr.pfn.dispatchRecover
+					runBytecodeDispatch(fr)
+				}
+			} else {
+				for _, fn := range fr.pfn.Recover {
+					fn(fr)
+				}
 			}
 		}()
 	}
 
-	for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {
-		fn := fr.pfn.Instrs[int(fr.ipc)]
-		fr.ipc++
-		fn(fr)
+	if len(fr.pfn.dispatch) != 0 {
+		runBytecodeDispatch(fr)
+	} else {
+		for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {
+			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fr.ipc++
+			fn(fr)
+		}
 	}
 }
 

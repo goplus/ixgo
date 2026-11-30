@@ -18,7 +18,7 @@ func TestInstructionStub(t *testing.T) {
 	if makeInstruction(nil, d) != nil {
 		t.Fatal("stub returned an executor")
 	}
-	for _, mode := range []Mode{EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
+	for _, mode := range []Mode{EnableBytecodeDispatch, EnableInstructionExecution | EnableBytecodeDispatch, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("instruction_stub.go", `package main
  func calc(x int) int {if x>0{return x+1};return x-1}
  `)

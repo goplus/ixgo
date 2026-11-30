@@ -2302,7 +2302,7 @@ func TestDebugInfoEmptyAccessors(t *testing.T) {
 func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
 	modes := []Mode{0}
 	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution)
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
 	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
@@ -2332,7 +2332,7 @@ func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
 func TestTypeAssertionDifferentScopesDiagnostic(t *testing.T) {
 	modes := []Mode{0}
 	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution)
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
 	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
@@ -2357,7 +2357,7 @@ func Run(items []struct{}) {
 }`
 	modes := []Mode{0}
 	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution)
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
 	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
@@ -2390,7 +2390,7 @@ func Run(items []struct{}) {
 			if _, err := i.RunFunc("Run", items); err == nil || !seen {
 				t.Fatalf("err=%v callback=%v", err, seen)
 			}
-			if mode&EnableInstructionExecution != 0 && !seenBytecode {
+			if mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && !seenBytecode {
 				t.Fatal("missing native bytecode panic callback")
 			}
 		})

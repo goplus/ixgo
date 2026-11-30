@@ -24,3 +24,10 @@ func planInstructionLayout(*function) {}
 func compileInstruction(*function, ssa.Instruction) (typedInstruction, func(*frame)) {
 	panic("instruction backend requires the instruction build tag")
 }
+
+type dispatchInstruction struct{}
+
+func finishDispatch(*function)   {}
+func runBytecodeDispatch(*frame) { panic("instruction backend requires the instruction build tag") }
+
+type numericPlan struct{}

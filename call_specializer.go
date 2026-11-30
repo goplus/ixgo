@@ -27,10 +27,14 @@ func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []registe
 	return func(fr *frame) {
 		child := fn.allocFrameFromCaller(fr)
 		child.stack[fn.nres] = fr.reg(arg)
-		for child.ipc != -1 {
-			instr := child.pfn.Instrs[child.ipc]
-			child.ipc++
-			instr(child)
+		if len(child.pfn.dispatch) != 0 {
+			runBytecodeDispatch(child)
+		} else {
+			for child.ipc != -1 {
+				instr := child.pfn.Instrs[child.ipc]
+				child.ipc++
+				instr(child)
+			}
 		}
 		fr.setReg(result0, child.stack[0])
 		fr.setReg(result1, child.stack[1])
@@ -44,10 +48,14 @@ func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []registe
 		child := fn.allocFrameFromCaller(fr)
 		child.stack[fn.nres] = fr.reg(arg0)
 		child.stack[fn.nres+1] = fr.reg(arg1)
-		for child.ipc != -1 {
-			instr := child.pfn.Instrs[child.ipc]
-			child.ipc++
-			instr(child)
+		if len(child.pfn.dispatch) != 0 {
+			runBytecodeDispatch(child)
+		} else {
+			for child.ipc != -1 {
+				instr := child.pfn.Instrs[child.ipc]
+				child.ipc++
+				instr(child)
+			}
 		}
 		fr.setReg(result0, child.stack[0])
 		fr.setReg(result1, child.stack[1])

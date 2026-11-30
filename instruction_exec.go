@@ -1316,10 +1316,14 @@ func makeInstructionBodyCallSpecializer(body *function, args, dests []register) 
 		if arg1 >= 0 {
 			child.stack[3] = fr.reg(arg1)
 		}
-		for child.ipc != -1 {
-			run := child.pfn.Instrs[child.ipc]
-			child.ipc++
-			run(child)
+		if len(child.pfn.dispatch) != 0 {
+			runBytecodeDispatch(child)
+		} else {
+			for child.ipc != -1 {
+				run := child.pfn.Instrs[child.ipc]
+				child.ipc++
+				run(child)
+			}
 		}
 		fr.setReg(result0, child.stack[0])
 		fr.setReg(result1, child.stack[1])

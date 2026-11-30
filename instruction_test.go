@@ -10,6 +10,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"math"
 	"reflect"
 	"runtime"
 	"strings"
@@ -2096,7 +2097,7 @@ func TestBinaryDescriptionMatrix(t *testing.T) {
 		}
 		want[j] = fmt.Sprint(v)
 	}
-	for _, mode := range []Mode{EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
+	for _, mode := range []Mode{EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution, EnableBytecodeDispatch} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			i := load(mode)
 			count := 0
@@ -2143,7 +2144,7 @@ func TestBinaryDescriptionRuntimeEdges(t *testing.T) {
  func negative(n int) (ok bool) { defer func(){ok=recover()!=nil}();x:=7;_=x<<n;return }
  func ifacePanic() (ok bool) {defer func(){ok=recover()!=nil}();var x interface{}=[]int{1};var y interface{}=[]int{1};_=x==y;return}
  `
-	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
+	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution, EnableBytecodeDispatch} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("binary_edges.go", source)
 		if err != nil {
 			t.Fatal(err)
@@ -2179,7 +2180,7 @@ func TestUnaryDescriptionExecution(t *testing.T) {
  func globalReceive() int {channel<-11;return <-channel}
  func skipped() int {var p *[3]int;n:=0;for j:=range *p {n+=j};return n}
  `
-	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
+	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution, EnableBytecodeDispatch} {
 		for _, extra := range []Mode{0, EnableCachedReg, ExperimentalSupportGC | EnableGCExecutionPlan} {
 			t.Run(fmt.Sprintf("%v/%v", mode, extra), func(t *testing.T) {
 				i, err := NewContext(DisableMemo|mode|extra).LoadInterp("unary_execution.go", source)
@@ -2258,7 +2259,7 @@ func TestUnaryDescriptionTypeMatrix(t *testing.T) {
 		}
 	}
 	var want []string
-	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
+	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution, EnableBytecodeDispatch} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("unary_matrix.go", source.String())
 		if err != nil {
 			t.Fatal(err)
@@ -2365,7 +2366,19 @@ func TestBinaryDescriptionConstantSpecializations(t *testing.T) {
 				fr.stack = append([]value(nil), stack...)
 				execute(fr)
 				if !reflect.DeepEqual(fr.reg(d.Result), want) {
+					t.Fatalf("closure result=%v want %v", fr.reg(d.Result), want)
+				}
+				fr.stack = append([]value(nil), stack...)
+				executeBinaryDispatch(fr, &d)
+				if !reflect.DeepEqual(fr.reg(d.Result), want) {
 					t.Fatalf("%v %v constants=%v: %v want %v", aux.Type, aux.Op, c, fr.reg(d.Result), want)
+				}
+				if plan := bindScalarDispatch(&d); plan != nil {
+					fr.stack = append([]value(nil), stack...)
+					plan.run(fr, plan)
+					if !reflect.DeepEqual(fr.reg(d.Result), want) {
+						t.Fatalf("specialized result=%v want %v", fr.reg(d.Result), want)
+					}
 				}
 			}
 		}
@@ -2435,7 +2448,19 @@ func TestUnaryDescriptionConstantSpecializations(t *testing.T) {
 				fr.stack = append([]value(nil), stack...)
 				execute(fr)
 				if !reflect.DeepEqual(fr.reg(d.Result), want) {
+					t.Fatalf("closure result=%v want %v", fr.reg(d.Result), want)
+				}
+				fr.stack = append([]value(nil), stack...)
+				executeUnaryDispatch(fr, &d)
+				if !reflect.DeepEqual(fr.reg(d.Result), want) {
 					t.Fatalf("%v %v constant=%t got %v want %v", aux.Type, aux.Op, c, fr.reg(d.Result), want)
+				}
+				if plan := bindScalarDispatch(&d); plan != nil {
+					fr.stack = append([]value(nil), stack...)
+					plan.run(fr, plan)
+					if !reflect.DeepEqual(fr.reg(d.Result), want) {
+						t.Fatalf("specialized result=%v want %v", fr.reg(d.Result), want)
+					}
 				}
 			}
 		}
@@ -4530,8 +4555,12 @@ func Run() (result int) {
 func TestInstructionExclusiveTestdata(t *testing.T) {
 	for _, name := range []string{"boundmeth.go", "complit.go", "coverage.go", "defer.go", "fieldprom.go", "ifaceconv.go", "ifaceprom.go", "initorder.go", "methprom.go", "mrvchain.go", "range.go", "recover.go", "reflect.go", "static.go", "recover2.go", "issue23536.go", "issue5963.go"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Run("testdata/"+name, nil, DisableMemo|EnableInstructionExecution); err != nil {
-				t.Fatal(err)
+			for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+				t.Run(fmt.Sprint(mode), func(t *testing.T) {
+					if _, err := Run("testdata/"+name, nil, DisableMemo|mode); err != nil {
+						t.Fatal(err)
+					}
+				})
 			}
 		})
 	}
@@ -6033,23 +6062,27 @@ func Run()int{
  select{case <-ch:default:panic("receive")}
  f:=factory();return f()
 }`
-	tracker := NewExecutionTracker(func(ExecutionPosition) { t.Error("filtered tracker reported a position") }, ExecutionOptions{Filter: func(token.Position) bool { return false }})
-	defer tracker.Close()
-	ctx := NewContext(EnableInstructionExecution | ExperimentalSupportGC | EnableGCExecutionPlan | DisableMemo)
-	ctx.SetExecutionTracker(tracker)
-	i, err := ctx.LoadInterp("select_gc_dynamic.go", source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer i.UnsafeRelease()
-	if !i.gcEnabled {
-		t.Fatal("runtime.GC did not enable root cleanup")
-	}
-	for n := 0; n < 3; n++ {
-		got, err := i.RunFunc("Run")
-		if err != nil || got != 42 {
-			t.Fatalf("Run=%v,%v", got, err)
-		}
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			tracker := NewExecutionTracker(func(ExecutionPosition) { t.Error("filtered tracker reported a position") }, ExecutionOptions{Filter: func(token.Position) bool { return false }})
+			defer tracker.Close()
+			ctx := NewContext(mode | ExperimentalSupportGC | EnableGCExecutionPlan | DisableMemo)
+			ctx.SetExecutionTracker(tracker)
+			i, err := ctx.LoadInterp("select_gc_dynamic.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if !i.gcEnabled {
+				t.Fatal("runtime.GC did not enable root cleanup")
+			}
+			for n := 0; n < 3; n++ {
+				got, err := i.RunFunc("Run")
+				if err != nil || got != 42 {
+					t.Fatalf("Run=%v,%v", got, err)
+				}
+			}
+		})
 	}
 }
 
@@ -6555,5 +6588,772 @@ func TestInstructionNativeErrorBranches(t *testing.T) {
 			}()
 			run(&frame{pfn: p, stack: tc.stack})
 		})
+	}
+}
+
+func TestBytecodeDispatchModes(t *testing.T) {
+	const source = `package main
+ type I interface{Add(int)int};type N int
+ func(n N)Add(x int)int{return int(n)+x}
+ func pair(n int)(int,int){return n+1,n+2}
+ func recoverer()(r int){defer func(){if recover()!=nil{r=17}}();panic("test")}
+ func deferred(n int)(r int){defer func(){r+=n}();return 2}
+ func Run(n int)int{
+ a,b:=1,2
+ for j:=0;j<n;j++{a,b=b,a+b}
+ x,y:=pair(n)
+ var i I=N(3)
+ f:=func(z int)int{return z+a}
+ ch:=make(chan int,1);go func(){ch<-4}();v:=<-ch
+ m:=map[int]int{1:5};s:=[]int{2,3}
+ return f(x)+y+b+i.Add(2)+recoverer()+deferred(n)+v+m[1]+s[0]
+ }
+ func Recurse(n int)int{if n==0{return 1};return n*Recurse(n-1)}
+ func Bits(x,y int)int{return (x&y)+(x|y)+(x^y)+(x&^y)+(x-y)+x*y}
+ func Compare(x,y int)int{r:=0;if x==y{r++};if x!=y{r+=2};if x<y{r+=4};if x<=y{r+=8};if x>y{r+=16};if x>=y{r+=32};return r}
+ `
+	tests := []struct {
+		name string
+		args []Value
+	}{{"Run", []Value{0}}, {"Run", []Value{8}}, {"Recurse", []Value{6}}, {"Bits", []Value{13, 6}}, {"Compare", []Value{1, 2}}, {"Compare", []Value{2, 1}}, {"Compare", []Value{2, 2}}}
+	var want []Value
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch, EnableBytecodeDispatch | EnableInstructionExecution, EnableBytecodeDispatch | EnableCachedReg, EnableBytecodeDispatch | ExperimentalSupportGC | EnableGCExecutionPlan} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			ctx := NewContext(DisableMemo | mode)
+			ctx.SetLeastCallForEnablePool(0)
+			i, err := ctx.LoadInterp("dispatch_modes.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if mode&EnableBytecodeDispatch != 0 {
+				direct, host := 0, 0
+				for _, p := range i.funcs {
+					if len(p.Code) != len(p.dispatch) {
+						t.Fatalf("plan lengths %d != %d", len(p.Code), len(p.dispatch))
+					}
+					for _, entry := range p.dispatch {
+						if entry.execute == nil {
+							direct++
+						} else {
+							host++
+						}
+					}
+				}
+				if direct == 0 || host == 0 {
+					t.Fatalf("direct=%d host=%d", direct, host)
+				}
+			} else {
+				for _, p := range i.funcs {
+					if p.dispatch != nil {
+						t.Fatal("closure backend allocated dispatch plan")
+					}
+				}
+			}
+			for j, tc := range tests {
+				got, err := i.RunFunc(tc.name, tc.args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == 0 {
+					want = append(want, got)
+				} else if !reflect.DeepEqual(got, want[j]) {
+					t.Fatalf("%s%v=%v want %v", tc.name, tc.args, got, want[j])
+				}
+			}
+		})
+	}
+}
+
+func TestBytecodeDispatchHooks(t *testing.T) {
+	for _, tracing := range []Mode{0, EnableTracing} {
+		t.Run(fmt.Sprint(tracing), func(t *testing.T) {
+			entries, leaves := 0, 0
+			ctx := NewContext(EnableBytecodeDispatch | DisableMemo | tracing)
+			ctx.SetFuncHook(func(*FuncInfo) { entries++ }, func(*FuncInfo) { leaves++ })
+			i, err := ctx.LoadInterp("dispatch_hooks.go", `package main
+ func Run()(r int){for j:=0;j<3;j++{r+=j};return}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			entries, leaves = 0, 0
+			if got, err := i.RunFunc("Run"); err != nil || got != 3 {
+				t.Fatalf("got=%v err=%v", got, err)
+			}
+			if entries != 1 || leaves != 1 {
+				t.Fatalf("entry=%d leave=%d", entries, leaves)
+			}
+		})
+	}
+}
+
+func TestBytecodeDispatchDebugAndREPL(t *testing.T) {
+	ctx, tracker, recorder := newExecutionTest(t, EnableBytecodeDispatch|DisableMemo)
+	defer tracker.Close()
+	debugCalls := 0
+	ctx.SetDebug(func(*DebugInfo) { debugCalls++ })
+	i := loadExecution(t, ctx, executionTestSource)
+	defer i.UnsafeRelease()
+	runExecution(t, i, "Root", 42, 41)
+	if debugCalls == 0 {
+		t.Fatal("missing debug callbacks")
+	}
+	recorder.mu.Lock()
+	events := len(recorder.events)
+	recorder.mu.Unlock()
+	if events == 0 {
+		t.Fatal("missing execution events")
+	}
+	repl := NewRepl(NewContext(EnableBytecodeDispatch | DisableMemo))
+	for _, tc := range []struct{ source, want string }{{"a := 1", "[]"}, {"b := 2", "[]"}, {"a+b", "[3 int]"}, {"a += 4", "[]"}, {"a+b", "[7 int]"}, {"func inc(n int)int{return n+1}", "[]"}, {"inc(a)", "[6 int]"}, {"for j:=0;j<2;j++{a=inc(a)}", "[]"}, {"inc(a)", "[8 int]"}} {
+		_, v, err := repl.Eval(tc.source)
+		if err != nil || fmt.Sprint(v) != tc.want {
+			t.Fatalf("Eval(%q)=%v,%v want %s", tc.source, v, err, tc.want)
+		}
+	}
+}
+
+func TestBytecodeDispatchCallShapes(t *testing.T) {
+	const source = `package main
+var total int
+func zero(n int){total=n}
+func pair(a,b int)(int,int){return a+b,a-b}
+func triple(a int)(int,int,int){return a,a+1,a+2}
+func factory(n int)func(int)int{return func(x int)int{return n+x}}
+func Run(n int)int{zero(n);a,b:=pair(n,2);_,c,_:=triple(n);f:=factory(n);return total+a+b+c+f(3)}
+func crash(a,b int)(int,int){panic("child")}
+func Recover()(r int){defer func(){if recover()!=nil{r=42}}();a,b:=crash(1,2);return a+b}
+`
+	for _, pooled := range []bool{false, true} {
+		ctx := NewContext(EnableBytecodeDispatch | DisableMemo)
+		if pooled {
+			ctx.SetLeastCallForEnablePool(0)
+		}
+		i, err := ctx.LoadInterp("dispatch_calls.go", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n := 0; n < 10; n++ {
+			if got, err := i.RunFunc("Run", n); err != nil || got != 5*n+4 {
+				t.Fatalf("pool=%v n=%d got=%v err=%v", pooled, n, got, err)
+			}
+			if got, err := i.RunFunc("Recover"); err != nil || got != 42 {
+				t.Fatalf("recover=%v,%v", got, err)
+			}
+		}
+		for _, p := range i.funcs {
+			p.UnsafeRelease()
+			if p.dispatch != nil {
+				t.Fatal("dispatch plan retained after release")
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeDispatchIntegerShapes(t *testing.T) {
+	for _, op := range []token.Token{token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ} {
+		for shape := 0; shape < 4; shape++ {
+			for _, pair := range [][2]int{{13, 6}, {-17, 3}, {0, -1}, {int(^uint(0) >> 1), 1}} {
+				aux := binaryOpAux{Op: op, Type: reflect.TypeFor[int](), Constant: [2]bool{shape&1 != 0, shape&2 != 0}, Values: [2]value{pair[0], pair[1]}}
+				d := typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: aux}
+				entry, ok := lowerDispatch(&d)
+				if !ok {
+					t.Fatalf("cannot lower %s shape %d", op, shape)
+				}
+				reference := &frame{stack: []value{pair[0], pair[1], nil}}
+				makeInstruction(nil, d)(reference)
+				p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}
+				fr := &frame{pfn: p, stack: []value{pair[0], pair[1], nil}}
+				runBytecodeDispatch(fr)
+				if !reflect.DeepEqual(fr.stack[2], reference.stack[2]) {
+					t.Fatalf("%v %s %v shape=%d got=%v want=%v", pair[0], op, pair[1], shape, fr.stack[2], reference.stack[2])
+				}
+			}
+		}
+	}
+}
+
+func TestBytecodeDispatchBoundOperands(t *testing.T) {
+	d := typedInstruction{Op: opBinOp, Result: 0, Args: []register{0, 0}, RuntimeBound: true, RuntimeResult: 2, RuntimeArgs: []register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int]()}}
+	entry, ok := lowerDispatch(&d)
+	if !ok || entry.result != 2 || entry.x != 0 || entry.y != 1 || entry.op != dispatchAdd {
+		t.Fatalf("entry=%+v ok=%v", entry, ok)
+	}
+	// Execution uses the lowered operands after planning metadata is released.
+	p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}
+	fr := &frame{pfn: p, stack: []value{11, 31, nil}}
+	runBytecodeDispatch(fr)
+	if fr.stack[2] != 42 {
+		t.Fatalf("result=%v", fr.stack[2])
+	}
+	for _, bad := range []typedInstruction{
+		{Op: opAlloc},
+	} {
+		if _, ok := lowerDispatch(&bad); ok {
+			t.Fatalf("unexpected direct lowering: %+v", bad)
+		}
+	}
+}
+
+func TestBytecodeDispatchFusedComparisons(t *testing.T) {
+	for op := dispatchEq; op <= dispatchGeBoth; op++ {
+		for _, inputs := range [][2]int{{2, 3}, {3, 2}, {2, 2}, {-1, 0}} {
+			compare := dispatchInstruction{op: op, result: 2, x: 0, y: 1, left: inputs[0], right: inputs[1]}
+			branch := dispatchInstruction{op: dispatchIf, x: 2, left: 1, right: 2}
+			base := []dispatchInstruction{compare, branch, {op: dispatchReturnOne, x: 0}, {op: dispatchReturnOne, x: 1}}
+			fused := append([]dispatchInstruction(nil), base...)
+			fuseDispatchBranches(fused)
+			if fused[0].op != dispatchEqBranch+(op-dispatchEq) {
+				t.Fatalf("not fused: %v", op)
+			}
+			run := func(code []dispatchInstruction) []value {
+				p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: code, Blocks: []int{0, 2, 3}}}
+				fr := &frame{pfn: p, stack: []value{inputs[0], inputs[1], nil}}
+				runBytecodeDispatch(fr)
+				return fr.stack
+			}
+			if got, want := run(fused), run(base); !reflect.DeepEqual(got, want) {
+				t.Fatalf("opcode=%v inputs=%v got=%v want=%v", op, inputs, got, want)
+			}
+			wrapped := append([]dispatchInstruction(nil), base...)
+			wrapped[1].execute = func(*frame) {}
+			fuseDispatchBranches(wrapped)
+			if wrapped[0].op != op {
+				t.Fatal("fused across wrapper")
+			}
+		}
+	}
+}
+
+func TestBytecodeDispatchPhiPlan(t *testing.T) {
+	for _, cyclic := range []bool{false, true} {
+		edges := [][]register{{2}, {3}}
+		if cyclic {
+			edges = [][]register{{1}, {0}}
+		}
+		d := typedInstruction{Op: opPhi, Aux: phiAux{Preds: []int32{7}, Results: []register{0, 1}, Edges: edges}}
+		lowered, ok := lowerDispatch(&d)
+		if !ok {
+			t.Fatal("missing phi plan")
+		}
+		plan := lowered.aux.(*dispatchPhiPlan)
+		if plan.direct == cyclic {
+			t.Fatalf("cyclic=%v direct=%v", cyclic, plan.direct)
+		}
+		fr := &frame{pred: 7, stack: []value{10, 20, 30, 40}}
+		executeDispatchPhi(fr, plan)
+		want := []value{30, 40}
+		if cyclic {
+			want = []value{20, 10}
+		}
+		if !reflect.DeepEqual(fr.stack[:2], want) {
+			t.Fatalf("got=%v want=%v", fr.stack[:2], want)
+		}
+	}
+}
+
+func TestBytecodeDispatchPCSynchronization(t *testing.T) {
+	const source = `package main
+func child(n int)int{return []int{1}[n]}
+func Run(n int)int{x:=n+1;return child(x-1)}
+func Recover()(r int){defer func(){if recover()!=nil{r=42}}();return Run(2)}
+`
+	ctx := NewContext(EnableBytecodeDispatch | DisableMemo)
+	positions := 0
+	ctx.SetPanic(func(info *PanicInfo) {
+		if info.FunctionName() == "main.child" {
+			positions++
+			if !info.Pos().IsValid() || info.Position().Filename != "dispatch_pc.go" || info.Position().Line != 2 {
+				t.Errorf("child panic position=%v", info.Position())
+			}
+		}
+	})
+	i, err := ctx.LoadInterp("dispatch_pc.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if got, err := i.RunFunc("Recover"); err != nil || got != 42 {
+		t.Fatalf("recover=%v,%v", got, err)
+	}
+	if positions == 0 {
+		t.Fatal("missing child panic position")
+	}
+	// A direct operation can panic before crossing a host boundary.
+	p := &function{Interp: &Interp{}, functionExecution: functionExecution{dispatch: []dispatchInstruction{{op: dispatchAdd, result: 2, x: 0, y: 1}}}}
+	fr := &frame{pfn: p, stack: []value{"wrong", 1, nil}}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("missing type panic")
+			}
+			if fr.ipc != 1 {
+				t.Errorf("fault PC=%d want 1", fr.ipc)
+			}
+		}()
+		runBytecodeDispatch(fr)
+	}()
+}
+
+func TestBytecodeDispatchLeafInlining(t *testing.T) {
+	const source = `package main
+func left(x int)int{return 17-x}
+func right(x int)int{return x+3}
+func both(x,y int)int{return x^y}
+func divide(x int)int{return 10/x}
+func Run(x int)int{return left(x)+right(x)+both(x,7)}
+func Unsafe(x int)int{return divide(x)}
+`
+	for _, hooks := range []bool{false, true} {
+		t.Run(fmt.Sprint(hooks), func(t *testing.T) {
+			ctx := NewContext(EnableBytecodeDispatch | DisableMemo)
+			calls := 0
+			if hooks {
+				ctx.SetFuncHook(func(*FuncInfo) { calls++ }, nil)
+			}
+			i, err := ctx.LoadInterp("leaf_inline.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			inlined := 0
+			for _, p := range i.funcs {
+				for pc, d := range p.Code {
+					if aux, ok := d.Aux.(bodyCallAux); ok && d.Op == opCall && aux.Body != nil {
+						entry := p.dispatch[pc]
+						if aux.Body.Fn.Name() == "divide" && entry.execute == nil {
+							t.Fatal("inlined possibly panicking division")
+						}
+						if entry.execute == nil {
+							inlined++
+						}
+					}
+				}
+			}
+			if hooks && inlined != 0 || !hooks && inlined < 3 {
+				t.Fatalf("hooks=%v inlined=%d", hooks, inlined)
+			}
+			calls = 0
+			for _, x := range []int{-5, 0, 1, 100} {
+				want := 17 - x + x + 3 + (x ^ 7)
+				if got, err := i.RunFunc("Run", x); err != nil || got != want {
+					t.Fatalf("x=%d got=%v err=%v want=%d", x, got, err, want)
+				}
+			}
+			if hooks && calls != 16 {
+				t.Fatalf("hook calls=%d want 16", calls)
+			}
+		})
+	}
+}
+
+func TestBytecodeDispatchScalarBinding(t *testing.T) {
+	for _, typ := range []reflect.Type{reflect.TypeFor[int8](), reflect.TypeFor[int16](), reflect.TypeFor[int32](), reflect.TypeFor[int64](), reflect.TypeFor[uint](), reflect.TypeFor[uint8](), reflect.TypeFor[uint16](), reflect.TypeFor[uint32](), reflect.TypeFor[uint64](), reflect.TypeFor[uintptr](), reflect.TypeFor[float32](), reflect.TypeFor[float64](), reflect.TypeFor[complex64](), reflect.TypeFor[complex128](), reflect.TypeFor[string](), reflect.TypeFor[bool]()} {
+		d := typedInstruction{Op: opBinOp, Args: []register{0, 1}, Result: 2, RuntimeBound: true, RuntimeArgs: []register{1, 2}, RuntimeResult: 0, Aux: binaryOpAux{Type: typ, RightType: typ, Op: token.EQL}}
+		plan := bindScalarDispatch(&d)
+		if plan == nil || plan.run == nil || plan.result != 0 || plan.x != 1 || plan.y != 2 {
+			t.Fatalf("%v: %+v", typ, plan)
+		}
+		if entry, ok := lowerDispatch(&d); !ok || entry.op != dispatchScalarValue {
+			t.Fatalf("%v: entry=%+v ok=%v", typ, entry, ok)
+		}
+	}
+}
+
+func TestBytecodeNumericSlots(t *testing.T) {
+	const source = `package main
+ type N int64
+ func Int(n int)int{x:=1;for j:=0;j<n;j++{x=(x+3)*2-1};return x}
+ func Narrow(x int8)int8{return (x+7)*3}
+ func Float(x float32)float32{return (x+3)*2-1}
+ func Double(x float64)float64{return (x+3)*2-1}
+ func Complex(x complex128)complex128{return (x+3i)*(2-1i)}
+ func SmallComplex(x complex64)complex64{return (x+3i)*(2-1i)}
+ func Named(x N)N{return (x+3)*2-1}
+ func Bool(x bool)bool{return !x}
+ func Swap(n int)int{a,b:=1,2;for j:=0;j<n;j++{a,b=b,a};return a*10+b}
+ func Divide(x int)int{return 10/x}
+ func Object(x *int)int{return *x}
+ `
+	tests := []struct {
+		name string
+		args []Value
+	}{{"Int", []Value{40}}, {"Narrow", []Value{int8(120)}}, {"Float", []Value{float32(-0.25)}}, {"Double", []Value{float64(-0.25)}}, {"Complex", []Value{complex(2., -1.)}}, {"SmallComplex", []Value{complex64(2 - 1i)}}, {"Bool", []Value{true}}, {"Swap", []Value{3}}, {"Divide", []Value{2}}}
+	var wants []string
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		ctx := NewContext(DisableMemo | mode)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("numeric_slots.go", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j, tc := range tests {
+			for repeat := 0; repeat < 3; repeat++ {
+				got, err := i.RunFunc(tc.name, tc.args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == 0 {
+					if repeat == 0 {
+						wants = append(wants, fmt.Sprint(got))
+					}
+				} else if fmt.Sprint(got) != wants[j] {
+					t.Fatalf("mode=%v %s got=%v want=%s", mode, tc.name, got, wants[j])
+				}
+			}
+		}
+		if mode == EnableBytecodeDispatch {
+			for _, p := range i.funcs {
+				switch p.Fn.Name() {
+				case "Int", "Narrow", "Float", "Double", "Complex", "SmallComplex", "Bool", "Swap", "Divide", "Named":
+					if p.numeric == nil {
+						t.Errorf("%s has no numeric plan", p.Fn.Name())
+					}
+				case "Object":
+					if p.numeric == nil {
+						t.Error("pointer function has no mixed plan")
+					}
+				}
+			}
+		}
+		if _, err := i.RunFunc("Divide", 0); err == nil {
+			t.Fatal("division by zero succeeded")
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeNumericBits(t *testing.T) {
+	type Named int16
+	values := []Value{false, true, int(-1), int8(-128), int16(-32768), int32(-123), int64(-1), uint(7), uint8(255), uint16(65535), uint32(1 << 31), uint64(1 << 63), uintptr(11), float32(-0.25), float64(-0.5), complex64(2 - 3i), complex128(2 - 3i), Named(-23)}
+	for _, v := range values {
+		bits := numericBits(v)
+		got := numericValue(reflect.TypeOf(v), bits[:])
+		if !reflect.DeepEqual(got, v) {
+			t.Fatalf("%T roundtrip=%v want %v", v, got, v)
+		}
+	}
+}
+
+func TestBytecodeNumericOperations(t *testing.T) {
+	types := []reflect.Type{reflect.TypeFor[int](), reflect.TypeFor[int8](), reflect.TypeFor[int16](), reflect.TypeFor[int32](), reflect.TypeFor[int64](), reflect.TypeFor[uint](), reflect.TypeFor[uint8](), reflect.TypeFor[uint16](), reflect.TypeFor[uint32](), reflect.TypeFor[uint64](), reflect.TypeFor[uintptr](), reflect.TypeFor[float32](), reflect.TypeFor[float64](), reflect.TypeFor[complex64](), reflect.TypeFor[complex128](), reflect.TypeFor[bool]()}
+	valueOf := func(typ reflect.Type, n int) value {
+		v := reflect.New(typ).Elem()
+		switch typ.Kind() {
+		case reflect.Bool:
+			v.SetBool(n == 7)
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			v.SetInt(int64(n))
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+			v.SetUint(uint64(n))
+		case reflect.Float32, reflect.Float64:
+			v.SetFloat(float64(n) / 2)
+		case reflect.Complex64, reflect.Complex128:
+			v.SetComplex(complex(float64(n), 1))
+		}
+		return v.Interface()
+	}
+	for _, typ := range types {
+		for _, op := range []token.Token{token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ} {
+			for shape := 0; shape < 4; shape++ {
+				x, y := valueOf(typ, 7), valueOf(typ, 3)
+				d := typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: binaryOpAux{Type: typ, RightType: typ, Op: op, Constant: [2]bool{shape&1 != 0, shape&2 != 0}, Values: [2]value{x, y}}}
+				run := bindNumericOperation(&d)
+				if run == nil {
+					continue
+				}
+				fr := &frame{stack: []value{x, y, nil}}
+				makeBinaryInstruction(d)(fr)
+				xb, yb := numericBits(x), numericBits(y)
+				slots := make([]uint64, 6)
+				copy(slots, xb[:])
+				copy(slots[2:], yb[:])
+				n := numericInstruction{result: 4, x: 0, y: 2, left: xb, right: yb}
+				run(slots, &n)
+				target := typ
+				if op == token.EQL || op == token.NEQ || op == token.LSS || op == token.LEQ || op == token.GTR || op == token.GEQ {
+					target = reflect.TypeFor[bool]()
+				}
+				if got := numericValue(target, slots[4:]); !reflect.DeepEqual(got, fr.stack[2]) {
+					t.Fatalf("%v %v shape=%d got=%v want=%v", typ, op, shape, got, fr.stack[2])
+				}
+			}
+		}
+	}
+}
+
+func TestBytecodeNumericSpecialBits(t *testing.T) {
+	for _, bits := range []uint64{0, 1 << 63, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000123} {
+		x := math.Float64frombits(bits)
+		encoded := numericBits(x)
+		got := numericValue(reflect.TypeFor[float64](), encoded[:]).(float64)
+		if math.Float64bits(got) != bits {
+			t.Fatalf("bits=%x want %x", math.Float64bits(got), bits)
+		}
+	}
+	for _, typ := range []reflect.Type{reflect.TypeFor[int8](), reflect.TypeFor[int64](), reflect.TypeFor[uint64](), reflect.TypeFor[float32](), reflect.TypeFor[float64](), reflect.TypeFor[complex64](), reflect.TypeFor[complex128](), reflect.TypeFor[bool]()} {
+		for _, op := range []token.Token{token.SUB, token.XOR, token.NOT} {
+			for _, constant := range []bool{false, true} {
+				v := reflect.New(typ).Elem()
+				switch typ.Kind() {
+				case reflect.Bool:
+					v.SetBool(true)
+				case reflect.Int8, reflect.Int64:
+					v.SetInt(-7)
+				case reflect.Uint64:
+					v.SetUint(7)
+				case reflect.Float32, reflect.Float64:
+					v.SetFloat(-0.25)
+				case reflect.Complex64, reflect.Complex128:
+					v.SetComplex(2 - 3i)
+				}
+				x := v.Interface()
+				d := typedInstruction{Op: opUnOp, Result: 1, Args: []register{0}, Aux: unaryOpAux{Op: op, Type: typ, Constant: constant, Value: x}}
+				run := bindNumericOperation(&d)
+				if run == nil {
+					continue
+				}
+				fr := &frame{stack: []value{x, nil}}
+				makeUnaryInstruction(d)(fr)
+				b := numericBits(x)
+				slots := []uint64{b[0], b[1], 0, 0}
+				n := numericInstruction{x: 0, result: 2, left: b}
+				run(slots, &n)
+				if got := numericValue(typ, slots[2:]); !reflect.DeepEqual(got, fr.stack[1]) {
+					t.Fatalf("%v %v const=%v got=%v want=%v", typ, op, constant, got, fr.stack[1])
+				}
+			}
+		}
+	}
+}
+
+func TestBytecodeNumericCompactLayout(t *testing.T) {
+	const src = `package main
+func Mixed(n int,x complex128)(complex128,int){a,b:=x,x+1i;for j:=0;j<n;j++{a,b=b,a};return a,n+1}
+func Scalar(n int)int{return n+1}`
+	i, err := NewContext(EnableBytecodeDispatch|DisableMemo).LoadInterp("numeric_layout.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		if p.Fn.Name() != "Mixed" && p.Fn.Name() != "Scalar" {
+			continue
+		}
+		if p.numeric == nil {
+			t.Fatalf("%s no numeric plan", p.Fn.Name())
+		}
+		plan := p.numeric
+		next := register(0)
+		for j, r := range plan.offsets {
+			if r != next {
+				t.Fatalf("slot %d offset=%d want %d", j, r, next)
+			}
+			want := uint8(1)
+			if typ := plan.types[register(j)]; typ != nil && typ.Kind() == reflect.Complex128 {
+				want = 2
+			}
+			if plan.widths[j] != want {
+				t.Fatalf("slot %d width=%d want %d", j, plan.widths[j], want)
+			}
+			next += register(want)
+		}
+		if int(next) != len(plan.initial) {
+			t.Fatalf("layout size=%d initial=%d", next, len(plan.initial))
+		}
+	}
+	for n := 0; n < 4; n++ {
+		got, err := i.RunFunc("Mixed", n, complex128(2-3i))
+		want := complex128(2 - 3i)
+		if n%2 != 0 {
+			want += 1i
+		}
+		if err != nil || !reflect.DeepEqual(got, Tuple{want, n + 1}) {
+			t.Fatalf("n=%d got=%v err=%v", n, got, err)
+		}
+	}
+}
+
+func TestBytecodeNumericMixed(t *testing.T) {
+	const src = `package main
+import "runtime"
+type N int64
+type I interface{Add(int)int};type Box int
+func(b Box)Add(x int)int{return int(b)+x}
+func pair(x int)(int,int){return x+1,x+2}
+func Run(n int)(int,string){
+ x:=0;s:=[]int{1,2,3};m:=map[int]int{};var object interface{}
+ for j:=0;j<n;j++ {x=x*2+j;a,b:=pair(x);m[j]=a;s=append(s,b);object=N(x);x=int(object.(N));var i I=Box(2);x=i.Add(x);p:=&x;*p+=3;f:=func()int{return *p+1};x=f()}
+ runtime.GC()
+ return x+m[0]+s[0],"ok"
+}
+func MixedPhi(n int)(int,string){x:=1;s:="a";for j:=0;j<n;j++{x=x+2;if j%2==0{s="b"}else{s="c"}};return x,s}
+func Channel(n int)int{c:=make(chan int,1);x:=n*2;go func(v int){c<-v+1}(x);return <-c}
+func Deferred(n int)(r int){defer func(){r+=n}();x:=n*2;return x}
+func Recover()(r int){defer func(){if recover()!=nil{r=42}}();x:=[]int{1};return x[2]}
+func Named(n int)N{x:=N(n);return (x+3)*2-1}
+`
+	cases := []struct {
+		name string
+		args []Value
+	}{{"Run", []Value{6}}, {"MixedPhi", []Value{5}}, {"Channel", []Value{7}}, {"Deferred", []Value{4}}, {"Recover", nil}, {"Named", []Value{8}}}
+	var wants []string
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch, EnableBytecodeDispatch | ExperimentalSupportGC | EnableGCExecutionPlan} {
+		ctx := NewContext(mode | DisableMemo)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("mixed_numeric.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer i.UnsafeRelease()
+		for j, tc := range cases {
+			for repeat := 0; repeat < 3; repeat++ {
+				got, err := i.RunFunc(tc.name, tc.args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == 0 {
+					if repeat == 0 {
+						wants = append(wants, fmt.Sprint(got))
+					}
+				} else if fmt.Sprint(got) != wants[j] {
+					t.Fatalf("mode=%v %s=%v want %v", mode, tc.name, got, wants[j])
+				}
+			}
+		}
+		if mode&EnableBytecodeDispatch != 0 {
+			for _, p := range i.funcs {
+				if p.Fn.Name() == "Run" || p.Fn.Name() == "MixedPhi" || p.Fn.Name() == "Channel" {
+					if p.numeric == nil {
+						t.Fatalf("%s missing mixed plan", p.Fn.Name())
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestBytecodeNumericLiveAcrossHost(t *testing.T) {
+	const src = `package main
+ type N int64
+ func pair(n int)(int,int){return n+1,n+2}
+ func Run(n int)(N,string,int){x:=n*7+300;y:=n*9+400;a,b:=pair(n);s:=[]int{a,b};z:=x+y;return N(z),"ok",s[0]+s[1]}
+ func Phi(n int)(int,string){x,s:=1,"a";for j:=0;j<n;j++{x=x*3+1;if j%2==0{s="b"}};return x,s}
+ `
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		ctx := NewContext(DisableMemo | mode)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("numeric_live.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 5; j++ {
+			got, err := i.RunFunc("Run", 2)
+			if err != nil || fmt.Sprint(got) != "[732 ok 7]" {
+				t.Fatalf("mode=%v got=%v err=%v", mode, got, err)
+			}
+			got, err = i.RunFunc("Phi", 4)
+			if err != nil || fmt.Sprint(got) != "[121 b]" {
+				t.Fatalf("mode=%v phi=%v err=%v", mode, got, err)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeNumericCalls(t *testing.T) {
+	const src = `package main
+func add(x int)int{return x+1}
+func pair(x int)(int,int){return x+1,x+2}
+func rec(n int)int{if n==0{return 1};return n*rec(n-1)}
+func wide(x complex128)complex128{return x*(2+1i)}
+func Run(n int)int{x:=0;for j:=0;j<n;j++{a,b:=pair(add(x));x=a+b};return x+rec(5)}
+func Complex(x complex128)complex128{return wide(x)+1}
+func crash(n int)int{return 10/n}
+func Recover()(r int){defer func(){if recover()!=nil{r=42}}();return crash(0)}`
+	var want string
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		ctx := NewContext(DisableMemo | mode)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("numeric_calls.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 5; j++ {
+			got, err := i.RunFunc("Run", 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == EnableInstructionExecution {
+				want = fmt.Sprint(got)
+			} else if fmt.Sprint(got) != want {
+				t.Fatalf("got %v want %s", got, want)
+			}
+			got, err = i.RunFunc("Complex", complex128(2-3i))
+			if err != nil || got != complex128(8-4i) {
+				t.Fatalf("complex=%v,%v", got, err)
+			}
+			got, err = i.RunFunc("Recover")
+			if err != nil || got != 42 {
+				t.Fatalf("recover=%v,%v", got, err)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeNumericLeafCalls(t *testing.T) {
+	const src = `package main
+ type N int32
+ func leaf(x N) N { return (x+3)*2 ^ 7 }
+ func pair(x int)(int,int){return x+1,x+2}
+ func wide(x complex128)complex128{return x*(2+1i)}
+ func div(x int)int{return 10/x}
+ func shift(x,n int)int{return x<<n}
+ func branch(x int)int{if x>0{return x};return -x}
+ func Run(x int)int{a,b:=pair(x);c,d:=pair(a+b);return int(leaf(N(c)))+d}
+ func Complex(x complex128)complex128{return wide(wide(x))}
+ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();return div(0)}
+ func RecoverShift()(r int){defer func(){if recover()!=nil{r=43}}();return shift(1,-1)}`
+	for _, pool := range []int{0, 100000} {
+		ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+		ctx.SetLeastCallForEnablePool(pool)
+		i, err := ctx.LoadInterp("numeric_leaf.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range i.funcs {
+			switch p.Fn.Name() {
+			case "leaf", "pair", "wide":
+				if p.numeric == nil || !p.numeric.leaf {
+					t.Fatalf("%s missing leaf plan", p.Fn.Name())
+				}
+			case "div", "shift", "branch":
+				if p.numeric != nil && p.numeric.leaf {
+					t.Fatalf("%s requires a frame", p.Fn.Name())
+				}
+			}
+		}
+		for j := 0; j < 5; j++ {
+			got, err := i.RunFunc("Run", 5)
+			if err != nil || got != 52 {
+				t.Fatalf("run=%v,%v", got, err)
+			}
+			got, err = i.RunFunc("Complex", complex128(2-3i))
+			if err != nil || got != complex128(18-1i) {
+				t.Fatalf("complex=%v,%v", got, err)
+			}
+			got, err = i.RunFunc("Recover")
+			if err != nil || got != 42 {
+				t.Fatalf("recover=%v,%v", got, err)
+			}
+			got, err = i.RunFunc("RecoverShift")
+			if err != nil || got != 43 {
+				t.Fatalf("shift=%v,%v", got, err)
+			}
+		}
+		i.UnsafeRelease()
 	}
 }

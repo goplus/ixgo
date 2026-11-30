@@ -1,0 +1,580 @@
+//go:build instruction
+
+package ixgo
+
+import (
+	"go/token"
+	"math"
+	"reflect"
+	"sync/atomic"
+)
+
+type numericInstruction struct {
+	op            instructionOpcode
+	result, x, y  register
+	left, right   [2]uint64
+	run           func([]uint64, *numericInstruction)
+	aux           interface{}
+	host          func(*frame)
+	logicalResult register
+	call          *numericCallPlan
+	reads, writes []register
+}
+
+type numericPlan struct {
+	leaf        bool
+	resultTypes []reflect.Type
+	code        []numericInstruction
+	initial     []uint64
+	types       map[register]reflect.Type
+	registers   []register
+	offsets     []register
+	widths      []uint8
+}
+
+func numericType(t reflect.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind() {
+	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr, reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128:
+		return true
+	}
+	return false
+}
+
+func numericBits(v value) (out [2]uint64) {
+	r := reflect.ValueOf(v)
+	switch r.Kind() {
+	case reflect.Bool:
+		if r.Bool() {
+			out[0] = 1
+		}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		out[0] = uint64(r.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		out[0] = r.Uint()
+	case reflect.Float32:
+		out[0] = uint64(math.Float32bits(float32(r.Float())))
+	case reflect.Float64:
+		out[0] = math.Float64bits(r.Float())
+	case reflect.Complex64:
+		c := r.Complex()
+		out[0] = uint64(math.Float32bits(float32(real(c)))) | uint64(math.Float32bits(float32(imag(c))))<<32
+	case reflect.Complex128:
+		c := r.Complex()
+		out[0], out[1] = math.Float64bits(real(c)), math.Float64bits(imag(c))
+	default:
+		panic("invalid numeric boundary value")
+	}
+	return
+}
+
+func numericValue(t reflect.Type, bits []uint64) value {
+	if t.PkgPath() == "" {
+		switch t.Kind() {
+		case reflect.Bool:
+			return bits[0] != 0
+		case reflect.Int:
+			return int(bits[0])
+		case reflect.Int8:
+			return int8(bits[0])
+		case reflect.Int16:
+			return int16(bits[0])
+		case reflect.Int32:
+			return int32(bits[0])
+		case reflect.Int64:
+			return int64(bits[0])
+		case reflect.Uint:
+			return uint(bits[0])
+		case reflect.Uint8:
+			return uint8(bits[0])
+		case reflect.Uint16:
+			return uint16(bits[0])
+		case reflect.Uint32:
+			return uint32(bits[0])
+		case reflect.Uint64:
+			return bits[0]
+		case reflect.Uintptr:
+			return uintptr(bits[0])
+		case reflect.Float32:
+			return math.Float32frombits(uint32(bits[0]))
+		case reflect.Float64:
+			return math.Float64frombits(bits[0])
+		case reflect.Complex64:
+			return complex(math.Float32frombits(uint32(bits[0])), math.Float32frombits(uint32(bits[0]>>32)))
+		case reflect.Complex128:
+			return complex(math.Float64frombits(bits[0]), math.Float64frombits(bits[1]))
+		}
+	}
+	r := reflect.New(t).Elem()
+	switch t.Kind() {
+	case reflect.Bool:
+		r.SetBool(bits[0] != 0)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		r.SetInt(int64(bits[0]))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		r.SetUint(bits[0])
+	case reflect.Float32:
+		r.SetFloat(float64(math.Float32frombits(uint32(bits[0]))))
+	case reflect.Float64:
+		r.SetFloat(math.Float64frombits(bits[0]))
+	case reflect.Complex64:
+		r.SetComplex(complex(float64(math.Float32frombits(uint32(bits[0]))), float64(math.Float32frombits(uint32(bits[0]>>32)))))
+	case reflect.Complex128:
+		r.SetComplex(complex(math.Float64frombits(bits[0]), math.Float64frombits(bits[1])))
+	}
+	return r.Interface()
+}
+
+func finishNumericPlan(p *function) {
+	ctx := p.Interp.ctx
+	if p.nenv != 0 || p.Recover != nil || ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || p.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 {
+		return
+	}
+	plan := &numericPlan{types: numericRegisterTypes(p)}
+	plan.resultTypes = numericResultTypes(p)
+
+	plan.offsets = make([]register, len(p.stack))
+	plan.widths = make([]uint8, len(p.stack))
+	size := 0
+	for j := range p.stack {
+		plan.offsets[j] = register(size)
+		width := 0
+		if t := plan.types[register(j)]; numericType(t) {
+			width = 1
+			if t.Kind() == reflect.Complex128 {
+				width = 2
+			}
+			plan.registers = append(plan.registers, register(j))
+		}
+		plan.widths[j] = uint8(width)
+		size += width
+	}
+	plan.code = make([]numericInstruction, len(p.Code))
+	for pc := range p.Code {
+		d := &p.Code[pc]
+		result, args := d.Result, d.Args
+		if d.RuntimeBound {
+			result, args = d.RuntimeResult, d.RuntimeArgs
+		}
+		n := numericInstruction{op: d.Op, result: -1, logicalResult: result}
+		if result >= 0 {
+			n.result = plan.offsets[result]
+		}
+		if len(args) > 0 && args[0] >= 0 {
+			n.x = plan.offsets[args[0]]
+		}
+		if len(args) > 1 && args[1] >= 0 {
+			n.y = plan.offsets[args[1]]
+		}
+		switch d.Op {
+		case opBinOp:
+			aux := d.Aux.(binaryOpAux)
+			if !numericType(aux.Type) {
+				n.host = makeInstruction(p.Interp, *d)
+				break
+			}
+			if aux.Constant[0] {
+				n.left = numericBits(aux.Values[0])
+			}
+			if aux.Constant[1] {
+				n.right = numericBits(aux.Values[1])
+			}
+			n.run = bindNumericOperation(d)
+			if n.run == nil {
+				n.host = makeInstruction(p.Interp, *d)
+			}
+		case opUnOp:
+			aux := d.Aux.(unaryOpAux)
+			if !numericType(aux.Type) {
+				n.host = makeInstruction(p.Interp, *d)
+				break
+			}
+			if aux.Constant {
+				n.left = numericBits(aux.Value)
+			}
+			n.run = bindNumericOperation(d)
+			if n.run == nil {
+				n.host = makeInstruction(p.Interp, *d)
+			}
+		case opPhi:
+			aux := d.Aux.(phiAux)
+			if d.RuntimeBound {
+				aux.Results, aux.Edges = aux.RuntimeResults, aux.RuntimeEdges
+			}
+			for _, r := range aux.Results {
+				if !numericType(plan.types[r]) {
+					n.host = makeInstruction(p.Interp, *d)
+					break
+				}
+			}
+
+			if n.host != nil {
+				break
+			}
+			phi := numericPhiPlan{preds: aux.Preds, results: aux.Results, direct: phiDirectAssignment(aux.Results, aux.Edges)}
+			phi.moves = make([][]numericMove, len(aux.Preds))
+			for j := range aux.Preds {
+				for k, r := range aux.Results {
+					phi.moves[j] = append(phi.moves[j], numericMove{plan.offsets[r], plan.offsets[aux.Edges[k][j]], int(plan.widths[r])})
+				}
+			}
+			n.aux = &phi
+		case opCall:
+			if aux, ok := d.Aux.(bodyCallAux); ok && aux.Body != nil && aux.Body.nenv == 0 && aux.Body.Recover == nil {
+				call := &numericCallPlan{body: aux.Body, result: result, args: aux.Arguments, dests: aux.ExtractResults}
+				if d.RuntimeBound {
+					call.args, call.dests = aux.runtime.Arguments, aux.runtime.ExtractResults
+				}
+				n.call = call
+			}
+			n.host = makeInstruction(p.Interp, *d)
+		case opIf:
+			n.aux = d.Aux.(ifAux)
+		case opJump:
+			n.aux = d.Aux.(jumpAux)
+		case opReturn:
+			aux := d.Aux.(returnAux)
+			if d.RuntimeBound && aux.RuntimeResults != nil {
+				args = aux.RuntimeResults
+			}
+			n.aux = append([]register(nil), args...)
+		default:
+			n.host = makeInstruction(p.Interp, *d)
+		}
+		if n.host != nil {
+			reads, writes := numericHostRegisters(p, pc, d)
+			for _, r := range reads {
+				if r >= 0 && int(r) < len(plan.widths) && plan.widths[r] != 0 {
+					n.reads = append(n.reads, r)
+				}
+			}
+			for _, r := range writes {
+				if r >= 0 && int(r) < len(plan.widths) && plan.widths[r] != 0 {
+					n.writes = append(n.writes, r)
+				}
+			}
+		}
+		plan.code[pc] = n
+	}
+	plan.initial = make([]uint64, size)
+	for r, t := range plan.types {
+		if !numericType(t) || r < 0 || int(r) >= len(p.stack) || p.stack[r] == nil {
+			continue
+		}
+		b := numericBits(p.stack[r])
+		copy(plan.initial[plan.offsets[r]:], b[:plan.widths[r]])
+	}
+	// Only straight-line, non-panicking arithmetic can execute without a frame.
+	plan.leaf = len(plan.code) > 0 && len(plan.code) <= 32 && plan.code[len(plan.code)-1].op == opReturn
+	for pc := range plan.code {
+		n := &plan.code[pc]
+		if n.host != nil {
+			plan.leaf = false
+			break
+		}
+		switch n.op {
+		case opBinOp:
+			switch p.Code[pc].Aux.(binaryOpAux).Op {
+			case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			default:
+				plan.leaf = false
+			}
+		case opUnOp:
+			switch p.Code[pc].Aux.(unaryOpAux).Op {
+			case token.ADD, token.SUB, token.NOT, token.XOR:
+			default:
+				plan.leaf = false
+			}
+		case opReturn:
+			if pc != len(plan.code)-1 {
+				plan.leaf = false
+			}
+		default:
+			plan.leaf = false
+		}
+	}
+	p.numeric = plan
+}
+
+func prepareNumeric(fr *frame) []uint64 {
+	p, plan := fr.pfn, fr.pfn.numeric
+	if fr.extension == nil {
+		fr.extension = &frameExtension{}
+	}
+	if cap(fr.extension.slots) < len(plan.initial) {
+		fr.extension.slots = make([]uint64, len(plan.initial))
+	}
+	slots := fr.extension.slots[:len(plan.initial)]
+	copy(slots, plan.initial)
+	if cap(fr.extension.numericDirty) < len(p.stack) {
+		fr.extension.numericDirty = make([]bool, len(p.stack))
+	}
+	dirty := fr.extension.numericDirty[:len(p.stack)]
+	clear(dirty)
+	importNumeric(fr, plan, slots)
+
+	return slots
+}
+
+func runNumeric(fr *frame) { prepareNumeric(fr); executeNumeric(fr, false) }
+
+func executeNumeric(fr *frame, rawReturn bool) {
+	p, plan := fr.pfn, fr.pfn.numeric
+	slots := fr.extension.slots[:len(plan.initial)]
+	dirty := fr.extension.numericDirty[:len(p.stack)]
+	pc := fr.ipc
+	defer func() { fr.ipc = pc }()
+	for pc != -1 && atomic.LoadInt32(&p.Interp.exited) == 0 {
+		n := &plan.code[pc]
+		pc++
+		if n.call != nil {
+			fr.ipc = pc
+			if callNumeric(fr, plan, slots, dirty, n.call) {
+				continue
+			}
+		}
+		if n.host != nil {
+			flushNumeric(fr, plan, slots, dirty, n.reads)
+			fr.ipc = pc
+			n.host(fr)
+			pc = fr.ipc
+			for _, r := range n.writes {
+				if fr.stack[r] == nil {
+					continue
+				}
+				b := numericBits(fr.stack[r])
+				copy(slots[plan.offsets[r]:], b[:plan.widths[r]])
+				dirty[r] = false
+			}
+			continue
+		}
+		switch n.op {
+
+		case opBinOp, opUnOp:
+			n.run(slots, n)
+			dirty[n.logicalResult] = true
+		case opJump:
+			fr.pred, fr.block = fr.block, n.aux.(jumpAux).Target
+			pc = int32(p.Blocks[fr.block])
+		case opIf:
+			a := n.aux.(ifAux)
+			condition := a.Condition
+			if !a.Constant {
+				condition = slots[n.x] != 0
+			}
+			target := a.Targets[1]
+			if condition {
+				target = a.Targets[0]
+			}
+			fr.pred, fr.block = fr.block, target
+			pc = int32(p.Blocks[target])
+		case opPhi:
+			phi := n.aux.(*numericPhiPlan)
+			for _, r := range phi.results {
+				dirty[r] = true
+			}
+			for j, pred := range phi.preds {
+				if pred != fr.pred {
+					continue
+				}
+				moves := phi.moves[j]
+				if phi.direct {
+					for _, m := range moves {
+						copy(slots[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
+					}
+				} else {
+					count := 0
+					for _, m := range moves {
+						count += m.width
+					}
+					if cap(fr.extension.phi) < count {
+						fr.extension.phi = make([]uint64, count)
+					}
+					temp := fr.extension.phi[:count]
+					offset := 0
+					for _, m := range moves {
+						copy(temp[offset:], slots[m.src:m.src+register(m.width)])
+						offset += m.width
+					}
+					offset = 0
+					for _, m := range moves {
+						copy(slots[m.dst:m.dst+register(m.width)], temp[offset:offset+m.width])
+						offset += m.width
+					}
+				}
+				break
+			}
+		case opReturn:
+			if rawReturn {
+				results := n.aux.([]register)
+				count := 0
+				for j := range results {
+					count += int(plan.widths[j])
+				}
+				if cap(fr.extension.phi) < count {
+					fr.extension.phi = make([]uint64, count)
+				}
+				temp := fr.extension.phi[:count]
+				offset := 0
+				for j, r := range results {
+					w := int(plan.widths[j])
+					copy(temp[offset:offset+w], slots[plan.offsets[r]:plan.offsets[r]+register(w)])
+					offset += w
+				}
+				offset = 0
+				for j := range results {
+					w := int(plan.widths[j])
+					copy(slots[plan.offsets[j]:plan.offsets[j]+register(w)], temp[offset:offset+w])
+					offset += w
+				}
+				pc = -1
+				continue
+			}
+			for j, r := range n.aux.([]register) {
+				if plan.widths[r] != 0 {
+					fr.stack[j] = numericValue(plan.resultTypes[j], slots[plan.offsets[r]:plan.offsets[r]+register(plan.widths[r])])
+				} else {
+					fr.stack[j] = fr.stack[r]
+				}
+			}
+			pc = -1
+		}
+	}
+}
+
+type numericMove struct {
+	dst, src register
+	width    int
+}
+type numericPhiPlan struct {
+	preds   []int32
+	results []register
+	moves   [][]numericMove
+	direct  bool
+}
+
+// Host executors observe ordinary Go values; raw arithmetic remains unboxed between boundaries.
+func flushNumeric(fr *frame, plan *numericPlan, slots []uint64, dirty []bool, registers []register) {
+	for _, r := range registers {
+		if !dirty[r] {
+			continue
+		}
+		offset := plan.offsets[r]
+		fr.stack[r] = numericValue(plan.types[r], slots[offset:offset+register(plan.widths[r])])
+		dirty[r] = false
+	}
+}
+func importNumeric(fr *frame, plan *numericPlan, slots []uint64) {
+	for _, r := range plan.registers {
+		if fr.stack[r] == nil {
+			continue
+		}
+		b := numericBits(fr.stack[r])
+		copy(slots[plan.offsets[r]:], b[:plan.widths[r]])
+	}
+}
+
+type numericCallPlan struct {
+	body        *function
+	args, dests []register
+	result      register
+}
+
+// Numeric bodies keep their arguments and results unboxed across the call.
+func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool, call *numericCallPlan) bool {
+	body := call.body
+	target := body.numeric
+	if target == nil || body.nenv != 0 || body.Recover != nil || len(call.args) != body.narg {
+		return false
+	}
+	for j, r := range call.args {
+		if r < 0 || plan.widths[r] == 0 || plan.widths[r] != target.widths[body.nres+j] {
+			return false
+		}
+	}
+	if body.nres > 1 && len(call.dests) != body.nres {
+		return false
+	}
+	for j := 0; j < body.nres; j++ {
+		if !numericType(target.resultTypes[j]) {
+			return false
+		}
+		r := call.result
+		if body.nres > 1 {
+			r = call.dests[j]
+		}
+		if r >= 0 && (int(r) >= len(plan.widths) || plan.widths[r] != target.widths[j]) {
+			return false
+		}
+	}
+	if target.leaf {
+		if cap(caller.extension.phi) < len(target.initial) {
+			caller.extension.phi = make([]uint64, len(target.initial))
+		}
+		raw := caller.extension.phi[:len(target.initial)]
+		copy(raw, target.initial)
+		for j, r := range call.args {
+			dst, src := target.offsets[body.nres+j], plan.offsets[r]
+			w := register(plan.widths[r])
+			copy(raw[dst:dst+w], slots[src:src+w])
+		}
+		for j := 0; j < len(target.code)-1; j++ {
+			n := &target.code[j]
+			n.run(raw, n)
+		}
+		for j, src := range target.code[len(target.code)-1].aux.([]register) {
+			dst := call.result
+			if body.nres > 1 {
+				dst = call.dests[j]
+			}
+			if dst < 0 {
+				continue
+			}
+			w := register(plan.widths[dst])
+			copy(slots[plan.offsets[dst]:plan.offsets[dst]+w], raw[target.offsets[src]:target.offsets[src]+w])
+			dirty[dst] = true
+		}
+		return true
+	}
+	child := body.allocFrame(caller)
+	// Initialize raw storage without reading stale boxed arguments from a pooled frame.
+	if child.extension == nil {
+		child.extension = &frameExtension{}
+	}
+	if cap(child.extension.slots) < len(target.initial) {
+		child.extension.slots = make([]uint64, len(target.initial))
+	}
+	raw := child.extension.slots[:len(target.initial)]
+	copy(raw, target.initial)
+	if cap(child.extension.numericDirty) < len(body.stack) {
+		child.extension.numericDirty = make([]bool, len(body.stack))
+	}
+	clear(child.extension.numericDirty[:len(body.stack)])
+	for j, r := range call.args {
+		dst := target.offsets[body.nres+j]
+		src := plan.offsets[r]
+		w := register(plan.widths[r])
+		copy(raw[dst:dst+w], slots[src:src+w])
+		child.extension.numericDirty[body.nres+j] = true
+	}
+	executeNumeric(child, true)
+	if child.ipc == -1 {
+		for j := 0; j < body.nres; j++ {
+			r := call.result
+			if body.nres > 1 {
+				r = call.dests[j]
+			}
+			if r < 0 {
+				continue
+			}
+			w := register(plan.widths[r])
+			dst, src := plan.offsets[r], target.offsets[j]
+			copy(slots[dst:dst+w], raw[src:src+w])
+			dirty[r] = true
+		}
+	}
+	body.deleteFrame(caller, child)
+	return true
+}

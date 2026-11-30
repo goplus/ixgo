@@ -17,10 +17,13 @@ import (
 
 const interpreterMemoCacheLimit = 4096
 
-type interpreterMemoState struct {
-	memo        *interpreterMemo
-	accumulator *interpreterAccumulatorState
-	receiver    *interpreterReceiverState
+// frameExtension holds optional memo state and reusable numeric storage.
+type frameExtension struct {
+	slots, phi   []uint64
+	numericDirty []bool
+	memo         *interpreterMemo
+	accumulator  *interpreterAccumulatorState
+	receiver     *interpreterReceiverState
 }
 
 type interpreterAccumulatorState struct {
@@ -38,7 +41,7 @@ type interpreterReceiverState struct {
 	affine []receiverTransform
 }
 
-func (state *interpreterMemoState) reset() {
+func (state *frameExtension) reset() {
 	state.memo = nil
 	if state.accumulator != nil {
 		state.accumulator.reset()
@@ -64,7 +67,7 @@ func (state *interpreterAccumulatorState) reset() {
 	state.active = false
 }
 
-func (state *interpreterMemoState) resetReceiver() *interpreterReceiverState {
+func (state *frameExtension) resetReceiver() *interpreterReceiverState {
 	if state.receiver == nil {
 		state.receiver = &interpreterReceiverState{}
 	} else {
@@ -73,7 +76,7 @@ func (state *interpreterMemoState) resetReceiver() *interpreterReceiverState {
 	return state.receiver
 }
 
-func (state *interpreterMemoState) resetAccumulator() *interpreterAccumulatorState {
+func (state *frameExtension) resetAccumulator() *interpreterAccumulatorState {
 	if state.accumulator == nil {
 		state.accumulator = &interpreterAccumulatorState{}
 	} else {
@@ -82,7 +85,7 @@ func (state *interpreterMemoState) resetAccumulator() *interpreterAccumulatorSta
 	return state.accumulator
 }
 
-func (state *interpreterMemoState) resetScalar() {
+func (state *frameExtension) resetScalar() {
 	state.memo = nil
 }
 
@@ -98,22 +101,22 @@ func installInterpreterMemo(p *function) {
 	p.memoFlags |= interpreterMemoScalar
 	first := p.Instrs[0]
 	p.Instrs[0] = func(fr *frame) {
-		if fr.memoState == nil {
-			fr.memoState = &interpreterMemoState{}
+		if fr.extension == nil {
+			fr.extension = &frameExtension{}
 		} else {
-			fr.memoState.resetScalar()
+			fr.extension.resetScalar()
 		}
-		if fr.caller != nil && fr.caller.pfn == p && fr.caller.memoState != nil {
-			fr.memoState.memo = fr.caller.memoState.memo
+		if fr.caller != nil && fr.caller.pfn == p && fr.caller.extension != nil {
+			fr.extension.memo = fr.caller.extension.memo
 		}
-		if fr.memoState.memo == nil {
-			fr.memoState.memo = &interpreterMemo{values: make(map[uint64][]value)}
+		if fr.extension.memo == nil {
+			fr.extension.memo = &interpreterMemo{values: make(map[uint64][]value)}
 		}
 		key := memo.ScalarKey(fr.stack[p.nres]) // first scalar argument; later params must be forwarded unchanged
-		if result, ok := fr.memoState.memo.values[key]; ok {
+		if result, ok := fr.extension.memo.values[key]; ok {
 			copy(fr.stack[:p.nres], result)
 			fr.ipc = -1
-			fr.memoState.memo = nil
+			fr.extension.memo = nil
 			return
 		}
 		first(fr)
@@ -125,12 +128,12 @@ func installInterpreterMemo(p *function) {
 		ret := p.Instrs[i]
 		p.Instrs[i] = func(fr *frame) {
 			ret(fr)
-			if fr.ipc == -1 && fr.memoState != nil && fr.memoState.memo != nil {
+			if fr.ipc == -1 && fr.extension != nil && fr.extension.memo != nil {
 				key := memo.ScalarKey(fr.stack[p.nres])
-				if len(fr.memoState.memo.values) < interpreterMemoCacheLimit {
-					fr.memoState.memo.values[key] = append([]value(nil), fr.stack[:p.nres]...)
+				if len(fr.extension.memo.values) < interpreterMemoCacheLimit {
+					fr.extension.memo.values[key] = append([]value(nil), fr.stack[:p.nres]...)
 				}
-				fr.memoState.memo = nil
+				fr.extension.memo = nil
 			}
 		}
 	}
@@ -150,12 +153,12 @@ func installInterpreterAccumulator(p *function, output int, state bool) {
 	p.memoFlags |= interpreterMemoAccumulator
 	first := p.Instrs[0]
 	p.Instrs[0] = func(fr *frame) {
-		if fr.memoState == nil {
-			fr.memoState = &interpreterMemoState{}
+		if fr.extension == nil {
+			fr.extension = &frameExtension{}
 		}
-		accumulator := fr.memoState.resetAccumulator()
-		if fr.caller != nil && fr.caller.memoState != nil && fr.caller.memoState.accumulator != nil {
-			accumulator.memo = fr.caller.memoState.accumulator.memo
+		accumulator := fr.extension.resetAccumulator()
+		if fr.caller != nil && fr.caller.extension != nil && fr.caller.extension.accumulator != nil {
+			accumulator.memo = fr.caller.extension.accumulator.memo
 		}
 		if accumulator.memo == nil {
 			accumulator.memo = &interpreterAccumulatorMemo{values: make(map[interpreterAccumulatorKey]uint64)}
@@ -195,10 +198,10 @@ func installInterpreterAccumulator(p *function, output int, state bool) {
 						memo.SetIntegerBits(out.Elem(), memo.IntegerBits(out.Elem())+delta)
 					}
 					fr.ipc = -1
-					fr.memoState.accumulator.memo = nil
+					fr.extension.accumulator.memo = nil
 					return
 				}
-				fr.memoState.accumulator.key, fr.memoState.accumulator.start, fr.memoState.accumulator.active = key, memo.ValueBits(out.Elem()), true
+				fr.extension.accumulator.key, fr.extension.accumulator.start, fr.extension.accumulator.active = key, memo.ValueBits(out.Elem()), true
 			}
 		}
 		first(fr)
@@ -210,19 +213,19 @@ func installInterpreterAccumulator(p *function, output int, state bool) {
 		ret := p.Instrs[i]
 		p.Instrs[i] = func(fr *frame) {
 			ret(fr)
-			if fr.ipc == -1 && fr.memoState != nil && fr.memoState.accumulator.memo != nil {
-				if fr.memoState.accumulator.active && !fr.memoState.accumulator.memo.disabled {
+			if fr.ipc == -1 && fr.extension != nil && fr.extension.accumulator.memo != nil {
+				if fr.extension.accumulator.active && !fr.extension.accumulator.memo.disabled {
 					end := memo.ValueBits(reflect.ValueOf(fr.stack[output]).Elem())
-					if len(fr.memoState.accumulator.memo.values) < interpreterMemoCacheLimit {
+					if len(fr.extension.accumulator.memo.values) < interpreterMemoCacheLimit {
 						if state {
-							fr.memoState.accumulator.memo.values[fr.memoState.accumulator.key] = end
+							fr.extension.accumulator.memo.values[fr.extension.accumulator.key] = end
 						} else {
-							fr.memoState.accumulator.memo.values[fr.memoState.accumulator.key] = end - fr.memoState.accumulator.start
+							fr.extension.accumulator.memo.values[fr.extension.accumulator.key] = end - fr.extension.accumulator.start
 						}
 					}
 				}
-				fr.memoState.accumulator.memo = nil
-				fr.memoState.accumulator.active = false
+				fr.extension.accumulator.memo = nil
+				fr.extension.accumulator.active = false
 			}
 		}
 	}
@@ -250,27 +253,27 @@ type receiverTransform struct{ a, b uint64 }
 
 func composeReceiverParent(fr *frame, transforms []receiverTransform) {
 	parent := fr.caller
-	if parent == nil || parent.memoState == nil || fr.memoState == nil ||
-		parent.memoState.receiver == nil || fr.memoState.receiver == nil ||
-		parent.memoState.receiver.memo == nil || fr.memoState.receiver.memo == nil ||
-		fr.memoState.receiver.memo.receiver != parent.memoState.receiver.memo.receiver {
+	if parent == nil || parent.extension == nil || fr.extension == nil ||
+		parent.extension.receiver == nil || fr.extension.receiver == nil ||
+		parent.extension.receiver.memo == nil || fr.extension.receiver.memo == nil ||
+		fr.extension.receiver.memo.receiver != parent.extension.receiver.memo.receiver {
 		return
 	}
-	for i, field := range fr.memoState.receiver.fields {
-		if !fr.memoState.receiver.memo.plan.Receiver.Affine[i] && !fr.memoState.receiver.memo.plan.Receiver.Bitwise[i] {
+	for i, field := range fr.extension.receiver.fields {
+		if !fr.extension.receiver.memo.plan.Receiver.Affine[i] && !fr.extension.receiver.memo.plan.Receiver.Bitwise[i] {
 			continue
 		}
-		for j, target := range parent.memoState.receiver.fields {
-			if parent.memoState.receiver.memo.plan.Receiver.Additive[j] || field.UnsafeAddr() != target.UnsafeAddr() ||
-				fr.memoState.receiver.memo.plan.Receiver.Affine[i] != parent.memoState.receiver.memo.plan.Receiver.Affine[j] ||
-				fr.memoState.receiver.memo.plan.Receiver.Bitwise[i] != parent.memoState.receiver.memo.plan.Receiver.Bitwise[j] {
+		for j, target := range parent.extension.receiver.fields {
+			if parent.extension.receiver.memo.plan.Receiver.Additive[j] || field.UnsafeAddr() != target.UnsafeAddr() ||
+				fr.extension.receiver.memo.plan.Receiver.Affine[i] != parent.extension.receiver.memo.plan.Receiver.Affine[j] ||
+				fr.extension.receiver.memo.plan.Receiver.Bitwise[i] != parent.extension.receiver.memo.plan.Receiver.Bitwise[j] {
 				continue
 			}
-			t, prev := transforms[i], parent.memoState.receiver.affine[j]
-			if fr.memoState.receiver.memo.plan.Receiver.Affine[i] && parent.memoState.receiver.memo.plan.Receiver.Affine[j] {
-				parent.memoState.receiver.affine[j] = receiverTransform{t.a * prev.a, t.a*prev.b + t.b}
-			} else if fr.memoState.receiver.memo.plan.Receiver.Bitwise[i] && parent.memoState.receiver.memo.plan.Receiver.Bitwise[j] {
-				parent.memoState.receiver.affine[j] = receiverTransform{t.a & prev.a, (prev.b & t.a) ^ t.b}
+			t, prev := transforms[i], parent.extension.receiver.affine[j]
+			if fr.extension.receiver.memo.plan.Receiver.Affine[i] && parent.extension.receiver.memo.plan.Receiver.Affine[j] {
+				parent.extension.receiver.affine[j] = receiverTransform{t.a * prev.a, t.a*prev.b + t.b}
+			} else if fr.extension.receiver.memo.plan.Receiver.Bitwise[i] && parent.extension.receiver.memo.plan.Receiver.Bitwise[j] {
+				parent.extension.receiver.affine[j] = receiverTransform{t.a & prev.a, (prev.b & t.a) ^ t.b}
 			}
 		}
 	}
@@ -295,12 +298,12 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 		p.Instrs[i] = func(fr *frame) {
 			// Execute first so invalid shift counts retain the original panic.
 			execute(fr)
-			if fr.memoState != nil && fr.memoState.receiver.memo != nil && !fr.memoState.receiver.memo.disabled {
+			if fr.extension != nil && fr.extension.receiver.memo != nil && !fr.extension.receiver.memo.disabled {
 				var bits uint64
 				if update.Operand != nil {
 					bits = memo.IntegerBits(reflect.ValueOf(fr.reg(operand)))
 				}
-				t := &fr.memoState.receiver.affine[update.Field]
+				t := &fr.extension.receiver.affine[update.Field]
 				switch update.Op {
 				case token.ADD:
 					t.b += bits
@@ -338,13 +341,13 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 	}
 	first := p.Instrs[0]
 	p.Instrs[0] = func(fr *frame) {
-		if fr.memoState == nil {
-			fr.memoState = &interpreterMemoState{}
+		if fr.extension == nil {
+			fr.extension = &frameExtension{}
 		}
-		receiverState := fr.memoState.resetReceiver()
+		receiverState := fr.extension.resetReceiver()
 		receiver := fr.stack[p.nres]
-		if fr.caller != nil && fr.caller.memoState != nil && fr.caller.memoState.receiver != nil {
-			parent := fr.caller.memoState.receiver.memo
+		if fr.caller != nil && fr.caller.extension != nil && fr.caller.extension.receiver != nil {
+			parent := fr.caller.extension.receiver.memo
 			if parent != nil && compatibleReceiverPlan(plan, parent.plan) && receiver == parent.receiver {
 				receiverState.memo = parent
 			}
@@ -370,14 +373,14 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 				if !field.CanSet() {
 					field = reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem()
 				}
-				fr.memoState.receiver.fields = append(fr.memoState.receiver.fields, field)
+				fr.extension.receiver.fields = append(fr.extension.receiver.fields, field)
 				bits := memo.ValueBits(field)
-				fr.memoState.receiver.starts = append(fr.memoState.receiver.starts, bits)
+				fr.extension.receiver.starts = append(fr.extension.receiver.starts, bits)
 				identity := uint64(1)
 				if plan.Receiver.Bitwise[index] {
 					identity = ^uint64(0)
 				}
-				fr.memoState.receiver.affine = append(fr.memoState.receiver.affine, receiverTransform{a: identity})
+				fr.extension.receiver.affine = append(fr.extension.receiver.affine, receiverTransform{a: identity})
 				if !plan.Receiver.Affine[index] && !plan.Receiver.Bitwise[index] {
 					keys = binary.LittleEndian.AppendUint64(keys, bits)
 				}
@@ -404,9 +407,9 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 			keys = binary.LittleEndian.AppendUint64(keys, memo.ValueBits(arg))
 		}
 		if valid {
-			fr.memoState.receiver.key = interpreterAccumulatorKey{fn: p, inputs: string(keys)}
-			if result, ok := cache.values[fr.memoState.receiver.key]; ok {
-				for i, field := range fr.memoState.receiver.fields {
+			fr.extension.receiver.key = interpreterAccumulatorKey{fn: p, inputs: string(keys)}
+			if result, ok := cache.values[fr.extension.receiver.key]; ok {
+				for i, field := range fr.extension.receiver.fields {
 					if plan.Receiver.Affine[i] {
 						t := result.affine[i]
 						memo.SetIntegerBits(field, t.a*memo.IntegerBits(field)+t.b)
@@ -424,9 +427,9 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 				return
 			}
 		} else {
-			fr.memoState.receiver.fields = nil
-			fr.memoState.receiver.starts = nil
-			fr.memoState.receiver.memo = nil
+			fr.extension.receiver.fields = nil
+			fr.extension.receiver.starts = nil
+			fr.extension.receiver.memo = nil
 		}
 		first(fr)
 	}
@@ -437,19 +440,19 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 		ret := p.Instrs[i]
 		p.Instrs[i] = func(fr *frame) {
 			ret(fr)
-			if fr.ipc == -1 && fr.memoState != nil && fr.memoState.receiver.memo != nil && !fr.memoState.receiver.memo.disabled {
-				result := interpreterReceiverResult{values: append([]value(nil), fr.stack[:p.nres]...), affine: append([]receiverTransform(nil), fr.memoState.receiver.affine...)}
-				for index, field := range fr.memoState.receiver.fields {
+			if fr.ipc == -1 && fr.extension != nil && fr.extension.receiver.memo != nil && !fr.extension.receiver.memo.disabled {
+				result := interpreterReceiverResult{values: append([]value(nil), fr.stack[:p.nres]...), affine: append([]receiverTransform(nil), fr.extension.receiver.affine...)}
+				for index, field := range fr.extension.receiver.fields {
 					bits := memo.ValueBits(field)
 					if plan.Receiver.Additive[index] {
-						bits -= fr.memoState.receiver.starts[index]
+						bits -= fr.extension.receiver.starts[index]
 						result.affine[index] = receiverTransform{a: 1, b: bits}
 					}
 					result.fields = append(result.fields, bits)
 				}
 				composeReceiverParent(fr, result.affine)
-				if len(fr.memoState.receiver.memo.values) < interpreterReceiverCacheLimit {
-					fr.memoState.receiver.memo.values[fr.memoState.receiver.key] = result
+				if len(fr.extension.receiver.memo.values) < interpreterReceiverCacheLimit {
+					fr.extension.receiver.memo.values[fr.extension.receiver.key] = result
 				}
 			}
 		}

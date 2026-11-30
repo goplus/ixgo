@@ -138,7 +138,10 @@ type functionExecution struct {
 
 	// Keep optional descriptions after the closure backend fields so enabling
 	// instruction metadata does not shift the hot execution layout.
-	Code []typedInstruction
+	Code            []typedInstruction
+	dispatch        []dispatchInstruction
+	numeric         *numericPlan
+	dispatchRecover int32
 }
 
 type functionMetadata struct {
@@ -211,6 +214,8 @@ func (p *function) UnsafeRelease() {
 	p.elidedExtract = nil
 	p.elidedTuples = nil
 	p.Code = nil
+	p.dispatch = nil
+	p.numeric = nil
 	p.Instrs = nil
 	p.Recover = nil
 	p.Blocks = nil
@@ -267,8 +272,8 @@ func (p *function) allocFrame(caller *frame) *frame {
 }
 
 func (p *function) deleteFrame(caller *frame, fr *frame) {
-	if p.memoFlags != 0 && fr.memoState != nil {
-		fr.memoState.reset()
+	if p.memoFlags != 0 && fr.extension != nil {
+		fr.extension.reset()
 	}
 	p.Interp.trackDeferFrame(caller)
 	if caller.callee == fr {
@@ -315,8 +320,8 @@ func (p *function) deleteFrameToCaller(caller *frame, fr *frame) {
 		p.deleteFrame(caller, fr)
 		return
 	}
-	if p.memoFlags != 0 && fr.memoState != nil {
-		fr.memoState.reset()
+	if p.memoFlags != 0 && fr.extension != nil {
+		fr.extension.reset()
 	}
 	if caller.deferid != 0 {
 		p.Interp.trackDeferFrame(caller)
@@ -682,7 +687,7 @@ type selectOperands struct {
 }
 
 func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *frame) {
-	if instructionSupported && interp != nil && interp.ctx.Mode&EnableInstructionExecution != 0 {
+	if instructionSupported && interp != nil && interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
 		panic("stack lowering called with instruction execution enabled")
 	}
 	switch instr := instr.(type) {

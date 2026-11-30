@@ -47,7 +47,7 @@ func planInstructionLayout(pfn *function) {
 			case *ssa.RunDefers:
 				pfn.hasRunDefers = true
 			case *ssa.FieldAddr:
-				if pfn.Interp.ctx.Mode&EnableInstructionExecution != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
+				if pfn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
 					if pfn.fieldAddrCache == nil {
 						pfn.fieldAddrCache = make(map[*ssa.FieldAddr]register)
 					}
@@ -132,7 +132,12 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 	}
 	d := describeInstruction(pfn, instr, operands, dests)
 	bindRuntimeRegisters(&d)
-	execute := makeInstruction(pfn.Interp, d)
+	var execute func(*frame)
+	if pfn.Interp.ctx.Mode&EnableBytecodeDispatch != 0 && canDispatch(d) {
+		execute = executeDispatchedInstruction
+	} else {
+		execute = makeInstruction(pfn.Interp, d)
+	}
 	if execute == nil {
 		panic(fmt.Errorf("instruction backend: unsupported %T: %s", instr, instr))
 	}
@@ -472,7 +477,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 	case *ssa.FieldAddr:
 		d.Op = opFieldAddr
 		aux := describeField(pfn, v.X, v.Field)
-		if pfn.Interp.ctx.Mode&EnableInstructionExecution != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
+		if pfn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
 			aux.ReceiverCache, aux.Cached = pfn.fieldAddrCache[v]
 		}
 		d.Aux = aux
@@ -709,4 +714,98 @@ func describeConversion(pfn *function, source ssa.Value, target types.Type) conv
 		Source: pfn.Interp.preToType(source.Type()),
 		Target: pfn.Interp.preToType(target),
 	}
+}
+
+// numericRegisterTypes is the SSA boundary for the raw numeric layout.
+func numericRegisterTypes(p *function) map[register]reflect.Type {
+	out := make(map[register]reflect.Type)
+	for v, index := range p.index {
+		if v == nil {
+			continue
+		}
+		if _, ok := v.Type().Underlying().(*types.Basic); !ok {
+			continue
+		}
+		out[register(index&0xffffff)] = p.Interp.preToType(v.Type())
+	}
+	for j := 0; j < p.nres; j++ {
+		out[register(j)] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
+	}
+	return out
+}
+
+// numericHostRegisters resolves host boundaries while SSA operands are available.
+func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writes []register) {
+	seen := make(map[register]bool)
+	var add func(ssa.Value)
+	add = func(v ssa.Value) {
+		if v == nil {
+			return
+		}
+		if closure, ok := v.(*ssa.MakeClosure); ok {
+			for _, binding := range closure.Bindings {
+				add(binding)
+			}
+		}
+		if index, ok := p.index[v]; ok {
+			r := register(index & 0xffffff)
+			if !seen[r] {
+				reads = append(reads, r)
+				seen[r] = true
+			}
+		}
+	}
+	if pc < len(p.ssaInstrs) && p.ssaInstrs[pc] != nil {
+		for _, operand := range p.ssaInstrs[pc].Operands(nil) {
+			if operand != nil {
+				add(*operand)
+			}
+		}
+	}
+	result := d.Result
+	if d.RuntimeBound {
+		result = d.RuntimeResult
+	}
+	if result >= 0 {
+		writes = append(writes, result)
+	}
+	var call *callAux
+	switch aux := d.Aux.(type) {
+	case callAux:
+		call = &aux
+	case bodyCallAux:
+		call = &aux.callAux
+	case builtinCallAux:
+		call = &aux.callAux
+	case invokeCallAux:
+		call = &aux.callAux
+	case closureCallAux:
+		call = &aux.callAux
+	}
+	if call != nil {
+		r := call.ExtractResults
+		if d.RuntimeBound {
+			r = call.runtime.ExtractResults
+		}
+		writes = append(writes, r...)
+	}
+	if phi, ok := d.Aux.(phiAux); ok {
+		results, edges := phi.Results, phi.Edges
+		if d.RuntimeBound {
+			results, edges = phi.RuntimeResults, phi.RuntimeEdges
+		}
+		writes = append(writes, results...)
+		for _, edge := range edges {
+			reads = append(reads, edge...)
+		}
+	}
+	return
+}
+
+func numericResultTypes(p *function) []reflect.Type {
+	result := make([]reflect.Type, p.nres)
+	for j := range result {
+		result[j] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
+	}
+	return result
 }
