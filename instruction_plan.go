@@ -336,11 +336,17 @@ func bindRuntimeRegisters(d *typedInstruction) {
 	}
 }
 
-func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) typedInstruction {
-	d := typedInstruction{Result: -1, RuntimeResult: -1}
-	if instr != nil && instr.Block() != nil {
-		if _, ok := instr.(*ssa.DebugRef); !ok {
-			d.Source = bytecodeSource{Position: instr.Pos(), Text: instr.String()}
+func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) (d typedInstruction) {
+	d = typedInstruction{Result: -1, RuntimeResult: -1}
+	defer func() { d.Source.Opcode = uint16(d.Op) }()
+	if instr != nil && instr.Block() != nil && pfn.Fn != nil {
+		d.Source.Function = pfn.Fn.String()
+		if ref, ok := instr.(*ssa.DebugRef); ok {
+			if ref.Expr != nil {
+				d.Source.Position = ref.Expr.Pos()
+			}
+		} else {
+			d.Source.Position = instr.Pos()
 		}
 	}
 	for _, operand := range operands {

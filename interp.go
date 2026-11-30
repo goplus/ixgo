@@ -46,9 +46,11 @@
 package ixgo
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/format"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -960,12 +962,21 @@ func SetValue(v reflect.Value, x reflect.Value) {
 // Both backends supply source metadata without retaining an SSA instruction.
 // Variable values are read from the current frame when AsVar is called.
 type DebugInfo struct {
-	pos     token.Pos
-	object  types.Object
-	Expr    ast.Expr // Source expression associated with this debug event.
-	IsAddr  bool     // The underlying runtime operand holds the expression's address.
-	fset    *token.FileSet
-	toValue func() (*types.Var, interface{}, bool)
+	function string
+	pos      token.Pos
+	object   types.Object
+	Expr     ast.Expr // Source expression associated with this debug event.
+	IsAddr   bool     // The underlying runtime operand holds the expression's address.
+	fset     *token.FileSet
+	toValue  func() (*types.Var, interface{}, bool)
+}
+
+// FunctionName identifies the function producing this debug event.
+func (i *DebugInfo) FunctionName() string {
+	if i == nil {
+		return ""
+	}
+	return i.function
 }
 
 func (i *DebugInfo) Pos() token.Pos {
@@ -979,10 +990,7 @@ func (i *DebugInfo) Object() types.Object {
 	if i == nil {
 		return nil
 	}
-	if i.object != nil {
-		return i.object
-	}
-	return nil
+	return i.object
 }
 
 func (i *DebugInfo) Position() token.Position {
@@ -1016,7 +1024,14 @@ func (i *DebugInfo) String() string {
 		return obj.String()
 	}
 	if i != nil && i.Expr != nil {
-		return fmt.Sprintf("%T", i.Expr)
+		var buf bytes.Buffer
+		fset := i.fset
+		if fset == nil {
+			fset = token.NewFileSet()
+		}
+		if err := format.Node(&buf, fset, i.Expr); err == nil {
+			return buf.String()
+		}
 	}
 	return ""
 }

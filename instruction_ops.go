@@ -10290,12 +10290,14 @@ func makeUnaryInstruction(d typedInstruction) func(*frame) {
 		}
 
 	case token.MUL:
+		source := d.Source
+		sourceInfo := &source
 		if aux.Global {
 			x := reflect.ValueOf(aux.Value)
 			return func(fr *frame) {
 				elem := x.Elem()
 				if !elem.IsValid() {
-					panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "invalid memory address or nil pointer dereference"))
+					panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
 				}
 				fr.setReg(ir, elem.Interface())
 			}
@@ -10303,7 +10305,7 @@ func makeUnaryInstruction(d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			elem := reflect.ValueOf(fr.reg(ix)).Elem()
 			if !elem.IsValid() {
-				panic(fr.runtimeError(fr.pfn.InstrForPC(int(fr.ipc)-1), "invalid memory address or nil pointer dereference"))
+				panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
 			}
 			fr.setReg(ir, elem.Interface())
 		}

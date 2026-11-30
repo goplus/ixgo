@@ -6012,12 +6012,12 @@ func TestInstructionCoverageConversionsAndDiagnostics(t *testing.T) {
 	defer i.UnsafeRelease()
 	for _, p := range i.funcs {
 		if p.Fn.Name() == "Run" {
-			fr := &frame{pfn: p, ipc: 1}
-			lazy := lazyFuncInstr{fr}
+			source := p.Code[0].Source
 			want := p.InstrForPC(0)
-			if lazy.Pos() != want.Pos() || lazy.String() != want.String() {
-				t.Fatal("lazy instruction forwarding mismatch")
+			if source.Pos() != want.Pos() || source.FunctionName() != p.Fn.String() || !strings.Contains(source.String(), "bytecode opcode") {
+				t.Fatal("native source mismatch")
 			}
+
 		}
 	}
 }
@@ -6127,5 +6127,195 @@ func Run(n int)[]int {x:=[]int{1,2};return x[:n]}`)
 	}
 	if debugEvents == 0 || panicEvents != 1 {
 		t.Fatalf("debug=%d panic=%d", debugEvents, panicEvents)
+	}
+}
+
+func TestPR599DebugRefNoPosition(t *testing.T) {
+	for _, aux := range []instructionDebugRefAux{{}, {Object: types.NewVar(token.NoPos, nil, "x", types.Typ[types.Int])}} {
+		run := makeInstruction(nil, typedInstruction{Op: opDebugRef, Aux: aux})
+		if run == nil {
+			t.Fatal("no-position debug instruction must remain executable")
+		}
+		run(nil)
+	}
+}
+
+func TestPR599DebugRefVariableOperands(t *testing.T) {
+	fset := token.NewFileSet()
+	pos := fset.AddFile("debug.go", -1, 10).Pos(1)
+	variable := types.NewVar(pos, nil, "x", types.Typ[types.Int])
+	for _, tc := range []struct {
+		name        string
+		args        []register
+		runtimeArgs []register
+		bound       bool
+		want        bool
+	}{
+		{name: "missing"},
+		{name: "negative", args: []register{-1}},
+		{name: "valid", args: []register{1}, want: true},
+		{name: "boundMissing", args: []register{0}, bound: true},
+		{name: "boundNegative", args: []register{0}, runtimeArgs: []register{-1}, bound: true},
+		{name: "boundValid", args: []register{0}, runtimeArgs: []register{1}, bound: true, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(0)
+			ctx.FileSet = fset
+			calls := 0
+			ctx.SetDebug(func(info *DebugInfo) {
+				calls++
+				if info.Object() != variable || info.Pos() != pos {
+					t.Fatal("missing debug metadata")
+				}
+				v, got, ok := info.AsVar()
+				if ok != tc.want {
+					t.Fatalf("AsVar available = %v, want %v", ok, tc.want)
+				}
+				if ok {
+					if v != variable || got != 42 {
+						t.Fatalf("AsVar = (%v, %v, true)", v, got)
+					}
+				} else if v != nil || got != nil {
+					t.Fatalf("unavailable AsVar = (%v, %v, false)", v, got)
+				}
+			})
+			run := makeInstruction(&Interp{ctx: ctx}, typedInstruction{
+				Op: opDebugRef, Args: tc.args, RuntimeArgs: tc.runtimeArgs, RuntimeBound: tc.bound,
+				Aux: instructionDebugRefAux{Pos: pos, Object: variable},
+			})
+			run(&frame{stack: []value{"wrong register", 42}})
+			if calls != 1 {
+				t.Fatalf("callbacks = %d, want 1", calls)
+			}
+		})
+	}
+}
+
+func TestInstructionUnaryDerefWithoutSSASourceTable(t *testing.T) {
+	const source = `package main
+func Run(p *int) int {
+	return *p
+}`
+	for _, global := range []bool{false, true} {
+		t.Run(fmt.Sprintf("global=%t", global), func(t *testing.T) {
+			ctx := NewContext(EnableInstructionExecution | DisableMemo)
+			panicEvents := 0
+			ctx.SetPanic(func(info *PanicInfo) {
+				if _, ok := info.funcInstr.(*ssa.Function); ok {
+					return
+				}
+				panicEvents++
+				source, ok := info.funcInstr.(*bytecodeSource)
+				if !ok {
+					t.Errorf("panic source = %T, want *bytecodeSource", info.funcInstr)
+					return
+				}
+				if pos := info.Position(); pos.Filename != "unary_native_source.go" || pos.Line != 3 {
+					t.Errorf("panic position = %v", pos)
+				}
+				if source.String() == "" {
+					t.Error("missing unary source text")
+				}
+				if !strings.Contains(info.Error.Error(), "invalid memory address or nil pointer dereference") {
+					t.Errorf("panic error = %v", info.Error)
+				}
+			})
+			i, err := ctx.LoadInterp("unary_native_source.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			var p *function
+			var sourceInfo bytecodeSource
+			for _, fn := range i.funcs {
+				for _, d := range fn.Code {
+					if d.Op == opUnOp && d.Aux.(unaryOpAux).Op == token.MUL && d.Source.Position.IsValid() {
+						p, sourceInfo = fn, d.Source
+					}
+				}
+				fn.ssaInstrs = nil
+			}
+			if p == nil {
+				t.Fatal("missing unary dereference")
+			}
+			if global {
+				d := typedInstruction{Op: opUnOp, Source: sourceInfo, Result: 1, Args: []register{0}, Aux: unaryOpAux{Op: token.MUL, Global: true, Value: (*int)(nil)}}
+				execute := makeUnaryInstruction(d)
+				func() {
+					defer func() {
+						if got := recover(); got == nil {
+							t.Error("missing nil dereference panic")
+						}
+					}()
+					execute(&frame{pfn: p, stack: []value{nil, nil}})
+				}()
+			} else if _, err := i.RunFunc("Run", (*int)(nil)); err == nil {
+				t.Fatal("missing nil dereference error")
+			}
+			if panicEvents != 1 {
+				t.Fatalf("panic events = %d, want 1", panicEvents)
+			}
+		})
+	}
+}
+
+func TestInstructionUnaryReceiveWithoutSSASourceTable(t *testing.T) {
+	const source = `package main
+var Ch chan int
+func Single(ch chan int) int { return <-ch }
+func CommaOK(ch chan int) bool { v, ok := <-ch; return v == 0 && !ok }
+func GlobalSingle() int { return <-Ch }
+func GlobalCommaOK() bool { v, ok := <-Ch; return v == 0 && !ok }
+func Run() bool {
+	Ch = make(chan int)
+	close(Ch)
+	return Single(Ch) == 0 && CommaOK(Ch) && GlobalSingle() == 0 && GlobalCommaOK()
+}`
+	ctx := NewContext(EnableInstructionExecution | DisableMemo)
+	i, err := ctx.LoadInterp("unary_closed_channel.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, p := range i.funcs {
+		p.ssaInstrs = nil
+	}
+	if got, err := i.RunFunc("Run"); err != nil || got != true {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+}
+
+func TestNativeCallbackFunctionNames(t *testing.T) {
+	for _, mode := range []Mode{0, EnableInstructionExecution} {
+		ctx := NewContext(DisableMemo | mode)
+		seenDebug, seenPanic := false, false
+		ctx.SetDebug(func(info *DebugInfo) {
+			if info.Position().Filename == "function_names.go" {
+				seenDebug = true
+				if !strings.Contains(info.FunctionName(), "Run") {
+					t.Errorf("debug function=%q", info.FunctionName())
+				}
+			}
+		})
+		ctx.SetPanic(func(info *PanicInfo) {
+			if info.Position().Filename == "function_names.go" {
+				seenPanic = true
+				if !strings.Contains(info.FunctionName(), "Run") {
+					t.Errorf("panic function=%q type=%T", info.FunctionName(), info.funcInstr)
+				}
+			}
+		})
+		i, err := ctx.LoadInterp("function_names.go", `package main;func Run(n int)int{x:=[]int{1};return x[n]}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = i.RunFunc("Run", 3)
+		i.UnsafeRelease()
+		if err == nil || !seenDebug || !seenPanic {
+			t.Fatalf("mode %v: err=%v debug=%v panic=%v", mode, err, seenDebug, seenPanic)
+		}
+	}
+	if (&PanicInfo{}).FunctionName() != "" || (*PanicInfo)(nil).FunctionName() != "" || (*DebugInfo)(nil).FunctionName() != "" {
+		t.Fatal("empty function name")
 	}
 }

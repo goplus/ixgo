@@ -1393,6 +1393,7 @@ func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*fram
 	}
 	fset := interp.ctx.FileSet
 	sourcePos, object, expr, isAddr := instr.Pos(), instr.Object(), instr.Expr, instr.IsAddr
+	functionName := pfn.Fn.String()
 	pos := fset.Position(sourcePos)
 	tracker := interp.execution
 	if tracker != nil && !tracker.accepts(pos) {
@@ -1406,7 +1407,7 @@ func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*fram
 		if debug == nil {
 			return
 		}
-		info := &DebugInfo{pos: sourcePos, object: object, Expr: expr, IsAddr: isAddr, fset: fset}
+		info := &DebugInfo{function: functionName, pos: sourcePos, object: object, Expr: expr, IsAddr: isAddr, fset: fset}
 		if v != nil {
 			info.toValue = func() (*types.Var, interface{}, bool) {
 				return v, fr.reg(ix), true

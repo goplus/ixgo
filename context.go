@@ -341,6 +341,26 @@ func (i *PanicInfo) Position() token.Position {
 	return i.fset.Position(i.Pos())
 }
 
+// FunctionName identifies the executing function without exposing compiler objects.
+func (i *PanicInfo) FunctionName() string {
+	if i == nil {
+		return ""
+	}
+	if fn, ok := i.funcInstr.(*ssa.Function); ok {
+		return fn.String()
+	}
+	if source, ok := i.funcInstr.(interface{ FunctionName() string }); ok {
+		return source.FunctionName()
+	}
+	if source, ok := i.funcInstr.(interface{ Parent() *ssa.Function }); ok && source.Parent() != nil {
+		return source.Parent().String()
+	}
+	if i.Frame != nil && i.Frame.pfn != nil && i.Frame.pfn.Fn != nil {
+		return i.Frame.pfn.Fn.String()
+	}
+	return ""
+}
+
 type funcInstr interface {
 	Pos() token.Pos
 	String() string

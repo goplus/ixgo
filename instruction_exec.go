@@ -1,7 +1,5 @@
 //go:build instruction
 
-//go:generate go run instruction_exec_gen.go
-
 package ixgo
 
 import (
@@ -23,7 +21,8 @@ import (
 // It returns nil when the description has no executor implementation.
 // The instruction compiler reports unsupported descriptions as build errors.
 func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
-	sourceInfo := &d.Source
+	source := d.Source
+	sourceInfo := &source
 	result, args := d.Result, d.Args
 	if d.RuntimeBound {
 		result, args = d.RuntimeResult, d.RuntimeArgs
@@ -168,8 +167,11 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) { fr.runDefers() }
 	case opDebugRef:
 		aux, ok := d.Aux.(instructionDebugRefAux)
-		if !ok || aux.Pos == token.NoPos {
+		if !ok {
 			return nil
+		}
+		if aux.Pos == token.NoPos {
+			return func(*frame) {}
 		}
 		fset := interp.ctx.FileSet
 		pos := fset.Position(aux.Pos)
@@ -177,18 +179,18 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		if tracker != nil && !tracker.accepts(pos) {
 			tracker = nil
 		}
-		var source register
+		operand := register(-1)
 		if _, ok := aux.Object.(*types.Var); ok && len(args) != 0 {
-			source = args[0]
+			operand = args[0]
 		}
 		return func(fr *frame) {
 			if tracker != nil {
 				tracker.setPosition(fr, pos)
 			}
 			if debug := interp.ctx.debugFunc; debug != nil {
-				info := &DebugInfo{pos: aux.Pos, object: aux.Object, Expr: aux.Expr, IsAddr: aux.IsAddr, fset: fset}
-				if variable, ok := aux.Object.(*types.Var); ok {
-					info.toValue = func() (*types.Var, interface{}, bool) { return variable, fr.reg(source), true }
+				info := &DebugInfo{function: source.Function, pos: aux.Pos, object: aux.Object, Expr: aux.Expr, IsAddr: aux.IsAddr, fset: fset}
+				if variable, ok := aux.Object.(*types.Var); ok && operand >= 0 {
+					info.toValue = func() (*types.Var, interface{}, bool) { return variable, fr.reg(operand), true }
 				}
 				debug(info)
 			}
@@ -839,7 +841,9 @@ func instructionDeferCall(interp *Interp, desc callDescription, id register, int
 // Layout builtins use independently computed constants/errors; unknown names
 // return nil so the compiler can report unsupported descriptions.
 func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallAux) func(*frame) {
-	sourceInfo := &bytecodeSource{Position: d.Source.Position, Text: "builtin " + aux.Name}
+	source := d.Source
+	source.Text = "builtin " + aux.Name
+	sourceInfo := &source
 	fn := &builtinDescription{name: aux.Name}
 	ir, ia := d.Result, aux.Arguments
 	if aux.Runtime.Bound {
@@ -1177,6 +1181,8 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 
 // makeInvokeInstruction caches a bytecode executor per receiver type.
 func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux) func(*frame) {
+	source := d.Source
+	sourceInfo := &source
 	mname := aux.Method
 	ir, iv, ia, dests := d.Result, aux.Target, aux.Arguments, aux.ExtractResults
 	if d.RuntimeBound {
@@ -1187,7 +1193,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 	return func(fr *frame) {
 		v := fr.reg(iv)
 		if v == nil {
-			panic(fr.runtimeError(d.Source, "runtime error: invalid memory address or nil pointer dereference"))
+			panic(fr.runtimeError(sourceInfo, "runtime error: invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
 		if method, ok := methods.Load(rtype); ok {
@@ -1203,7 +1209,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 			} else {
 				ext, found := findUserMethod(rtype, mname)
 				if !found {
-					panic(fr.plainError(d.Source, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
+					panic(fr.plainError(sourceInfo, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 				}
 				method = func(fr *frame) {
 					interp.callExternalByStack(fr, ext, ir, ia, dests)
@@ -1212,7 +1218,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 		} else {
 			ext, found := findExternMethod(rtype, mname)
 			if !found {
-				panic(fr.plainError(d.Source, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
+				panic(fr.plainError(sourceInfo, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
 			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
 				method = func(fr *frame) {

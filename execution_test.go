@@ -18,6 +18,7 @@ package ixgo
 
 import (
 	"fmt"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -2250,5 +2251,32 @@ func Run() int {
 				}
 			}
 		})
+	}
+}
+
+func TestPR599DebugInfoFormatting(t *testing.T) {
+	var absent *DebugInfo
+	if absent.Object() != nil || absent.String() != "" {
+		t.Fatal("nil debug metadata must be empty")
+	}
+	if (&DebugInfo{}).Object() != nil || (&DebugInfo{}).String() != "" {
+		t.Fatal("empty debug metadata must be empty")
+	}
+	for _, source := range []string{"x + f(2)", "items[index]", "pkg.Value"} {
+		expr, err := parser.ParseExpr(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fset := range []*token.FileSet{nil, token.NewFileSet()} {
+			info := &DebugInfo{Expr: expr, fset: fset}
+			if got := info.String(); got != source {
+				t.Errorf("String = %q, want %q", got, source)
+			}
+			obj := types.NewVar(token.NoPos, nil, "n", types.Typ[types.Int])
+			info.object = obj
+			if info.Object() != obj || info.String() != obj.String() {
+				t.Fatal("object must take precedence over expression formatting")
+			}
+		}
 	}
 }
