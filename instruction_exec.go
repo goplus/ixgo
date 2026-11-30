@@ -1209,7 +1209,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 	return func(fr *frame) {
 		v := fr.reg(iv)
 		if v == nil {
-			panic(fr.runtimeError(sourceInfo, "runtime error: invalid memory address or nil pointer dereference"))
+			panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
 		if method, ok := methods.Load(rtype); ok {

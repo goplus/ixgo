@@ -6329,8 +6329,8 @@ func TestInstructionFunctionNameCache(t *testing.T) {
 	for _, p := range i.funcs {
 		if p.Fn.Name() == "Run" {
 			want := p.Fn.String()
-			if p.instructionFunctionName != want {
-				t.Fatalf("cached name=%q want %q", p.instructionFunctionName, want)
+			if p.funcName != want {
+				t.Fatalf("cached name=%q want %q", p.funcName, want)
 			}
 			for _, d := range p.Code {
 				if d.Source.Function != want {
@@ -6341,7 +6341,7 @@ func TestInstructionFunctionNameCache(t *testing.T) {
 				}
 			}
 			p.UnsafeRelease()
-			if p.instructionFunctionName != "" {
+			if p.funcName != "" {
 				t.Fatal("function name cache retained after release")
 			}
 			return
@@ -6411,6 +6411,151 @@ func TestInstructionConstructionAllocations(t *testing.T) {
 			if allocs > c.budget {
 				t.Fatalf("construction allocations=%v, budget=%v", allocs, c.budget)
 			}
+		})
+	}
+}
+
+func TestInstructionPlannerIncompleteMetadata(t *testing.T) {
+	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("planner_edges.go", `package main
+import "unsafe"
+func offset[T any](x struct{ A byte; B T })uintptr{return unsafe.Offsetof(x.B)}
+func Dynamic(f func()int)int{return f()}
+func Layout()uintptr{return offset(struct{A byte;B int64}{})}
+func pair()(int,int){return 1,2}
+func Run()int{a,b:=pair();return a+b}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	var p *function
+	for _, fn := range i.funcs {
+		if fn.Fn.Name() == "Run" {
+			p = fn
+		}
+	}
+	if p == nil {
+		t.Fatal("missing Run")
+	}
+	x := &ssa.Parameter{}
+	for _, encoded := range []uint32{uint32(kindConst) << 30, 0xffffff} {
+		fake := &function{functionCompilation: functionCompilation{index: map[ssa.Value]uint32{x: encoded}}, Interp: i}
+		if k, v := descriptionOperand(fake, x); k != kindInvalid || v != nil {
+			t.Fatalf("operand=%v,%v", k, v)
+		}
+	}
+	d := typedInstruction{Aux: callAux{callSiteAux: callSiteAux{Target: 3, Arguments: []register{4, 5}}, ExtractResults: []register{6, 7}}}
+	bindRuntimeRegisters(&d)
+	bound := d.Aux.(callAux)
+	if bound.runtime.Target != 3 || !reflect.DeepEqual(bound.runtime.Arguments, []register{4, 5}) || !reflect.DeepEqual(bound.runtime.ExtractResults, []register{6, 7}) {
+		t.Fatalf("bound=%+v", bound)
+	}
+	bound.Arguments[0] = 99
+	if bound.runtime.Arguments[0] != 4 {
+		t.Fatal("runtime arguments alias plan")
+	}
+	foundPair := false
+	for _, block := range p.Fn.Blocks {
+		for _, instr := range block.Instrs {
+			if call, ok := instr.(*ssa.Call); ok && call.Call.StaticCallee() != nil && call.Call.StaticCallee().Name() == "pair" {
+				foundPair = true
+				refs := call.Referrers()
+				saved := *refs
+				*refs = append(append([]ssa.Instruction(nil), saved...), &ssa.Return{})
+				got := describeCallResults(p, call)
+				*refs = saved
+				if got != nil {
+					t.Fatalf("non-extract tuple use=%v", got)
+				}
+			}
+		}
+	}
+	if !foundPair {
+		t.Fatal("missing tuple call")
+	}
+	var foundOffset, foundDynamic bool
+	for _, fn := range i.funcs {
+		for _, block := range fn.Fn.Blocks {
+			for _, instr := range block.Instrs {
+				call, ok := instr.(*ssa.Call)
+				if !ok {
+					continue
+				}
+				if builtin, ok := call.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "Offsetof" {
+					foundOffset = true
+					aux := describeCall(fn, &ssa.CallCommon{Value: builtin, Args: []ssa.Value{ssa.NewConst(constant.MakeInt64(0), types.Typ[types.Int])}}, nil, nil).(builtinCallAux)
+					if aux.Error != "unsafe.Offsetof not found code" {
+						t.Fatalf("Offsetof error=%q", aux.Error)
+					}
+				}
+				if fn.Fn.Name() == "Dynamic" {
+					foundDynamic = true
+					fake := &function{Interp: i}
+					aux, ok := describeCall(fake, &call.Call, nil, nil).(callAux)
+					if !ok || aux.Target != -1 || aux.Kind != callDynamic {
+						t.Fatalf("incomplete dynamic call=%+v", aux)
+					}
+				}
+			}
+		}
+	}
+	if !foundOffset || !foundDynamic {
+		t.Fatalf("offset=%v dynamic=%v", foundOffset, foundDynamic)
+	}
+	if got := (&PanicInfo{Frame: &frame{pfn: p}}).FunctionName(); got != p.Fn.String() {
+		t.Fatalf("fallback name=%q", got)
+	}
+}
+
+func TestInstructionNativeErrorBranches(t *testing.T) {
+	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("native_errors.go", `package main;func Run(){panic("sentinel")}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	var p *function
+	for _, fn := range i.funcs {
+		if fn.Fn.Name() == "Run" {
+			p = fn
+		}
+	}
+	if p == nil {
+		t.Fatal("missing Run")
+	}
+	seen := 0
+	i.ctx.SetPanic(func(info *PanicInfo) {
+		seen++
+		if info.FunctionName() != "main.Run" {
+			t.Errorf("function=%q", info.FunctionName())
+		}
+		if _, ok := info.funcInstr.(*bytecodeSource); !ok {
+			t.Errorf("source=%T", info.funcInstr)
+		}
+	})
+	if _, err := i.RunFunc("Run"); err == nil || seen == 0 {
+		t.Fatalf("panic err=%v callbacks=%d", err, seen)
+	}
+	for _, tc := range []struct {
+		name  string
+		d     typedInstruction
+		stack []value
+		want  string
+	}{
+		{"field", typedInstruction{Op: opField, Result: 1, Args: []register{0}, Aux: fieldAux{}}, []value{(*struct{ X int })(nil), nil}, "invalid memory address or nil pointer dereference"},
+		{"append-overflow", typedInstruction{Op: opCall, Result: 2, Aux: builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: "append", Arguments: []register{0, 1}}}}}, []value{reflect.MakeSlice(reflect.TypeFor[[]struct{}](), int(^uint(0)>>1), int(^uint(0)>>1)).Interface(), []struct{}{{}}, nil}, errAppendOutOfRange},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.d.Source.Function = "main.Run"
+			run := makeInstruction(i, tc.d)
+			if run == nil {
+				t.Fatal("missing executor")
+			}
+			defer func() {
+				v := recover()
+				if v == nil || !strings.Contains(fmt.Sprint(v), tc.want) {
+					t.Errorf("panic=%v want %q", v, tc.want)
+				}
+			}()
+			run(&frame{pfn: p, stack: tc.stack})
 		})
 	}
 }

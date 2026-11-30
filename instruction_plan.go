@@ -339,10 +339,10 @@ func bindRuntimeRegisters(d *typedInstruction) {
 func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) typedInstruction {
 	d := typedInstruction{Result: -1, RuntimeResult: -1}
 	if instr != nil && instr.Block() != nil && pfn.Fn != nil {
-		if pfn.instructionFunctionName == "" {
-			pfn.instructionFunctionName = pfn.Fn.String()
+		if pfn.funcName == "" {
+			pfn.funcName = pfn.Fn.String()
 		}
-		d.Source.Function = pfn.instructionFunctionName
+		d.Source.Function = pfn.funcName
 		if ref, ok := instr.(*ssa.DebugRef); ok {
 			if ref.Expr != nil {
 				d.Source.Position = ref.Expr.Pos()

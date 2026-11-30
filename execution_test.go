@@ -2280,3 +2280,72 @@ func TestPR599DebugInfoFormatting(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugInfoEmptyAccessors(t *testing.T) {
+	for _, info := range []*DebugInfo{nil, {}} {
+		if info.Pos() != token.NoPos || info.Position() != (token.Position{}) || info.Name() != "" || info.FunctionName() != "" {
+			t.Fatalf("unexpected empty metadata: %+v", info)
+		}
+		if _, _, ok := info.AsVar(); ok {
+			t.Fatal("empty variable available")
+		}
+		if _, ok := info.AsFunc(); ok {
+			t.Fatal("empty function available")
+		}
+	}
+	obj := types.NewVar(token.NoPos, nil, "counter", types.Typ[types.Int])
+	if got := (&DebugInfo{object: obj}).Name(); got != "counter" {
+		t.Fatalf("Name=%q", got)
+	}
+}
+
+func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution)
+	}
+	for _, mode := range modes {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			ctx := NewContext(DisableMemo | mode)
+			seen := 0
+			ctx.SetPanic(func(info *PanicInfo) {
+				seen++
+				if got := info.Error.Error(); got != "runtime error: invalid memory address or nil pointer dereference" {
+					t.Errorf("diagnostic=%q", got)
+				}
+				if info.FunctionName() != "main.Run" || info.Position().Filename != "nil_invoke.go" {
+					t.Errorf("source=%s %v", info.FunctionName(), info.Position())
+				}
+			})
+			i, err := ctx.LoadInterp("nil_invoke.go", `package main; type I interface { M() }; func Run(){ var x I; x.M() }`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if _, err := i.RunFunc("Run"); err == nil || seen == 0 {
+				t.Fatalf("err=%v callbacks=%d", err, seen)
+			}
+		})
+	}
+}
+
+func TestTypeAssertionDifferentScopesDiagnostic(t *testing.T) {
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution)
+	}
+	for _, mode := range modes {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			i, err := NewContext(DisableMemo|mode).LoadInterp("scoped_types.go", `package main
+func first()interface{}{type T struct{A int};return T{}}
+func Run(){type T struct{B int};_ = first().(T)}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if _, err := i.RunFunc("Run"); err == nil || !strings.Contains(err.Error(), "types from different scopes") {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}

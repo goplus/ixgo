@@ -1595,19 +1595,20 @@ func convert(x interface{}, typ reflect.Type) interface{} {
 	return v.Convert(typ).Interface()
 }
 
+var bytecodeOpcodeNames = [...]string{
+	"invalid", "alloc", "phi", "call", "binop", "unop",
+	"changeinterface", "changetype", "convert", "makeinterface",
+	"makeclosure", "makechan", "makemap", "makeslice", "slice",
+	"fieldaddr", "field", "indexaddr", "index", "lookup", "select",
+	"slicetoarraypointer", "range", "next", "typeassert", "extract",
+	"jump", "if", "return", "rundefers", "panic", "go", "defer",
+	"send", "store", "mapupdate", "debugref",
+}
+
 // bytecodeOpcodeName is shared by diagnostics in tagged and default builds.
 func bytecodeOpcodeName(op uint16) string {
-	names := [...]string{
-		"invalid", "alloc", "phi", "call", "binop", "unop",
-		"changeinterface", "changetype", "convert", "makeinterface",
-		"makeclosure", "makechan", "makemap", "makeslice", "slice",
-		"fieldaddr", "field", "indexaddr", "index", "lookup", "select",
-		"slicetoarraypointer", "range", "next", "typeassert", "extract",
-		"jump", "if", "return", "rundefers", "panic", "go", "defer",
-		"send", "store", "mapupdate", "debugref",
-	}
-	if int(op) >= len(names) {
+	if int(op) >= len(bytecodeOpcodeNames) {
 		return "unknown"
 	}
-	return names[op]
+	return bytecodeOpcodeNames[op]
 }
