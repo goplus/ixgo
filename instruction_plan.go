@@ -726,7 +726,9 @@ func describeNumericBinding(p *function) numericBindingInput {
 		boundaries: make([]numericBoundary, len(p.Code)),
 	}
 	for pc := range p.Code {
-		input.boundaries[pc].reads, input.boundaries[pc].writes = numericHostRegisters(p, pc, &p.Code[pc])
+		if numericNeedsHostBoundary(&p.Code[pc]) {
+			input.boundaries[pc].reads, input.boundaries[pc].writes = numericHostRegisters(p, pc, &p.Code[pc])
+		}
 	}
 	return input
 }
@@ -747,6 +749,24 @@ func numericRegisterTypes(p *function) map[register]reflect.Type {
 		out[register(j)] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
 	}
 	return out
+}
+
+func numericNeedsHostBoundary(d *typedInstruction) bool {
+	if d.RuntimeBound {
+		return true
+	}
+	switch d.Op {
+	case opBinOp:
+		a, ok := d.Aux.(binaryOpAux)
+		return !ok || !numericType(a.Type)
+	case opUnOp:
+		a, ok := d.Aux.(unaryOpAux)
+		return !ok || !numericType(a.Type)
+	case opReturn, opJump:
+		return false
+	default:
+		return true
+	}
 }
 
 // numericHostRegisters resolves host boundaries while SSA operands are available.

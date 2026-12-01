@@ -29,7 +29,8 @@ var Cmd = &base.Command{
 
 var buildCmd = &base.Command{
 	UsageLine: "ixgo bytecode build [-o file] <file.go|directory>",
-	Short: `compile a Go main file or directory to bytecode without running init or main
+	Short:     "compile a Go main file or directory to bytecode",
+	Long: `compile a Go main file or directory to bytecode without running init or main
 
 The default output is <source-stem>.ixbc next to a file, or <directory>.ixbc
 next to a directory. Existing output files are never overwritten, even with -o.
@@ -42,7 +43,8 @@ loader. Unsupported exports are reported as errors, not source fallbacks.
 
 var runCmd = &base.Command{
 	UsageLine: "ixgo bytecode run <file.ixbc> [arguments...]",
-	Short: `load bytecode, run package initialization once, then run main
+	Short:     "load bytecode, run package initialization once, then run main",
+	Long: `load bytecode, run package initialization once, then run main
 
 Loading does not compile source or run init. This command explicitly runs init
 before main and passes trailing arguments to the program. Missing host bindings
@@ -71,7 +73,11 @@ func parseBuild(args []string) (output, input string, err error) {
 	fs := flag.NewFlagSet("ixgo bytecode build", flag.ContinueOnError)
 	fs.StringVar(&output, "o", "", "output file (must not already exist)")
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "%s\n\nUsage: %s\n", buildCmd.Short, buildCmd.UsageLine)
+		detail := buildCmd.Long
+		if detail == "" {
+			detail = buildCmd.Short
+		}
+		fmt.Fprintf(fs.Output(), "%s\n\nUsage: %s\n", detail, buildCmd.UsageLine)
 		fs.PrintDefaults()
 	}
 	if err = fs.Parse(args); err != nil {
@@ -87,7 +93,11 @@ func parseBuild(args []string) (output, input string, err error) {
 
 func commandRun(cmd *base.Command, args []string) {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintf(os.Stderr, "%s\n\nUsage: %s\n", cmd.Short, cmd.UsageLine)
+		detail := cmd.Long
+		if detail == "" {
+			detail = cmd.Short
+		}
+		fmt.Fprintf(os.Stderr, "%s\n\nUsage: %s\n", detail, cmd.UsageLine)
 		return
 	}
 	if len(args) == 0 {

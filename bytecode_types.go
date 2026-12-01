@@ -48,6 +48,7 @@ type bytecodeTypeNode struct {
 
 type bytecodeTypeEncoder struct {
 	ids      map[types.Type]bytecodeTypeID
+	reverse  map[bytecodeTypeID]types.Type
 	data     bytecodeTypeTable
 	packages map[string]string
 	err      error
@@ -55,7 +56,7 @@ type bytecodeTypeEncoder struct {
 }
 
 func newBytecodeTypeEncoder() *bytecodeTypeEncoder {
-	return &bytecodeTypeEncoder{ids: make(map[types.Type]bytecodeTypeID), packages: make(map[string]string)}
+	return &bytecodeTypeEncoder{ids: make(map[types.Type]bytecodeTypeID), reverse: make(map[bytecodeTypeID]types.Type), packages: make(map[string]string)}
 }
 
 func (e *bytecodeTypeEncoder) pkg(p *types.Package) string {
@@ -109,6 +110,7 @@ func (e *bytecodeTypeEncoder) add(t types.Type) bytecodeTypeID {
 	}
 	id := bytecodeTypeID(len(e.data.Types) + 1)
 	e.ids[t] = id
+	e.reverse[id] = t
 	e.data.Types = append(e.data.Types, bytecodeTypeNode{})
 	n := bytecodeTypeNode{}
 	if t == types.Universe.Lookup("error").Type() {

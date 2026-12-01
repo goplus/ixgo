@@ -319,7 +319,11 @@ func composeReceiverParent(fr *frame, transforms []receiverTransform) {
 func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 	runtimePlan := &memoReceiverPlan{Receiver: cloneMemoReceiverState(plan.Receiver), Functions: make(map[*function]bool, len(plan.Functions))}
 	for fn := range plan.Functions {
-		runtimePlan.Functions[p.Interp.funcs[fn]] = true
+		bound := p.Interp.funcs[fn]
+		if bound == nil {
+			return
+		}
+		runtimePlan.Functions[bound] = true
 	}
 	d := &memoDescription{Kind: interpreterMemoReceiver, Returns: memoReturnPCs(p), Receiver: runtimePlan}
 	updates := make(map[ssa.Instruction]MemoReceiverUpdate, len(plan.Updates))

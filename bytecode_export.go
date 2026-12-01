@@ -14,10 +14,8 @@ import (
 )
 
 func (e *bytecodeEncoder) runtimeSourceType(id bytecodeTypeID) types.Type {
-	for t, n := range e.types.ids {
-		if n == id {
-			return t
-		}
+	if t := e.types.reverse[id]; t != nil {
+		return t
 	}
 	return types.Typ[types.Invalid]
 }
@@ -38,7 +36,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.ctx.Mode&EnableTracing != 0 || i.ctx.evalMode || i.ctx.evalCallFn != nil || i.ctx.entryFunc != nil || i.ctx.leaveFunc != nil || i.execution != nil {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
-	e := &bytecodeEncoder{interp: i, types: newBytecodeTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[uintptr]string), externals: make(map[string]bytecodeExternal), externalValues: make(map[string]reflect.Value), hostGlobals: make(map[string]reflect.Type), usedGlobals: make(map[string]bool)}
+	e := &bytecodeEncoder{interp: i, types: newBytecodeTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[uintptr]string), externals: make(map[string]bytecodeExternal), externalValues: make(map[string]reflect.Value), externalIndex: make(map[externalFunctionKey]string), hostGlobals: make(map[string]reflect.Type), usedGlobals: make(map[string]bool)}
 	p := bytecodeProgram{Version: bytecodeVersion, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler, Mode: i.ctx.Mode, Main: i.mainpkg.Pkg.Path(), GC: i.gcEnabled}
 	var functions []*function
 	for _, f := range i.funcs {
@@ -54,6 +52,18 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	})
 	for n, f := range functions {
 		e.functions[f] = uint32(n + 1)
+	}
+	memberNames := make(map[*ssa.Function]string)
+	memberPackages := make(map[*ssa.Package]bool)
+	for _, f := range functions {
+		if f.Fn.Pkg != nil && !memberPackages[f.Fn.Pkg] {
+			memberPackages[f.Fn.Pkg] = true
+			for name, member := range f.Fn.Pkg.Members {
+				if sf, ok := member.(*ssa.Function); ok {
+					memberNames[sf] = name
+				}
+			}
+		}
 	}
 	for _, f := range functions {
 		for v := range f.index {
@@ -142,12 +152,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		desc := bytecodeFunction{Name: f.Fn.Name(), Signature: e.types.add(f.Fn.Signature), Args: f.narg, Results: f.nres, Env: f.nenv, Blocks: f.Blocks, Recover: f.Recover != nil, RecoverPC: f.bytecodeRecoverOffset(), CacheRegs: f.cacheRegs, LocalRefs: f.localRefs, ChildFrame: f.childFrameReg, HasGC: f.hasGCRegs, NameMetadata: f.metadata.name, Entry: f.metadata.entry, Positions: f.metadata.sourcePositions, InterfaceThunk: f.metadata.interfaceThunk}
 		if f.Fn.Pkg != nil {
 			desc.Package = f.Fn.Pkg.Pkg.Path()
-			for name, member := range f.Fn.Pkg.Members {
-				if member == f.Fn {
-					desc.Member = name
-					break
-				}
-			}
+			desc.Member = memberNames[f.Fn]
 		}
 		if f.needInject && !f.hasRunDefers {
 			desc.NamedResults = namedResultRegs(f)

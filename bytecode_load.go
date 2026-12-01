@@ -136,7 +136,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		rctx = reflectx.NewContext()
 	}
 	i := &Interp{ctx: ctx, rctx: rctx, mainpkg: packages[p.Main], globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
-	d := &bytecodeDecoder{interp: i, types: td, externals: make(map[string]bytecodeExternal)}
+	d := &bytecodeDecoder{interp: i, types: td, externals: make(map[string]bytecodeExternal), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
@@ -371,11 +371,10 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	// All callee attributes are available before specialization. A first dispatch
 	// pass supplies leaf bodies independent of file function order.
-	for _, fn := range d.functions {
-		bindDispatch(fn)
-	}
-	for _, fn := range d.functions {
-		bindDispatch(fn)
+	for pass := 0; pass < 2; pass++ {
+		for _, fn := range d.functions {
+			bindDispatch(fn)
+		}
 	}
 	for j, f := range p.Functions {
 		if f.Numeric != nil {

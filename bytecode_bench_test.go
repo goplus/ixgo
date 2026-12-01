@@ -24,6 +24,7 @@ func BenchmarkBytecodePersistenceExecution(b *testing.B) {
 					b.Fatal(err)
 				}
 				if loaded {
+					b.Cleanup(i.UnsafeRelease)
 					program, err := i.ExportBytecode()
 					if err != nil {
 						b.Fatal(err)

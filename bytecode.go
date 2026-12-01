@@ -24,10 +24,11 @@ import (
 const bytecodeVersion = 2
 const maxBytecodeSize = 64 << 20
 
-var bytecodeMagic = [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, 2}
+var bytecodeMagic = [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, bytecodeVersion}
 
 // Bytecode is a compiled program with process-independent references. Its file
-// format is versioned and requires the same Go runtime, architecture and compiler.
+// format is versioned and requires the same Go runtime version, GOOS, GOARCH,
+// compiler and compatible execution mode flags.
 // It stores executable code, not a snapshot of an interpreter's mutable state.
 // Load files only from trusted sources: their code has the privileges of the host.
 type Bytecode struct {
@@ -130,6 +131,11 @@ type bytecodeMethod struct {
 	Function uint32
 }
 
+type externalFunctionKey struct {
+	pointer uintptr
+	typ     reflect.Type
+}
+
 type bytecodeEncoder struct {
 	specialTypes   map[reflect.Type]bytecodeTypeID
 	runtimeNames   map[bytecodeTypeID]bytecodeRuntimeName
@@ -137,6 +143,7 @@ type bytecodeEncoder struct {
 	usedGlobals    map[string]bool
 	externals      map[string]bytecodeExternal
 	externalValues map[string]reflect.Value
+	externalIndex  map[externalFunctionKey]string
 	interp         *Interp
 	types          *bytecodeTypeEncoder
 	functions      map[*function]uint32
@@ -144,11 +151,12 @@ type bytecodeEncoder struct {
 	err            error
 }
 type bytecodeDecoder struct {
-	externals map[string]bytecodeExternal
-	interp    *Interp
-	types     *bytecodeTypeDecoder
-	functions []*function
-	err       error
+	externals      map[string]bytecodeExternal
+	interp         *Interp
+	types          *bytecodeTypeDecoder
+	functions      []*function
+	externalsCache map[string]reflect.Value
+	err            error
 }
 
 // MarshalBinary encodes a compiled program with a bounded payload and checksum.
@@ -313,10 +321,6 @@ func (e *bytecodeEncoder) reflectType(rt reflect.Type) bytecodeTypeID {
 		// Ask the runtime reverse mapper used by registered host packages.
 		t = e.runtimeType(rt)
 	}
-	if rt.Name() != "" && rt.PkgPath() != "" {
-		e.err = fmt.Errorf("ixgo bytecode: unregistered named runtime type %s", rt)
-		return 0
-	}
 	if t == nil {
 		e.err = fmt.Errorf("ixgo bytecode: cannot encode runtime type %s", rt)
 		return 0
@@ -417,6 +421,10 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 	if !v.IsValid() {
 		return ""
 	}
+	key := externalFunctionKey{v.Pointer(), v.Type()}
+	if name, ok := e.externalIndex[key]; ok {
+		return name
+	}
 	var names []string
 	test := func(name string, x reflect.Value) {
 		if x.IsValid() && x.Kind() == reflect.Func && v.Kind() == reflect.Func && x.Pointer() == v.Pointer() && x.Type() == v.Type() {
@@ -450,6 +458,7 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 		return ""
 	}
 	sort.Strings(names)
+	e.externalIndex[key] = names[0]
 	return names[0]
 }
 func (e *bytecodeEncoder) directAdapter(a DirectCallAdapter) string {
@@ -470,6 +479,9 @@ func (e *bytecodeEncoder) directAdapter(a DirectCallAdapter) string {
 func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 	if name == "" {
 		return reflect.Value{}
+	}
+	if v, ok := d.externalsCache[name]; ok {
+		return v
 	}
 	var resolved reflect.Value
 	if v, ok := findExternValue(d.interp, name); ok {
@@ -506,6 +518,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 				resolved = xtype.ConvertFuncValue(xtype.TypeOfType(target), resolved)
 			}
 		}
+		d.externalsCache[name] = resolved
 		return resolved
 	}
 	d.err = fmt.Errorf("ixgo bytecode: unresolved external function %q", name)

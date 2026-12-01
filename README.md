@@ -53,6 +53,7 @@ go install github.com/goplus/ixgo/cmd/qexp@latest
 ixgo             # ixgo repl mode
 ixgo run         # run a Go/XGo package
 ixgo build       # compile a Go/XGo package
+ixgo bytecode    # build or run persistent bytecode (instruction tag)
 ixgo test        # test a package
 ixgo version     # print version
 ixgo export      # export Go package to ixgo builtin package
