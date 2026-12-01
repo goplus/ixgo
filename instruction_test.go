@@ -8438,3 +8438,130 @@ func TestBytecodeNilMemoryDiagnostic(t *testing.T) {
 		i.UnsafeRelease()
 	}
 }
+
+func TestBytecodeMemoPlugin(t *testing.T) {
+	old := memoPlugin
+	t.Cleanup(func() { RegisterMemoPlugin(old) })
+	installs := 0
+	steps := 0
+	RegisterMemoPlugin(func(installer MemoInstaller, fn *ssa.Function) {
+		if fn.Name() != "fib" {
+			return
+		}
+		installs++
+		p := installer.(*function)
+		for pc := range p.Instrs {
+			original := p.Instrs[pc]
+			p.Instrs[pc] = func(fr *frame) { steps++; original(fr) }
+		}
+		installer.InstallScalarMemo()
+	})
+	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func Run(n int)int{return fib(n)}`
+	for _, pool := range []int{0, 100000} {
+		for _, mode := range []Mode{EnableBytecodeDispatch | DisableMemo, EnableBytecodeDispatch, EnableBytecodeDispatch | EnableInstructionExecution, EnableInstructionExecution} {
+			before := installs
+			ctx := NewContext(mode)
+			ctx.SetLeastCallForEnablePool(pool)
+			i, err := ctx.LoadInterp("bytecode_memo.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			enabled := mode&EnableBytecodeDispatch != 0 && mode&DisableMemo == 0
+			if (installs > before) != enabled {
+				t.Fatalf("mode=%v installs=%d", mode, installs-before)
+			}
+			body := i.funcs[i.mainpkg.Func("fib")]
+			if enabled && (body.memoFlags == 0 || body.numeric != nil) {
+				t.Fatal("memo wrapper not preserved")
+			}
+			for repeat := 0; repeat < 3; repeat++ {
+				steps = 0
+				got, err := i.RunFunc("Run", 20)
+				if err != nil || got != 6765 {
+					t.Fatal(got, err)
+				}
+				if enabled {
+					if steps == 0 || steps > 1500 {
+						t.Fatalf("memo instruction count=%d", steps)
+					}
+				}
+			}
+			i.UnsafeRelease()
+		}
+	}
+}
+
+func TestBytecodeMemoEntryLeaf(t *testing.T) {
+	old := memoPlugin
+	t.Cleanup(func() { RegisterMemoPlugin(old) })
+	RegisterMemoPlugin(func(installer MemoInstaller, fn *ssa.Function) {
+		if fn.Name() == "fib" {
+			installer.InstallScalarMemo()
+		}
+	})
+	const src = `package main
+func inc(n int)int{return n+1}
+func fib(n int)int{m:=inc(n);if n<2{return n};return fib(m-2)+fib(m-3)}
+func Run(n int)int{return fib(n)}`
+	for _, pool := range []int{0, 100000} {
+		ctx := NewContext(EnableBytecodeDispatch)
+		ctx.SetLeastCallForEnablePool(pool)
+		i, err := ctx.LoadInterp("memo_entry_leaf.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := i.funcs[i.mainpkg.Func("fib")]
+		if body.Code[0].Op != opCall || body.dispatch[0].execute == nil || body.memoFlags == 0 {
+			t.Fatal("memo entry call wrapper was replaced")
+		}
+		if _, ok := inlineDispatchLeaf(body, &body.Code[0]); !ok {
+			t.Fatal("entry callee must be inlineable")
+		}
+		for j := 0; j < 3; j++ {
+			got, err := i.RunFunc("Run", 10)
+			if err != nil || got != 55 {
+				t.Fatal(got, err)
+			}
+		}
+		// A recursive child must replay the parent's seeded cache before its first call.
+		parent := &frame{pfn: body, extension: &frameExtension{memo: &interpreterMemo{values: map[uint64][]value{10: {12345}}}}}
+		child := body.allocFrame(parent)
+		child.stack[body.nres] = 10
+		runBytecodeDispatch(child)
+		if child.ipc != -1 || child.stack[0] != 12345 {
+			t.Fatalf("cache miss: pc=%d result=%v", child.ipc, child.stack[0])
+		}
+		body.deleteFrame(parent, child)
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeMemoLinearRecursion(t *testing.T) {
+	old := memoPlugin
+	t.Cleanup(func() { RegisterMemoPlugin(old) })
+	RegisterMemoPlugin(func(installer MemoInstaller, fn *ssa.Function) {
+		if fn.Name() == "sum" {
+			installer.InstallScalarMemo()
+		}
+	})
+	const src = `package main;func sum(n int)int{if n==0{return 0};return n+sum(n-1)};func Run(n int)int{return sum(n)}`
+	for _, mode := range []Mode{0, EnableBytecodeDispatch, EnableBytecodeDispatch | DisableMemo} {
+		i, err := NewContext(mode).LoadInterp("linear_memo.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := i.funcs[i.mainpkg.Func("sum")]
+		if mode == 0 {
+			if body.memoFlags == 0 {
+				t.Fatal("stack eligibility changed")
+			}
+		} else if body.memoFlags != 0 || body.numeric == nil {
+			t.Fatal("linear dispatch lost numeric path")
+		}
+		got, err := i.RunFunc("Run", 200)
+		if err != nil || got != 20100 {
+			t.Fatal(got, err)
+		}
+		i.UnsafeRelease()
+	}
+}

@@ -68,8 +68,8 @@ const (
 	DisableMemo                                                         // Disable the optional memo optimizer.
 	EnableGCExecutionPlan                                               // Precompute SSA-free GC liveness plans at load time; requires ExperimentalSupportGC.
 	EnableInstructionDescriptions                                       // Build typed instruction metadata at load time; requires the instruction build tag; independent of GC plans.
-	EnableInstructionExecution                                          // Select the instruction backend; requires the instruction build tag; generates descriptions, disables memo optimization, and rejects unsupported instructions (panics with DisableRecover).
-	EnableBytecodeDispatch                                              // Select direct bytecode dispatch with bound executors for complex operations; requires the instruction build tag; takes precedence over EnableInstructionExecution; bypasses memo plugins.
+	EnableInstructionExecution                                          // Select the instruction backend; requires the instruction build tag; generates descriptions, disables memo optimization unless EnableBytecodeDispatch is set, and rejects unsupported instructions (panics with DisableRecover).
+	EnableBytecodeDispatch                                              // Select direct bytecode dispatch with bound executors for complex operations; requires the instruction build tag; takes precedence over EnableInstructionExecution; supports optional memo plugins.
 	OptionLoadDefaultImethod       = 0                                  // Option load default imethod.
 	LastMode                       = EnableBytecodeDispatch             // Last Mode
 )

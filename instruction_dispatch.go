@@ -304,7 +304,7 @@ func finishDispatch(p *function) {
 			entry.execute = p.Instrs[pc]
 
 		}
-		if inlined, ok := inlineDispatchLeaf(p, &p.Code[pc]); ok {
+		if inlined, ok := inlineDispatchLeaf(p, &p.Code[pc]); ok && entry.execute == nil {
 			entry = inlined
 		}
 		p.dispatch[pc] = entry
