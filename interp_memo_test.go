@@ -710,10 +710,10 @@ func TestComposeReceiverParentRejectsIncompatiblePlans(t *testing.T) {
 	type state struct{ Value int }
 	receiver := &state{}
 	field := reflect.ValueOf(receiver).Elem().Field(0)
-	parentPlan := &MemoReceiverPlan{Receiver: &MemoReceiverState{
+	parentPlan := &memoReceiverPlan{Receiver: &MemoReceiverState{
 		Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{false}, Bitwise: []bool{true},
 	}}
-	childPlan := &MemoReceiverPlan{Receiver: &MemoReceiverState{
+	childPlan := &memoReceiverPlan{Receiver: &MemoReceiverState{
 		Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{true}, Bitwise: []bool{false},
 	}}
 	parent := &frame{extension: &frameExtension{receiver: &interpreterReceiverState{

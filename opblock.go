@@ -139,7 +139,8 @@ type functionExecution struct {
 	// Keep optional descriptions after the closure backend fields so enabling
 	// instruction metadata does not shift the hot execution layout.
 	bytecodeExecution
-	Code []typedInstruction
+	Code            []typedInstruction
+	memoDescription *memoDescription
 }
 
 type functionMetadata struct {
@@ -212,6 +213,7 @@ func (p *function) UnsafeRelease() {
 	p.elidedExtract = nil
 	p.elidedTuples = nil
 	p.Code = nil
+	p.memoDescription = nil
 	p.clearBytecodeExecution()
 	p.Instrs = nil
 	p.Recover = nil

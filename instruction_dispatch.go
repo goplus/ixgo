@@ -289,7 +289,8 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 	return out, true
 }
 
-func finishDispatch(p *function) {
+// bindDispatch builds runtime dispatch entries from resolved descriptions.
+func bindDispatch(p *function) {
 	if p.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
 		return
 	}
@@ -310,7 +311,6 @@ func finishDispatch(p *function) {
 		p.dispatch[pc] = entry
 	}
 	fuseDispatchBranches(p.dispatch)
-	finishNumericPlan(p)
 }
 
 // Inline only total integer operations: they cannot panic or expose a child frame.

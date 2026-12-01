@@ -132,15 +132,7 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 	}
 	d := describeInstruction(pfn, instr, operands, dests)
 	bindRuntimeRegisters(&d)
-	var execute func(*frame)
-	if pfn.Interp.ctx.Mode&EnableBytecodeDispatch != 0 && canDispatch(d) {
-		if !supportedDispatchDescription(&d) {
-			panic(fmt.Errorf("instruction backend: unsupported %T: %s", instr, instr))
-		}
-		execute = executeDispatchedInstruction
-	} else {
-		execute = makeInstruction(pfn.Interp, d)
-	}
+	execute := bindInstruction(pfn.Interp, d)
 	if execute == nil {
 		panic(fmt.Errorf("instruction backend: unsupported %T: %s", instr, instr))
 	}
@@ -719,6 +711,26 @@ func describeConversion(pfn *function, source ssa.Value, target types.Type) conv
 	}
 }
 
+// finishNumericPlan captures SSA inputs before entering the runtime binder.
+func finishNumericPlan(p *function) {
+	if !numericBindingEnabled(p) {
+		return
+	}
+	bindNumericPlan(p, describeNumericBinding(p))
+}
+
+func describeNumericBinding(p *function) numericBindingInput {
+	input := numericBindingInput{
+		types:      numericRegisterTypes(p),
+		results:    numericResultTypes(p),
+		boundaries: make([]numericBoundary, len(p.Code)),
+	}
+	for pc := range p.Code {
+		input.boundaries[pc].reads, input.boundaries[pc].writes = numericHostRegisters(p, pc, &p.Code[pc])
+	}
+	return input
+}
+
 // numericRegisterTypes is the SSA boundary for the raw numeric layout.
 func numericRegisterTypes(p *function) map[register]reflect.Type {
 	out := make(map[register]reflect.Type)
@@ -819,58 +831,11 @@ func numericResultTypes(p *function) []reflect.Type {
 	return result
 }
 
-// Keep unsupported operator shapes and missing interface operands as load-time errors.
-func supportedDispatchDescription(d *typedInstruction) bool {
-	switch d.Op {
-	case opBinOp:
-		a := d.Aux.(binaryOpAux)
-		if a.Type == nil {
-			return false
-		}
-		k := a.Type.Kind()
-		integer := k >= reflect.Int && k <= reflect.Uintptr
-		real := integer || k == reflect.Float32 || k == reflect.Float64
-		number := real || k == reflect.Complex64 || k == reflect.Complex128
-		switch a.Op {
-		case token.ADD:
-			return number || k == reflect.String
-		case token.SUB, token.MUL, token.QUO:
-			return number
-		case token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR:
-			return integer
-		case token.LSS, token.LEQ, token.GTR, token.GEQ:
-			return real || k == reflect.String
-		case token.EQL, token.NEQ:
-			return true
-		}
-		return false
-	case opUnOp:
-		a := d.Aux.(unaryOpAux)
-		if a.Type == nil {
-			return false
-		}
-		k := a.Type.Kind()
-		switch a.Op {
-		case token.SUB:
-			return k >= reflect.Int && k <= reflect.Complex128 && k != reflect.String
-		case token.XOR:
-			return k >= reflect.Int && k <= reflect.Uintptr
-		case token.NOT:
-			return k == reflect.Bool
-		case token.MUL:
-			return k == reflect.Ptr
-		case token.ARROW:
-			return k == reflect.Chan
-		}
-		return false
-	case opChangeInterface, opMakeInterface:
-		r := register(-1)
-		if d.RuntimeBound {
-			r = d.Aux.(conversionAux).RuntimeSource
-		} else if len(d.Args) > 0 {
-			r = d.Args[0]
-		}
-		return r >= 0
+// finishDispatch keeps SSA input capture on the compiler side of the boundary.
+func finishDispatch(p *function) {
+	if p.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
+		return
 	}
-	return true
+	bindDispatch(p)
+	finishNumericPlan(p)
 }

@@ -152,20 +152,14 @@ func numericValue(t reflect.Type, bits []uint64) value {
 	return r.Interface()
 }
 
-func finishNumericPlan(p *function) {
-	ctx := p.Interp.ctx
-	if p.nenv != 0 || p.Recover != nil || ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || p.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 {
+// bindNumericPlan rebuilds optimized executors from resolved, SSA-free inputs.
+// Bind before publishing the function or creating numeric call layouts.
+func bindNumericPlan(p *function, input numericBindingInput) {
+	p.numeric = nil
+	if !numericBindingEnabled(p) || len(input.boundaries) != len(p.Code) || len(input.results) != p.nres {
 		return
 	}
-	// Wrapped instructions may run injected defers or reload named results.
-	// The dispatch loop preserves their single-step execution protocol.
-	for _, d := range p.dispatch {
-		if d.execute != nil {
-			return
-		}
-	}
-	plan := &numericPlan{types: numericRegisterTypes(p)}
-	plan.resultTypes = numericResultTypes(p)
+	plan := &numericPlan{types: input.types, resultTypes: input.results}
 
 	plan.offsets = make([]register, len(p.stack))
 	plan.widths = make([]uint8, len(p.stack))
@@ -342,7 +336,7 @@ func finishNumericPlan(p *function) {
 			n.host = &p.dispatch[pc]
 		}
 		if n.host != nil {
-			reads, writes := numericHostRegisters(p, pc, d)
+			reads, writes := input.boundaries[pc].reads, input.boundaries[pc].writes
 			for _, r := range reads {
 				if r >= 0 && int(r) < len(plan.widths) && plan.widths[r] != 0 {
 					n.reads = append(n.reads, r)
