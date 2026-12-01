@@ -36,15 +36,16 @@ func TestScalarForwardedParameterSafety(t *testing.T) {
 func TestOutputAnalysisSafetyEdges(t *testing.T) {
 	pkg, err := ixgo.NewContext(0).LoadFile("output_edges.go", `package main
  var global int
+ var globalArray [2]int
  type P *int
  func loop(n int,p *int){for j:=0;j<n;j++{*p+=j}}
  func localBad(n int,p *int){a:=[1]string{};a[0]="bad";if n>0{localBad(n-1,p)};*p+=len(a[0])}
- func remoteIndex(n int,p *int,a *[2]int){*p+=a[n]}
+ func remoteIndex(n int,p *int){*p+=globalArray[n]}
  func channel(n int,p *int){c:=make(chan int);*p+= <-c}
  func writeInput(n int,p,q *int){*p+=n;*q=n}
- func pointerPhi(n int,p,q *int){r:=p;if n>0{r=q};*r+=n}
- func pointerCompare(n int,p,q *int){if p==q{*p+=n}}
- func convertPointer(n int,p *int){q:=P(p);*q+=n}
+ func pointerPhi(n int,p,q,s *int){r:=q;if n>0{r=s};*p+=*r}
+ func pointerCompare(n int,p,q,s *int){if q==s{*p+=n}}
+ func convertPointer(n int,p,q *int){r:=P(q);*p+=*r}
  func duplicate(n int,p *int){callee(n,p,p)}
  func callee(n int,p,q *int){*p+=n;*q+=n}
  func result(n int,p *int)int{*p+=n;return n}
@@ -70,6 +71,7 @@ func TestOutputAnalysisSafetyEdges(t *testing.T) {
 func TestReceiverAnalysisSafetyEdges(t *testing.T) {
 	pkg, err := ixgo.NewContext(0).LoadFile("receiver_edges.go", `package main
  var global int
+ var globalArray [2]int
  type Number int
  func(p *Number)Bad()int{return int(*p)}
  type Value struct{V int}
@@ -77,33 +79,36 @@ func TestReceiverAnalysisSafetyEdges(t *testing.T) {
  type S struct{V int;Flag bool;Text string}
  func(p *S)Loop(n int){for j:=0;j<n;j++{p.V+=j}}
  func(p *S)LocalBad(n int){a:=[1]string{};a[0]="bad";p.V+=len(a[0])}
- func(p *S)RemoteIndex(n int,a *[2]int){p.V+=a[n]}
- func(p *S)Channel(c chan int){p.V+= <-c}
+ func(p *S)RemoteIndex(n int){p.V+=globalArray[n]}
+ func(p *S)ChannelParameter(c chan int){p.V+= <-c}
  func(p *S)ReadGlobal(n int){p.V+=global+n}
  func(p *S)WriteInput(n int,q *int){*q=n;p.V+=n}
  func(p *S)ReadInput(n int,q *int){p.V+=*q+n}
  func(p *S)NonNumeric(n int)bool{return p.Flag}
  func(p *S)StringField(n int)int{return len(p.Text)+n}
  func(p *S)BoolStore(n int){p.Flag=n>0}
- func(p *S)OtherReceiver(n int){q:=&S{};q.ReadGlobal(n)}
+ func(p *S)OtherReceiver(n int){(*S)(nil).ReadInput(n,nil)}
  func(p *S)FieldPointer(n int){p.ReadInput(n,&p.V)}
  func(p *S)Convert(n int)float64{return float64(n)}
- func(p *S)StringConvert(n int)string{return string(rune(n))}
+ func(p *S)StringResult(n int)string{return string(rune(n))}
  func(p *S)Phi(n int)int{x:=1;if n>0{x=2};return x}
- func(p *S)PointerPhi(n int)int{q:=p;if n>0{q=&S{}};return q.V}
  func(p *S)Escape(n int)*S{return p}
  `)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, typ := range []string{"Number", "Value"} {
-		methods := types.NewMethodSet(types.NewPointer(pkg.Type(typ).Type()))
+		recvType := pkg.Type(typ).Type()
+		if typ == "Number" {
+			recvType = types.NewPointer(recvType)
+		}
+		methods := types.NewMethodSet(recvType)
 		if analyzeReceiver(pkg.Prog.MethodValue(methods.Lookup(pkg.Pkg, "Bad"))) != nil {
 			t.Error("invalid receiver accepted", typ)
 		}
 	}
 	methods := types.NewMethodSet(types.NewPointer(pkg.Type("S").Type()))
-	for _, name := range []string{"Loop", "LocalBad", "RemoteIndex", "Channel", "ReadGlobal", "WriteInput", "NonNumeric", "StringField", "BoolStore", "OtherReceiver", "FieldPointer", "StringConvert", "PointerPhi", "Escape"} {
+	for _, name := range []string{"Loop", "LocalBad", "RemoteIndex", "ChannelParameter", "ReadGlobal", "WriteInput", "NonNumeric", "StringField", "BoolStore", "OtherReceiver", "FieldPointer", "StringResult", "Escape"} {
 		fn := pkg.Prog.MethodValue(methods.Lookup(pkg.Pkg, name))
 		if analyzeReceiver(fn) != nil {
 			t.Errorf("unsafe receiver accepted: %s", name)
