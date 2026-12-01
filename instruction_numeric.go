@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"math"
 	"reflect"
-	"sync"
 	"sync/atomic"
 )
 
@@ -36,7 +35,6 @@ type numericInstruction struct {
 	aux           interface{}
 	host          *dispatchInstruction
 	logicalResult register
-	invokeCalls   *sync.Map
 	invoke        *dispatchRuntimeInvoke
 	index         *numericIndexPlan
 	length        *numericLengthPlan
@@ -317,7 +315,6 @@ func finishNumericPlan(p *function) {
 
 			if invoke, ok := p.dispatch[pc].aux.(*dispatchRuntimeInvoke); ok {
 				n.invoke = invoke
-				n.invokeCalls = &sync.Map{}
 			}
 			if aux, ok := d.Aux.(bodyCallAux); ok && aux.Body != nil && aux.Body.nenv == 0 && aux.Body.Recover == nil {
 				call := &numericCallPlan{body: aux.Body, result: result, args: aux.Arguments, dests: aux.ExtractResults}
@@ -476,12 +473,13 @@ func executeNumeric(fr *frame, rawReturn bool) {
 			}
 			method := resolveDispatchRuntimeInvoke(fr, n.invoke)
 			if method.body != nil {
-				cached, ok := n.invokeCalls.Load(method.body)
-				if !ok {
+				call := method.numeric.Load()
+				if call == nil {
 					candidate := &numericCallPlan{body: method.body, args: method.args, dests: method.dests, result: method.result}
-					cached, _ = n.invokeCalls.LoadOrStore(method.body, candidate)
+					method.numeric.CompareAndSwap(nil, candidate)
+					call = method.numeric.Load()
 				}
-				if callNumeric(fr, plan, slots, dirty, cached.(*numericCallPlan)) {
+				if callNumeric(fr, plan, slots, dirty, call) {
 					continue
 				}
 			}
@@ -972,6 +970,7 @@ func releaseNumericChild(caller, child *frame) {
 	caller.extension.child = child
 }
 
+// executeNumericLeafBranches requires a plan validated as leaf && leafBranches.
 func executeNumericLeafBranches(slots []uint64, body *function) []register {
 	code := body.numeric.code
 	pc := 0

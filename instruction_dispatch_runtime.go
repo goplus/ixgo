@@ -16,6 +16,7 @@ import (
 )
 
 type dispatchRuntimeCall struct {
+	numeric                                      atomic.Pointer[numericCallPlan]
 	receiverType                                 reflect.Type
 	interp                                       *Interp
 	result, target                               register

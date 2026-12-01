@@ -7932,5 +7932,132 @@ func TestBytecodeBoundedBranchCalls(t *testing.T) {
 			t.Fatalf("rec=%v,%v", got, err)
 		}
 	}
+}
 
+func TestBytecodeBranchLeafEdges(t *testing.T) {
+	const src = `package main
+ type B bool
+ func Phi(x int)int{if x<0{x=-x};return x}
+ func Constant(x int)int{if true{return x+1};return 0}
+ func Nested(a,b B)int{if a{if b{return 1}};return 2}
+ func Float(x float64)int{if x<0{return 1};if x==x{return 2};return 3}
+ func Leaf(x int)int{return x+1}
+ func Calls(x int)int{return Leaf(x)+2}
+ func Run(x int)int{return Phi(x)+Calls(x)+Constant(x)}`
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("branch_edges.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode == EnableBytecodeDispatch {
+			for _, p := range i.funcs {
+				switch p.Fn.Name() {
+				case "Phi", "Calls":
+					if p.numeric == nil || p.numeric.leaf {
+						t.Fatalf("%s must use full frame", p.Fn.Name())
+					}
+				case "Constant", "Nested", "Float":
+					if p.numeric == nil || !p.numeric.leaf {
+						t.Fatalf("%s missing leaf plan", p.Fn.Name())
+					}
+				}
+			}
+		}
+		for _, tc := range []struct {
+			name string
+			args []Value
+			want int
+		}{{"Run", []Value{-5}, -1}, {"Nested", []Value{true, true}, 1}, {"Nested", []Value{true, false}, 2}, {"Nested", []Value{false, true}, 2}, {"Float", []Value{math.NaN()}, 3}, {"Float", []Value{math.Inf(-1)}, 1}, {"Float", []Value{0.0}, 2}, {"Constant", []Value{7}, 8}} {
+			got, err := i.RunFunc(tc.name, tc.args...)
+			if err != nil || got != tc.want {
+				t.Fatalf("%s=%v,%v want %d", tc.name, got, err, tc.want)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeFramePoolUnique(t *testing.T) {
+	const src = `package main;func Rec(n int)int{if n==0{return 1};return Rec(n-1)+1};func Run(n int)int{return Rec(n)}`
+	ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+	ctx.SetLeastCallForEnablePool(0)
+	i, err := ctx.LoadInterp("pool_unique.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, n := range []int{100, 2, 150, 3} {
+		got, err := i.RunFunc("Run", n)
+		if err != nil || got != n+1 {
+			t.Fatal(got, err)
+		}
+	}
+	var body *function
+	for _, p := range i.funcs {
+		if p.Fn.Name() == "Rec" {
+			body = p
+		}
+	}
+	seen := make(map[*frame]bool)
+	var held []*frame
+	for j := 0; j < 160; j++ {
+		fr := body.pool.Get().(*frame)
+		if seen[fr] {
+			t.Fatal("duplicate pooled frame")
+		}
+		seen[fr] = true
+		held = append(held, fr)
+		if fr.caller != nil || fr.callee != nil || fr._defer != nil || fr._panic != nil {
+			t.Fatal("pooled frame retained active state")
+		}
+		if fr.extension != nil && fr.extension.child != nil {
+			t.Fatal("recursive pool frame retained descendant")
+		}
+	}
+	for _, fr := range held {
+		body.pool.Put(fr)
+	}
+	// Root frames returned through the host path may retain one idle child.
+	for _, p := range i.funcs {
+		if p.Fn.Name() != "Run" {
+			continue
+		}
+		fr := p.pool.Get().(*frame)
+		if fr.extension != nil {
+			child := fr.extension.child
+			if child != nil && child.extension != nil && child.extension.child != nil {
+				t.Fatal("host pool frame retained deep chain")
+			}
+		}
+		p.pool.Put(fr)
+	}
+}
+
+func TestBytecodeLengthNamedAndNil(t *testing.T) {
+	const src = `package main
+ type S []int;type T string;type M map[int]int;type C chan int
+ func Run(s S,t T,m M,c C)int{return len(s)+cap(s)+len(t)+len(m)+len(c)+cap(c)}`
+	var want Value
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("length_named.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := i.RunFunc("Run", []int(nil), "abc", map[int]int(nil), (chan int)(nil))
+		if err != nil || got != 3 {
+			t.Fatal(got, err)
+		}
+		ch := make(chan int, 4)
+		ch <- 1
+		got, err = i.RunFunc("Run", make([]int, 2, 5), "abc", map[int]int{1: 2}, ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode == 0 {
+			want = got
+		} else if got != want {
+			t.Fatalf("got %v want %v", got, want)
+		}
+		i.UnsafeRelease()
+	}
 }

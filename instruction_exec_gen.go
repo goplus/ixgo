@@ -426,6 +426,92 @@ func generateDispatchValueOperations() {
 			}
 			return true
 		})
+		if fn.Name.Name == "executeBinaryDispatch" {
+			var operationSwitch *ast.SwitchStmt
+			for _, stmt := range fn.Body.List {
+				if sw, ok := stmt.(*ast.SwitchStmt); ok {
+					operationSwitch = sw
+					break
+				}
+			}
+			if operationSwitch == nil {
+				failText("missing binary operation switch")
+			}
+			var helpers bytes.Buffer
+			for _, stmt := range operationSwitch.Body.List {
+				clause := stmt.(*ast.CaseClause)
+				if len(clause.List) != 1 {
+					failText("unexpected binary operation case")
+				}
+				op := clause.List[0].(*ast.SelectorExpr).Sel.Name
+				name := "executeBinaryDispatch" + op
+				// Each operator owns its optimization graph; the entry binds shared operands once.
+				helper := &ast.FuncDecl{Name: ast.NewIdent(name), Type: &ast.FuncType{Params: &ast.FieldList{List: []*ast.Field{
+					{Names: []*ast.Ident{ast.NewIdent("fr")}, Type: &ast.StarExpr{X: ast.NewIdent("frame")}},
+					{Names: []*ast.Ident{ast.NewIdent("d")}, Type: &ast.StarExpr{X: ast.NewIdent("typedInstruction")}},
+					{Names: []*ast.Ident{ast.NewIdent("aux")}, Type: ast.NewIdent("binaryOpAux")},
+					{Names: []*ast.Ident{ast.NewIdent("ir"), ast.NewIdent("ix"), ast.NewIdent("iy")}, Type: ast.NewIdent("register")},
+					{Names: []*ast.Ident{ast.NewIdent("kx"), ast.NewIdent("ky")}, Type: ast.NewIdent("kind")},
+					{Names: []*ast.Ident{ast.NewIdent("vx"), ast.NewIdent("vy")}, Type: ast.NewIdent("value")},
+				}}}, Body: &ast.BlockStmt{List: clause.Body}}
+				if op == "SHL" || op == "SHR" {
+					var original bytes.Buffer
+					check(format.Node(&original, fset, helper))
+					cases := &ast.SwitchStmt{Tag: &ast.CallExpr{Fun: &ast.SelectorExpr{X: &ast.SelectorExpr{X: ast.NewIdent("aux"), Sel: ast.NewIdent("Type")}, Sel: ast.NewIdent("Kind")}}, Body: &ast.BlockStmt{}}
+					for _, kind := range []string{"Int", "Int8", "Int16", "Int32", "Int64", "Uint", "Uint8", "Uint16", "Uint32", "Uint64", "Uintptr"} {
+						fs := token.NewFileSet()
+						parsed, err := parser.ParseFile(fs, "shift.go", "package ixgo\n"+original.String(), 0)
+						check(err)
+						typed := parsed.Decls[0].(*ast.FuncDecl)
+						typed.Name.Name = name + kind
+						ast.Inspect(typed.Body, func(node ast.Node) bool {
+							sw, ok := node.(*ast.SwitchStmt)
+							if !ok {
+								return true
+							}
+							tag, ok := sw.Tag.(*ast.Ident)
+							if !ok || tag.Name != "xkind" {
+								return true
+							}
+							var selected []ast.Stmt
+							for _, stmt := range sw.Body.List {
+								c := stmt.(*ast.CaseClause)
+								if len(c.List) == 1 && c.List[0].(*ast.SelectorExpr).Sel.Name == kind {
+									selected = append(selected, c)
+								}
+							}
+							sw.Body.List = selected
+							return true
+						})
+						check(format.Node(&helpers, fs, typed))
+						helpers.WriteString("\n\n")
+						args := []ast.Expr{}
+						for _, arg := range []string{"fr", "d", "aux", "ir", "ix", "iy", "kx", "ky", "vx", "vy"} {
+							args = append(args, ast.NewIdent(arg))
+						}
+						cases.Body.List = append(cases.Body.List, &ast.CaseClause{List: []ast.Expr{&ast.SelectorExpr{X: ast.NewIdent("reflect"), Sel: ast.NewIdent(kind)}}, Body: []ast.Stmt{&ast.ExprStmt{X: &ast.CallExpr{Fun: ast.NewIdent(typed.Name.Name), Args: args}}, &ast.ReturnStmt{}}})
+					}
+					helper.Body = &ast.BlockStmt{List: []ast.Stmt{cases, &ast.ExprStmt{X: &ast.CallExpr{Fun: ast.NewIdent("panic"), Args: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: "\"unsupported direct shift type\""}}}}}}
+				}
+				check(format.Node(&helpers, fset, helper))
+				helpers.WriteString("\n\n")
+				call := &ast.CallExpr{Fun: ast.NewIdent(name)}
+				for _, arg := range []string{"fr", "d", "aux", "ir", "ix", "iy", "kx", "ky", "vx", "vy"} {
+					call.Args = append(call.Args, ast.NewIdent(arg))
+				}
+				clause.Body = []ast.Stmt{&ast.ExprStmt{X: call}, &ast.ReturnStmt{}}
+			}
+			check(format.Node(&out, fset, fn))
+			out.WriteString("\n\n")
+			text := strings.ReplaceAll(helpers.String(), "source := d.Source\n\t\tsourceInfo := &source", "sourceInfo := &d.Source")
+			for _, line := range strings.Split(text, "\n") {
+				if strings.TrimSpace(line) != "" {
+					out.WriteString(line)
+					out.WriteByte('\n')
+				}
+			}
+			continue
+		}
 		var body bytes.Buffer
 		check(format.Node(&body, fset, fn))
 		text := strings.ReplaceAll(body.String(), "source := d.Source\n\t\tsourceInfo := &source", "sourceInfo := &d.Source")
