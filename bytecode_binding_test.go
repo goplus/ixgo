@@ -3,6 +3,8 @@
 package ixgo
 
 import (
+	"bytes"
+	"go/token"
 	"reflect"
 	"testing"
 )
@@ -189,5 +191,76 @@ func TestBytecodeDispatchRebindReusesStorage(t *testing.T) {
 	got, err := i.RunFunc("pairLoop", 1000)
 	if err != nil || got != 1000000 {
 		t.Fatalf("got %v,%v", got, err)
+	}
+}
+
+func TestNumericBoundaryOperationFallback(t *testing.T) {
+	for _, bound := range []bool{false, true} {
+		for _, op := range []token.Token{token.ADD, token.SHL, token.SHR} {
+			d := typedInstruction{Op: opBinOp, RuntimeBound: bound, Aux: binaryOpAux{Op: op, Type: reflect.TypeFor[int](), RightType: reflect.TypeFor[int]()}}
+			if got, want := numericNeedsHostBoundary(&d), bindNumericOperation(&d) == nil; got != want {
+				t.Fatalf("bound=%v op=%v: got %v want %v", bound, op, got, want)
+			}
+		}
+	}
+}
+
+func TestNumericShiftBoundaryRoundTrip(t *testing.T) {
+	const source = `package main
+ func Run(x,n int)int {s:=0;for j:=0;j<20;j++ {s=((s+x)<<n)>>n};return s}`
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("shift.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	found, skipped := 0, 0
+	for _, f := range i.funcs {
+		input := describeNumericBinding(f)
+		for pc := range f.Code {
+			d := &f.Code[pc]
+			a, ok := d.Aux.(binaryOpAux)
+			if !ok {
+				continue
+			}
+			if a.Op == token.SHL || a.Op == token.SHR {
+				found++
+				if len(input.boundaries[pc].reads) == 0 || len(input.boundaries[pc].writes) == 0 {
+					t.Fatal("missing shift boundary")
+				}
+				unbound := *d
+				unbound.RuntimeBound = false
+				if !numericNeedsHostBoundary(&unbound) {
+					t.Fatal("unbound shift needs host boundary")
+				}
+			} else if numericType(a.Type) && bindNumericOperation(d) != nil {
+				skipped++
+				if len(input.boundaries[pc].reads) != 0 || len(input.boundaries[pc].writes) != 0 {
+					t.Fatal("native arithmetic retained boundary")
+				}
+			}
+		}
+	}
+	if found < 2 || skipped == 0 {
+		t.Fatalf("shift=%d native=%d", found, skipped)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := NewContext(mode).LoadBytecode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.UnsafeRelease()
+	for _, interp := range []*Interp{i, j} {
+		got, err := interp.RunFunc("Run", 3, 2)
+		if err != nil || got != 60 {
+			t.Fatalf("got %v, %v", got, err)
+		}
 	}
 }

@@ -611,6 +611,7 @@ func (p *function) InstallScalarMemo() {
 }
 
 // InstallReceiverMemo installs receiver-state memoization for an analyzed plan.
+// Plans with unresolved functions are skipped, leaving ordinary execution active.
 func (p *function) InstallReceiverMemo(plan *MemoReceiverPlan) {
 	installInterpreterReceiver(p, plan)
 }

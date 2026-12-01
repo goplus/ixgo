@@ -751,18 +751,23 @@ func numericRegisterTypes(p *function) map[register]reflect.Type {
 	return out
 }
 
+// Skip boundaries only when the numeric binder guarantees native execution.
+// RuntimeBound selects register numbering independently of executor support.
 func numericNeedsHostBoundary(d *typedInstruction) bool {
-	if d.RuntimeBound {
-		return true
-	}
 	switch d.Op {
 	case opBinOp:
 		a, ok := d.Aux.(binaryOpAux)
-		return !ok || !numericType(a.Type)
+		return !ok || !numericType(a.Type) || bindNumericOperation(d) == nil
 	case opUnOp:
 		a, ok := d.Aux.(unaryOpAux)
-		return !ok || !numericType(a.Type)
-	case opReturn, opJump:
+		if !ok {
+			return true
+		}
+		if a.Op == token.MUL && a.Type != nil && a.Type.Kind() == reflect.Ptr && numericType(a.Type.Elem()) {
+			return false
+		}
+		return !numericType(a.Type) || bindNumericOperation(d) == nil
+	case opReturn, opJump, opIf:
 		return false
 	default:
 		return true
