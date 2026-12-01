@@ -193,3 +193,30 @@ func TestBytecodeGCMetadataIsolation(t *testing.T) {
 		t.Log("program has no nonempty GC register rows; outer slice isolation checked")
 	}
 }
+
+func TestBytecodeConcurrentValidation(t *testing.T) {
+	mode := EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("validation.go", `package main;func Run()int{return 42}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 32)
+	for range 32 {
+		go func() { results <- b.validate() }()
+	}
+	for range 32 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Compatibility is checked for every load, independently of cached structure.
+	b.program.GoVersion = "incompatible"
+	if _, err := b.Load(NewContext(mode)); err == nil {
+		t.Fatal("cached validation bypassed compatibility")
+	}
+}

@@ -201,7 +201,8 @@ func validateBytecodeWireFunction(p *bytecodeProgram, fi int) error {
 }
 
 func validateBytecodeInstruction(p *bytecodeProgram, f *bytecodeFunction, d bytecodeInstruction, pc int) error {
-	k := d.Aux.Kind
+	a := d.Aux.expand()
+	k := a.Kind
 	allowed := bytecodeInstructionTags[d.Op]
 	if d.Op != opRunDefers && !allowed[k] {
 		return fmt.Errorf("ixgo bytecode: function %q: instruction %d has auxiliary kind %q", f.Name, pc, k)
@@ -216,53 +217,53 @@ func validateBytecodeInstruction(p *bytecodeProgram, f *bytecodeFunction, d byte
 		}
 		return nil
 	}
-	if err := checkTypes(d.Aux.Type, d.Aux.RightType, d.Aux.Source, d.Aux.Target, d.Aux.Key, d.Aux.Element, d.Aux.Field, d.Aux.Chan, d.Aux.Address, d.Aux.Map, d.Aux.Signature, d.Aux.GoType, d.Aux.Call.Signature); err != nil {
+	if err := checkTypes(a.Type, a.RightType, a.Source, a.Target, a.Key, a.Element, a.Field, a.Chan, a.Address, a.Map, a.Signature, a.GoType, a.Call.Signature); err != nil {
 		return err
 	}
-	for _, r := range []register{d.Aux.RuntimeSource, d.Aux.RuntimeKey, d.Aux.RuntimeIndex, d.Aux.RuntimeLow, d.Aux.RuntimeHigh, d.Aux.RuntimeMax, d.Aux.RuntimeChan, d.Aux.RuntimeValue, d.Aux.RuntimeAddress, d.Aux.ReceiverCache, d.Aux.Call.DeferStack, d.Aux.Call.Target, d.Aux.Call.Runtime.DeferStack, d.Aux.Call.Runtime.Target, d.Aux.BuiltinRuntime.Result} {
+	for _, r := range []register{a.RuntimeSource, a.RuntimeKey, a.RuntimeIndex, a.RuntimeLow, a.RuntimeHigh, a.RuntimeMax, a.RuntimeChan, a.RuntimeValue, a.RuntimeAddress, a.ReceiverCache, a.Call.DeferStack, a.Call.Target, a.Call.Runtime.DeferStack, a.Call.Runtime.Target, a.BuiltinRuntime.Result} {
 		if !valid(r) {
 			return fmt.Errorf("ixgo bytecode: invalid auxiliary register")
 		}
 	}
-	for _, rs := range [][]register{d.Aux.Registers, d.Aux.RuntimeResults, d.Aux.Call.Arguments, d.Aux.Call.ExtractResults, d.Aux.Call.Runtime.Arguments, d.Aux.Call.Runtime.ExtractResults, d.Aux.BuiltinRuntime.Arguments} {
+	for _, rs := range [][]register{a.Registers, a.RuntimeResults, a.Call.Arguments, a.Call.ExtractResults, a.Call.Runtime.Arguments, a.Call.Runtime.ExtractResults, a.BuiltinRuntime.Arguments} {
 		if !regs(rs) {
 			return fmt.Errorf("ixgo bytecode: invalid auxiliary register")
 		}
 	}
-	for _, e := range d.Aux.Edges {
+	for _, e := range a.Edges {
 		if !regs(e) {
 			return fmt.Errorf("ixgo bytecode: invalid phi edge")
 		}
 	}
-	for _, e := range d.Aux.RuntimeEdges {
+	for _, e := range a.RuntimeEdges {
 		if !regs(e) {
 			return fmt.Errorf("ixgo bytecode: invalid phi runtime edge")
 		}
 	}
-	if d.Aux.Kind == "phiAux" {
-		for _, edge := range d.Aux.Edges {
-			if len(edge) != len(d.Aux.Preds) {
+	if a.Kind == "phiAux" {
+		for _, edge := range a.Edges {
+			if len(edge) != len(a.Preds) {
 				return fmt.Errorf("ixgo bytecode: invalid phi shape")
 			}
 		}
-		for _, edge := range d.Aux.RuntimeEdges {
-			if len(edge) != len(d.Aux.Preds) {
+		for _, edge := range a.RuntimeEdges {
+			if len(edge) != len(a.Preds) {
 				return fmt.Errorf("ixgo bytecode: invalid phi runtime shape")
 			}
 		}
 	}
-	if d.Aux.Kind == "jumpAux" && (d.Aux.JumpTarget < 0 || int(d.Aux.JumpTarget) >= len(f.Blocks)) {
+	if a.Kind == "jumpAux" && (a.JumpTarget < 0 || int(a.JumpTarget) >= len(f.Blocks)) {
 		return fmt.Errorf("ixgo bytecode: invalid jump")
 	}
-	if d.Aux.Kind == "ifAux" {
-		for _, x := range d.Aux.Targets {
+	if a.Kind == "ifAux" {
+		for _, x := range a.Targets {
 			if x < 0 || int(x) >= len(f.Blocks) {
 				return fmt.Errorf("ixgo bytecode: invalid branch")
 			}
 		}
 	}
-	if d.Aux.Kind == "closureAux" || d.Aux.Kind == "closureCallAux" {
-		if d.Aux.Body == 0 || int(d.Aux.Body) > len(p.Functions) || !regs(d.Aux.Registers) {
+	if a.Kind == "closureAux" || a.Kind == "closureCallAux" {
+		if a.Body == 0 || int(a.Body) > len(p.Functions) || !regs(a.Registers) {
 			return fmt.Errorf("ixgo bytecode: invalid closure reference")
 		}
 	}

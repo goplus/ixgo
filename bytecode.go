@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/xtype"
@@ -29,7 +30,18 @@ var bytecodeMagic = [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, 2}
 // format is versioned and requires the same Go runtime, architecture and compiler.
 // It stores executable code, not a snapshot of an interpreter's mutable state.
 // Load files only from trusted sources: their code has the privileges of the host.
-type Bytecode struct{ program bytecodeProgram }
+type Bytecode struct {
+	program       bytecodeProgram
+	validation    sync.Once
+	validationErr error
+}
+
+// The description is private and immutable after export or decoding. Only the
+// host-independent structural result is shared across interpreter instances.
+func (b *Bytecode) validate() error {
+	b.validation.Do(func() { b.validationErr = validateBytecodeProgramData(&b.program) })
+	return b.validationErr
+}
 
 type bytecodeProgram struct {
 	RuntimeTypeNames                  []bytecodeRuntimeName
@@ -101,7 +113,7 @@ type bytecodeInstruction struct {
 	Result        register
 	Args          []register
 	ArgKinds      []operandKind
-	Aux           bytecodeAux
+	Aux           bytecodePackedAux
 	RuntimeResult register
 	RuntimeArgs   []register
 	RuntimeBound  bool

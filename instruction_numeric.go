@@ -159,7 +159,7 @@ func bindNumericPlan(p *function, input numericBindingInput) {
 	if !numericBindingEnabled(p) || len(input.boundaries) != len(p.Code) || len(input.results) != p.nres {
 		return
 	}
-	plan := &numericPlan{types: input.types, resultTypes: input.results}
+	plan := &numericPlan{types: input.types, resultTypes: input.results, registers: make([]register, 0, len(input.types))}
 
 	plan.offsets = make([]register, len(p.stack))
 	plan.widths = make([]uint8, len(p.stack))
@@ -180,6 +180,7 @@ func bindNumericPlan(p *function, input numericBindingInput) {
 		size += width
 	}
 	plan.code = make([]numericInstruction, len(p.Code))
+	var boundaryRegisters []register
 	for pc := range p.Code {
 		d := &p.Code[pc]
 		result, args := d.Result, d.Args
@@ -291,9 +292,11 @@ func bindNumericPlan(p *function, input numericBindingInput) {
 			}
 			phi := numericPhiPlan{preds: aux.Preds, results: aux.Results, direct: phiDirectAssignment(aux.Results, aux.Edges)}
 			phi.moves = make([][]numericMove, len(aux.Preds))
+			moves := make([]numericMove, len(aux.Preds)*len(aux.Results))
 			for j := range aux.Preds {
+				phi.moves[j] = moves[j*len(aux.Results) : (j+1)*len(aux.Results) : (j+1)*len(aux.Results)]
 				for k, r := range aux.Results {
-					phi.moves[j] = append(phi.moves[j], numericMove{plan.offsets[r], plan.offsets[aux.Edges[k][j]], int(plan.widths[r])})
+					phi.moves[j][k] = numericMove{plan.offsets[r], plan.offsets[aux.Edges[k][j]], int(plan.widths[r])}
 				}
 			}
 			n.aux = &phi
@@ -337,16 +340,23 @@ func bindNumericPlan(p *function, input numericBindingInput) {
 		}
 		if n.host != nil {
 			reads, writes := input.boundaries[pc].reads, input.boundaries[pc].writes
+			if cap(boundaryRegisters)-len(boundaryRegisters) < len(reads)+len(writes) {
+				boundaryRegisters = make([]register, 0, max(64, len(reads)+len(writes)))
+			}
+			start := len(boundaryRegisters)
 			for _, r := range reads {
 				if r >= 0 && int(r) < len(plan.widths) && plan.widths[r] != 0 {
-					n.reads = append(n.reads, r)
+					boundaryRegisters = append(boundaryRegisters, r)
 				}
 			}
+			n.reads = boundaryRegisters[start:len(boundaryRegisters):len(boundaryRegisters)]
+			start = len(boundaryRegisters)
 			for _, r := range writes {
 				if r >= 0 && int(r) < len(plan.widths) && plan.widths[r] != 0 {
-					n.writes = append(n.writes, r)
+					boundaryRegisters = append(boundaryRegisters, r)
 				}
 			}
+			n.writes = boundaryRegisters[start:len(boundaryRegisters):len(boundaryRegisters)]
 		}
 		plan.code[pc] = n
 	}

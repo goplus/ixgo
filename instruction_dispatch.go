@@ -294,7 +294,11 @@ func bindDispatch(p *function) {
 	if p.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
 		return
 	}
-	p.dispatch = make([]dispatchInstruction, len(p.Code))
+	if cap(p.dispatch) < len(p.Code) {
+		p.dispatch = make([]dispatchInstruction, len(p.Code))
+	} else {
+		p.dispatch = p.dispatch[:len(p.Code)]
+	}
 	marker := reflect.ValueOf(executeDispatchedInstruction).Pointer()
 	for pc := range p.Code {
 		entry, ok := lowerDispatch(&p.Code[pc], p.Interp)

@@ -28,6 +28,31 @@ type bytecodeDataEncoder struct {
 	budget       uint64
 }
 type bytecodeDataDecoder struct {
+	bytecodePackedBinary     []bytecodePackedBinary
+	bytecodePackedUnary      []bytecodePackedUnary
+	bytecodePackedPhi        []bytecodePackedPhi
+	bytecodePackedJump       []bytecodePackedJump
+	bytecodePackedIf         []bytecodePackedIf
+	bytecodePackedReturn     []bytecodePackedReturn
+	bytecodePackedExtract    []bytecodePackedExtract
+	bytecodePackedNext       []bytecodePackedNext
+	bytecodePackedField      []bytecodePackedField
+	bytecodePackedLookup     []bytecodePackedLookup
+	bytecodePackedIndex      []bytecodePackedIndex
+	bytecodePackedSlice      []bytecodePackedSlice
+	bytecodePackedRange      []bytecodePackedRange
+	bytecodePackedAssert     []bytecodePackedAssert
+	bytecodePackedConversion []bytecodePackedConversion
+	bytecodePackedCreation   []bytecodePackedCreation
+	bytecodePackedSend       []bytecodePackedSend
+	bytecodePackedStore      []bytecodePackedStore
+	bytecodePackedMap        []bytecodePackedMap
+	bytecodePackedPanic      []bytecodePackedPanic
+	bytecodePackedClosure    []bytecodePackedClosure
+	bytecodePackedCall       []bytecodePackedCall
+	bytecodePackedSelect     []bytecodePackedSelect
+	bytecodePackedDebug      []bytecodePackedDebug
+
 	data         []byte
 	off          int
 	err          error
@@ -2465,7 +2490,7 @@ func codec__bytecodeInstructionDecode(d *bytecodeDataDecoder, v *[]bytecodeInstr
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 1248) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 184) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -2479,7 +2504,7 @@ func codec__bytecodeInstructionDecode(d *bytecodeDataDecoder, v *[]bytecodeInstr
 }
 
 func codecbytecodeInstructionZero(v *bytecodeInstruction) bool {
-	return codecbytecodeSourceZero(&v.Source) && v.Op == 0 && v.Result == 0 && v.Args == nil && v.ArgKinds == nil && codecbytecodeAuxZero(&v.Aux) && v.RuntimeResult == 0 && v.RuntimeArgs == nil && v.RuntimeBound == false
+	return codecbytecodeSourceZero(&v.Source) && v.Op == 0 && v.Result == 0 && v.Args == nil && v.ArgKinds == nil && codecPackedAuxZero(v.Aux) && v.RuntimeResult == 0 && v.RuntimeArgs == nil && v.RuntimeBound == false
 }
 
 func codecbytecodeInstructionEncode(e *bytecodeDataEncoder, v *bytecodeInstruction) {
@@ -2503,7 +2528,7 @@ func codecbytecodeInstructionEncode(e *bytecodeDataEncoder, v *bytecodeInstructi
 	if !(v.ArgKinds == nil) {
 		m0 |= uint64(1) << 4
 	}
-	if !(codecbytecodeAuxZero(&v.Aux)) {
+	if !(codecPackedAuxZero(v.Aux)) {
 		m0 |= uint64(1) << 5
 	}
 	if !(v.RuntimeResult == 0) {
@@ -2532,7 +2557,7 @@ func codecbytecodeInstructionEncode(e *bytecodeDataEncoder, v *bytecodeInstructi
 		codec__operandKindEncode(e, &v.ArgKinds)
 	}
 	if m0&(uint64(1)<<5) != 0 {
-		codecbytecodeAuxEncode(e, &v.Aux)
+		codecPackedAuxEncode(e, v.Aux)
 	}
 	if m0&(uint64(1)<<6) != 0 {
 		codecregisterEncode(e, &v.RuntimeResult)
@@ -2568,7 +2593,7 @@ func codecbytecodeInstructionDecode(d *bytecodeDataDecoder, v *bytecodeInstructi
 		codec__operandKindDecode(d, &v.ArgKinds)
 	}
 	if m0&(uint64(1)<<5) != 0 {
-		codecbytecodeAuxDecode(d, &v.Aux)
+		codecPackedAuxDecode(d, &v.Aux)
 	}
 	if m0&(uint64(1)<<6) != 0 {
 		codecregisterDecode(d, &v.RuntimeResult)
@@ -4355,4 +4380,580 @@ func codecbytecodeMethodDecode(d *bytecodeDataDecoder, v *bytecodeMethod) {
 	if m0&(uint64(1)<<2) != 0 {
 		codecuint32Decode(d, &v.Function)
 	}
+}
+
+func codecPackedAuxZero(p bytecodePackedAux) bool { a := p.expand(); return codecbytecodeAuxZero(&a) }
+func codecPackedAuxEncode(e *bytecodeDataEncoder, p bytecodePackedAux) {
+	a := p.expand()
+	codecbytecodeAuxEncode(e, &a)
+}
+func codecPackedAuxDecode(d *bytecodeDataDecoder, p *bytecodePackedAux) {
+	if !d.enter() {
+		return
+	}
+	defer func() { d.depth-- }()
+	start, budget := d.off, d.budget
+	m0 := d.u()
+	if m0>>61 != 0 {
+		d.fail("unknown field")
+		return
+	}
+	var kind string
+	if m0&1 != 0 {
+		codecstringDecode(d, &kind)
+	}
+	if d.err != nil {
+		return
+	}
+	switch kind {
+	case "binaryOpAux":
+		if m0 & ^uint64(49167) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedBinary)
+		if m0&(uint64(1)<<1) != 0 {
+			codectoken_TokenDecode(d, &v.Op)
+		}
+		if m0&(uint64(1)<<2) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Type)
+		}
+		if m0&(uint64(1)<<3) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.RightType)
+		}
+		if m0&(uint64(1)<<14) != 0 {
+			codec_2_boolDecode(d, &v.Constant)
+		}
+		if m0&(uint64(1)<<15) != 0 {
+			codec_2_bytecodeValueDecode(d, &v.Values)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "unaryOpAux":
+		if m0 & ^uint64(245767) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedUnary)
+		if m0&(uint64(1)<<1) != 0 {
+			codectoken_TokenDecode(d, &v.Op)
+		}
+		if m0&(uint64(1)<<2) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Type)
+		}
+		if m0&(uint64(1)<<14) != 0 {
+			codec_2_boolDecode(d, &v.Constant)
+		}
+		if m0&(uint64(1)<<15) != 0 {
+			codec_2_bytecodeValueDecode(d, &v.Values)
+		}
+		if m0&(uint64(1)<<16) != 0 {
+			v.CommaOk = true
+		}
+		if m0&(uint64(1)<<17) != 0 {
+			v.Global = true
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "phiAux":
+		if m0 & ^uint64(258234908673) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedPhi)
+		if m0&(uint64(1)<<29) != 0 {
+			codec__int32Decode(d, &v.Preds)
+		}
+		if m0&(uint64(1)<<34) != 0 {
+			codec__registerDecode(d, &v.Registers)
+		}
+		if m0&(uint64(1)<<35) != 0 {
+			codec__registerDecode(d, &v.RuntimeResults)
+		}
+		if m0&(uint64(1)<<36) != 0 {
+			codec____registerDecode(d, &v.Edges)
+		}
+		if m0&(uint64(1)<<37) != 0 {
+			codec____registerDecode(d, &v.RuntimeEdges)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "jumpAux":
+		if m0 & ^uint64(8589934593) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedJump)
+		if m0&(uint64(1)<<33) != 0 {
+			codecint32Decode(d, &v.JumpTarget)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "ifAux":
+		if m0 & ^uint64(4296556545) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedIf)
+		if m0&(uint64(1)<<14) != 0 {
+			codec_2_boolDecode(d, &v.Constant)
+		}
+		if m0&(uint64(1)<<19) != 0 {
+			v.Condition = true
+		}
+		if m0&(uint64(1)<<20) != 0 {
+			v.BasicBool = true
+		}
+		if m0&(uint64(1)<<32) != 0 {
+			codec_2_int32Decode(d, &v.Targets)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "returnAux":
+		if m0 & ^uint64(35433480193) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedReturn)
+		if m0&(uint64(1)<<30) != 0 {
+			codecintDecode(d, &v.Results)
+		}
+		if m0&(uint64(1)<<35) != 0 {
+			codec__registerDecode(d, &v.RuntimeResults)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "extractAux":
+		if m0 & ^uint64(2147483649) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedExtract)
+		if m0&(uint64(1)<<31) != 0 {
+			codecintDecode(d, &v.Index)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "nextAux":
+		if m0 & ^uint64(2097153) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedNext)
+		if m0&(uint64(1)<<21) != 0 {
+			v.IsString = true
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "fieldAux":
+		if m0 & ^uint64(282301758177553) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedField)
+		if m0&(uint64(1)<<4) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Source)
+		}
+		if m0&(uint64(1)<<8) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Field)
+		}
+		if m0&(uint64(1)<<18) != 0 {
+			v.Cached = true
+		}
+		if m0&(uint64(1)<<31) != 0 {
+			codecintDecode(d, &v.Index)
+		}
+		if m0&(uint64(1)<<38) != 0 {
+			codecregisterDecode(d, &v.ReceiverCache)
+		}
+		if m0&(uint64(1)<<39) != 0 {
+			codecregisterDecode(d, &v.RuntimeSource)
+		}
+		if m0&(uint64(1)<<48) != 0 {
+			codecuintptrDecode(d, &v.Offset)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "lookupAux":
+		if m0 & ^uint64(1649267507409) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedLookup)
+		if m0&(uint64(1)<<4) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Source)
+		}
+		if m0&(uint64(1)<<6) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Key)
+		}
+		if m0&(uint64(1)<<7) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Element)
+		}
+		if m0&(uint64(1)<<16) != 0 {
+			v.CommaOk = true
+		}
+		if m0&(uint64(1)<<39) != 0 {
+			codecregisterDecode(d, &v.RuntimeSource)
+		}
+		if m0&(uint64(1)<<40) != 0 {
+			codecregisterDecode(d, &v.RuntimeKey)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "indexAux":
+		if m0 & ^uint64(2748779069489) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedIndex)
+		if m0&(uint64(1)<<4) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Source)
+		}
+		if m0&(uint64(1)<<5) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Target)
+		}
+		if m0&(uint64(1)<<39) != 0 {
+			codecregisterDecode(d, &v.RuntimeSource)
+		}
+		if m0&(uint64(1)<<41) != 0 {
+			codecregisterDecode(d, &v.RuntimeIndex)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "sliceAux":
+		if m0 & ^uint64(31336144306225) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedSlice)
+		if m0&(uint64(1)<<4) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Source)
+		}
+		if m0&(uint64(1)<<5) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Target)
+		}
+		if m0&(uint64(1)<<22) != 0 {
+			v.Low = true
+		}
+		if m0&(uint64(1)<<23) != 0 {
+			v.High = true
+		}
+		if m0&(uint64(1)<<24) != 0 {
+			v.Max = true
+		}
+		if m0&(uint64(1)<<25) != 0 {
+			v.MakeSliceCheck = true
+		}
+		if m0&(uint64(1)<<39) != 0 {
+			codecregisterDecode(d, &v.RuntimeSource)
+		}
+		if m0&(uint64(1)<<42) != 0 {
+			codecregisterDecode(d, &v.RuntimeLow)
+		}
+		if m0&(uint64(1)<<43) != 0 {
+			codecregisterDecode(d, &v.RuntimeHigh)
+		}
+		if m0&(uint64(1)<<44) != 0 {
+			codecregisterDecode(d, &v.RuntimeMax)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "rangeAux":
+		if m0 & ^uint64(209) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedRange)
+		if m0&(uint64(1)<<4) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Source)
+		}
+		if m0&(uint64(1)<<6) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Key)
+		}
+		if m0&(uint64(1)<<7) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Element)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "typeAssertAux":
+		if m0 & ^uint64(549755887665) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedAssert)
+		if m0&(uint64(1)<<4) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Source)
+		}
+		if m0&(uint64(1)<<5) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Target)
+		}
+		if m0&(uint64(1)<<13) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.GoType)
+		}
+		if m0&(uint64(1)<<16) != 0 {
+			v.CommaOk = true
+		}
+		if m0&(uint64(1)<<39) != 0 {
+			codecregisterDecode(d, &v.RuntimeSource)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "conversionAux":
+		if m0 & ^uint64(549755813937) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedConversion)
+		if m0&(uint64(1)<<4) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Source)
+		}
+		if m0&(uint64(1)<<5) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Target)
+		}
+		if m0&(uint64(1)<<39) != 0 {
+			codecregisterDecode(d, &v.RuntimeSource)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "creationAux":
+		if m0 & ^uint64(67108897) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedCreation)
+		if m0&(uint64(1)<<5) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Target)
+		}
+		if m0&(uint64(1)<<26) != 0 {
+			v.Heap = true
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "sendAux":
+		if m0 & ^uint64(105553116267013) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedSend)
+		if m0&(uint64(1)<<2) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Type)
+		}
+		if m0&(uint64(1)<<9) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Chan)
+		}
+		if m0&(uint64(1)<<45) != 0 {
+			codecregisterDecode(d, &v.RuntimeChan)
+		}
+		if m0&(uint64(1)<<46) != 0 {
+			codecregisterDecode(d, &v.RuntimeValue)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "storeAux":
+		if m0 & ^uint64(211106232534021) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedStore)
+		if m0&(uint64(1)<<2) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Type)
+		}
+		if m0&(uint64(1)<<10) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Address)
+		}
+		if m0&(uint64(1)<<46) != 0 {
+			codecregisterDecode(d, &v.RuntimeValue)
+		}
+		if m0&(uint64(1)<<47) != 0 {
+			codecregisterDecode(d, &v.RuntimeAddress)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "mapUpdateAux":
+		if m0 & ^uint64(2117) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedMap)
+		if m0&(uint64(1)<<2) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Type)
+		}
+		if m0&(uint64(1)<<6) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Key)
+		}
+		if m0&(uint64(1)<<11) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Map)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "panicAux":
+		if m0 & ^uint64(70368744177669) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedPanic)
+		if m0&(uint64(1)<<2) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Type)
+		}
+		if m0&(uint64(1)<<46) != 0 {
+			codecregisterDecode(d, &v.RuntimeValue)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "closureAux":
+		if m0 & ^uint64(1125917086715905) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedClosure)
+		if m0&(uint64(1)<<12) != 0 {
+			codecbytecodeTypeIDDecode(d, &v.Signature)
+		}
+		if m0&(uint64(1)<<34) != 0 {
+			codec__registerDecode(d, &v.Registers)
+		}
+		if m0&(uint64(1)<<50) != 0 {
+			codecuint32Decode(d, &v.Body)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "callSiteAux", "callAux", "directCallAux", "externalCallAux", "dynamicCallAux", "closureCallAux", "invokeCallAux", "builtinCallAux", "bodyCallAux":
+		if m0 & ^uint64(287104493424738305) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedCall)
+		if m0&(uint64(1)<<34) != 0 {
+			codec__registerDecode(d, &v.Registers)
+		}
+		if m0&(uint64(1)<<50) != 0 {
+			codecuint32Decode(d, &v.Body)
+		}
+		if m0&(uint64(1)<<51) != 0 {
+			codecbytecodeCallAuxDecode(d, &v.Call)
+		}
+		if m0&(uint64(1)<<52) != 0 {
+			codecstringDecode(d, &v.Symbol)
+		}
+		if m0&(uint64(1)<<53) != 0 {
+			codecstringDecode(d, &v.Method)
+		}
+		if m0&(uint64(1)<<54) != 0 {
+			codecstringDecode(d, &v.Error)
+		}
+		if m0&(uint64(1)<<55) != 0 {
+			codec__boolDecode(d, &v.InterfaceArgs)
+		}
+		if m0&(uint64(1)<<56) != 0 {
+			codecuintptrDecode(d, &v.BuiltinConstant)
+		}
+		if m0&(uint64(1)<<57) != 0 {
+			codecbuiltinRuntimeRegistersDecode(d, &v.BuiltinRuntime)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "selectAux":
+		if m0 & ^uint64(562950087639041) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedSelect)
+		if m0&(uint64(1)<<27) != 0 {
+			v.Blocking = true
+		}
+		if m0&(uint64(1)<<49) != 0 {
+			codec__bytecodeSelectStateDecode(d, &v.States)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	case "instructionDebugRefAux":
+		if m0 & ^uint64(2017612633330417665) != 0 {
+			break
+		}
+		if !d.charge(1, 1064) {
+			return
+		}
+		v := bytecodeAuxSlot(&d.bytecodePackedDebug)
+		if m0&(uint64(1)<<28) != 0 {
+			v.IsAddr = true
+		}
+		if m0&(uint64(1)<<58) != 0 {
+			codectoken_PosDecode(d, &v.Pos)
+		}
+		if m0&(uint64(1)<<59) != 0 {
+			codecbytecodeDebugObjectDecode(d, &v.Object)
+		}
+		if m0&(uint64(1)<<60) != 0 {
+			codecstringDecode(d, &v.Expr)
+		}
+		*p = bytecodePackedAux{kind, v}
+		return
+	}
+	// Replay the legacy path with exactly its original resource accounting.
+	d.off, d.budget = start, budget
+	d.depth--
+	d.nodes--
+	var a bytecodeAux
+	codecbytecodeAuxDecode(d, &a)
+	d.depth++
+	if d.err == nil && d.charge(1, 1064) {
+		*p = packBytecodeAux(a)
+	}
+}
+
+// Auxiliary records are allocated in typed blocks; references keep prior blocks
+// alive when the decoder advances to the next one.
+func bytecodeAuxSlot[T any](slots *[]T) *T {
+	if len(*slots) == 0 {
+		*slots = make([]T, 64)
+	}
+	out := &(*slots)[0]
+	*slots = (*slots)[1:]
+	return out
 }

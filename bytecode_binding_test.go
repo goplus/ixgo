@@ -169,3 +169,25 @@ func TestNumericBindingRequiresCompleteInput(t *testing.T) {
 		t.Fatalf("got %v,%v; want 42", got, err)
 	}
 }
+
+func TestBytecodeDispatchRebindReusesStorage(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("dispatch_reuse.go", frameCallsSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, f := range i.funcs {
+		if len(f.dispatch) == 0 {
+			continue
+		}
+		first := &f.dispatch[0]
+		bindDispatch(f)
+		if first != &f.dispatch[0] {
+			t.Fatal("dispatch storage was replaced")
+		}
+	}
+	got, err := i.RunFunc("pairLoop", 1000)
+	if err != nil || got != 1000000 {
+		t.Fatalf("got %v,%v", got, err)
+	}
+}

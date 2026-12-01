@@ -65,6 +65,12 @@ func codecPopulate(v reflect.Value, depth int, empty bool) {
 	if depth > 16 {
 		return
 	}
+	if v.Type() == reflect.TypeFor[bytecodePackedAux]() {
+		var a bytecodeAux
+		codecPopulate(reflect.ValueOf(&a).Elem(), depth+1, empty)
+		v.Set(reflect.ValueOf(packBytecodeAux(a)))
+		return
+	}
 	switch v.Kind() {
 	case reflect.Struct:
 		for i := range v.NumField() {

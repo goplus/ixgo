@@ -5,7 +5,9 @@ layer contains instructions, stable function/type/global references, constants,
 frame layouts, garbage-collection data, memo installation plans and source
 positions. Loading resolves references and creates fresh runtime types, function
 pointers, executors, frame pools, dispatch and numeric plans. Execution uses the
-same direct runtime references as source-compiled bytecode.
+same direct runtime references as source-compiled bytecode. Decoded instruction
+auxiliaries use typed compact blocks while retaining the version 2 disk schema;
+loading does not retain a full union descriptor for every instruction.
 
 ## Command line
 
@@ -72,7 +74,10 @@ A `Bytecode` can be loaded into independent interpreters; use
   configurations return explicit errors. DebugRef descriptions can be saved;
   debug objects are restored as descriptions, and expression text is reparsed.
 - Export before releasing compiler metadata. Persistent files can be retained
-  and loaded repeatedly without retaining the source interpreter.
+  and loaded repeatedly without retaining the source interpreter. Repeated loads
+  share the immutable decoded descriptions and their host-independent structural
+  validation result. Runtime types, host bindings, globals and execution plans
+  are constructed separately for each interpreter.
 - The envelope includes a bounded payload and SHA-256 checksum. The loader
   validates its structure and references. Only load trusted bytecode: loaded
   code executes with the host application's privileges. The checksum detects
@@ -100,3 +105,29 @@ Run performance measurements without concurrent tests or builds, for example:
 GOMAXPROCS=1 go test -tags instruction -run '^$' \
   -bench '^BenchmarkBytecodePersistenceExecution$' -benchmem -count=10
 ```
+
+### Loading optimizations
+
+The loader preallocates instruction storage, reuses dispatch storage across its
+required two binding passes, and groups numeric phi moves and host-boundary
+registers. Version 2 auxiliary fields decode directly into typed compact blocks;
+the complete union remains available for legacy field combinations. Runtime
+executors continue to use the existing resolved descriptions.
+
+An alternating six-sample comparison on Apple M5 / Go 1.27.1 with
+`GOMAXPROCS=1` measured the following medians against the initial v2 loader.
+These are synthetic integer/loop functions with memory-resident input and fresh
+contexts, excluding initialization and filesystem I/O:
+
+| Functions | Initial decode + load | Optimized decode + load | Optimized default stack load |
+| --- | ---: | ---: | ---: |
+| 10 | 0.256 ms | 0.243 ms | 0.316 ms |
+| 100 | 1.138 ms | 1.021 ms | 1.984 ms |
+| 500 | 4.653 ms | 4.188 ms | 9.326 ms |
+
+Allocation bytes decreased by approximately 16%, 35% and 37%, respectively.
+Repeated linking of the same decoded object measured 0.193 / 0.572 / 2.173 ms,
+with runtime state constructed independently for each interpreter. A short
+initialization-and-execution startup sample decreased from 0.251 to 0.244 ms.
+Results depend on the program, host registrations and machine; cold-process and
+filesystem measurements remain separate.

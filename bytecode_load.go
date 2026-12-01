@@ -42,7 +42,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, fmt.Errorf("ixgo bytecode: nil program or context")
 	}
 	p := &b.program
-	if err = validateBytecodeProgramData(p); err != nil {
+	if err = b.validate(); err != nil {
 		return nil, err
 	}
 	if err = bytecodeCompatibility(p); err != nil {
@@ -288,8 +288,9 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		for n, v := range f.Stack {
 			fn.stack[n] = d.value(v)
 		}
+		fn.Code = make([]typedInstruction, 0, len(f.Code))
 		for _, x := range f.Code {
-			fn.Code = append(fn.Code, typedInstruction{Source: x.Source, Op: x.Op, Result: x.Result, Args: x.Args, ArgKinds: x.ArgKinds, Aux: d.aux(x.Aux), RuntimeResult: x.RuntimeResult, RuntimeArgs: x.RuntimeArgs, RuntimeBound: x.RuntimeBound})
+			fn.Code = append(fn.Code, typedInstruction{Source: x.Source, Op: x.Op, Result: x.Result, Args: x.Args, ArgKinds: x.ArgKinds, Aux: d.packedAux(x.Aux), RuntimeResult: x.RuntimeResult, RuntimeArgs: x.RuntimeArgs, RuntimeBound: x.RuntimeBound})
 		}
 		if d.err != nil {
 			return nil, d.err
@@ -378,7 +379,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	for j, f := range p.Functions {
 		if f.Numeric != nil {
-			input := numericBindingInput{types: make(map[register]reflect.Type), results: make([]reflect.Type, len(f.Numeric.Results)), boundaries: make([]numericBoundary, len(f.Numeric.Boundaries))}
+			input := numericBindingInput{types: make(map[register]reflect.Type, len(f.Numeric.Types)), results: make([]reflect.Type, len(f.Numeric.Results)), boundaries: make([]numericBoundary, len(f.Numeric.Boundaries))}
 			for r, t := range f.Numeric.Types {
 				input.types[r] = d.reflectType(t)
 			}

@@ -164,7 +164,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			desc.Stack = append(desc.Stack, e.value(v))
 		}
 		for _, d := range f.Code {
-			desc.Code = append(desc.Code, bytecodeInstruction{d.Source, d.Op, d.Result, d.Args, d.ArgKinds, e.aux(d.Aux), d.RuntimeResult, d.RuntimeArgs, d.RuntimeBound})
+			desc.Code = append(desc.Code, bytecodeInstruction{d.Source, d.Op, d.Result, d.Args, d.ArgKinds, packBytecodeAux(e.aux(d.Aux)), d.RuntimeResult, d.RuntimeArgs, d.RuntimeBound})
 		}
 		if f.hasGCRegs && i.gcEnabled {
 			desc.GCRegs = make([][]register, len(f.Code))
