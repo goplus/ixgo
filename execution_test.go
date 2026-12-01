@@ -2467,3 +2467,44 @@ func Recursive(n int)int{return rec(n)}`
 		})
 	}
 }
+
+func TestExternalInvokeAdapterMultiResults(t *testing.T) {
+	const src = `package main
+ import "io"
+ import "fmt"
+ func Read(r io.Reader)string{b:=make([]byte,2);n,e:=r.Read(b);if n!=2||e!=nil{panic(fmt.Sprintf("n=%d err=%v",n,e))};s:=string(b);n,e=r.Read(b);if n!=1||e!=nil{panic("second read")};s+=string(b[:n]);n,e=r.Read(b);if n!=0||e!=io.EOF{panic("EOF")};return s}`
+	typ := reflect.TypeFor[*strings.Reader]()
+	old, exists := directCallMethods.Load(typ)
+	methods := new(sync.Map)
+	calls := 0
+	methods.Store("Read", DirectCallAdapter(func(c DirectCallContext) {
+		calls++
+		n, e := DirectCallArg[*strings.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
+		c.SetResult(tuple{n, e})
+	}))
+	directCallMethods.Store(typ, methods)
+	defer func() {
+		if exists {
+			directCallMethods.Store(typ, old)
+		} else {
+			directCallMethods.Delete(typ)
+		}
+	}()
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("external_reader.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := calls
+		for j := 0; j < 3; j++ {
+			got, err := i.RunFunc("Read", strings.NewReader("abc"))
+			if err != nil || got != "abc" {
+				t.Fatalf("mode=%v got=%v err=%v calls=%d", mode, got, err, calls-before)
+			}
+		}
+		if calls-before != 9 {
+			t.Fatalf("mode %v adapter calls=%d", mode, calls-before)
+		}
+		i.UnsafeRelease()
+	}
+}

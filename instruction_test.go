@@ -8155,7 +8155,7 @@ func TestBytecodeBuiltinCoverage(t *testing.T) {
  }
  func BadSlice()(r int){defer func(){if recover()!=nil{r=42}}();return len(unsafe.Slice((*int)(nil),1))}
  func BadString()(r int){defer func(){if recover()!=nil{r=43}}();return len(unsafe.String((*byte)(nil),1))}`
-	var wants []Value
+	wants := []Value{51, 26, 42, 43}
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
 		ctx := NewContext(DisableMemo | mode)
 		var buf bytes.Buffer
@@ -8169,9 +8169,7 @@ func TestBytecodeBuiltinCoverage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == 0 {
-				wants = append(wants, got)
-			} else if !reflect.DeepEqual(got, wants[j]) {
+			if !reflect.DeepEqual(got, wants[j]) {
 				t.Fatalf("%s=%v want %v", name, got, wants[j])
 			}
 		}
@@ -8193,7 +8191,7 @@ func TestBytecodeObjectConversionsCoverage(t *testing.T) {
   text:=string([]byte{'a','b'});runes:=[]rune(text);var empty S
   return s[0]+m[1]+<-c+f(a[0])+r.X+*q+len(runes)+len(empty)
  }`
-	var want Value
+	var want Value = 37
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("object_conversions.go", src)
 		if err != nil {
@@ -8203,9 +8201,7 @@ func TestBytecodeObjectConversionsCoverage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if mode == 0 {
-			want = got
-		} else if !reflect.DeepEqual(got, want) {
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %v want %v", got, want)
 		}
 		i.UnsafeRelease()
@@ -8273,6 +8269,15 @@ func TestBytecodeMinMaxRuntimeTypes(t *testing.T) {
 		args []Value
 		want Value
 	}{{"Signed", []Value{1, 7}, 8}, {"Unsigned", []Value{uint(1), uint(7)}, uint(8)}, {"Float32", []Value{float32(1), float32(7)}, float32(8)}, {"Float64", []Value{float64(1), float64(7)}, float64(8)}, {"Text", []Value{"a", "z"}, "za"}}
+	for _, tc := range append([]struct {
+		name string
+		args []Value
+		want Value
+	}(nil), cases...) {
+		tc.args = []Value{tc.args[1], tc.args[0]}
+		cases = append(cases, tc)
+	}
+
 	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("runtime_minmax.go", src)
 		if err != nil {
@@ -8282,6 +8287,152 @@ func TestBytecodeMinMaxRuntimeTypes(t *testing.T) {
 			got, err := i.RunFunc(tc.name, tc.args...)
 			if err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("%s=%v,%v want %v", tc.name, got, err, tc.want)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeMinMaxFloatEdges(t *testing.T) {
+	const src = `package main
+ func Max(a,b float64)float64{return max(a,b)}
+ func Min(a,b float64)float64{return min(a,b)}
+ func Max32(a,b float32)float32{return max(a,b)}
+ func Min32(a,b float32)float32{return min(a,b)}`
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("float_edges.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pair := range [][2]float64{{7, 1}, {1, 7}, {math.NaN(), 1}, {1, math.NaN()}, {0, math.Copysign(0, -1)}, {math.Copysign(0, -1), 0}} {
+			for _, name := range []string{"Max", "Min", "Max32", "Min32"} {
+				want := max(pair[0], pair[1])
+				if strings.HasPrefix(name, "Min") {
+					want = min(pair[0], pair[1])
+				}
+				args := []Value{pair[0], pair[1]}
+				if strings.HasSuffix(name, "32") {
+					args = []Value{float32(pair[0]), float32(pair[1])}
+				}
+				got, err := i.RunFunc(name, args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				v := reflect.ValueOf(got).Convert(reflect.TypeFor[float64]()).Float()
+				if math.IsNaN(want) {
+					if !math.IsNaN(v) {
+						t.Fatalf("%s=%v want NaN", name, v)
+					}
+				} else if v != want || math.Signbit(v) != math.Signbit(want) {
+					t.Fatalf("%s=%v sign=%v want %v sign=%v", name, v, math.Signbit(v), want, math.Signbit(want))
+				}
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeDeferredAndObjectEdges(t *testing.T) {
+	const src = `package main
+ import "unsafe"
+ type I interface{Add(int)};type T struct{P *int};func(t T)Add(x int){*t.P+=x}
+ func Deferred()(r int){ch:=make(chan int,1);defer func(){if _,ok:=<-ch;ok{panic("not closed")};r+=len(ch)+cap(ch)}();defer close(ch);var i I=T{&r};defer i.Add(3);f:=func(){r+=4};defer f();return 1}
+ func Closure()int{s:=make([]int,2,5);f:=func()int{return len(s)+cap(s)};return f()}
+ func Read(p *int)int{return *p}
+ func Nil()(r int){defer func(){if recover()!=nil{r=41}}();return Read(nil)}
+ func ObjectIndex(n int)(r int){defer func(){if recover()!=nil{r=42}}();s:=[]string{"a"};return len(s[n])}
+ func NilArray()(r int){defer func(){if recover()!=nil{r=43}}();var p *[2]string;return len(p[0])}
+ func Channel(n int)(r int){defer func(){if recover()!=nil{r=44}}();return cap(make(chan string,n))}
+ func Array()(r int){defer func(){if recover()!=nil{r=45}}();s:=[]string{"a"};return len((*[2]string)(s)[0])}
+ func Send()bool{ch:=make(chan interface{},1);ch<-nil;return <-ch==nil}
+ func Slice(n int)(r int){defer func(){if recover()!=nil{r=46}}();x:=1;return len(unsafe.Slice(&x,n))}
+ func String(n int)(r int){defer func(){if recover()!=nil{r=47}}();x:=byte(1);return len(unsafe.String(&x,n))}
+ func Local(n int)int{var a [3]int;if n==0{return a[1]};a[1]=n;return a[1]+Local(n-1)}`
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		ctx := NewContext(DisableMemo | mode)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("deferred_edges.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases := []struct {
+			name string
+			args []Value
+			want Value
+		}{{"Deferred", nil, 9}, {"Closure", nil, 7}, {"Nil", nil, 41}, {"ObjectIndex", []Value{-1}, 42}, {"ObjectIndex", []Value{1}, 42}, {"NilArray", nil, 43}, {"Channel", []Value{-1}, 44}, {"Array", nil, 45}, {"Send", nil, true}, {"Slice", []Value{-1}, 46}, {"String", []Value{-1}, 47}, {"Local", []Value{8}, 36}}
+		for repeat := 0; repeat < 3; repeat++ {
+			for _, tc := range cases {
+				got, err := i.RunFunc(tc.name, tc.args...)
+				if err != nil || !reflect.DeepEqual(got, tc.want) {
+					t.Fatalf("mode=%v %s=%v,%v want %v", mode, tc.name, got, err, tc.want)
+				}
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeConversionDynamicTypes(t *testing.T) {
+	const src = `package main
+ import "fmt"
+ import "unsafe"
+ type S []int;type M map[int]int;type C chan int;type F func(int)int;type A [2]int;type R struct{X int};type P *int
+ func Run()string{x:=3;s:=S([]int{1});m:=M(map[int]int{});c:=C(make(chan int));f:=F(func(x int)int{return x});a:=A([2]int{2,3});r:=R(struct{X int}{4});p:=P(&x);q:=(*int)(unsafe.Pointer(uintptr(unsafe.Pointer(p))));return fmt.Sprintf("%T %T %T %T %T %T %T %d",s,m,c,f,a,r,p,*q)}`
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("conversion_types.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := i.RunFunc("Run")
+		if err != nil || got != "main.S main.M main.C main.F main.A main.R main.P 3" {
+			t.Fatal(got, err)
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestDispatchGoContextPanic(t *testing.T) {
+	interp := &Interp{ctx: &Context{RunContext: context.Background()}, cherror: make(chan PanicError, 1)}
+	root := &frame{pfn: &function{Interp: interp}, block: -1}
+	atomic.StoreInt32(&interp.goroutines, 1)
+	executeDispatchRuntimeGo(interp, root, func() { panic("dispatch goroutine panic") })
+	select {
+	case err := <-interp.cherror:
+		if err.Value != "dispatch goroutine panic" {
+			t.Fatalf("panic=%v", err.Value)
+		}
+	default:
+		t.Fatal("missing goroutine panic")
+	}
+	if atomic.LoadInt32(&interp.goroutines) != 0 {
+		t.Fatal("goroutine count not released")
+	}
+}
+
+func TestBytecodeNilMemoryDiagnostic(t *testing.T) {
+	const src = "package main\nfunc Read(p *int)int{return *p}\nfunc Run()int{return Read(nil)}"
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("nil_memory_diagnostic.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = i.RunFunc("Run")
+		if err == nil || !strings.Contains(err.Error(), "invalid memory address or nil pointer dereference") {
+			t.Fatalf("mode=%v err=%v", mode, err)
+		}
+		if mode == EnableBytecodeDispatch {
+			found := false
+			for _, p := range i.funcs {
+				if p.Fn.Name() == "Read" && p.numeric != nil {
+					for _, n := range p.numeric.code {
+						if n.memory != nil {
+							found = true
+						}
+					}
+				}
+			}
+			if !found {
+				t.Fatal("missing raw memory path")
 			}
 		}
 		i.UnsafeRelease()

@@ -1718,7 +1718,24 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 			}
 			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
 				method = func(fr *frame) {
-					interp.invokeDirectCall(fr, adapter, ir, ia)
+					if dests == nil {
+						interp.invokeDirectCall(fr, adapter, ir, ia)
+						return
+					}
+					// Elided tuples still need a temporary result slot for adapters.
+					scratch := ir
+					if scratch < 0 {
+						scratch = iv
+					}
+					spare := fr.reg(scratch)
+					interp.invokeDirectCall(fr, adapter, scratch, ia)
+					values := fr.reg(scratch).(tuple)
+					fr.setReg(scratch, spare)
+					for j, dest := range dests {
+						if dest >= 0 {
+							fr.setReg(dest, values[j])
+						}
+					}
 				}
 			} else {
 				method = func(fr *frame) {
