@@ -21,3 +21,71 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 		t.Fatalf("fib(20)=%v, err=%v", got, err)
 	}
 }
+
+func TestDispatchMemoExecution(t *testing.T) {
+	const src = `package main
+func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)}
+func acc(n int,p *int){if n<2{*p+=n;return};acc(n-1,p);acc(n-2,p)}
+func state(n int,p *int){if n==0{*p=7;return};state(n-1,p);state(n-1,p)}
+type S struct{V int}
+func(p *S)f(n int)int{if n==0{p.V++;return 1};return p.f(n-1)+p.f(n-1)}
+func Scalar(n int)int{return fib(n)}
+func Acc(n int)int{x:=3;acc(n,&x);return x}
+func State(n int)int{x:=3;state(n,&x);return x}
+func Receiver(n int)int{p:=&S{V:2};x:=p.f(n);return x*1000+p.V}
+func Alias(n int)int{x:=2;acc(n,&x);acc(n,&x);return x}
+func Nil()(r int){defer func(){if recover()!=nil{r=42}}();acc(2,nil);return 0}`
+	for _, mode := range []ixgo.Mode{0, ixgo.EnableInstructionExecution, ixgo.EnableBytecodeDispatch, ixgo.EnableBytecodeDispatch | ixgo.DisableMemo, ixgo.EnableBytecodeDispatch | ixgo.EnableInstructionExecution} {
+		for _, pool := range []int{0, 100000} {
+			ctx := ixgo.NewContext(mode)
+			ctx.SetLeastCallForEnablePool(pool)
+			i, err := ctx.LoadInterp("memo_modes.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for repeat := 0; repeat < 3; repeat++ {
+				for _, tc := range []struct {
+					name    string
+					n, want int
+				}{{"Scalar", 12, 144}, {"Acc", 12, 147}, {"State", 5, 7}, {"Receiver", 6, 64066}, {"Alias", 10, 112}, {"Nil", 0, 42}} {
+					var got interface{}
+					if tc.name == "Nil" {
+						got, err = i.RunFunc(tc.name)
+					} else {
+						got, err = i.RunFunc(tc.name, tc.n)
+					}
+					if err != nil || got != tc.want {
+						t.Fatalf("mode=%v pool=%d %s=%v,%v want %d", mode, pool, tc.name, got, err, tc.want)
+					}
+				}
+			}
+			i.UnsafeRelease()
+		}
+	}
+}
+
+func BenchmarkDispatchMemo(b *testing.B) {
+	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func Run(n int)int{return fib(n)}`
+	for _, m := range []struct {
+		name string
+		mode ixgo.Mode
+	}{{"stack", 0}, {"dispatch", ixgo.EnableBytecodeDispatch}, {"dispatch_disabled", ixgo.EnableBytecodeDispatch | ixgo.DisableMemo}} {
+		b.Run(m.name, func(b *testing.B) {
+			ctx := ixgo.NewContext(m.mode)
+			ctx.SetLeastCallForEnablePool(0)
+			i, err := ctx.LoadInterp("memo_bench.go", src)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(i.UnsafeRelease)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				got, err := i.RunFunc("Run", 20)
+				if err != nil || got != 6765 {
+					b.Fatal(got, err)
+				}
+			}
+		})
+	}
+}

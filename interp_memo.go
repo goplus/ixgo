@@ -94,8 +94,7 @@ type interpreterMemo struct {
 	values map[uint64][]value
 }
 
-// Wrap the ordinary interpreter instructions, including its Return handlers.
-// This path never executes typed runner instructions.
+// Wrap entry and Return handlers. Direct dispatch preserves these wrappers.
 func installInterpreterMemo(p *function) {
 	p.memoFlags |= interpreterMemoScalar
 	first := p.Instrs[0]
@@ -471,8 +470,8 @@ type MemoPlugin func(MemoInstaller, *ssa.Function)
 var memoPlugin MemoPlugin
 
 // RegisterMemoPlugin enables an optional optimizer package.
-// EnableInstructionExecution and EnableBytecodeDispatch bypass memo plugins.
-// The stack backend uses memo plugins.
+// The stack and bytecode dispatch backends use memo plugins.
+// EnableInstructionExecution bypasses memo plugins.
 // The plugin API is experimental and may change without notice.
 func RegisterMemoPlugin(plugin MemoPlugin) { memoPlugin = plugin }
 

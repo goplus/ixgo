@@ -8438,3 +8438,55 @@ func TestBytecodeNilMemoryDiagnostic(t *testing.T) {
 		i.UnsafeRelease()
 	}
 }
+
+func TestBytecodeMemoPlugin(t *testing.T) {
+	old := memoPlugin
+	t.Cleanup(func() { RegisterMemoPlugin(old) })
+	installs := 0
+	steps := 0
+	RegisterMemoPlugin(func(installer MemoInstaller, fn *ssa.Function) {
+		if fn.Name() != "fib" {
+			return
+		}
+		installs++
+		p := installer.(*function)
+		for pc := range p.Instrs {
+			original := p.Instrs[pc]
+			p.Instrs[pc] = func(fr *frame) { steps++; original(fr) }
+		}
+		installer.InstallScalarMemo()
+	})
+	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func Run(n int)int{return fib(n)}`
+	for _, pool := range []int{0, 100000} {
+		for _, mode := range []Mode{EnableBytecodeDispatch | DisableMemo, EnableBytecodeDispatch, EnableBytecodeDispatch | EnableInstructionExecution, EnableInstructionExecution} {
+			before := installs
+			ctx := NewContext(mode)
+			ctx.SetLeastCallForEnablePool(pool)
+			i, err := ctx.LoadInterp("bytecode_memo.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			enabled := mode&EnableBytecodeDispatch != 0 && mode&DisableMemo == 0
+			if (installs > before) != enabled {
+				t.Fatalf("mode=%v installs=%d", mode, installs-before)
+			}
+			body := i.funcs[i.mainpkg.Func("fib")]
+			if enabled && (body.memoFlags == 0 || body.numeric != nil) {
+				t.Fatal("memo wrapper not preserved")
+			}
+			for repeat := 0; repeat < 3; repeat++ {
+				steps = 0
+				got, err := i.RunFunc("Run", 20)
+				if err != nil || got != 6765 {
+					t.Fatal(got, err)
+				}
+				if enabled {
+					if steps == 0 || steps > 1500 {
+						t.Fatalf("memo instruction count=%d", steps)
+					}
+				}
+			}
+			i.UnsafeRelease()
+		}
+	}
+}
