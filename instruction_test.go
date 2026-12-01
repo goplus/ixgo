@@ -8130,3 +8130,160 @@ func TestNumericRejectedCallLayout(t *testing.T) {
 		t.Fatal("missing numeric call site")
 	}
 }
+
+func TestBytecodeBuiltinCoverage(t *testing.T) {
+	const src = `package main
+ import "unsafe"
+ func Builtins()int{
+  a:=[]int{1,2};a=append(a);a=append(a,3,4);b:=make([]int,4);n:=copy(b,a)
+  text:=append([]byte("a"),"bc"...);n+=copy(text,"xy")
+  m:=map[int]int{1:2,3:4};delete(m,1);n+=len(m);clear(m);clear(b);n+=b[0]+len(m)
+  c:=make(chan int,2);c<-5;n+=len(c)+cap(c);close(c);n+=<-c
+  var v interface{}="value";print("p",1);println("q",v)
+  x:=float32(2);y:=float64(3);z:=complex(x,x+1);w:=complex(y,y+1)
+  n+=int(real(z)+imag(z))+int(real(w)+imag(w))
+  n+=max(1,4,2)+min(3,1,2)+int(max(uint(2),uint(5)))+int(min(uint(2),uint(5)))
+  n+=int(max(x,float32(4)))+int(min(y,float64(2)))+len(max("a","bb"))+len(min("a","bb"))
+  return n+len(text)
+ }
+ func Unsafe()int{
+  a:=[]byte{7,8,9};p:=unsafe.SliceData(a);s:=unsafe.Slice(p,3);t:=unsafe.String(p,3)
+  q:=(*byte)(unsafe.Add(unsafe.Pointer(p),1));r:=unsafe.StringData(t)
+  empty:=unsafe.Slice((*int)(nil),0);zero:=unsafe.String((*byte)(nil),0)
+  var nils []int;z:=unsafe.SliceData(nils);spare:=make([]int,0);e:=unsafe.SliceData(spare)
+  n:=int(s[2])+int(*q)+int(*r)+len(empty)+len(zero);if z==nil{n++};if e!=nil{n++};return n
+ }
+ func BadSlice()(r int){defer func(){if recover()!=nil{r=42}}();return len(unsafe.Slice((*int)(nil),1))}
+ func BadString()(r int){defer func(){if recover()!=nil{r=43}}();return len(unsafe.String((*byte)(nil),1))}`
+	var wants []Value
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		ctx := NewContext(DisableMemo | mode)
+		var buf bytes.Buffer
+		ctx.SetPrintOutput(&buf)
+		i, err := ctx.LoadInterp("builtin_coverage.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j, name := range []string{"Builtins", "Unsafe", "BadSlice", "BadString"} {
+			got, err := i.RunFunc(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == 0 {
+				wants = append(wants, got)
+			} else if !reflect.DeepEqual(got, wants[j]) {
+				t.Fatalf("%s=%v want %v", name, got, wants[j])
+			}
+		}
+		if !strings.HasPrefix(buf.String(), "p1q (") || !strings.HasSuffix(buf.String(), ")\n") {
+			t.Fatalf("unexpected print output %q", buf.String())
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeObjectConversionsCoverage(t *testing.T) {
+	const src = `package main
+ import "unsafe"
+ type S []int;type M map[int]int;type C chan int;type F func(int)int;type A [2]int;type R struct{X int};type P *int
+ func Run()int{
+  s:=S([]int{2,3});m:=M(map[int]int{1:4});c:=C(make(chan int,1));c<-5
+  f:=F(func(x int)int{return x+1});a:=A([2]int{6,7});r:=R(struct{X int}{8})
+  x:=9;p:=P(&x);u:=unsafe.Pointer(p);q:=(*int)(u)
+  text:=string([]byte{'a','b'});runes:=[]rune(text);var empty S
+  return s[0]+m[1]+<-c+f(a[0])+r.X+*q+len(runes)+len(empty)
+ }`
+	var want Value
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("object_conversions.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := i.RunFunc("Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode == 0 {
+			want = got
+		} else if !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %v want %v", got, want)
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeObjectInvokeCoverage(t *testing.T) {
+	const src = `package main
+ type I interface{Text(string)(string,int)};type T struct{Prefix string}
+ func(t T)Text(s string)(string,int){return t.Prefix+s,len(s)}
+ func Run()string{var i I=T{"p"};s,n:=i.Text("abc");if n!=3{panic(n)};return s}
+ func Async()string{ch:=make(chan string,1);var i I=T{"g"};go func(){s,_:=i.Text("o");ch<-s}();return <-ch}`
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("object_invoke.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ name, want string }{{"Run", "pabc"}, {"Async", "go"}} {
+			got, err := i.RunFunc(tc.name)
+			if err != nil || got != tc.want {
+				t.Fatal(got, err)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestDispatchObjectRejectedDescriptions(t *testing.T) {
+	for _, d := range []typedInstruction{
+		{Op: opInvalid},
+		{Op: opField, Aux: fieldAux{}}, {Op: opFieldAddr, Args: []register{0}, Aux: fieldAux{}},
+		{Op: opIndex, Args: []register{0}, Aux: indexAux{}}, {Op: opIndexAddr, Aux: indexAux{}},
+		{Op: opLookup, Args: []register{0}, Aux: lookupAux{}},
+		{Op: opSlice, Aux: sliceAux{}}, {Op: opSlice, Args: []register{0}, Aux: sliceAux{Low: true}},
+		{Op: opSlice, RuntimeBound: true, Aux: sliceAux{RuntimeSource: -1}},
+		{Op: opSliceToArrayPointer, Aux: conversionAux{Target: reflect.TypeFor[int]()}},
+		{Op: opRange}, {Op: opNext}, {Op: opMapUpdate}, {Op: opSend}, {Op: opStore},
+	} {
+		t.Run(d.Op.String()+fmt.Sprint(d.RuntimeBound), func(t *testing.T) {
+			if _, ok := bindDispatchObject(&d); ok {
+				t.Fatal("accepted incomplete description")
+			}
+		})
+	}
+	for _, d := range []typedInstruction{
+		{Op: opConvert, Aux: conversionAux{}},
+		{Op: opConvert, Args: []register{0}, Aux: conversionAux{Source: reflect.TypeFor[int]()}},
+		{Op: opConvert, RuntimeBound: true, Aux: conversionAux{RuntimeSource: -1, Source: reflect.TypeFor[int](), Target: reflect.TypeFor[int64]()}},
+	} {
+		if _, ok := bindDispatchConversion(&d); ok {
+			t.Fatal("accepted incomplete conversion")
+		}
+	}
+}
+
+func TestBytecodeMinMaxRuntimeTypes(t *testing.T) {
+	const src = `package main
+ func Signed(a,b int)int{return max(a,b,3)+min(a,b,3)}
+ func Unsigned(a,b uint)uint{return max(a,b,3)+min(a,b,3)}
+ func Float32(a,b float32)float32{return max(a,b,3)+min(a,b,3)}
+ func Float64(a,b float64)float64{return max(a,b,3)+min(a,b,3)}
+ func Text(a,b string)string{return max(a,b,"m")+min(a,b,"m")}`
+	cases := []struct {
+		name string
+		args []Value
+		want Value
+	}{{"Signed", []Value{1, 7}, 8}, {"Unsigned", []Value{uint(1), uint(7)}, uint(8)}, {"Float32", []Value{float32(1), float32(7)}, float32(8)}, {"Float64", []Value{float64(1), float64(7)}, float64(8)}, {"Text", []Value{"a", "z"}, "za"}}
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("runtime_minmax.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range cases {
+			got, err := i.RunFunc(tc.name, tc.args...)
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("%s=%v,%v want %v", tc.name, got, err, tc.want)
+			}
+		}
+		i.UnsafeRelease()
+	}
+}
