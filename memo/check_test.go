@@ -246,6 +246,7 @@ func TestReceiverProgramCleanup(t *testing.T) {
 		if !present {
 			return
 		}
+		runtime.Gosched()
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("program cleanup did not remove receiver type graph")
@@ -330,8 +331,8 @@ func TestReceiverGenericAliasExecution(t *testing.T) {
 								}
 							}
 						}
-						if disabled == 0 && installs < 4 {
-							t.Fatalf("%s mode=%v receiver installs=%d want >=4", variant, mode, installs)
+						if disabled == 0 && installs != 4 {
+							t.Fatalf("%s mode=%v receiver installs=%d want 4", variant, mode, installs)
 						}
 						if disabled != 0 && installs != 0 {
 							t.Fatal("disabled memo installed")
