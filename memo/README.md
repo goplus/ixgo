@@ -1,6 +1,8 @@
 # Optional memoization
 
-`github.com/goplus/ixgo/memo` enables memoization for the ordinary ixgo interpreter.
+`github.com/goplus/ixgo/memo` enables memoization for the default stack and bytecode dispatch backends.
+`EnableInstructionExecution` alone skips memo; when combined with
+`EnableBytecodeDispatch`, dispatch takes precedence and supports memo.
 The package is optional for applications embedding ixgo. The `ixgo` command imports
 it explicitly, so CLI runs enable memoization by default.
 
@@ -22,15 +24,18 @@ include the import.
 The plugin analyzes each function with SSA (Static Single Assignment) information
 before installing a cache. It supports these paths:
 
-- Pure scalar recursion with integer, `float32`, and `float64` values.
+- Pure scalar recursion with integer, `float32`, and `float64` values. Bytecode
+  dispatch requires at least two self-call sites to avoid cache overhead on
+  linear recursion; the default stack eligibility is unchanged.
 - Integer accumulator recursion with one isolated pointer output.
-- Receiver methods with cached receiver fields.
+- Recursive receiver call graphs with cached receiver fields, including helper
+  methods that track field transforms. Methods outside these graphs use the
+  selected backend without an invocation-local receiver memo cache.
 - Integer additive, affine, and supported bitwise receiver transforms.
 - Floating-point receiver state caching using exact IEEE-754 bit patterns.
 - Mutual recursion when the complete call graph satisfies the safety checks.
 
-The analysis is conservative. Unsupported or observable behavior stays on the ordinary
-interpreter path. This includes multiple mutable outputs, unsafe pointer aliasing,
+The analysis is conservative. Unsupported or observable behavior uses the selected backend without memo. This includes multiple mutable outputs, unsafe pointer aliasing,
 external side effects, hooks, tracing, debug callbacks, custom call interception,
 and unsupported instructions.
 
@@ -59,14 +64,18 @@ From the repository root:
 ```sh
 go test ./memo
 GOWORK=off go test -race ./memo
+go test -race -tags instruction . ./memo
 ```
 
-The integration tests for the ordinary interpreter are in `interp_memo_test.go`. The
+The stack integration tests are in `interp_memo_test.go`. Dispatch integration
+is covered by `TestBytecodeMemoPlugin`, `TestBytecodeMemoEntryLeaf`,
+`TestBytecodeMemoLinearRecursion`, and `TestDispatchMemoExecution`; use the
+`instruction` build tag to exercise dispatch. The
 SSA eligibility tests are in this package because the analysis is package-private.
 
 ## fibish performance comparison
 
-The following measurements compare the ordinary interpreter with memoization enabled
+The following measurements compare the default stack interpreter with memoization enabled
 against the `main` baseline. Both sides use the same `testdata/fibish` source,
 `GOWORK=off`, `GOMAXPROCS=1`, macOS arm64, and include process startup and source
 loading. Times are shown to 0.001 seconds. Each value is the median of five

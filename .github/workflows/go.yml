@@ -25,7 +25,7 @@ jobs:
       run: go test -race -v -coverprofile="coverage.txt" -covermode=atomic .
 
     - name: Test instruction backend
-      run: go test -race -v -tags instruction -coverprofile="coverage.instruction.txt" -covermode=atomic .
+      run: go test -race -v -tags instruction -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo
 
     - name: Check generated instruction code
       if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x'

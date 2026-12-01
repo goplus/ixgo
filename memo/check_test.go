@@ -6,6 +6,7 @@
 package memo
 
 import (
+	"go/types"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -65,3 +66,57 @@ func convert(x int,p *float64) {*p *= float64(x)}
 		}
 	}
 }
+
+func TestReceiverMemoNeedsRecursiveGraph(t *testing.T) {
+	pkg, err := ixgo.NewContext(0).LoadFile("receiver_profit.go", `package main
+ type T struct{}
+ func(T)Next(x int)int{return x+1}
+ func(t T)Chain(x int)int{return t.Next(x)}
+ func(t T)Help(n int)int{return n+2}
+ func(t T)Rec(n int)int{if n<2{return t.Help(n)-2};return t.Rec(n-1)+t.Rec(n-2)}
+ func(t T)A(n int)int{if n==0{return 1};return t.B(n-1)}
+ func(t T)B(n int)int{return t.A(n)}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := pkg.Type("T").Type()
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{{"Next", false}, {"Chain", false}, {"Rec", true}, {"A", true}, {"B", true}} {
+		selection := types.NewMethodSet(named).Lookup(nil, tc.name)
+		if selection == nil {
+			t.Fatal("missing method", tc.name)
+		}
+		fn := pkg.Prog.MethodValue(selection)
+		plan := analyzeReceiver(fn)
+		if plan == nil {
+			t.Fatal("missing analyzed plan", tc.name)
+		}
+		if got := recursiveReceiverGraph(fn, plan.Functions); got != tc.want {
+			t.Fatalf("%s recursive=%v want %v", tc.name, got, tc.want)
+		}
+		installer := &recordMemoInstaller{}
+		install(installer, fn)
+		if installer.receiver != tc.want {
+			t.Fatalf("%s installed=%v", tc.name, installer.receiver)
+		}
+	}
+	selection := types.NewMethodSet(named).Lookup(nil, "Help")
+	fn := pkg.Prog.MethodValue(selection)
+	plan := analyzeReceiver(fn)
+	if plan == nil || recursiveReceiverGraph(fn, plan.Functions) {
+		t.Fatal("expected acyclic helper plan")
+	}
+	installer := &recordMemoInstaller{}
+	install(installer, fn)
+	if !installer.receiver {
+		t.Fatal("recursive receiver helper tracking disabled")
+	}
+}
+
+type recordMemoInstaller struct{ receiver bool }
+
+func (*recordMemoInstaller) InstallScalarMemo()                           {}
+func (p *recordMemoInstaller) InstallReceiverMemo(*ixgo.MemoReceiverPlan) { p.receiver = true }
+func (*recordMemoInstaller) InstallAccumulatorMemo(int, bool)             {}

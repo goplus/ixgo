@@ -471,7 +471,7 @@ var memoPlugin MemoPlugin
 
 // RegisterMemoPlugin enables an optional optimizer package.
 // The stack and bytecode dispatch backends use memo plugins.
-// EnableInstructionExecution bypasses memo plugins.
+// EnableInstructionExecution alone bypasses memo plugins.
 // The plugin API is experimental and may change without notice.
 func RegisterMemoPlugin(plugin MemoPlugin) { memoPlugin = plugin }
 
@@ -524,7 +524,23 @@ func compatibleReceiverPlan(p, q *MemoReceiverPlan) bool {
 }
 
 // InstallScalarMemo installs scalar result memoization.
-func (p *function) InstallScalarMemo() { installInterpreterMemo(p) }
+func (p *function) InstallScalarMemo() {
+	if instructionSupported && p.Interp.ctx.Mode&EnableBytecodeDispatch != 0 {
+		// Linear recursion has no repeated subproblems within one invocation.
+		calls := 0
+		for _, block := range p.Fn.Blocks {
+			for _, instr := range block.Instrs {
+				if call, ok := instr.(*ssa.Call); ok && call.Call.StaticCallee() == p.Fn {
+					calls++
+				}
+			}
+		}
+		if calls < 2 {
+			return
+		}
+	}
+	installInterpreterMemo(p)
+}
 
 // InstallReceiverMemo installs receiver-state memoization for an analyzed plan.
 func (p *function) InstallReceiverMemo(plan *MemoReceiverPlan) {
