@@ -3,6 +3,7 @@ package memo
 
 import (
 	"go/types"
+	"runtime"
 	"sync"
 	"weak"
 
@@ -54,36 +55,49 @@ type receiverTypeKey struct {
 	pointer bool
 }
 
-// Helpers must track field transforms when called by a recursive receiver graph.
-// The cache is keyed by SSA program and receiver type to avoid repeated scans.
+type receiverProgramCache struct {
+	sync.Mutex
+	byType map[receiverTypeKey]map[weak.Pointer[ssa.Function]]bool
+}
+
+// Helpers track transforms inside recursive graphs. Weak keys and cleanup keep
+// this global index from extending the lifetime of programs or their type graphs.
 var receiverEligibility = struct {
 	sync.Mutex
-	byProgram map[weak.Pointer[ssa.Program]]map[receiverTypeKey]map[weak.Pointer[ssa.Function]]bool
-}{byProgram: make(map[weak.Pointer[ssa.Program]]map[receiverTypeKey]map[weak.Pointer[ssa.Function]]bool)}
+	byProgram map[weak.Pointer[ssa.Program]]*receiverProgramCache
+}{byProgram: make(map[weak.Pointer[ssa.Program]]*receiverProgramCache)}
 
-// recursiveReceiverHelper is cached per SSA program because method-set scans
-// otherwise repeat the receiver analysis for every method on the type.
+func removeReceiverProgram(program weak.Pointer[ssa.Program]) {
+	receiverEligibility.Lock()
+	delete(receiverEligibility.byProgram, program)
+	receiverEligibility.Unlock()
+}
+
+func receiverCache(prog *ssa.Program) *receiverProgramCache {
+	program := weak.Make(prog)
+	receiverEligibility.Lock()
+	defer receiverEligibility.Unlock()
+	cache := receiverEligibility.byProgram[program]
+	if cache == nil {
+		cache = &receiverProgramCache{byType: make(map[receiverTypeKey]map[weak.Pointer[ssa.Function]]bool)}
+		receiverEligibility.byProgram[program] = cache
+		runtime.AddCleanup(prog, removeReceiverProgram, program)
+	}
+	return cache
+}
+
 func recursiveReceiverHelper(fn *ssa.Function) bool {
 	if fn == nil || fn.Signature.Recv() == nil {
 		return false
 	}
-	receiverEligibility.Lock()
-	defer receiverEligibility.Unlock()
-	program := weak.Make(fn.Prog)
-	for key := range receiverEligibility.byProgram {
-		if key.Value() == nil {
-			delete(receiverEligibility.byProgram, key)
-		}
-	}
-	byType := receiverEligibility.byProgram[program]
-	if byType == nil {
-		byType = make(map[receiverTypeKey]map[weak.Pointer[ssa.Function]]bool)
-		receiverEligibility.byProgram[program] = byType
-	}
+	cache := receiverCache(fn.Prog)
+	cache.Lock()
+	defer cache.Unlock()
+	byType := cache.byType
 	recvType := fn.Signature.Recv().Type()
-	key := receiverTypeKey{typ: recvType}
+	key := receiverTypeKey{typ: types.Unalias(recvType)}
 	if ptr, ok := recvType.(*types.Pointer); ok {
-		key.typ = ptr.Elem()
+		key.typ = types.Unalias(ptr.Elem())
 		key.pointer = true
 	}
 	cached := byType[key]

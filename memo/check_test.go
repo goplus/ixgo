@@ -6,8 +6,18 @@
 package memo
 
 import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"go/types"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 	"weak"
 
 	"github.com/goplus/ixgo"
@@ -191,8 +201,145 @@ func TestReceiverCacheCanonicalPointer(t *testing.T) {
 	}
 	receiverEligibility.Lock()
 	defer receiverEligibility.Unlock()
-	byType := receiverEligibility.byProgram[weak.Make(pkg.Prog)]
+	byType := receiverEligibility.byProgram[weak.Make(pkg.Prog)].byType
 	if len(byType) != 1 {
 		t.Fatalf("pointer receiver cache entries=%d want 1", len(byType))
+	}
+}
+
+func buildReceiverPackage(t *testing.T) *ssa.Package {
+	t.Helper()
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "cache.go", `package cache
+ type S struct{V int}
+ func(p *S)Helper(x int){p.V=p.V*3+x}
+ func(p *S)Rec(n int){p.Helper(n);if n>0{p.Rec(n-1);p.Rec(n-1)}}`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, _, err := ssautil.BuildPackage(&types.Config{}, fset, types.NewPackage("cache", "cache"), []*ast.File{file}, ssa.SanityCheckFunctions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+func populateReceiverCache(t *testing.T) weak.Pointer[ssa.Program] {
+	t.Helper()
+	pkg := buildReceiverPackage(t)
+	methods := types.NewMethodSet(types.NewPointer(pkg.Type("S").Type()))
+	fn := pkg.Prog.MethodValue(methods.Lookup(pkg.Pkg, "Helper"))
+	if !recursiveReceiverHelper(fn) {
+		t.Fatal("helper rejected")
+	}
+	return weak.Make(pkg.Prog)
+}
+
+func TestReceiverProgramCleanup(t *testing.T) {
+	program := populateReceiverCache(t)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		runtime.GC()
+		receiverEligibility.Lock()
+		_, present := receiverEligibility.byProgram[program]
+		receiverEligibility.Unlock()
+		if !present {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("program cleanup did not remove receiver type graph")
+}
+
+func TestReceiverConcurrentFirstBuild(t *testing.T) {
+	for j := 0; j < 8; j++ {
+		t.Run(fmt.Sprint(j), func(t *testing.T) {
+			t.Parallel()
+			pkg := buildReceiverPackage(t)
+			methods := types.NewMethodSet(types.NewPointer(pkg.Type("S").Type()))
+			fn := pkg.Prog.MethodValue(methods.Lookup(pkg.Pkg, "Helper"))
+			var wg sync.WaitGroup
+			for k := 0; k < 8; k++ {
+				wg.Go(func() {
+					if !recursiveReceiverHelper(fn) {
+						t.Error("helper rejected on first build")
+					}
+				})
+			}
+			wg.Wait()
+		})
+	}
+}
+
+type observedReceiverInstaller struct {
+	ixgo.MemoInstaller
+	installs *int
+}
+
+func (p observedReceiverInstaller) InstallReceiverMemo(plan *ixgo.MemoReceiverPlan) {
+	*p.installs++
+	p.MemoInstaller.InstallReceiverMemo(plan)
+}
+
+func TestReceiverGenericAliasExecution(t *testing.T) {
+	for _, variant := range []string{"ordinary", "generic", "alias"} {
+		t.Run(variant, func(t *testing.T) {
+			src := `package main
+ type S struct{V int;W int}
+ func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
+ func(p *S)g(x int){p.h(x)}
+ func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
+ func(p *S)B(n int)int{p.g(n+1);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
+ func(p *S)Wrap(n int)int{return p.A(n)}
+ func Run(n int)int{p:=&S{V:2,W:7};r:=p.Wrap(n);return r+p.V*13+p.W}`
+			if variant == "generic" {
+				src = strings.ReplaceAll(src, "type S struct", "type S[T ~int] struct")
+				src = strings.ReplaceAll(src, "*S)", "*S[T])")
+				src = strings.ReplaceAll(src, "&S{", "&S[int]{")
+			}
+			if variant == "alias" {
+				src = strings.ReplaceAll(src, "type S struct", "type Alias = S\ntype S struct")
+				src = strings.ReplaceAll(src, "*S)", "*Alias)")
+			}
+			baseline, err := ixgo.NewContext(ixgo.DisableMemo).LoadInterp("variants.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer baseline.UnsafeRelease()
+			defer ixgo.RegisterMemoPlugin(install)
+			for _, mode := range []ixgo.Mode{0, ixgo.EnableBytecodeDispatch} {
+				for _, disabled := range []ixgo.Mode{0, ixgo.DisableMemo} {
+					for _, pool := range []int{0, 100000} {
+						installs := 0
+						ixgo.RegisterMemoPlugin(func(p ixgo.MemoInstaller, fn *ssa.Function) { install(observedReceiverInstaller{p, &installs}, fn) })
+						ctx := ixgo.NewContext(mode | disabled)
+						ctx.SetLeastCallForEnablePool(pool)
+						i, err := ctx.LoadInterp("variants.go", src)
+						if err != nil {
+							t.Fatal(err)
+						}
+						for repeat := 0; repeat < 3; repeat++ {
+							for _, n := range []int{0, 1, 5} {
+								want, err := baseline.RunFunc("Run", n)
+								if err != nil {
+									t.Fatal(err)
+								}
+								got, err := i.RunFunc("Run", n)
+								if err != nil || got != want {
+									t.Fatalf("mode=%v n=%d got=%v err=%v want=%v", mode|disabled, n, got, err, want)
+								}
+							}
+						}
+						if disabled == 0 && installs < 4 {
+							t.Fatalf("%s mode=%v receiver installs=%d want >=4", variant, mode, installs)
+						}
+						if disabled != 0 && installs != 0 {
+							t.Fatal("disabled memo installed")
+						}
+						i.UnsafeRelease()
+					}
+				}
+			}
+		})
 	}
 }
