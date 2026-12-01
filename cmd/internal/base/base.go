@@ -60,10 +60,10 @@ var Ixgo = &Command{
 func (c *Command) LongName() string {
 	name := c.UsageLine
 	name = strings.TrimPrefix(name, "ixgo ")
-	if i := strings.Index(name, " "); i >= 0 {
+	if i := strings.IndexAny(name, "[<"); i >= 0 {
 		name = name[:i]
 	}
-	return name
+	return strings.TrimSpace(name)
 }
 
 // Name returns the command's short name: the last word in the usage line before a flag or argument.
