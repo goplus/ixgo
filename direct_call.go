@@ -17,6 +17,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/types"
 	"reflect"
 	"strings"
@@ -29,8 +30,8 @@ import (
 // current call's arguments and result register.
 type DirectCallContext struct {
 	frame  *frame
-	result register
-	args   []register
+	result obj.Register
+	args   []obj.Register
 }
 
 // DirectCallArg returns the argument at index using its generated static type.
@@ -190,7 +191,7 @@ func staticDirectAdapter(interp *Interp, fn *ssa.Function) (DirectCallAdapter, b
 	return resolveStaticDirectCall(interp, fn)
 }
 
-func makeStaticDirectCallInstr(interp *Interp, fn *ssa.Function, result register, args []register) func(*frame) {
+func makeStaticDirectCallInstr(interp *Interp, fn *ssa.Function, result obj.Register, args []obj.Register) func(*frame) {
 	adapter, ok := staticDirectAdapter(interp, fn)
 	if !ok {
 		return nil
@@ -251,7 +252,7 @@ func directCallTypeCompatible(interp *Interp, typ types.Type) bool {
 	return true
 }
 
-func (i *Interp) invokeDirectCall(fr *frame, adapter DirectCallAdapter, result register, args []register) {
+func (i *Interp) invokeDirectCall(fr *frame, adapter DirectCallAdapter, result obj.Register, args []obj.Register) {
 	i.trackDeferFrame(fr)
 	adapter(DirectCallContext{frame: fr, result: result, args: args})
 }

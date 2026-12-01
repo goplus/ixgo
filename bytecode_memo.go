@@ -4,39 +4,14 @@ package ixgo
 
 import (
 	"fmt"
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"sort"
 )
 
-// bytecodeMemoDescription contains installation data, never live cache entries.
-// Function IDs are supplied by the containing artifact's function table.
-type bytecodeMemoDescription struct {
-	Kind     uint8
-	Returns  []int
-	Output   int
-	State    bool
-	Receiver *bytecodeMemoReceiver
-	Updates  []bytecodeMemoReceiverUpdate
-}
-
-type bytecodeMemoReceiver struct {
-	Fields    [][]int
-	Additive  []bool
-	Affine    []bool
-	Bitwise   []bool
-	Functions []uint32
-}
-
-type bytecodeMemoReceiverUpdate struct {
-	PC         int
-	Field      int
-	Op         token.Token
-	Operand    int
-	HasOperand bool
-}
-
 // describeBytecodeMemo does not consult compiler metadata.
-func describeBytecodeMemo(p *function, ids map[*function]uint32) (*bytecodeMemoDescription, error) {
+func describeBytecodeMemo(p *function, ids map[*function]uint32) (*bc.MemoDescription, error) {
 	src := p.memoDescription
 	if src == nil {
 		if p.memoFlags != 0 {
@@ -44,10 +19,10 @@ func describeBytecodeMemo(p *function, ids map[*function]uint32) (*bytecodeMemoD
 		}
 		return nil, nil
 	}
-	dst := &bytecodeMemoDescription{Kind: src.Kind, Returns: append([]int(nil), src.Returns...), Output: src.Output, State: src.State}
+	dst := &bc.MemoDescription{Kind: src.Kind, Returns: append([]int(nil), src.Returns...), Output: src.Output, State: src.State}
 	if src.Receiver != nil {
 		state := cloneMemoReceiverState(src.Receiver.Receiver)
-		r := &bytecodeMemoReceiver{Fields: state.Fields, Additive: state.Additive, Affine: state.Affine, Bitwise: state.Bitwise}
+		r := &bc.MemoReceiver{Fields: state.Fields, Additive: state.Additive, Affine: state.Affine, Bitwise: state.Bitwise}
 		for fn := range src.Receiver.Functions {
 			id, ok := ids[fn]
 			if fn == nil || !ok {
@@ -59,14 +34,14 @@ func describeBytecodeMemo(p *function, ids map[*function]uint32) (*bytecodeMemoD
 		dst.Receiver = r
 	}
 	for _, u := range src.Updates {
-		dst.Updates = append(dst.Updates, bytecodeMemoReceiverUpdate{PC: u.PC, Field: u.Field, Op: u.Op, Operand: int(u.Operand), HasOperand: u.HasOperand})
+		dst.Updates = append(dst.Updates, bc.MemoReceiverUpdate{PC: u.PC, Field: u.Field, Op: u.Op, Operand: int(u.Operand), HasOperand: u.HasOperand})
 	}
 	return dst, nil
 }
 
 // bindBytecodeMemo wraps freshly bound Instrs before bindDispatch and numeric
 // planning. The caller must not publish the function until binding completes.
-func bindBytecodeMemo(p *function, src *bytecodeMemoDescription, functions map[uint32]*function) error {
+func bindBytecodeMemo(p *function, src *bc.MemoDescription, functions map[uint32]*function) error {
 	if src == nil {
 		return nil
 	}
@@ -82,13 +57,13 @@ func bindBytecodeMemo(p *function, src *bytecodeMemoDescription, functions map[u
 	}
 	seen := make(map[int]bool, len(src.Returns))
 	for _, pc := range src.Returns {
-		if !validPC(pc) || seen[pc] || pc >= len(p.Code) || p.Code[pc].Op != opReturn {
+		if !validPC(pc) || seen[pc] || pc >= len(p.Code) || p.Code[pc].Op != obj.OpReturn {
 			return fmt.Errorf("bytecode memo: invalid return PC %d", pc)
 		}
 		seen[pc] = true
 	}
 	for pc, instruction := range p.Code {
-		if instruction.Op == opReturn && !seen[pc] {
+		if instruction.Op == obj.OpReturn && !seen[pc] {
 			return fmt.Errorf("bytecode memo: missing return PC %d", pc)
 		}
 	}
@@ -143,7 +118,7 @@ func bindBytecodeMemo(p *function, src *bytecodeMemoDescription, functions map[u
 			if !u.HasOperand && u.Op != token.SUB && u.Op != token.XOR {
 				return fmt.Errorf("bytecode memo: missing update operand")
 			}
-			dst.Updates = append(dst.Updates, memoReceiverUpdate{PC: u.PC, Field: u.Field, Op: u.Op, Operand: register(u.Operand), HasOperand: u.HasOperand})
+			dst.Updates = append(dst.Updates, memoReceiverUpdate{PC: u.PC, Field: u.Field, Op: u.Op, Operand: obj.Register(u.Operand), HasOperand: u.HasOperand})
 		}
 	default:
 		return fmt.Errorf("bytecode memo: unknown kind %d", src.Kind)

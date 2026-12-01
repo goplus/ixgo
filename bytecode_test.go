@@ -4,8 +4,27 @@ package ixgo
 
 import (
 	"bytes"
+	"encoding/binary"
+	"encoding/gob"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/reflectx"
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestBytecodeRoundTrip(t *testing.T) {
@@ -128,5 +147,1623 @@ func TestBytecodeRangeFunctionDefers(t *testing.T) {
 	got, err := j.RunFunc("Run")
 	if err != nil || got != 42 {
 		t.Fatalf("got %v,%v", got, err)
+	}
+}
+
+func TestBytecodeDebugAndPositions(t *testing.T) {
+	mode := DisableMemo | EnableBytecodeDispatch
+	ctx := NewContext(mode)
+	ctx.SetDebug(func(*DebugInfo) {})
+	i, err := ctx.LoadInterp("debug_bytecode.go", `package main
+func Run()int { x:=40; x+=2; return x }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if _, err = b.WriteTo(&buf); err != nil {
+		t.Fatal(err)
+	}
+	events := 0
+	ctx = NewContext(mode)
+	ctx.SetDebug(func(info *DebugInfo) {
+		if info.Position().Filename == "debug_bytecode.go" {
+			events++
+		}
+	})
+	j, err := ctx.LoadBytecode(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := j.RunFunc("Run")
+	if err != nil || got != 42 || events == 0 {
+		t.Fatalf("got %v,%v events=%d", got, err, events)
+	}
+}
+
+func TestBytecodeLineDirective(t *testing.T) {
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("directive.go", `package main
+//line original.go:100
+func Run(){panic("line")}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var positions []token.Position
+	for _, f := range i.funcs {
+		for pc := range f.Code {
+			positions = append(positions, f.PositionForPC(pc))
+		}
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := b.Load(NewContext(mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []token.Position
+	for _, desc := range b.program.Functions {
+		for _, f := range j.funcs {
+			if f.metadata.name == desc.NameMetadata {
+				for pc := range f.Code {
+					got = append(got, f.PositionForPC(pc))
+				}
+			}
+		}
+	}
+	valid := false
+	for _, p := range got {
+		if p.Filename == "original.go" && p.Line >= 100 {
+			valid = true
+		}
+	}
+	if !valid || len(positions) != len(got) {
+		t.Fatalf("positions %v", got)
+	}
+}
+
+func TestBytecodeRepeatedLoad(t *testing.T) {
+	mode := DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+	i, err := NewContext(mode).LoadInterp("independent.go", `package main;var n int;func Run()int{n++;return n}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := b.Load(NewContext(mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.UnsafeRelease()
+	c, err := b.Load(NewContext(mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.UnsafeRelease()
+	if err = a.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		i    *Interp
+		want int
+	}{{a, 1}, {a, 2}, {c, 1}, {a, 3}, {c, 2}} {
+		got, err := x.i.RunFunc("Run")
+		if err != nil || got != x.want {
+			t.Fatalf("got %v,%v want %v", got, err, x.want)
+		}
+	}
+}
+
+func TestBytecodeGenericLocalIdentity(t *testing.T) {
+	const source = `package main
+ import "reflect"
+ func makeValue[T any](v T)any{type local struct{V T};return local{v}}
+ func Run()string{a,b:=makeValue(1),makeValue("x");return reflect.TypeOf(a).String()+"/"+reflect.TypeOf(b).String()}`
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("generic_local.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := i.RunFunc("Run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := b.Load(NewContext(mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := j.RunFunc("Run")
+	if err != nil || got != want {
+		t.Fatalf("got %v,%v want %v", got, err, want)
+	}
+}
+
+func TestBytecodeGCMetadataIsolation(t *testing.T) {
+	mode := DisableMemo | EnableBytecodeDispatch | ExperimentalSupportGC | SupportMultipleInterp
+	i, err := NewContext(mode).LoadInterp("gc_metadata.go", `package main;func Run()int{p:=new(int);*p=42;return *p}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := b.Load(NewContext(mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.UnsafeRelease()
+	checked := false
+	for _, f := range j.funcs {
+		for pc := range f.gcRegs {
+			for _, wire := range b.program.Functions {
+				if wire.NameMetadata != f.metadata.name || pc >= len(wire.GCRegs) {
+					continue
+				}
+				if len(f.gcRegs[pc]) > 0 && len(wire.GCRegs[pc]) > 0 {
+					before := wire.GCRegs[pc][0]
+					f.gcRegs[pc][0] = obj.Register(before + 1)
+					if wire.GCRegs[pc][0] != before {
+						t.Fatal("shared GC registers")
+					}
+					f.gcRegs[pc][0] = obj.Register(before)
+					checked = true
+				}
+				if len(wire.GCRegs) > pc && reflect.ValueOf(f.gcRegs).Pointer() == reflect.ValueOf(wire.GCRegs).Pointer() {
+					t.Fatal("shared GC rows")
+				}
+			}
+		}
+	}
+	if !checked {
+		t.Log("program has no nonempty GC register rows; outer slice isolation checked")
+	}
+}
+
+func TestBytecodeConcurrentValidation(t *testing.T) {
+	mode := EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("validation.go", `package main;func Run()int{return 42}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 32)
+	for range 32 {
+		go func() { results <- b.validate() }()
+	}
+	for range 32 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Compatibility is checked for every load, independently of cached structure.
+	b.program.GoVersion = "incompatible"
+	if _, err := b.Load(NewContext(mode)); err == nil {
+		t.Fatal("cached validation bypassed compatibility")
+	}
+}
+
+func TestBytecodeMigrationPreservesModeIdentity(t *testing.T) {
+	typ := reflect.TypeOf(Mode(0))
+	if typ.Name() != "Mode" || typ.PkgPath() != "github.com/goplus/ixgo" {
+		t.Fatalf("Mode identity changed: %s.%s", typ.PkgPath(), typ.Name())
+	}
+}
+
+func bytecodeAuxRoundTrip(t *testing.T, in instructionAux) instructionAux {
+	t.Helper()
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("aux.go", "package main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(i.UnsafeRelease)
+	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+	wire := e.aux(in)
+	if e.err != nil {
+		t.Fatal(e.err)
+	}
+	b, err := json.Marshal(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored bc.Aux
+	if err := json.Unmarshal(b, &restored); err != nil {
+		t.Fatal(err)
+	}
+	td, err := bc.NewTypeDecoder(e.types.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &bytecodeDecoder{interp: i, types: td}
+	out := d.aux(restored)
+	if d.err != nil {
+		t.Fatal(d.err)
+	}
+	return out
+}
+
+func TestBytecodeAuxRoundTrip(t *testing.T) {
+	call := callAux{
+		callSiteAux:    callSiteAux{DeferStack: -1, Kind: callInvoke, Target: 2, Arguments: []obj.Register{3, -1}, Name: "pkg.method"},
+		ExtractResults: []obj.Register{4, -1},
+		runtime:        callRuntimeRegisters{DeferStack: 10, Target: 11, Arguments: []obj.Register{12, 13}, ExtractResults: []obj.Register{14, -1}},
+	}
+	cases := []instructionAux{
+		nil,
+		binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int](), RightType: reflect.TypeFor[int](), Constant: [2]bool{true, false}, Values: [2]value{int(42), nil}},
+		unaryOpAux{Op: token.ARROW, Type: reflect.TypeFor[int](), Constant: true, CommaOk: true, Global: true, Value: int(7)},
+		phiAux{Preds: []int32{2, 7}, Results: []obj.Register{1}, Edges: [][]obj.Register{nil, {}, {3, -1}}, RuntimeResults: []obj.Register{9}, RuntimeEdges: [][]obj.Register{{10, 11}}},
+		jumpAux{Target: 5},
+		ifAux{Targets: [2]int32{2, 9}, Constant: true, Condition: true, BasicBool: true},
+		returnAux{Results: 2, RuntimeResults: []obj.Register{15, 16}},
+		extractAux{Index: 2}, nextAux{IsString: true},
+		fieldAux{Cached: true, ReceiverCache: 7, Index: 2, Offset: 16, RuntimeSource: -1},
+		lookupAux{CommaOk: true, RuntimeSource: 8, RuntimeKey: 9},
+		indexAux{RuntimeSource: 7, RuntimeIndex: 9},
+		sliceAux{Low: true, High: true, Max: true, MakeSliceCheck: true, RuntimeSource: 8, RuntimeLow: 9, RuntimeHigh: 10, RuntimeMax: 11},
+		rangeAux{}, typeAssertAux{AssertedType: types.Typ[types.Int], Source: reflect.TypeFor[any](), Target: reflect.TypeFor[int](), CommaOk: true, RuntimeSource: 4},
+		conversionAux{RuntimeSource: -1}, creationAux{Heap: true},
+		selectAux{States: []selectStateAux{{Dir: reflect.SelectSend}, {Dir: reflect.SelectRecv}}, Blocking: true},
+		sendAux{RuntimeChan: 10, RuntimeValue: 11},
+		storeAux{RuntimeAddress: 12, RuntimeValue: 13},
+		mapUpdateAux{}, panicAux{RuntimeValue: 7},
+		closureAux{Bindings: []obj.Register{-1, 3}},
+		call.callSiteAux, call,
+		directCallAux{callAux: call},
+		externalCallAux{callAux: call},
+		dynamicCallAux{callAux: call},
+		closureCallAux{callAux: call, Bindings: []obj.Register{17, -1}},
+		invokeCallAux{callAux: call, Method: "method"},
+		builtinCallAux{callAux: call, InterfaceArgs: []bool{true, false}, Constant: 32, Error: "layout", Runtime: builtinRuntimeRegisters{Arguments: []obj.Register{20, 21}, Result: 22, Bound: true}},
+		bodyCallAux{callAux: call},
+		instructionDebugRefAux{Pos: 123, IsAddr: true},
+	}
+	for _, in := range cases {
+		t.Run(auxTestName(in), func(t *testing.T) {
+			out := bytecodeAuxRoundTrip(t, in)
+			if !reflect.DeepEqual(out, in) {
+				t.Fatalf("got %#v; want %#v", out, in)
+			}
+		})
+	}
+}
+
+func auxTestName(in instructionAux) string {
+	if in == nil {
+		return "nil"
+	}
+	return reflect.TypeOf(in).Name()
+}
+
+func TestBytecodeAuxNilAndEmpty(t *testing.T) {
+	for _, regs := range [][]obj.Register{nil, {}} {
+		call := callAux{callSiteAux: callSiteAux{Arguments: regs}, ExtractResults: regs,
+			runtime: callRuntimeRegisters{Arguments: regs, ExtractResults: regs}}
+		cases := []instructionAux{
+			returnAux{RuntimeResults: regs},
+			phiAux{Results: regs, RuntimeResults: regs, Edges: [][]obj.Register{regs}, RuntimeEdges: [][]obj.Register{regs}},
+			closureAux{Bindings: regs}, call,
+			builtinCallAux{callAux: call, Runtime: builtinRuntimeRegisters{Arguments: regs}},
+		}
+		for _, in := range cases {
+			if got := bytecodeAuxRoundTrip(t, in); !reflect.DeepEqual(got, in) {
+				t.Fatalf("nil/empty distinction lost: got %#v; want %#v", got, in)
+			}
+		}
+	}
+	for _, states := range [][]selectStateAux{nil, {}} {
+		in := selectAux{States: states}
+		if got := bytecodeAuxRoundTrip(t, in); !reflect.DeepEqual(got, in) {
+			t.Fatalf("select states changed: %#v", got)
+		}
+	}
+}
+
+func TestBytecodeAuxDebug(t *testing.T) {
+	expr, err := parser.ParseExpr("items[index+1]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := types.NewPackage("example/debug", "debug")
+	for _, obj := range []types.Object{
+		types.NewVar(32, pkg, "local", types.Typ[types.Int]),
+		types.NewConst(33, pkg, "ratio", types.Typ[types.UntypedFloat], constant.BinaryOp(constant.MakeInt64(1), token.QUO, constant.MakeInt64(3))),
+		types.NewConst(34, pkg, "complex", types.Typ[types.UntypedComplex], constant.BinaryOp(constant.MakeInt64(2), token.ADD, constant.MakeImag(constant.MakeInt64(3)))),
+		types.NewConst(35, pkg, "text", types.Typ[types.UntypedString], constant.MakeString("a\nb")),
+		types.NewConst(36, pkg, "flag", types.Typ[types.UntypedBool], constant.MakeBool(true)),
+	} {
+		in := instructionDebugRefAux{Pos: 30, Object: obj, Expr: expr, IsAddr: true}
+		out := bytecodeAuxRoundTrip(t, in).(instructionDebugRefAux)
+		if out.Pos != in.Pos || out.IsAddr != in.IsAddr || out.Object.Name() != obj.Name() || out.Object.Pos() != obj.Pos() || !types.Identical(out.Object.Type(), obj.Type()) || out.Object.Pkg().Path() != pkg.Path() {
+			t.Fatalf("debug identity changed: %#v", out)
+		}
+		if c, ok := obj.(*types.Const); ok {
+			got := out.Object.(*types.Const).Val()
+			if !constant.Compare(c.Val(), token.EQL, got) {
+				t.Fatalf("constant changed: %v -> %v", c.Val(), got)
+			}
+		}
+		var before, after bytes.Buffer
+		if err := format.Node(&before, token.NewFileSet(), expr); err != nil {
+			t.Fatal(err)
+		}
+		if err := format.Node(&after, token.NewFileSet(), out.Expr); err != nil {
+			t.Fatal(err)
+		}
+		if before.String() != after.String() {
+			t.Fatalf("expression changed: %s", after.String())
+		}
+	}
+}
+
+func TestBytecodeAuxErrors(t *testing.T) {
+	d := new(bytecodeDecoder)
+	if d.aux(bc.Aux{Kind: "unknown"}) != nil || d.err == nil {
+		t.Fatal("unknown aux kind accepted")
+	}
+	e := new(bytecodeEncoder)
+	if e.auxBody(nil) != 0 || e.err != nil {
+		t.Fatal("nil function was not preserved")
+	}
+	e.auxBody(new(function))
+	if e.err == nil {
+		t.Fatal("unindexed function accepted")
+	}
+	e = &bytecodeEncoder{types: bc.NewTypeEncoder()}
+	e.aux(instructionDebugRefAux{Object: types.NewTypeName(0, nil, "T", types.Typ[types.Int])})
+	if e.err == nil {
+		t.Fatal("unsupported debug object accepted")
+	}
+	for _, input := range []bc.Aux{
+		{Kind: "instructionDebugRefAux", Expr: "("},
+		{Kind: "instructionDebugRefAux", Object: bc.DebugObject{Kind: "unsupported"}},
+	} {
+		td, err := bc.NewTypeDecoder(bc.TypeTable{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &bytecodeDecoder{types: td}
+		d.aux(input)
+		if d.err == nil {
+			t.Fatalf("invalid debug metadata accepted: %#v", input)
+		}
+	}
+}
+
+func TestBytecodeAuxFunctionReferences(t *testing.T) {
+	body := new(function)
+	e := &bytecodeEncoder{types: bc.NewTypeEncoder(), functions: map[*function]uint32{body: 1}}
+	d := &bytecodeDecoder{functions: []*function{body}}
+	for _, in := range []instructionAux{
+		closureAux{Body: body, Bindings: []obj.Register{1, -1}},
+		closureCallAux{Body: body, Bindings: []obj.Register{2}},
+		bodyCallAux{Body: body},
+	} {
+		wire := e.aux(in)
+		if wire.Body != 1 || e.err != nil {
+			t.Fatalf("invalid body index: %#v, %v", wire, e.err)
+		}
+		out := d.aux(wire)
+		if d.err != nil || !reflect.DeepEqual(out, in) {
+			t.Fatalf("function reference changed: %#v, %v", out, d.err)
+		}
+	}
+}
+
+func TestBytecodeRegisterConversionIsolation(t *testing.T) {
+	d := new(bytecodeDecoder)
+	if d.registersFromWire(nil) != nil {
+		t.Fatal("nil lost")
+	}
+	if d.registersFromWire([]obj.Register{}) == nil {
+		t.Fatal("empty lost")
+	}
+	first := d.registersFromWire([]obj.Register{1, -1, 3})
+	for n := 0; n < 300; n++ {
+		d.registersFromWire([]obj.Register{obj.Register(n)})
+	}
+	if !reflect.DeepEqual(first, []obj.Register{1, -1, 3}) {
+		t.Fatal("old block overwritten")
+	}
+	source := []obj.Register{9}
+	a := d.registersFromWire(source)
+	a[0] = 10
+	if source[0] != 9 {
+		t.Fatal("wire storage shared")
+	}
+	b := d.registersFromWire([]obj.Register{11})
+	a = append(a, 12)
+	if b[0] != 11 {
+		t.Fatal("append overwrote adjacent range")
+	}
+}
+
+func BenchmarkBytecodePersistenceExecution(b *testing.B) {
+	for _, name := range []string{"arithmetic", "pairLoop", "pair2Loop", "fibish"} {
+		for _, loaded := range []bool{false, true} {
+			label := "source"
+			if loaded {
+				label = "file"
+			}
+			b.Run(name+"/"+label, func(b *testing.B) {
+				mode := DisableMemo | EnableBytecodeDispatch
+				i, err := NewContext(mode).LoadInterp("persist_bench.go", frameCallsSource)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if loaded {
+					b.Cleanup(i.UnsafeRelease)
+					program, err := i.ExportBytecode()
+					if err != nil {
+						b.Fatal(err)
+					}
+					data, err := program.MarshalBinary()
+					if err != nil {
+						b.Fatal(err)
+					}
+					i, err = NewContext(mode).LoadBytecode(bytes.NewReader(data))
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+				b.Cleanup(i.UnsafeRelease)
+				if err = i.RunInit(); err != nil {
+					b.Fatal(err)
+				}
+				n := 1000
+				var want any = 499500
+				switch name {
+				case "pairLoop":
+					want = 1000000
+				case "pair2Loop":
+					want = 999000
+				case "fibish":
+					n = 20
+					want = Tuple{2584, 8362}
+				}
+				got, err := i.RunFunc(name, n)
+				if err != nil || !reflect.DeepEqual(got, want) {
+					b.Fatalf("got %v,%v", got, err)
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for b.Loop() {
+					if _, err := i.RunFunc(name, n); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkBytecodeLoading excludes initialization and execution. Each iteration
+// creates a context; bytecode input is memory-resident to isolate decoding.
+func BenchmarkBytecodeLoading(b *testing.B) {
+	for _, size := range []int{10, 100, 500} {
+		var src strings.Builder
+		src.WriteString("package main\n")
+		for n := 0; n < size; n++ {
+			fmt.Fprintf(&src, "func F%d(x int)int { s:=x;for j:=0;j<10;j++ {s+=j};return s }\n", n)
+		}
+		source := src.String()
+		mode := EnableBytecodeDispatch
+		i, err := NewContext(mode).LoadInterp("load_bench.go", source)
+		if err != nil {
+			b.Fatal(err)
+		}
+		program, err := i.ExportBytecode()
+		if err != nil {
+			b.Fatal(err)
+		}
+		data, err := program.MarshalBinary()
+		if err != nil {
+			b.Fatal(err)
+		}
+		i.UnsafeRelease()
+		for _, kind := range []string{"stack", "source", "bytecode", "link"} {
+			b.Run(fmt.Sprintf("funcs%d/%s", size, kind), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					loadMode := mode
+					if kind == "stack" {
+						loadMode = 0
+					}
+					ctx := NewContext(loadMode)
+					var j *Interp
+					var err error
+					switch kind {
+					case "stack", "source":
+						j, err = ctx.LoadInterp("load_bench.go", source)
+					case "bytecode":
+						j, err = ctx.LoadBytecode(bytes.NewReader(data))
+					case "link":
+						j, err = program.Load(ctx)
+					}
+					if err != nil {
+						b.Fatal(err)
+					}
+					j.UnsafeRelease()
+				}
+				b.ReportMetric(float64(len(data)), "artifact-B")
+			})
+		}
+	}
+}
+
+// BenchmarkBytecodeStartup includes context creation, initialization and a short
+// execution so the cache comparison covers the complete startup path.
+func BenchmarkBytecodeStartup(b *testing.B) {
+	programInterp, err := NewContext(EnableBytecodeDispatch).LoadInterp("startup.go", frameCallsSource)
+	if err != nil {
+		b.Fatal(err)
+	}
+	program, err := programInterp.ExportBytecode()
+	if err != nil {
+		b.Fatal(err)
+	}
+	data, err := program.MarshalBinary()
+	if err != nil {
+		b.Fatal(err)
+	}
+	programInterp.UnsafeRelease()
+	for _, kind := range []string{"stack", "bytecode"} {
+		b.Run(kind, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				mode := Mode(0)
+				if kind == "bytecode" {
+					mode = EnableBytecodeDispatch
+				}
+				ctx := NewContext(mode)
+				var i *Interp
+				var err error
+				if kind == "stack" {
+					i, err = ctx.LoadInterp("startup.go", frameCallsSource)
+				} else {
+					i, err = ctx.LoadBytecode(bytes.NewReader(data))
+				}
+				if err != nil {
+					b.Fatal(err)
+				}
+				if err = i.RunInit(); err != nil {
+					b.Fatal(err)
+				}
+				got, err := i.RunFunc("arithmetic", 1000)
+				if err != nil || got != 499500 {
+					b.Fatalf("got %v,%v", got, err)
+				}
+				i.UnsafeRelease()
+			}
+		})
+	}
+}
+
+// Keep source compilation outside the timer so binding changes are compared on
+// the same steady-state execution paths.
+func BenchmarkBytecodeBindingExecution(b *testing.B) {
+	for _, name := range []string{"arithmetic", "pairLoop", "pair2Loop", "fibish"} {
+		b.Run(name, func(b *testing.B) {
+			i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_bench.go", frameCallsSource)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(i.UnsafeRelease)
+			n := 1000
+			var want any = 499500
+			switch name {
+			case "pairLoop":
+				want = 1000000
+			case "pair2Loop":
+				want = 999000
+			case "fibish":
+				n, want = 20, Tuple{2584, 8362}
+			}
+			got, err := i.RunFunc(name, n)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				b.Fatalf("got %v, %v; want %v", got, err, want)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if _, err := i.RunFunc(name, n); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+	for _, name := range []string{"phi", "closure", "interfaceCall", "deferred", "recovered", "goroutine"} {
+		b.Run(name, func(b *testing.B) {
+			i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_objects_bench.go", executionDescriptionSource)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(i.UnsafeRelease)
+			b.ReportAllocs()
+			for b.Loop() {
+				if got, err := i.RunFunc(name); err != nil || got != 42 {
+					b.Fatalf("got %v, %v; want 42", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestNumericBindingWithoutCompilerState(t *testing.T) {
+	const source = `package main
+ type number int
+ func pair(n number)(number,number){return n+1,n+2}
+ func Run(n number)number {
+  a,b:=number(0),number(1)
+  for j:=number(0);j<n;j++ { a,b=b,a+b }
+  x,y:=pair(a)
+  f:=func()number{return x+y+b}
+  s:=[]number{x,y,f()}
+  var v any=s[2]
+  return v.(number)+number(len(s))
+ }
+ func Recur(n int)int {if n<2{return n};return Recur(n-1)+Recur(n-2)}
+ func Entry()int {return int(Run(8))+Recur(9)}
+ `
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	want, err := i.RunFunc("Entry")
+	if err != nil || want != 116 {
+		t.Fatalf("got %v, %v; want 116", want, err)
+	}
+	inputs := make(map[*function]numericBindingInput)
+	expected := make(map[*function]*numericPlan)
+	for _, p := range i.funcs {
+		if p.numeric != nil {
+			inputs[p] = describeNumericBinding(p)
+			expected[p] = p.numeric
+		}
+	}
+	if len(inputs) == 0 {
+		t.Fatal("missing numeric inputs")
+	}
+	for _, p := range i.funcs {
+		p.functionCompilation = functionCompilation{}
+		p.numeric = nil
+	}
+	for _, p := range i.funcs {
+		for pc, d := range p.Code {
+			if bindInstruction(i, d) == nil {
+				t.Fatalf("missing executor at PC %d", pc)
+			}
+		}
+		bindDispatch(p)
+	}
+	for p, input := range inputs {
+		bindNumericPlan(p, input)
+		old := expected[p]
+		if p.numeric == nil || !reflect.DeepEqual(old.offsets, p.numeric.offsets) || !reflect.DeepEqual(old.widths, p.numeric.widths) || !reflect.DeepEqual(old.initial, p.numeric.initial) || old.leaf != p.numeric.leaf {
+			t.Fatal("numeric layout changed after compiler state was released")
+		}
+		for pc, n := range old.code {
+			got := p.numeric.code[pc]
+			if !reflect.DeepEqual(n.reads, got.reads) || !reflect.DeepEqual(n.writes, got.writes) {
+				t.Fatalf("boundary changed at PC %d", pc)
+			}
+		}
+	}
+	for j := 0; j < 3; j++ {
+		got, err := i.RunFunc("Entry")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %v, %v; want %v", got, err, want)
+		}
+	}
+}
+
+func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	p := i.funcs[i.mainpkg.Func("Run")]
+	input := describeNumericBinding(p)
+	if p.numeric == nil {
+		t.Fatal("missing initial numeric plan")
+	}
+	hits := 0
+	execute := p.Instrs[0]
+	p.Instrs[0] = func(fr *frame) { hits++; execute(fr) }
+	bindDispatch(p)
+	bindNumericPlan(p, input)
+	if p.numeric != nil {
+		t.Fatal("wrapped function retained numeric plan")
+	}
+	got, err := i.RunFunc("Run", 41)
+	if err != nil || got != 42 || hits != 1 {
+		t.Fatalf("got %v,%v; hits=%d", got, err, hits)
+	}
+}
+
+func TestNumericBindingRequiresCompleteInput(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_missing.go", `package main;func Run(n int)int{return n+1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	p := i.funcs[i.mainpkg.Func("Run")]
+	input := describeNumericBinding(p)
+	input.boundaries = nil
+	bindNumericPlan(p, input)
+	if p.numeric != nil {
+		t.Fatal("incomplete input retained numeric plan")
+	}
+	got, err := i.RunFunc("Run", 41)
+	if err != nil || got != 42 {
+		t.Fatalf("got %v,%v; want 42", got, err)
+	}
+}
+
+func TestBytecodeDispatchRebindReusesStorage(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("dispatch_reuse.go", frameCallsSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, f := range i.funcs {
+		if len(f.dispatch) == 0 {
+			continue
+		}
+		first := &f.dispatch[0]
+		bindDispatch(f)
+		if first != &f.dispatch[0] {
+			t.Fatal("dispatch storage was replaced")
+		}
+	}
+	got, err := i.RunFunc("pairLoop", 1000)
+	if err != nil || got != 1000000 {
+		t.Fatalf("got %v,%v", got, err)
+	}
+}
+
+func TestNumericBoundaryOperationFallback(t *testing.T) {
+	for _, bound := range []bool{false, true} {
+		for _, op := range []token.Token{token.ADD, token.SHL, token.SHR} {
+			d := typedInstruction{Op: obj.OpBinOp, RuntimeBound: bound, Aux: binaryOpAux{Op: op, Type: reflect.TypeFor[int](), RightType: reflect.TypeFor[int]()}}
+			if got, want := numericNeedsHostBoundary(&d), bindNumericOperation(&d) == nil; got != want {
+				t.Fatalf("bound=%v op=%v: got %v want %v", bound, op, got, want)
+			}
+		}
+	}
+}
+
+func TestNumericShiftBoundaryRoundTrip(t *testing.T) {
+	const source = `package main
+ func Run(x,n int)int {s:=0;for j:=0;j<20;j++ {s=((s+x)<<n)>>n};return s}`
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("shift.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	found, skipped := 0, 0
+	for _, f := range i.funcs {
+		input := describeNumericBinding(f)
+		for pc := range f.Code {
+			d := &f.Code[pc]
+			a, ok := d.Aux.(binaryOpAux)
+			if !ok {
+				continue
+			}
+			if a.Op == token.SHL || a.Op == token.SHR {
+				found++
+				if len(input.boundaries[pc].reads) == 0 || len(input.boundaries[pc].writes) == 0 {
+					t.Fatal("missing shift boundary")
+				}
+				unbound := *d
+				unbound.RuntimeBound = false
+				if !numericNeedsHostBoundary(&unbound) {
+					t.Fatal("unbound shift needs host boundary")
+				}
+			} else if numericType(a.Type) && bindNumericOperation(d) != nil {
+				skipped++
+				if len(input.boundaries[pc].reads) != 0 || len(input.boundaries[pc].writes) != 0 {
+					t.Fatal("native arithmetic retained boundary")
+				}
+			}
+		}
+	}
+	if found < 2 || skipped == 0 {
+		t.Fatalf("shift=%d native=%d", found, skipped)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := NewContext(mode).LoadBytecode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.UnsafeRelease()
+	for _, interp := range []*Interp{i, j} {
+		got, err := interp.RunFunc("Run", 3, 2)
+		if err != nil || got != 60 {
+			t.Fatalf("got %v, %v", got, err)
+		}
+	}
+}
+
+func TestBytecodeFeatures(t *testing.T) {
+	const source = `package main
+import (
+ "fmt"
+ "math"
+ "reflect"
+ "runtime"
+ "strings"
+)
+
+type Node struct { Value int; Next *Node }
+func (n *Node) Sum() int { if n == nil { return 0 }; return n.Value+n.Next.Sum() }
+func namedRecursive(n *Node) int { if n == nil { return 0 }; return n.Value+namedRecursive(n.Next) }
+type Base struct { N int }
+func (b Base) Value() int { return b.N }
+type Outer struct { Base }
+func (o *Outer) Plus(x int) int { return o.N+x }
+func generic[T any](v T) T { return v }
+func methods() []int { o:=&Outer{Base{4}}; var v interface{Value() int}=o; return []int{o.Value(),o.Plus(3),v.Value()} }
+func reflectCall() int { f:=func(a,b int) int{return a+b}; r:=reflect.ValueOf(f).Call([]reflect.Value{reflect.ValueOf(2),reflect.ValueOf(5)}); return int(r[0].Int()) }
+func genericRun() string { return fmt.Sprint(generic(7), generic("x")) }
+func localType() int { type pair struct { a,b int }; p:=pair{2,3}; return p.a+p.b }
+func closure() func(int) int { n:=4; return func(x int) int { return n+x } }
+func closureRun() int { return closure()(6) }
+func ranges() int { m:=map[string]int{"a":2,"b":3}; n:=0; for _,v:=range m { n+=v }; for _,r:=range "go" { n+=int(r) }; return n }
+func selectRun() int { c:=make(chan int,1); c<-9; select { case x:=<-c: return x; default:return 0 } }
+func conversions() int { a:=[3]int{1,2,3}; s:=a[:]; return len([]int(s))+len([3]int(s)) }
+func hostCalls() string { return fmt.Sprintf("%s:%.0f", strings.ToUpper("ok"), math.Sqrt(49)) }
+func panicAt() { panic("bytecode feature panic") }
+func big() int { s:=0; for i:=0;i<10000;i++ { s+=i; if i%997==0 { runtime.GC() } }; n:=&Node{Value:3,Next:&Node{Value:4}}; return s+n.Sum()+namedRecursive(n) }
+func Run() []interface{} { return []interface{}{methods(),reflectCall(),genericRun(),localType(),closureRun(),ranges(),selectRun(),conversions(),hostCalls(),big()} }
+`
+	mode := DisableMemo | EnableBytecodeDispatch
+	for _, extra := range []Mode{0, ExperimentalSupportGC | EnableGCExecutionPlan} {
+		t.Run(fmt.Sprintf("gc-%v", extra != 0), func(t *testing.T) {
+			build := NewContext(mode | extra)
+			old, err := build.LoadInterp("bytecode_features.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := old.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			want, err := old.RunFunc("Run")
+			if err != nil {
+				t.Fatal(err)
+			}
+			panicWant, panicErr := old.RunFunc("panicAt")
+			if panicWant != nil || panicErr == nil || !strings.Contains(panicErr.Error(), "bytecode feature panic") {
+				t.Fatalf("panic result: %v, %v", panicWant, panicErr)
+			}
+			var wire bytes.Buffer
+			b, err := old.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.WriteTo(&wire); err != nil {
+				t.Fatal(err)
+			}
+
+			loaded, err := NewContext(mode | extra).LoadBytecode(&wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer loaded.UnsafeRelease()
+			if err := loaded.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := loaded.RunFunc("Run")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("Run: got %#v want %#v", got, want)
+			}
+			if _, err := loaded.RunFunc("panicAt"); err == nil || err.Error() != panicErr.Error() {
+				t.Fatalf("panic error: got %v want %v", err, panicErr)
+			}
+		})
+	}
+}
+
+func bytecodeTypesPackage(t *testing.T, src string) *types.Package {
+	t.Helper()
+	fs := token.NewFileSet()
+	f, err := parser.ParseFile(fs, "types.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := new(types.Config).Check("test/wire", fs, []*ast.File{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+type bytecodeTypesFinder struct{}
+
+func (bytecodeTypesFinder) FindMethod(reflect.Type, *types.Func) func([]reflect.Value) []reflect.Value {
+	return func([]reflect.Value) []reflect.Value { return nil }
+}
+
+func TestBytecodeTypesRoundTrip(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire
+ type Node struct { Next *Node; hidden string `+"`json:\"hidden\"`"+`; Links map[string][]*Node; C chan<- int; A [3]byte }
+ func (n *Node) Push(x int, rest ...string) (out *Node) {return n}
+ type Other struct{*Node}
+ type I interface { Push(int, ...string) *Node }
+ type J interface { I; private() }
+ type Left struct {Right *Right}
+ type Right struct {Left *Left}
+ type Recursive interface { Again() Recursive }
+ type Alias = Node
+ type Box[T any] struct {Value T; Next *Box[T]}
+ func (b Box[T]) Get() T {return b.Value}
+ var B Box[int]
+ var S Box[string]
+ var F func(x Node, rest ...string) (*Node,error)
+ `)
+	e := bc.NewTypeEncoder()
+	ids := map[string]bc.TypeID{}
+	for _, name := range []string{"Node", "Other", "I", "J", "Alias", "B", "S", "F", "Left", "Right", "Recursive"} {
+		ids[name] = e.Add(p.Scope().Lookup(name).Type())
+	}
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	if ids["Alias"] != ids["Node"] {
+		t.Fatal("alias was not unaliased")
+	}
+	if e.Add(nil) != 0 {
+		t.Fatal("nil ID")
+	}
+	for _, format := range []string{"gob", "json"} {
+		t.Run(format, func(t *testing.T) {
+			var table bc.TypeTable
+			if format == "gob" {
+				var b bytes.Buffer
+				if err := gob.NewEncoder(&b).Encode(e.Table()); err != nil {
+					t.Fatal(err)
+				}
+				if err := gob.NewDecoder(&b).Decode(&table); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				b, err := json.Marshal(e.Table())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = json.Unmarshal(b, &table); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d, err := bc.NewTypeDecoder(table)
+			if err != nil {
+				t.Fatal(err)
+			}
+			get := func(name string) types.Type {
+				v, err := d.Type(ids[name])
+				if err != nil {
+					t.Fatal(err)
+				}
+				return v
+			}
+			node := get("Node").(*types.Named)
+			st := node.Underlying().(*types.Struct)
+			if st.Field(0).Type().(*types.Pointer).Elem() != node {
+				t.Fatal("recursive identity lost")
+			}
+			if st.Tag(1) != `json:"hidden"` || st.Field(1).Pkg() != d.Packages()[p.Path()] {
+				t.Fatal("field metadata lost")
+			}
+			sig := node.Method(0).Type().(*types.Signature)
+			if sig.Recv().Type().(*types.Pointer).Elem() != node || !sig.Variadic() || sig.Params().At(1).Name() != "rest" || sig.Results().At(0).Name() != "out" {
+				t.Fatal("signature metadata lost")
+			}
+			if get("J").(*types.Named).Underlying().(*types.Interface).NumMethods() != 2 {
+				t.Fatal("interface incomplete")
+			}
+			left := get("Left").(*types.Named)
+			right := get("Right").(*types.Named)
+			if left.Underlying().(*types.Struct).Field(0).Type().(*types.Pointer).Elem() != right || right.Underlying().(*types.Struct).Field(0).Type().(*types.Pointer).Elem() != left {
+				t.Fatal("mutual recursion identity lost")
+			}
+			ri := get("Recursive").(*types.Named)
+			if ri.Underlying().(*types.Interface).Method(0).Type().(*types.Signature).Results().At(0).Type() != ri {
+				t.Fatal("recursive interface identity lost")
+			}
+			if types.NewMethodSet(get("Other")).Len() != 1 {
+				t.Fatal("embedded method lost")
+			}
+			if get("B") == get("S") || get("B").(*types.Named).Obj().Name() != "Box[int]" {
+				t.Fatal("instance identity lost")
+			}
+			if get("B").(*types.Named).Method(0).Type().(*types.Signature).Results().At(0).Type() != types.Typ[types.Int] {
+				t.Fatal("instance method not concrete")
+			}
+			if d.Packages()[p.Path()].Scope().Lookup("Node").Type() != node {
+				t.Fatal("package scope identity lost")
+			}
+			ctx := NewContext(0)
+			for path, pkg := range d.Packages() {
+				if err := ctx.Loader.SetImport(path, pkg, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prog := ssa.NewProgram(token.NewFileSet(), 0)
+			for _, pkg := range d.Packages() {
+				prog.CreatePackage(pkg, nil, nil, true)
+			}
+			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			rt, _ := record.ToType(node)
+			if rt.Name() != "Node" || rt.PkgPath() != p.Path() || rt.Field(0).Type.Elem() != rt || rt.Field(1).Tag != `json:"hidden"` {
+				t.Fatalf("unexpected reflect type %v", rt)
+			}
+			b, _ := record.ToType(get("B"))
+			s, _ := record.ToType(get("S"))
+			if b == s || b.Field(0).Type.Kind() != reflect.Int || s.Field(0).Type.Kind() != reflect.String {
+				t.Fatal("reflect instance identity lost")
+			}
+			if v, err := d.Type(0); v != nil || err != nil {
+				t.Fatal("nil decode")
+			}
+			if _, err := d.Type(^bc.TypeID(0)); err == nil {
+				t.Fatal("accepted invalid ID")
+			}
+		})
+	}
+}
+
+func TestBytecodeTypesLocalIdentity(t *testing.T) {
+	fs := token.NewFileSet()
+	f, err := parser.ParseFile(fs, "locals.go", `package wire
+ type T bool
+ func first() { type T struct { Value int }; var _ T }
+ func second() { type T struct { Value string }; var _ T }
+ func third() { type T struct { Value int }; var _ T }
+ `, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{Defs: make(map[*ast.Ident]types.Object)}
+	p, err := new(types.Config).Check("test/localidentity", fs, []*ast.File{f}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := bc.NewTypeEncoder()
+	packageID := e.Add(p.Scope().Lookup("T").Type())
+	var ids []bc.TypeID
+	// Syntax order keeps the same-underlying pair at indices zero and two.
+	ast.Inspect(f, func(n ast.Node) bool {
+		spec, ok := n.(*ast.TypeSpec)
+		if !ok {
+			return true
+		}
+		obj := info.Defs[spec.Name].(*types.TypeName)
+		if obj.Parent() != p.Scope() {
+			ids = append(ids, e.Add(obj.Type()))
+		}
+		return true
+	})
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	if len(ids) != 3 {
+		t.Fatalf("local types = %d", len(ids))
+	}
+	for _, format := range []string{"gob", "json"} {
+		t.Run(format, func(t *testing.T) {
+			var table bc.TypeTable
+			if format == "gob" {
+				var b bytes.Buffer
+				if err := gob.NewEncoder(&b).Encode(e.Table()); err != nil {
+					t.Fatal(err)
+				}
+				if err := gob.NewDecoder(&b).Decode(&table); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				b, err := json.Marshal(e.Table())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(b, &table); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d, err := bc.NewTypeDecoder(table)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pkg := d.Packages()[p.Path()]
+			packageType, err := d.Type(packageID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if packageType.(*types.Named).Obj().Parent() != pkg.Scope() || pkg.Scope().Lookup("T").Type() != packageType {
+				t.Fatal("package type scope lost")
+			}
+			ctx := NewContext(0)
+			if err := ctx.Loader.SetImport(pkg.Path(), pkg, nil); err != nil {
+				t.Fatal(err)
+			}
+			prog := ssa.NewProgram(token.NewFileSet(), 0)
+			prog.CreatePackage(pkg, nil, nil, true)
+			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			var named []*types.Named
+			var reflected []reflect.Type
+			for _, id := range ids {
+				typ, err := d.Type(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := typ.(*types.Named)
+				named = append(named, n)
+				if n.Obj().Parent() == nil || n.Obj().Parent() == pkg.Scope() || n.Obj().Parent().Lookup("T") != n.Obj() {
+					t.Fatal("local parent identity lost")
+				}
+				rt, _ := record.ToType(n)
+				reflected = append(reflected, rt)
+				again, _ := record.ToType(n)
+				if again != rt {
+					t.Fatal("reflect cache unstable")
+				}
+			}
+			if !types.Identical(named[0].Underlying(), named[2].Underlying()) {
+				t.Fatal("expected equal underlying types")
+			}
+			for i := range named {
+				for j := i + 1; j < len(named); j++ {
+					if named[i].Obj().Parent() == named[j].Obj().Parent() || types.Identical(named[i], named[j]) {
+						t.Fatal("local named identity merged")
+					}
+					if reflected[i] == reflected[j] || reflected[i].AssignableTo(reflected[j]) {
+						t.Fatal("local reflect identity merged")
+					}
+				}
+			}
+			if reflected[0].Field(0).Type.Kind() != reflect.Int || reflected[1].Field(0).Type.Kind() != reflect.String {
+				t.Fatal("local underlying types lost")
+			}
+			for i, rt := range reflected {
+				boxed := reflect.New(rt).Elem().Interface()
+				dynamic := reflect.TypeOf(boxed)
+				for j, target := range reflected {
+					// Concrete assertions from interface{} compare dynamic named identity.
+					if (dynamic == target) != (i == j) {
+						t.Fatal("interface assertion identity mismatch")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestBytecodeCodecExport(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("codec.go", executionDescriptionSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := codecRoundTrip(t, b.program)
+	text, err := json.Marshal(b.program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) >= len(text) {
+		t.Fatalf("binary %d bytes is not smaller than JSON %d bytes", len(data), len(text))
+	}
+	t.Logf("binary %d bytes; JSON %d bytes", len(data), len(text))
+}
+
+func BenchmarkBytecodeCodec(b *testing.B) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("codec.go", executionDescriptionSource)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	program, err := i.ExportBytecode()
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := &program.program
+	data, err := bc.Encode(p)
+	if err != nil {
+		b.Fatal(err)
+	}
+	text, err := json.Marshal(p)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("binary/encode", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			if _, err := bc.Encode(p); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("json/encode", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			if _, err := json.Marshal(p); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("binary/decode", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			if _, err := bc.Decode(data); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("json/decode", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			var dst bc.Program
+			if err := json.Unmarshal(text, &dst); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func codecRoundTrip(t *testing.T, p bc.Program) []byte {
+	t.Helper()
+	data, err := bc.Encode(&p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := bc.Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, p) {
+		t.Fatal("codec round trip differs")
+	}
+	data2, err := bc.Encode(&got)
+	if err != nil || !bytes.Equal(data, data2) {
+		t.Fatal("noncanonical encoding")
+	}
+	return data
+}
+
+func TestBytecodeInvalidProgram(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("invalid.go", `package main; func Run() int { return 42 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.program.Functions) == 0 {
+		t.Fatal("export has no functions")
+	}
+	bad := b.program
+	bad.Functions = append([]bc.Function(nil), b.program.Functions...)
+	bad.Functions[0].Code = append([]bc.Instruction(nil), b.program.Functions[0].Code...)
+	bad.Functions[0].Code[0].Result = obj.Register(len(bad.Functions[0].Stack) + 1)
+	if err := bc.ValidateProgram(&bad); err == nil {
+		t.Fatal("invalid register accepted")
+	}
+
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func([]byte){
+		func(x []byte) { x[0] ^= 1 },
+		func(x []byte) { x[12] ^= 1 },
+	} {
+		x := append([]byte(nil), data...)
+		mutate(x)
+		if _, err := ReadBytecode(bytes.NewReader(x)); err == nil {
+			t.Fatal("corrupt bytecode accepted")
+		}
+	}
+	if _, err := ReadBytecode(bytes.NewReader(data[:len(data)-1])); err == nil {
+		t.Fatal("truncated bytecode accepted")
+	}
+	oversize := append([]byte(nil), data[:44]...)
+	binary.LittleEndian.PutUint32(oversize[8:], maxBytecodeSize+1)
+	if _, err := ReadBytecode(bytes.NewReader(oversize)); err == nil {
+		t.Fatal("oversize bytecode accepted")
+	}
+}
+
+func TestBytecodeInvalidRuntimeNames(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("names.go", `package main; type Value struct{N int};func Run()any{return Value{42}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id bc.TypeID
+	for n, x := range b.program.Types.Types {
+		if x.Kind == "named" && x.Name == "Value" {
+			id = bc.TypeID(n + 1)
+		}
+	}
+	if id == 0 {
+		t.Fatal("missing named type")
+	}
+	for _, names := range [][]bc.RuntimeName{
+		{{Type: 0, Name: "Value", Package: "main"}},
+		{{Type: id, Name: "Value", Package: "other"}},
+		{{Type: id, Name: "Other", Package: "main"}},
+		{{Type: id, Name: "Value", Package: "main"}, {Type: id, Name: "Value", Package: "main"}},
+	} {
+		p := b.program
+		p.RuntimeTypeNames = names
+		if err := bc.ValidateProgram(&p); err == nil {
+			t.Fatalf("accepted invalid names: %v", names)
+		}
+	}
+}
+
+func TestBytecodeMemoGobAndBinding(t *testing.T) {
+	for _, kind := range []uint8{interpreterMemoScalar, interpreterMemoAccumulator, interpreterMemoReceiver} {
+		t.Run(string(rune('0'+kind)), func(t *testing.T) {
+			p := &function{functionExecution: functionExecution{
+				Instrs: []func(*frame){func(fr *frame) { fr.stack[0] = 42; fr.ipc = -1 }},
+				Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 3), narg: 1, nres: 1,
+			}}
+			d := &memoDescription{Kind: kind, Returns: []int{0}}
+			if kind == interpreterMemoAccumulator {
+				p.nres = 0
+			}
+			if kind == interpreterMemoReceiver {
+				d.Receiver = &memoReceiverPlan{Receiver: &MemoReceiverState{}, Functions: map[*function]bool{p: true}}
+			}
+			p.memoDescription = d
+			wire, err := describeBytecodeMemo(p, map[*function]uint32{p: 0})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var buf bytes.Buffer
+			if err := gob.NewEncoder(&buf).Encode(wire); err != nil {
+				t.Fatal(err)
+			}
+			var decoded bc.MemoDescription
+			if err := gob.NewDecoder(&buf).Decode(&decoded); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(wire, &decoded) {
+				t.Fatalf("round trip differs: %#v / %#v", wire, decoded)
+			}
+			p.memoDescription = nil
+			p.functionCompilation = functionCompilation{}
+			if err := bindBytecodeMemo(p, &decoded, map[uint32]*function{0: p}); err != nil {
+				t.Fatal(err)
+			}
+			if p.memoFlags != kind {
+				t.Fatalf("memo flags %d, want %d", p.memoFlags, kind)
+			}
+			if err := bindBytecodeMemo(p, &decoded, map[uint32]*function{0: p}); err == nil {
+				t.Fatal("duplicate binding accepted")
+			}
+		})
+	}
+}
+
+func TestBytecodeMemoScalarWithoutSSA(t *testing.T) {
+	calls := 0
+	p := &function{functionExecution: functionExecution{
+		Instrs: []func(*frame){func(fr *frame) { calls++; fr.stack[0] = fr.stack[1].(int) * 2; fr.ipc = -1 }},
+		Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 2), nres: 1, narg: 1,
+	}}
+	if err := bindBytecodeMemo(p, &bc.MemoDescription{Kind: interpreterMemoScalar, Returns: []int{0}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	parent := &frame{pfn: p, stack: []value{nil, 7}}
+	p.Instrs[0](parent)
+	// Keep an active invocation's cache to simulate a sibling recursive lookup.
+	parent.extension.memo = &interpreterMemo{values: map[uint64][]value{7: {14}}}
+	child := &frame{pfn: p, caller: parent, stack: []value{nil, 7}}
+	p.Instrs[0](child)
+	if calls != 1 || child.stack[0] != 14 || child.ipc != -1 {
+		t.Fatalf("cache replay: calls=%d frame=%+v", calls, child)
+	}
+}
+
+func TestBytecodeMemoInvalidPlan(t *testing.T) {
+	for _, d := range []*bc.MemoDescription{
+		{Kind: 255, Returns: []int{0}},
+		{Kind: interpreterMemoScalar, Returns: []int{1}},
+		{Kind: interpreterMemoScalar, Returns: []int{0, 0}},
+		{Kind: interpreterMemoAccumulator, Returns: []int{0}, Output: 2},
+		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{99}}},
+		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Affine: []bool{true}, Additive: []bool{false}, Bitwise: []bool{false}}, Updates: []bc.MemoReceiverUpdate{{PC: 0, Field: 0, Op: token.QUO}}},
+	} {
+		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, nres: 1, narg: 1, stack: make([]value, 2)}}
+		if err := bindBytecodeMemo(p, d, map[uint32]*function{0: p}); err == nil {
+			t.Fatalf("accepted invalid plan %+v", d)
+		}
+		if p.memoFlags != 0 || p.memoDescription != nil {
+			t.Fatal("failed binding changed function")
+		}
+	}
+}
+
+func TestBytecodeMemoRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		kind         uint8
+	}{
+		{"scalar", `package main
+func f(n int) int {if n<2{return n};return f(n-1)+f(n-2)}
+func Run(n int) int {return f(n)}`, interpreterMemoScalar},
+		{"accumulator", `package main
+func f(n int,p *int) {if n<2{*p+=n;return};f(n-1,p);f(n-2,p)}
+func Run(n int) int {p:=3;f(n,&p);return p}`, interpreterMemoAccumulator},
+		{"state", `package main
+func f(n int,p *float64) {if n<2{*p+=float64(n);return};f(n-1,p);f(n-2,p)}
+func Run(n int) float64 {p:=3.0;f(n,&p);return p}`, interpreterMemoAccumulator},
+		{"receiver-additive", `package main
+type S struct {x int}
+func(p *S) f(n int) {if n<2{p.x+=n;return};p.g(n-1);p.g(n-2)}
+func(p *S) g(n int) {if n<2{p.x+=n;return};p.f(n-1);p.f(n-2)}
+func Run(n int) int {p:=&S{x:7};p.f(n);return p.x}`, interpreterMemoReceiver},
+		{"receiver-state", `package main
+type S struct {x float64}
+func(p *S) f(n int) {if n<2{p.x+=float64(n);return};p.f(n-1);p.f(n-2)}
+func Run(n int) float64 {p:=&S{x:7};p.f(n);return p.x}`, interpreterMemoReceiver},
+		{"receiver-affine", `package main
+type S struct {x int}
+func(p *S) f(n int) {if n<2{p.x*=3;p.x+=n;return};p.f(n-1);p.f(n-2)}
+func Run(n int) int {p:=&S{x:7};p.f(n);return p.x}`, interpreterMemoReceiver},
+		{"receiver-bitwise", `package main
+type S struct {x uint64}
+func(p *S) f(n int) {if n<2{p.x^=uint64(n);return};p.x&^=2;p.f(n-1);p.f(n-2)}
+func Run(n int) uint64 {p:=&S{x:7};p.f(n);return p.x}`, interpreterMemoReceiver},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i, err := NewContext(EnableBytecodeDispatch).LoadInterp("memo_roundtrip.go", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			var installed bool
+			for _, p := range i.funcs {
+				if p.memoFlags == tc.kind {
+					installed = true
+				}
+			}
+			if !installed {
+				t.Fatal("expected memo not installed")
+			}
+			b, err := i.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var buf bytes.Buffer
+			if _, err = b.WriteTo(&buf); err != nil {
+				t.Fatal(err)
+			}
+			j, err := NewContext(EnableBytecodeDispatch).LoadBytecode(&buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer j.UnsafeRelease()
+			installed = false
+			for _, p := range j.funcs {
+				if p.memoFlags == tc.kind {
+					installed = true
+				}
+			}
+			if !installed {
+				t.Fatal("loaded memo not installed")
+			}
+			for n := 0; n <= 14; n++ {
+				want, err := i.RunFunc("Run", n)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := j.RunFunc("Run", n)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("n=%d got %v want %v", n, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestBytecodeCrossProcess(t *testing.T) {
+	const key = "IXGO_BYTECODE_CHILD"
+	if path := os.Getenv(key); path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		i, err := NewContext(DisableMemo | EnableBytecodeDispatch).LoadBytecode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := i.RunFunc("Run")
+		if err != nil || got != 42 {
+			t.Fatalf("got %v,%v", got, err)
+		}
+		return
+	}
+	const source = `package main
+ type counter struct{n int}
+ func(c *counter)Add(x int)int{c.n+=x;return c.n}
+ var base=40
+ func Run()int {c:=&counter{base};var a interface{Add(int)int}=c;f:=func()int{return a.Add(2)};return f()}`
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("removed_source.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "program.ixbc")
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte(source)) {
+		t.Fatal("file contains source program")
+	}
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(os.Args[0], "-test.run=^TestBytecodeCrossProcess$")
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, key+"=") {
+			command.Env = append(command.Env, v)
+		}
+	}
+	command.Env = append(command.Env, key+"="+path)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("child: %v\n%s", err, output)
 	}
 }

@@ -5,16 +5,18 @@ package ixgo
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/types"
 	"reflect"
 	"runtime"
 	"sort"
 
+	bc "github.com/goplus/ixgo/internal/bytecode"
 	"golang.org/x/tools/go/ssa"
 )
 
-func (e *bytecodeEncoder) runtimeSourceType(id bytecodeTypeID) types.Type {
-	if t := e.types.reverse[id]; t != nil {
+func (e *bytecodeEncoder) runtimeSourceType(id bc.TypeID) types.Type {
+	if t := e.types.Type(id); t != nil {
 		return t
 	}
 	return types.Typ[types.Invalid]
@@ -36,8 +38,8 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.ctx.Mode&EnableTracing != 0 || i.ctx.evalMode || i.ctx.evalCallFn != nil || i.ctx.entryFunc != nil || i.ctx.leaveFunc != nil || i.execution != nil {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
-	e := &bytecodeEncoder{interp: i, types: newBytecodeTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[uintptr]string), externals: make(map[string]bytecodeExternal), externalValues: make(map[string]reflect.Value), externalIndex: make(map[externalFunctionKey]string), hostGlobals: make(map[string]reflect.Type), usedGlobals: make(map[string]bool)}
-	p := bytecodeProgram{Version: bytecodeVersion, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler, Mode: i.ctx.Mode, Main: i.mainpkg.Pkg.Path(), GC: i.gcEnabled}
+	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[uintptr]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[externalFunctionKey]string), hostGlobals: make(map[string]reflect.Type), usedGlobals: make(map[string]bool)}
+	p := bc.Program{Version: bytecodeVersion, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler, Mode: bc.Mode(i.ctx.Mode), Main: i.mainpkg.Pkg.Path(), GC: i.gcEnabled}
 	var functions []*function
 	for _, f := range i.funcs {
 		if len(f.Code) > 0 {
@@ -69,12 +71,12 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		for v := range f.index {
 			if sf, ok := v.(*ssa.Function); ok && sf.Blocks == nil {
 				if ext, ok := findExternFunc(i, sf); ok {
-					symbol := bytecodeExternal{Symbol: sf.String(), Name: sf.Name(), Signature: e.reflectType(ext.Type())}
+					symbol := bc.External{Symbol: sf.String(), Name: sf.Name(), Signature: e.reflectType(ext.Type())}
 					if sf.Pkg != nil {
 						symbol.Package = sf.Pkg.Pkg.Path()
 					}
 					if recv := sf.Signature.Recv(); recv != nil {
-						symbol.Receiver = e.types.add(recv.Type())
+						symbol.Receiver = e.types.Add(recv.Type())
 					}
 					e.externals[symbol.Symbol] = symbol
 					e.externalValues[symbol.Symbol] = ext
@@ -111,7 +113,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	}
 	for _, name := range globals {
 		v := reflect.ValueOf(i.globals[name])
-		g := bytecodeGlobal{Name: name, Type: e.reflectType(v.Type().Elem())}
+		g := bc.Global{Name: name, Type: e.reflectType(v.Type().Elem())}
 		if canonical := e.globals[v.Pointer()]; canonical != name {
 			g.Alias = canonical
 		}
@@ -122,7 +124,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	}
 	for _, pkg := range i.mainpkg.Prog.AllPackages() {
 		host := pkg.Func("init") == nil || pkg.Func("init").Blocks == nil
-		p.Packages = append(p.Packages, bytecodePackage{pkg.Pkg.Path(), pkg.Pkg.Name(), host})
+		p.Packages = append(p.Packages, bc.Package{pkg.Pkg.Path(), pkg.Pkg.Name(), host})
 	}
 	for _, pkg := range i.mainpkg.Prog.AllPackages() {
 		if pkg.Func("init") == nil || pkg.Func("init").Blocks == nil {
@@ -131,12 +133,12 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		for name, m := range pkg.Members {
 			switch m := m.(type) {
 			case *ssa.Global:
-				p.Members = append(p.Members, bytecodeMember{Package: pkg.Pkg.Path(), Name: name, Kind: "global", Type: e.types.add(deref(m.Type()))})
+				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: "global", Type: e.types.Add(deref(m.Type()))})
 			case *ssa.NamedConst:
-				p.Members = append(p.Members, bytecodeMember{Package: pkg.Pkg.Path(), Name: name, Kind: "constant", Type: e.types.add(m.Type()), Value: m.Value.Value.ExactString()})
+				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: "constant", Type: e.types.Add(m.Type()), Value: m.Value.Value.ExactString()})
 			case *ssa.Type:
 				if !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
-					p.Members = append(p.Members, bytecodeMember{Package: pkg.Pkg.Path(), Name: name, Kind: "type", Type: e.types.add(m.Type())})
+					p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: "type", Type: e.types.Add(m.Type())})
 				}
 			}
 		}
@@ -149,13 +151,13 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	})
 	sort.Slice(p.Packages, func(a, b int) bool { return p.Packages[a].Path < p.Packages[b].Path })
 	for _, f := range functions {
-		desc := bytecodeFunction{Name: f.Fn.Name(), Signature: e.types.add(f.Fn.Signature), Args: f.narg, Results: f.nres, Env: f.nenv, Blocks: f.Blocks, Recover: f.Recover != nil, RecoverPC: f.bytecodeRecoverOffset(), CacheRegs: f.cacheRegs, LocalRefs: f.localRefs, ChildFrame: f.childFrameReg, HasGC: f.hasGCRegs, NameMetadata: f.metadata.name, Entry: f.metadata.entry, Positions: f.metadata.sourcePositions, InterfaceThunk: f.metadata.interfaceThunk}
+		desc := bc.Function{Name: f.Fn.Name(), Signature: e.types.Add(f.Fn.Signature), Args: f.narg, Results: f.nres, Env: f.nenv, Blocks: f.Blocks, Recover: f.Recover != nil, RecoverPC: f.bytecodeRecoverOffset(), CacheRegs: bytecodeCloneRegisters(f.cacheRegs), LocalRefs: bytecodeCloneRegisters(f.localRefs), ChildFrame: obj.Register(f.childFrameReg), HasGC: f.hasGCRegs, NameMetadata: f.metadata.name, Entry: f.metadata.entry, Positions: f.metadata.sourcePositions, InterfaceThunk: f.metadata.interfaceThunk}
 		if f.Fn.Pkg != nil {
 			desc.Package = f.Fn.Pkg.Pkg.Path()
 			desc.Member = memberNames[f.Fn]
 		}
 		if f.needInject && !f.hasRunDefers {
-			desc.NamedResults = namedResultRegs(f)
+			desc.NamedResults = bytecodeCloneRegisters(namedResultRegs(f))
 			for pc, instr := range f.ssaInstrs {
 				if ret, ok := instr.(*ssa.Return); ok && ret.Parent() != nil && ret.Block() != f.Fn.Recover {
 					desc.InjectReturns = append(desc.InjectReturns, pc)
@@ -163,32 +165,32 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			}
 		}
 		for _, r := range f.clearRanges {
-			desc.ClearRanges = append(desc.ClearRanges, [2]register{r.start, r.end})
+			desc.ClearRanges = append(desc.ClearRanges, [2]obj.Register{obj.Register(r.start), obj.Register(r.end)})
 		}
 		for _, v := range f.stack {
 			desc.Stack = append(desc.Stack, e.value(v))
 		}
 		for _, d := range f.Code {
-			desc.Code = append(desc.Code, bytecodeInstruction{d.Source, d.Op, d.Result, d.Args, d.ArgKinds, packBytecodeAux(e.aux(d.Aux)), d.RuntimeResult, d.RuntimeArgs, d.RuntimeBound})
+			desc.Code = append(desc.Code, bc.Instruction{d.Source, d.Op, obj.Register(d.Result), bytecodeCloneRegisters(d.Args), d.ArgKinds, bc.PackAux(e.aux(d.Aux)), obj.Register(d.RuntimeResult), bytecodeCloneRegisters(d.RuntimeArgs), d.RuntimeBound})
 		}
 		if f.hasGCRegs && i.gcEnabled {
-			desc.GCRegs = make([][]register, len(f.Code))
+			desc.GCRegs = make([][]obj.Register, len(f.Code))
 			plan := f.compileGCLiveness()
 			for pc := range f.Code {
-				desc.GCRegs[pc] = plan.regsAt(pc)
+				desc.GCRegs[pc] = bytecodeCloneRegisters(plan.regsAt(pc))
 			}
 		}
 		if numericBindingEnabled(f) {
 			input := describeNumericBinding(f)
-			n := &bytecodeNumericInput{Types: make(map[register]bytecodeTypeID), Results: make([]bytecodeTypeID, len(input.results)), Boundaries: make([]bytecodeBoundary, len(input.boundaries))}
+			n := &bc.NumericInput{Types: make(map[obj.Register]bc.TypeID), Results: make([]bc.TypeID, len(input.results)), Boundaries: make([]bc.Boundary, len(input.boundaries))}
 			for r, t := range input.types {
-				n.Types[r] = e.reflectType(t)
+				n.Types[obj.Register(r)] = e.reflectType(t)
 			}
 			for j, t := range input.results {
 				n.Results[j] = e.reflectType(t)
 			}
 			for j, x := range input.boundaries {
-				n.Boundaries[j] = bytecodeBoundary{x.reads, x.writes}
+				n.Boundaries[j] = bc.Boundary{bytecodeCloneRegisters(x.reads), bytecodeCloneRegisters(x.writes)}
 			}
 			desc.Numeric = n
 		}
@@ -205,7 +207,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			if id == 0 {
 				return nil, fmt.Errorf("ixgo bytecode: missing method body %s.%s", typ, name)
 			}
-			p.Methods = append(p.Methods, bytecodeMethod{e.reflectType(typ), name, id})
+			p.Methods = append(p.Methods, bc.Method{e.reflectType(typ), name, id})
 		}
 	}
 	sort.Slice(p.Methods, func(a, b int) bool {
@@ -219,7 +221,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	}
 	for name := range e.usedGlobals {
 		if t := e.hostGlobals[name]; t != nil {
-			p.Globals = append(p.Globals, bytecodeGlobal{Name: name, Type: e.reflectType(t), External: true})
+			p.Globals = append(p.Globals, bc.Global{Name: name, Type: e.reflectType(t), External: true})
 		}
 	}
 	sort.Slice(p.Globals, func(a, b int) bool { return p.Globals[a].Name < p.Globals[b].Name })
@@ -231,19 +233,14 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		p.RuntimeTypeNames = append(p.RuntimeTypeNames, n)
 	}
 	sort.Slice(p.RuntimeTypeNames, func(a, b int) bool { return p.RuntimeTypeNames[a].Type < p.RuntimeTypeNames[b].Type })
-	p.Types = e.types.table()
+	p.Types = e.types.Table()
 	if e.err != nil {
 		return nil, e.err
 	}
-	if e.types.err != nil {
-		return nil, e.types.err
+	if e.types.Err() != nil {
+		return nil, e.types.Err()
 	}
 	return &Bytecode{program: p}, nil
 }
 
-func bytecodeRuntimeType(t types.Type) bool {
-	if it, ok := t.Underlying().(*types.Interface); ok {
-		return it.IsMethodSet()
-	}
-	return true
-}
+func bytecodeRuntimeType(t types.Type) bool { return bc.RuntimeType(t) }

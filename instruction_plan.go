@@ -4,6 +4,7 @@ package ixgo
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -49,7 +50,7 @@ func planInstructionLayout(pfn *function) {
 			case *ssa.FieldAddr:
 				if pfn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
 					if pfn.fieldAddrCache == nil {
-						pfn.fieldAddrCache = make(map[*ssa.FieldAddr]register)
+						pfn.fieldAddrCache = make(map[*ssa.FieldAddr]obj.Register)
 					}
 					pfn.fieldAddrCache[v] = pfn.newCacheReg()
 				}
@@ -126,7 +127,7 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 		}
 		operands = compact
 	}
-	var dests []register
+	var dests []obj.Register
 	if call, ok := instr.(*ssa.Call); ok {
 		dests = describeCallResults(pfn, call)
 	}
@@ -139,7 +140,7 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 	return d, execute
 }
 
-func descriptionRegister(pfn *function, v ssa.Value) register {
+func descriptionRegister(pfn *function, v ssa.Value) obj.Register {
 	if v == nil {
 		return -1
 	}
@@ -147,13 +148,13 @@ func descriptionRegister(pfn *function, v ssa.Value) register {
 		return -1
 	}
 	if pfn.descriptionIndex == nil {
-		pfn.descriptionIndex = make(map[ssa.Value]register, len(pfn.index))
+		pfn.descriptionIndex = make(map[ssa.Value]obj.Register, len(pfn.index))
 	}
 	if encoded, ok := pfn.descriptionIndex[v]; ok {
 		return encoded
 	}
 	encoded := pfn.index[v]
-	reg := register(encoded & 0xffffff)
+	reg := obj.Register(encoded & 0xffffff)
 	pfn.descriptionIndex[v] = reg
 	return reg
 }
@@ -173,7 +174,7 @@ func descriptionOperand(pfn *function, v ssa.Value) (kind, value) {
 		}
 		return k, value
 	}
-	r := register(encoded & 0xffffff)
+	r := obj.Register(encoded & 0xffffff)
 	if int(r) >= len(pfn.stack) {
 		return kindInvalid, nil
 	}
@@ -182,7 +183,7 @@ func descriptionOperand(pfn *function, v ssa.Value) (kind, value) {
 
 // describeCallResults independently plans tuple-result destinations for bytecode.
 // It reads SSA referrers and the description register plan without changing stack lowering state.
-func describeCallResults(pfn *function, instr ssa.Value) []register {
+func describeCallResults(pfn *function, instr ssa.Value) []obj.Register {
 	call, ok := instr.(*ssa.Call)
 	if !ok {
 		return nil
@@ -199,7 +200,7 @@ func describeCallResults(pfn *function, instr ssa.Value) []register {
 		return nil
 	}
 	refs := instr.Referrers()
-	dests := make([]register, nres)
+	dests := make([]obj.Register, nres)
 	for i := range dests {
 		dests[i] = -1
 	}
@@ -229,18 +230,18 @@ func bindRuntimeRegisters(d *typedInstruction) {
 	// Keep runtime tables independent so logical register rewrites cannot
 	// change already-bound executors or diagnostic metadata.
 	d.RuntimeResult = d.Result
-	d.RuntimeArgs = append([]register(nil), d.Args...)
+	d.RuntimeArgs = append([]obj.Register(nil), d.Args...)
 	d.RuntimeBound = true
 	if phi, ok := d.Aux.(phiAux); ok {
-		phi.RuntimeResults = append([]register(nil), phi.Results...)
-		phi.RuntimeEdges = make([][]register, len(phi.Edges))
+		phi.RuntimeResults = append([]obj.Register(nil), phi.Results...)
+		phi.RuntimeEdges = make([][]obj.Register, len(phi.Edges))
 		for i := range phi.Edges {
-			phi.RuntimeEdges[i] = append([]register(nil), phi.Edges[i]...)
+			phi.RuntimeEdges[i] = append([]obj.Register(nil), phi.Edges[i]...)
 		}
 		d.Aux = phi
 	}
 	if ret, ok := d.Aux.(returnAux); ok {
-		ret.RuntimeResults = append([]register(nil), d.Args...)
+		ret.RuntimeResults = append([]obj.Register(nil), d.Args...)
 		d.Aux = ret
 	}
 	if panicAux, ok := d.Aux.(panicAux); ok && len(d.Args) > 0 {
@@ -299,8 +300,8 @@ func bindRuntimeRegisters(d *typedInstruction) {
 		aux.runtime = callRuntimeRegisters{
 			DeferStack:     aux.DeferStack,
 			Target:         aux.Target,
-			Arguments:      append([]register(nil), aux.Arguments...),
-			ExtractResults: append([]register(nil), aux.ExtractResults...),
+			Arguments:      append([]obj.Register(nil), aux.Arguments...),
+			ExtractResults: append([]obj.Register(nil), aux.ExtractResults...),
 		}
 		return aux
 	}
@@ -325,7 +326,7 @@ func bindRuntimeRegisters(d *typedInstruction) {
 		d.Aux = aux
 	case builtinCallAux:
 		aux.Runtime = builtinRuntimeRegisters{
-			Arguments: append([]register(nil), aux.Arguments...),
+			Arguments: append([]obj.Register(nil), aux.Arguments...),
 			Result:    d.Result,
 			Bound:     true,
 		}
@@ -336,7 +337,7 @@ func bindRuntimeRegisters(d *typedInstruction) {
 	}
 }
 
-func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) typedInstruction {
+func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []obj.Register) typedInstruction {
 	d := typedInstruction{Result: -1, RuntimeResult: -1}
 	if instr != nil && instr.Block() != nil && pfn.Fn != nil {
 		if pfn.funcName == "" {
@@ -377,7 +378,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 	}
 	switch v := instr.(type) {
 	case *ssa.BinOp:
-		d.Op = opBinOp
+		d.Op = obj.OpBinOp
 		aux := binaryOpAux{Op: v.Op, Type: pfn.Interp.preToType(v.X.Type()), RightType: pfn.Interp.preToType(v.Y.Type())}
 		for j, operand := range []ssa.Value{v.X, v.Y} {
 			k, v := descriptionOperand(pfn, operand)
@@ -388,7 +389,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = aux
 	case *ssa.UnOp:
-		d.Op = opUnOp
+		d.Op = obj.OpUnOp
 		aux := unaryOpAux{Op: v.Op, CommaOk: v.CommaOk, Type: pfn.Interp.preToType(v.X.Type())}
 		k, value := descriptionOperand(pfn, v.X)
 		aux.Constant, aux.Global = k == kindConst, k == kindGlobal
@@ -397,7 +398,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = aux
 	case *ssa.Phi:
-		d.Op = opPhi
+		d.Op = obj.OpPhi
 		aux := phiAux{}
 		if block := v.Block(); block != nil {
 			aux.Preds = make([]int32, len(block.Preds))
@@ -410,7 +411,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 					break
 				}
 				aux.Results = append(aux.Results, descriptionRegister(pfn, phi))
-				edges := make([]register, len(phi.Edges))
+				edges := make([]obj.Register, len(phi.Edges))
 				for i, edge := range phi.Edges {
 					edges[i] = descriptionRegister(pfn, edge)
 				}
@@ -419,65 +420,65 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = aux
 	case *ssa.MakeClosure:
-		d.Op = opMakeClosure
+		d.Op = obj.OpMakeClosure
 		fn := v.Fn.(*ssa.Function)
 		signature := pfn.Interp.preToType(fn.Type())
-		bindings := make([]register, len(v.Bindings))
+		bindings := make([]obj.Register, len(v.Bindings))
 		for i, binding := range v.Bindings {
 			bindings[i] = descriptionRegister(pfn, binding)
 		}
 		d.Aux = closureAux{Body: pfn.Interp.funcs[fn], Signature: signature, Bindings: bindings}
 	case *ssa.Call:
-		d.Op = opCall
+		d.Op = obj.OpCall
 		if elidedResults != nil {
 			d.Result = -1
 		}
 		d.Aux = describeCall(pfn, &v.Call, elidedResults, nil)
 	case *ssa.Go:
-		d.Op = opGo
+		d.Op = obj.OpGo
 		d.Aux = describeCall(pfn, &v.Call, nil, nil)
 	case *ssa.Defer:
-		d.Op = opDefer
+		d.Op = obj.OpDefer
 		d.Aux = describeCall(pfn, &v.Call, nil, v.DeferStack)
 	case *ssa.ChangeType:
-		d.Op = opChangeType
+		d.Op = obj.OpChangeType
 		d.Aux = describeConversion(pfn, v.X, v.Type())
 	case *ssa.Convert:
-		d.Op = opConvert
+		d.Op = obj.OpConvert
 		d.Aux = describeConversion(pfn, v.X, v.Type())
 	case *ssa.ChangeInterface:
-		d.Op = opChangeInterface
+		d.Op = obj.OpChangeInterface
 		d.Aux = describeConversion(pfn, v.X, v.Type())
 	case *ssa.MakeInterface:
-		d.Op = opMakeInterface
+		d.Op = obj.OpMakeInterface
 		d.Aux = describeConversion(pfn, v.X, v.Type())
 	case *ssa.SliceToArrayPointer:
-		d.Op = opSliceToArrayPointer
+		d.Op = obj.OpSliceToArrayPointer
 		d.Aux = describeConversion(pfn, v.X, v.Type())
 	case *ssa.Alloc:
-		d.Op = opAlloc
+		d.Op = obj.OpAlloc
 		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type()), Heap: v.Heap}
 	case *ssa.MakeSlice:
-		d.Op = opMakeSlice
+		d.Op = obj.OpMakeSlice
 		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type())}
 	case *ssa.MakeMap:
-		d.Op = opMakeMap
+		d.Op = obj.OpMakeMap
 		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type())}
 	case *ssa.MakeChan:
-		d.Op = opMakeChan
+		d.Op = obj.OpMakeChan
 		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type())}
 	case *ssa.Field:
-		d.Op = opField
+		d.Op = obj.OpField
 		d.Aux = describeField(pfn, v.X, v.Field)
 	case *ssa.FieldAddr:
-		d.Op = opFieldAddr
+		d.Op = obj.OpFieldAddr
 		aux := describeField(pfn, v.X, v.Field)
 		if pfn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
 			aux.ReceiverCache, aux.Cached = pfn.fieldAddrCache[v]
 		}
 		d.Aux = aux
 	case *ssa.Lookup:
-		d.Op = opLookup
+		d.Op = obj.OpLookup
 		source := pfn.Interp.preToType(v.X.Type())
 		aux := lookupAux{Source: source, CommaOk: v.CommaOk}
 		if source.Kind() == reflect.Map {
@@ -487,17 +488,17 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = aux
 	case *ssa.Index:
-		d.Op = opIndex
+		d.Op = obj.OpIndex
 		d.Aux = indexAux{Source: pfn.Interp.preToType(v.X.Type()), Target: pfn.Interp.preToType(v.Type())}
 	case *ssa.IndexAddr:
-		d.Op = opIndexAddr
+		d.Op = obj.OpIndexAddr
 		d.Aux = indexAux{Source: pfn.Interp.preToType(v.X.Type()), Target: pfn.Interp.preToType(v.Type())}
 	case *ssa.Slice:
-		d.Op = opSlice
+		d.Op = obj.OpSlice
 		_, allocation := v.X.(*ssa.Alloc)
 		d.Aux = sliceAux{Source: pfn.Interp.preToType(v.X.Type()), Target: pfn.Interp.preToType(v.Type()), Low: v.Low != nil, High: v.High != nil, Max: v.Max != nil, MakeSliceCheck: allocation}
 	case *ssa.Range:
-		d.Op = opRange
+		d.Op = obj.OpRange
 		source := pfn.Interp.preToType(v.X.Type())
 		aux := rangeAux{Source: source}
 		if source.Kind() == reflect.Map {
@@ -507,7 +508,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = aux
 	case *ssa.Select:
-		d.Op = opSelect
+		d.Op = obj.OpSelect
 		aux := selectAux{Blocking: v.Blocking, States: make([]selectStateAux, len(v.States))}
 		for i, state := range v.States {
 			chanType := pfn.Interp.preToType(state.Chan.Type())
@@ -523,19 +524,19 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = aux
 	case *ssa.Send:
-		d.Op = opSend
+		d.Op = obj.OpSend
 		d.Aux = sendAux{Chan: pfn.Interp.preToType(v.Chan.Type()), Value: pfn.Interp.preToType(v.X.Type())}
 	case *ssa.Store:
-		d.Op = opStore
+		d.Op = obj.OpStore
 		d.Aux = storeAux{Address: pfn.Interp.preToType(v.Addr.Type()), Value: pfn.Interp.preToType(v.Val.Type())}
 	case *ssa.MapUpdate:
-		d.Op = opMapUpdate
+		d.Op = obj.OpMapUpdate
 		d.Aux = mapUpdateAux{Map: pfn.Interp.preToType(v.Map.Type()), Key: pfn.Interp.preToType(v.Key.Type()), Value: pfn.Interp.preToType(v.Value.Type())}
 	case *ssa.Panic:
-		d.Op = opPanic
+		d.Op = obj.OpPanic
 		d.Aux = panicAux{Value: pfn.Interp.preToType(v.X.Type())}
 	case *ssa.TypeAssert:
-		d.Op = opTypeAssert
+		d.Op = obj.OpTypeAssert
 		d.Aux = typeAssertAux{
 			AssertedType: v.AssertedType,
 			Source:       pfn.Interp.preToType(v.X.Type()),
@@ -543,16 +544,16 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 			CommaOk:      v.CommaOk,
 		}
 	case *ssa.Extract:
-		d.Op = opExtract
+		d.Op = obj.OpExtract
 		d.Aux = extractAux{Index: v.Index}
 	case *ssa.Next:
-		d.Op = opNext
+		d.Op = obj.OpNext
 		d.Aux = nextAux{IsString: v.IsString}
 	case *ssa.Return:
-		d.Op = opReturn
+		d.Op = obj.OpReturn
 		d.Aux = returnAux{Results: len(v.Results)}
 	case *ssa.If:
-		d.Op = opIf
+		d.Op = obj.OpIf
 		aux := ifAux{}
 		if c, ok := v.Cond.(*ssa.Const); ok {
 			aux.Constant, aux.Condition = true, constant.BoolVal(c.Value)
@@ -563,16 +564,16 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		}
 		d.Aux = aux
 	case *ssa.Jump:
-		d.Op = opJump
+		d.Op = obj.OpJump
 		aux := jumpAux{}
 		if block := v.Block(); block != nil && len(block.Succs) >= 1 {
 			aux.Target = int32(block.Succs[0].Index)
 		}
 		d.Aux = aux
 	case *ssa.RunDefers:
-		d.Op = opRunDefers
+		d.Op = obj.OpRunDefers
 	case *ssa.DebugRef:
-		d.Op = opDebugRef
+		d.Op = obj.OpDebugRef
 		var pos token.Pos
 		if v.Expr != nil {
 			pos = v.Expr.Pos()
@@ -584,7 +585,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 }
 
 func describeCallSite(pfn *function, call *ssa.CallCommon) callSiteAux {
-	aux := callSiteAux{DeferStack: -1, Kind: callDynamic, Target: descriptionRegister(pfn, call.Value), Arguments: make([]register, len(call.Args))}
+	aux := callSiteAux{DeferStack: -1, Kind: callDynamic, Target: descriptionRegister(pfn, call.Value), Arguments: make([]obj.Register, len(call.Args))}
 	for i, arg := range call.Args {
 		aux.Arguments[i] = descriptionRegister(pfn, arg)
 	}
@@ -607,7 +608,7 @@ func describeCallSite(pfn *function, call *ssa.CallCommon) callSiteAux {
 
 // describeCall records runtime targets and dynamic function-value registers.
 // Builtin argument layout and unsafe constants are computed independently here.
-func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferStack ssa.Value) instructionAux {
+func describeCall(pfn *function, call *ssa.CallCommon, dests []obj.Register, deferStack ssa.Value) instructionAux {
 	base := callAux{callSiteAux: describeCallSite(pfn, call), ExtractResults: dests}
 	if deferStack != nil {
 		base.DeferStack = descriptionRegister(pfn, deferStack)
@@ -618,7 +619,7 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferSt
 	}
 	if closure, ok := call.Value.(*ssa.MakeClosure); ok {
 		body := pfn.Interp.funcs[closure.Fn.(*ssa.Function)]
-		bindings := make([]register, len(closure.Bindings))
+		bindings := make([]obj.Register, len(closure.Bindings))
 		for n, value := range closure.Bindings {
 			bindings[n] = descriptionRegister(pfn, value)
 			if bindings[n] < 0 {
@@ -734,8 +735,8 @@ func describeNumericBinding(p *function) numericBindingInput {
 }
 
 // numericRegisterTypes is the SSA boundary for the raw numeric layout.
-func numericRegisterTypes(p *function) map[register]reflect.Type {
-	out := make(map[register]reflect.Type)
+func numericRegisterTypes(p *function) map[obj.Register]reflect.Type {
+	out := make(map[obj.Register]reflect.Type)
 	for v, index := range p.index {
 		if v == nil {
 			continue
@@ -743,10 +744,10 @@ func numericRegisterTypes(p *function) map[register]reflect.Type {
 		if _, ok := v.Type().Underlying().(*types.Basic); !ok {
 			continue
 		}
-		out[register(index&0xffffff)] = p.Interp.preToType(v.Type())
+		out[obj.Register(index&0xffffff)] = p.Interp.preToType(v.Type())
 	}
 	for j := 0; j < p.nres; j++ {
-		out[register(j)] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
+		out[obj.Register(j)] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
 	}
 	return out
 }
@@ -755,10 +756,10 @@ func numericRegisterTypes(p *function) map[register]reflect.Type {
 // RuntimeBound selects register numbering independently of executor support.
 func numericNeedsHostBoundary(d *typedInstruction) bool {
 	switch d.Op {
-	case opBinOp:
+	case obj.OpBinOp:
 		a, ok := d.Aux.(binaryOpAux)
 		return !ok || !numericType(a.Type) || bindNumericOperation(d) == nil
-	case opUnOp:
+	case obj.OpUnOp:
 		a, ok := d.Aux.(unaryOpAux)
 		if !ok {
 			return true
@@ -767,7 +768,7 @@ func numericNeedsHostBoundary(d *typedInstruction) bool {
 			return false
 		}
 		return !numericType(a.Type) || bindNumericOperation(d) == nil
-	case opReturn, opJump, opIf:
+	case obj.OpReturn, obj.OpJump, obj.OpIf:
 		return false
 	default:
 		return true
@@ -775,8 +776,8 @@ func numericNeedsHostBoundary(d *typedInstruction) bool {
 }
 
 // numericHostRegisters resolves host boundaries while SSA operands are available.
-func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writes []register) {
-	seen := make(map[register]bool)
+func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writes []obj.Register) {
+	seen := make(map[obj.Register]bool)
 	var add func(ssa.Value)
 	add = func(v ssa.Value) {
 		if v == nil {
@@ -788,7 +789,7 @@ func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writ
 			}
 		}
 		if index, ok := p.index[v]; ok {
-			r := register(index & 0xffffff)
+			r := obj.Register(index & 0xffffff)
 			if !seen[r] {
 				reads = append(reads, r)
 				seen[r] = true

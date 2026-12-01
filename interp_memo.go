@@ -7,6 +7,7 @@ package ixgo
 
 import (
 	"encoding/binary"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
 	"unsafe"
@@ -113,7 +114,7 @@ type memoReceiverUpdate struct {
 	PC         int
 	Field      int
 	Op         token.Token
-	Operand    register
+	Operand    obj.Register
 	HasOperand bool
 }
 

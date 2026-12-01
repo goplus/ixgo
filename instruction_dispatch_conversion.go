@@ -3,13 +3,14 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/visualfc/xtype"
 	"reflect"
 )
 
 type dispatchConversionPlan struct {
-	op                 instructionOpcode
-	source, result     register
+	op                 obj.Opcode
+	source, result     obj.Register
 	sourceType, target reflect.Type
 	targetType         xtype.Type
 	zero               value
@@ -33,7 +34,7 @@ func bindDispatchConversion(d *typedInstruction) (*dispatchConversionPlan, bool)
 
 func executeDispatchConversion(fr *frame, p *dispatchConversionPlan) {
 	v := fr.reg(p.source)
-	if p.op == opChangeType {
+	if p.op == obj.OpChangeType {
 		if v == nil {
 			fr.setReg(p.result, p.zero)
 			return

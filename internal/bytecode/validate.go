@@ -1,50 +1,38 @@
-//go:build instruction
-
-package ixgo
+package bytecode
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"strings"
 )
 
 // bytecodeInstructionTags describes the wire auxiliary shape required by each opcode.
-var bytecodeInstructionTags = map[instructionOpcode]map[string]bool{
-	opAlloc: {"creationAux": true}, opPhi: {"phiAux": true},
-	opCall:  {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
-	opBinOp: {"binaryOpAux": true}, opUnOp: {"unaryOpAux": true},
-	opChangeInterface: {"conversionAux": true}, opChangeType: {"conversionAux": true}, opConvert: {"conversionAux": true}, opMakeInterface: {"conversionAux": true},
-	opMakeClosure: {"closureAux": true}, opMakeChan: {"creationAux": true}, opMakeMap: {"creationAux": true}, opMakeSlice: {"creationAux": true},
-	opSlice: {"sliceAux": true}, opFieldAddr: {"fieldAux": true}, opField: {"fieldAux": true}, opIndexAddr: {"indexAux": true}, opIndex: {"indexAux": true}, opLookup: {"lookupAux": true},
-	opSelect: {"selectAux": true}, opSliceToArrayPointer: {"conversionAux": true}, opRange: {"rangeAux": true}, opNext: {"nextAux": true}, opTypeAssert: {"typeAssertAux": true},
-	opExtract: {"extractAux": true}, opJump: {"jumpAux": true}, opIf: {"ifAux": true}, opReturn: {"returnAux": true}, opRunDefers: {}, opPanic: {"panicAux": true},
-	opGo:    {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
-	opDefer: {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
-	opSend:  {"sendAux": true}, opStore: {"storeAux": true}, opMapUpdate: {"mapUpdateAux": true}, opDebugRef: {"instructionDebugRefAux": true},
-}
-
-func validateBytecodeProgram(p *bytecodeProgram) error {
-	if p == nil {
-		return fmt.Errorf("ixgo bytecode: nil program")
-	}
-	if err := validateBytecodeProgramData(p); err != nil {
-		return err
-	}
-	_, err := newBytecodeTypeDecoder(p.Types)
-	return err
+var bytecodeInstructionTags = map[obj.Opcode]map[string]bool{
+	obj.OpAlloc: {"creationAux": true}, obj.OpPhi: {"phiAux": true},
+	obj.OpCall:  {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
+	obj.OpBinOp: {"binaryOpAux": true}, obj.OpUnOp: {"unaryOpAux": true},
+	obj.OpChangeInterface: {"conversionAux": true}, obj.OpChangeType: {"conversionAux": true}, obj.OpConvert: {"conversionAux": true}, obj.OpMakeInterface: {"conversionAux": true},
+	obj.OpMakeClosure: {"closureAux": true}, obj.OpMakeChan: {"creationAux": true}, obj.OpMakeMap: {"creationAux": true}, obj.OpMakeSlice: {"creationAux": true},
+	obj.OpSlice: {"sliceAux": true}, obj.OpFieldAddr: {"fieldAux": true}, obj.OpField: {"fieldAux": true}, obj.OpIndexAddr: {"indexAux": true}, obj.OpIndex: {"indexAux": true}, obj.OpLookup: {"lookupAux": true},
+	obj.OpSelect: {"selectAux": true}, obj.OpSliceToArrayPointer: {"conversionAux": true}, obj.OpRange: {"rangeAux": true}, obj.OpNext: {"nextAux": true}, obj.OpTypeAssert: {"typeAssertAux": true},
+	obj.OpExtract: {"extractAux": true}, obj.OpJump: {"jumpAux": true}, obj.OpIf: {"ifAux": true}, obj.OpReturn: {"returnAux": true}, obj.OpRunDefers: {}, obj.OpPanic: {"panicAux": true},
+	obj.OpGo:    {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
+	obj.OpDefer: {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
+	obj.OpSend:  {"sendAux": true}, obj.OpStore: {"storeAux": true}, obj.OpMapUpdate: {"mapUpdateAux": true}, obj.OpDebugRef: {"instructionDebugRefAux": true},
 }
 
 // Type construction validates the graph separately and supplies it to the loader.
-func validateBytecodeProgramData(p *bytecodeProgram) error {
+func Validate(p *Program) error {
 	if p == nil {
 		return fmt.Errorf("ixgo bytecode: nil program")
 	}
-	if p.Version != bytecodeVersion {
+	if p.Version != Version {
 		return fmt.Errorf("ixgo bytecode: unsupported version %d", p.Version)
 	}
 	if p.Main == "" {
 		return fmt.Errorf("ixgo bytecode: missing main package")
 	}
-	seenNames := make(map[bytecodeTypeID]bool, len(p.RuntimeTypeNames))
+	seenNames := make(map[TypeID]bool, len(p.RuntimeTypeNames))
 	for _, n := range p.RuntimeTypeNames {
 		if n.Type == 0 || int(n.Type) > len(p.Types.Types) || seenNames[n.Type] {
 			return fmt.Errorf("ixgo bytecode: invalid runtime type name reference")
@@ -103,14 +91,14 @@ func validateBytecodeProgramData(p *bytecodeProgram) error {
 	return nil
 }
 
-func validTypeID(t bytecodeTypeTable, id bytecodeTypeID) error {
+func validTypeID(t TypeTable, id TypeID) error {
 	if id != 0 && int(id) > len(t.Types) {
 		return fmt.Errorf("ixgo bytecode: invalid type reference %d", id)
 	}
 	return nil
 }
-func validReg(r register, n int) bool { return r == -1 || (r >= 0 && int(r) < n) }
-func validRegs(rs []register, n int) bool {
+func validReg(r obj.Register, n int) bool { return r == -1 || (r >= 0 && int(r) < n) }
+func validRegs(rs []obj.Register, n int) bool {
 	for _, r := range rs {
 		if !validReg(r, n) {
 			return false
@@ -119,10 +107,10 @@ func validRegs(rs []register, n int) bool {
 	return true
 }
 
-func validateBytecodeWireFunction(p *bytecodeProgram, fi int) error {
+func validateBytecodeWireFunction(p *Program, fi int) error {
 	f := &p.Functions[fi]
 	prefix := fmt.Sprintf("ixgo bytecode: function %q: ", f.Name)
-	if f.Name == "" || f.Args < 0 || f.Results < 0 || f.Env < 0 || f.Args+f.Results+f.Env > len(f.Stack) || len(f.Code) == 0 || !validReg(f.ChildFrame, len(f.Stack)) {
+	if f.Name == "" || f.Args < 0 || f.Results < 0 || f.Env < 0 || f.Args > len(f.Stack) || f.Results > len(f.Stack)-f.Args || f.Env > len(f.Stack)-f.Args-f.Results || len(f.Code) == 0 || !validReg(f.ChildFrame, len(f.Stack)) {
 		return fmt.Errorf("%sinvalid function layout", prefix)
 	}
 	if err := validTypeID(p.Types, f.Signature); err != nil {
@@ -130,7 +118,7 @@ func validateBytecodeWireFunction(p *bytecodeProgram, fi int) error {
 	}
 	for _, r := range f.CacheRegs {
 		if !validReg(r, len(f.Stack)) {
-			return fmt.Errorf("%sinvalid cache register", prefix)
+			return fmt.Errorf("%sinvalid cache Register", prefix)
 		}
 	}
 	for _, r := range f.LocalRefs {
@@ -152,7 +140,7 @@ func validateBytecodeWireFunction(p *bytecodeProgram, fi int) error {
 		return fmt.Errorf("%sinvalid blocks or recovery entry", prefix)
 	}
 	for _, r := range f.ClearRanges {
-		if r[0] < 0 || r[1] > register(len(f.Stack)) || r[1] < r[0] {
+		if r[0] < 0 || r[1] > obj.Register(len(f.Stack)) || r[1] < r[0] {
 			return fmt.Errorf("%sinvalid cleanup range", prefix)
 		}
 	}
@@ -161,26 +149,31 @@ func validateBytecodeWireFunction(p *bytecodeProgram, fi int) error {
 	}
 	for _, rs := range f.GCRegs {
 		if !validRegs(rs, len(f.Stack)) {
-			return fmt.Errorf("%sinvalid GC register", prefix)
+			return fmt.Errorf("%sinvalid GC Register", prefix)
 		}
 	}
 	for pc, d := range f.Code {
-		if d.Op <= opInvalid || d.Op > opDebugRef || !validReg(d.Result, len(f.Stack)) || !validReg(d.RuntimeResult, len(f.Stack)) || !validRegs(d.Args, len(f.Stack)) || !validRegs(d.RuntimeArgs, len(f.Stack)) || len(d.Args) != len(d.ArgKinds) {
+		if d.Op <= obj.OpInvalid || d.Op > obj.OpDebugRef || !validReg(d.Result, len(f.Stack)) || !validReg(d.RuntimeResult, len(f.Stack)) || !validRegs(d.Args, len(f.Stack)) || !validRegs(d.RuntimeArgs, len(f.Stack)) || len(d.Args) != len(d.ArgKinds) {
 			return fmt.Errorf("%sinvalid instruction %d", prefix, pc)
+		}
+		for _, kind := range d.ArgKinds {
+			if kind > 4 {
+				return fmt.Errorf("%sinvalid operand kind", prefix)
+			}
 		}
 		if err := validateBytecodeInstruction(p, f, d, pc); err != nil {
 			return err
 		}
 	}
 	for _, pc := range f.InjectReturns {
-		if pc < 0 || pc >= len(f.Code) || f.Code[pc].Op != opReturn {
+		if pc < 0 || pc >= len(f.Code) || f.Code[pc].Op != obj.OpReturn {
 			return fmt.Errorf("%sinvalid injected return", prefix)
 		}
 	}
 	if f.Numeric != nil {
 		for r, t := range f.Numeric.Types {
 			if !validReg(r, len(f.Stack)) {
-				return fmt.Errorf("%sinvalid numeric register", prefix)
+				return fmt.Errorf("%sinvalid numeric Register", prefix)
 			}
 			if err := validTypeID(p.Types, t); err != nil {
 				return err
@@ -200,16 +193,16 @@ func validateBytecodeWireFunction(p *bytecodeProgram, fi int) error {
 	return nil
 }
 
-func validateBytecodeInstruction(p *bytecodeProgram, f *bytecodeFunction, d bytecodeInstruction, pc int) error {
-	a := d.Aux.expand()
+func validateBytecodeInstruction(p *Program, f *Function, d Instruction, pc int) error {
+	a := d.Aux.Expand()
 	k := a.Kind
 	allowed := bytecodeInstructionTags[d.Op]
-	if d.Op != opRunDefers && !allowed[k] {
+	if d.Op != obj.OpRunDefers && !allowed[k] {
 		return fmt.Errorf("ixgo bytecode: function %q: instruction %d has auxiliary kind %q", f.Name, pc, k)
 	}
-	valid := func(r register) bool { return r == 0 || validReg(r, len(f.Stack)) }
-	regs := func(rs []register) bool { return validRegs(rs, len(f.Stack)) }
-	checkTypes := func(ids ...bytecodeTypeID) error {
+	valid := func(r obj.Register) bool { return r == 0 || validReg(r, len(f.Stack)) }
+	regs := func(rs []obj.Register) bool { return validRegs(rs, len(f.Stack)) }
+	checkTypes := func(ids ...TypeID) error {
 		for _, id := range ids {
 			if err := validTypeID(p.Types, id); err != nil {
 				return err
@@ -217,17 +210,22 @@ func validateBytecodeInstruction(p *bytecodeProgram, f *bytecodeFunction, d byte
 		}
 		return nil
 	}
-	if err := checkTypes(a.Type, a.RightType, a.Source, a.Target, a.Key, a.Element, a.Field, a.Chan, a.Address, a.Map, a.Signature, a.GoType, a.Call.Signature); err != nil {
+	if err := checkTypes(a.Type, a.RightType, a.Source, a.Target, a.Key, a.Element, a.Field, a.Chan, a.Address, a.Map, a.Signature, a.GoType, a.Call.Signature, a.Object.Type); err != nil {
 		return err
 	}
-	for _, r := range []register{a.RuntimeSource, a.RuntimeKey, a.RuntimeIndex, a.RuntimeLow, a.RuntimeHigh, a.RuntimeMax, a.RuntimeChan, a.RuntimeValue, a.RuntimeAddress, a.ReceiverCache, a.Call.DeferStack, a.Call.Target, a.Call.Runtime.DeferStack, a.Call.Runtime.Target, a.BuiltinRuntime.Result} {
-		if !valid(r) {
-			return fmt.Errorf("ixgo bytecode: invalid auxiliary register")
+	for _, state := range a.States {
+		if err := checkTypes(state.Chan, state.Send); err != nil {
+			return err
 		}
 	}
-	for _, rs := range [][]register{a.Registers, a.RuntimeResults, a.Call.Arguments, a.Call.ExtractResults, a.Call.Runtime.Arguments, a.Call.Runtime.ExtractResults, a.BuiltinRuntime.Arguments} {
+	for _, r := range []obj.Register{a.RuntimeSource, a.RuntimeKey, a.RuntimeIndex, a.RuntimeLow, a.RuntimeHigh, a.RuntimeMax, a.RuntimeChan, a.RuntimeValue, a.RuntimeAddress, a.ReceiverCache, a.Call.DeferStack, a.Call.Target, a.Call.Runtime.DeferStack, a.Call.Runtime.Target, a.BuiltinRuntime.Result} {
+		if !valid(r) {
+			return fmt.Errorf("ixgo bytecode: invalid auxiliary Register")
+		}
+	}
+	for _, rs := range [][]obj.Register{a.Registers, a.RuntimeResults, a.Call.Arguments, a.Call.ExtractResults, a.Call.Runtime.Arguments, a.Call.Runtime.ExtractResults, a.BuiltinRuntime.Arguments} {
 		if !regs(rs) {
-			return fmt.Errorf("ixgo bytecode: invalid auxiliary register")
+			return fmt.Errorf("ixgo bytecode: invalid auxiliary Register")
 		}
 	}
 	for _, e := range a.Edges {
@@ -262,7 +260,7 @@ func validateBytecodeInstruction(p *bytecodeProgram, f *bytecodeFunction, d byte
 			}
 		}
 	}
-	if a.Kind == "closureAux" || a.Kind == "closureCallAux" {
+	if a.Kind == "closureAux" || a.Kind == "closureCallAux" || a.Kind == "bodyCallAux" {
 		if a.Body == 0 || int(a.Body) > len(p.Functions) || !regs(a.Registers) {
 			return fmt.Errorf("ixgo bytecode: invalid closure reference")
 		}

@@ -4,6 +4,7 @@ package ixgo
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"reflect"
 	"strings"
 
@@ -11,11 +12,11 @@ import (
 )
 
 type dispatchObjectPlan struct {
-	op         instructionOpcode
-	result     register
-	a, b, c, d register
+	op         obj.Opcode
+	result     obj.Register
+	a, b, c, d obj.Register
 	aux        interface{}
-	source     bytecodeSource
+	source     obj.Source
 }
 
 func bindDispatchObject(d *typedInstruction) (interface{}, bool) {
@@ -38,9 +39,9 @@ func bindDispatchObject(d *typedInstruction) (interface{}, bool) {
 		}
 	}
 	switch d.Op {
-	case opAlloc, opMakeChan, opMakeMap, opMakeSlice, opRange, opNext, opMapUpdate,
-		opField, opFieldAddr, opIndex, opIndexAddr, opLookup, opSlice,
-		opSliceToArrayPointer, opSend, opStore:
+	case obj.OpAlloc, obj.OpMakeChan, obj.OpMakeMap, obj.OpMakeSlice, obj.OpRange, obj.OpNext, obj.OpMapUpdate,
+		obj.OpField, obj.OpFieldAddr, obj.OpIndex, obj.OpIndexAddr, obj.OpLookup, obj.OpSlice,
+		obj.OpSliceToArrayPointer, obj.OpSend, obj.OpStore:
 		// validated below
 	default:
 		return nil, false
@@ -53,7 +54,7 @@ func bindDispatchObject(d *typedInstruction) (interface{}, bool) {
 			p.a, p.b = a.RuntimeAddress, a.RuntimeValue
 		}
 	}
-	if d.Op == opField || d.Op == opFieldAddr {
+	if d.Op == obj.OpField || d.Op == obj.OpFieldAddr {
 		a := d.Aux.(fieldAux)
 		if d.RuntimeBound {
 			p.a = a.RuntimeSource
@@ -63,11 +64,11 @@ func bindDispatchObject(d *typedInstruction) (interface{}, bool) {
 		if d.RuntimeBound {
 			p.result = d.RuntimeResult
 		}
-		if d.Op == opFieldAddr && a.Field == nil {
+		if d.Op == obj.OpFieldAddr && a.Field == nil {
 			return nil, false
 		}
 	}
-	if d.Op == opIndex || d.Op == opIndexAddr {
+	if d.Op == obj.OpIndex || d.Op == obj.OpIndexAddr {
 		a := d.Aux.(indexAux)
 		if d.RuntimeBound {
 			p.a, p.b = a.RuntimeSource, a.RuntimeIndex
@@ -78,7 +79,7 @@ func bindDispatchObject(d *typedInstruction) (interface{}, bool) {
 			p.result = d.RuntimeResult
 		}
 	}
-	if d.Op == opLookup {
+	if d.Op == obj.OpLookup {
 		a := d.Aux.(lookupAux)
 		if d.RuntimeBound {
 			p.a, p.b = a.RuntimeSource, a.RuntimeKey
@@ -89,7 +90,7 @@ func bindDispatchObject(d *typedInstruction) (interface{}, bool) {
 			p.result = d.RuntimeResult
 		}
 	}
-	if d.Op == opSlice {
+	if d.Op == obj.OpSlice {
 		a := d.Aux.(sliceAux)
 		if d.RuntimeBound {
 			p.a, p.b, p.c, p.d = a.RuntimeSource, a.RuntimeHigh, a.RuntimeLow, a.RuntimeMax
@@ -121,16 +122,16 @@ func bindDispatchObject(d *typedInstruction) (interface{}, bool) {
 			p.result = d.RuntimeResult
 		}
 	}
-	if d.Op == opSliceToArrayPointer && (d.Aux.(conversionAux).Target == nil || d.Aux.(conversionAux).Target.Kind() != reflect.Pointer || d.Aux.(conversionAux).Target.Elem().Kind() != reflect.Array) {
+	if d.Op == obj.OpSliceToArrayPointer && (d.Aux.(conversionAux).Target == nil || d.Aux.(conversionAux).Target.Kind() != reflect.Pointer || d.Aux.(conversionAux).Target.Elem().Kind() != reflect.Array) {
 		return nil, false
 	}
-	if d.Op == opRange && len(args) < 1 {
+	if d.Op == obj.OpRange && len(args) < 1 {
 		return nil, false
 	}
-	if d.Op == opNext && len(args) < 1 {
+	if d.Op == obj.OpNext && len(args) < 1 {
 		return nil, false
 	}
-	if d.Op == opMapUpdate || d.Op == opSend || d.Op == opStore {
+	if d.Op == obj.OpMapUpdate || d.Op == obj.OpSend || d.Op == obj.OpStore {
 		if len(args) < 2 && !d.RuntimeBound {
 			return nil, false
 		}
@@ -142,7 +143,7 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 	p := plan.(*dispatchObjectPlan)
 	sourceInfo := &p.source
 	switch p.op {
-	case opAlloc:
+	case obj.OpAlloc:
 		a := p.aux.(creationAux)
 		typ := a.Target
 		t, pt := xtype.TypeOfType(typ.Elem()), xtype.TypeOfType(typ)
@@ -156,7 +157,7 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 		} else {
 			fr.setReg(p.result, xtype.New(t, pt))
 		}
-	case opMakeChan:
+	case obj.OpMakeChan:
 		a := p.aux.(creationAux)
 		typ := a.Target
 		ct := typ
@@ -172,14 +173,14 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 			ch = ch.Convert(typ)
 		}
 		fr.setReg(p.result, ch.Interface())
-	case opMakeMap:
+	case obj.OpMakeMap:
 		t := p.aux.(creationAux).Target
 		if p.a < 0 {
 			fr.setReg(p.result, reflect.MakeMap(t).Interface())
 		} else {
 			fr.setReg(p.result, reflect.MakeMapWithSize(t, asInt(fr.reg(p.a))).Interface())
 		}
-	case opMakeSlice:
+	case obj.OpMakeSlice:
 		a := p.aux.(creationAux)
 		n := asInt(fr.reg(p.a))
 		if n < 0 || n >= maxMemLen {
@@ -190,25 +191,25 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 			panic(fr.runtimeError(sourceInfo, "makeslice: cap out of range"))
 		}
 		fr.setReg(p.result, reflect.MakeSlice(a.Target, n, c).Interface())
-	case opRange:
+	case obj.OpRange:
 		if p.aux.(rangeAux).Source.Kind() == reflect.String {
 			fr.setReg(p.result, &stringIter{Reader: strings.NewReader(fr.string(p.a))})
 		} else {
 			fr.setReg(p.result, &mapIter{iter: reflect.ValueOf(fr.reg(p.a)).MapRange()})
 		}
-	case opNext:
+	case obj.OpNext:
 		if p.aux.(nextAux).IsString {
 			fr.setReg(p.result, fr.reg(p.a).(*stringIter).next())
 		} else {
 			fr.setReg(p.result, fr.reg(p.a).(*mapIter).next())
 		}
-	case opMapUpdate:
+	case obj.OpMapUpdate:
 		setMapIndex(reflect.ValueOf(fr.reg(p.a)), fr.reg(p.b), fr.reg(p.c))
-	case opField, opFieldAddr:
+	case obj.OpField, obj.OpFieldAddr:
 		a := p.aux.(fieldAux)
 		var v interface{}
 		var err error
-		if p.op == opFieldAddr {
+		if p.op == obj.OpFieldAddr {
 			if a.Cached && fr.reg(p.result) != nil && fr.reg(a.ReceiverCache) == fr.reg(p.a) {
 				return
 			}
@@ -223,7 +224,7 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 			panic(fr.runtimeError(sourceInfo, err.Error()))
 		}
 		fr.setReg(p.result, v)
-	case opIndex, opIndexAddr:
+	case obj.OpIndex, obj.OpIndexAddr:
 		v := reflect.ValueOf(fr.reg(p.a))
 		if v.Kind() == reflect.Ptr {
 			v = v.Elem()
@@ -235,12 +236,12 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 		if !idx.ok || idx.n >= v.Len() {
 			panicIndexBound(fr, sourceInfo, idx, v.Len())
 		}
-		if p.op == opIndexAddr {
+		if p.op == obj.OpIndexAddr {
 			fr.setReg(p.result, v.Index(idx.n).Addr().Interface())
 		} else {
 			fr.setReg(p.result, v.Index(idx.n).Interface())
 		}
-	case opLookup:
+	case obj.OpLookup:
 		a := p.aux.(lookupAux)
 		rv := reflect.ValueOf(fr.reg(p.a))
 		if rv.Kind() == reflect.String {
@@ -260,21 +261,21 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 		} else {
 			fr.setReg(p.result, v)
 		}
-	case opSlice:
+	case obj.OpSlice:
 		a := p.aux.(sliceAux)
 		v := slice(fr, sourceInfo, sliceOperands{low: a.Low, high: a.High, max: a.Max}, a.MakeSliceCheck, p.a, p.b, p.c, p.d)
 		if a.Target.Kind() == reflect.Slice && a.Target != reflect.SliceOf(a.Target.Elem()) {
 			v = v.Convert(a.Target)
 		}
 		fr.setReg(p.result, v.Interface())
-	case opSliceToArrayPointer:
+	case obj.OpSliceToArrayPointer:
 		a := p.aux.(conversionAux)
 		rv := reflect.ValueOf(fr.reg(p.a))
 		if rv.Len() < a.Target.Elem().Len() {
 			panic(fr.runtimeError(sourceInfo, fmt.Sprintf(errSliceToArrayPointer, rv.Len(), a.Target.Elem().Len())))
 		}
 		fr.setReg(p.result, rv.Convert(a.Target).Interface())
-	case opSend:
+	case obj.OpSend:
 		if fr.pfn.Interp.gcEnabled {
 			fr.gcFrames()
 		}
@@ -284,7 +285,7 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 		} else {
 			ch.Send(reflect.ValueOf(fr.reg(p.b)))
 		}
-	case opStore:
+	case obj.OpStore:
 		x, v := reflect.ValueOf(fr.reg(p.a)), reflect.ValueOf(fr.reg(p.b))
 		if !x.IsValid() || x.IsNil() {
 			panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))

@@ -4,55 +4,45 @@ package ixgo
 
 import (
 	"fmt"
+	bc "github.com/goplus/ixgo/internal/bytecode"
 	"math"
 	"reflect"
 )
-
-// bytecodeValue contains only wire data, never interpreter objects or addresses.
-type bytecodeValue struct {
-	Kind string
-	Type bytecodeTypeID
-	Bits uint64
-	Imag uint64
-	Text string
-	Body uint32
-	Env  []bytecodeValue
-}
 
 const (
 	bytecodeValueMaxDepth = 64
 	bytecodeValueMaxNodes = 1 << 16
 )
 
-func (e *bytecodeEncoder) value(v value) bytecodeValue {
+func (e *bytecodeEncoder) value(v value) bc.Value {
 	n := 0
 	return e.encodeValue(v, 0, &n)
 }
 
-func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bytecodeValue {
+func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 	if e.err != nil {
-		return bytecodeValue{}
+		return bc.Value{}
 	}
 	*nodes++
 	if depth > bytecodeValueMaxDepth || *nodes > bytecodeValueMaxNodes {
 		e.err = fmt.Errorf("bytecode values: value graph exceeds limit")
-		return bytecodeValue{}
+		return bc.Value{}
 	}
 	if v == nil {
-		return bytecodeValue{Kind: "nil"}
+		return bc.Value{Kind: "nil"}
 	}
 	if rv, ok := v.(reflect.Value); ok {
 		if !rv.IsValid() {
-			return bytecodeValue{Kind: "invalid-reflect"}
+			return bc.Value{Kind: "invalid-reflect"}
 		}
 		if !rv.CanInterface() {
 			e.err = fmt.Errorf("bytecode values: inaccessible reflect.Value")
-			return bytecodeValue{}
+			return bc.Value{}
 		}
-		return bytecodeValue{Kind: "reflect", Type: e.reflectType(rv.Type()), Env: []bytecodeValue{e.encodeValue(rv.Interface(), depth+1, nodes)}}
+		return bc.Value{Kind: "reflect", Type: e.reflectType(rv.Type()), Env: []bc.Value{e.encodeValue(rv.Interface(), depth+1, nodes)}}
 	}
 	rv := reflect.ValueOf(v)
-	b := bytecodeValue{Type: e.reflectType(rv.Type())}
+	b := bc.Value{Type: e.reflectType(rv.Type())}
 	if e.err != nil {
 		return b
 	}
@@ -106,7 +96,7 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bytecodeVa
 				e.err = fmt.Errorf("bytecode values: closure environment exceeds limit")
 				break
 			}
-			b.Env = make([]bytecodeValue, len(c.env))
+			b.Env = make([]bc.Value, len(c.env))
 			for j, item := range c.env {
 				b.Env[j] = e.encodeValue(item, depth+1, nodes)
 				if e.err != nil {
@@ -129,12 +119,12 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bytecodeVa
 	return b
 }
 
-func (d *bytecodeDecoder) value(b bytecodeValue) value {
+func (d *bytecodeDecoder) value(b bc.Value) value {
 	n := 0
 	return d.decodeValue(b, 0, &n)
 }
 
-func (d *bytecodeDecoder) decodeValue(b bytecodeValue, depth int, nodes *int) value {
+func (d *bytecodeDecoder) decodeValue(b bc.Value, depth int, nodes *int) value {
 	if d.err != nil {
 		return nil
 	}

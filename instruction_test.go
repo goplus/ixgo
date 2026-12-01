@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/constant"
 	"go/parser"
 	"go/token"
@@ -189,46 +190,46 @@ func work(n int) int {
 func TestInstructionOpcodeClassification(t *testing.T) {
 	tests := []struct {
 		instr ssa.Instruction
-		op    instructionOpcode
+		op    obj.Opcode
 	}{
-		{&ssa.Alloc{}, opAlloc},
-		{&ssa.Phi{}, opPhi},
-		{&ssa.Call{}, opCall},
-		{&ssa.BinOp{}, opBinOp},
-		{&ssa.UnOp{}, opUnOp},
-		{&ssa.ChangeInterface{}, opChangeInterface},
-		{&ssa.ChangeType{}, opChangeType},
-		{&ssa.Convert{}, opConvert},
-		{&ssa.MakeInterface{}, opMakeInterface},
-		{&ssa.MakeClosure{}, opMakeClosure},
-		{&ssa.MakeChan{}, opMakeChan},
-		{&ssa.MakeMap{}, opMakeMap},
-		{&ssa.MakeSlice{}, opMakeSlice},
-		{&ssa.Slice{}, opSlice},
-		{&ssa.FieldAddr{}, opFieldAddr},
-		{&ssa.Field{}, opField},
-		{&ssa.IndexAddr{}, opIndexAddr},
-		{&ssa.Index{}, opIndex},
-		{&ssa.Lookup{}, opLookup},
-		{&ssa.Select{}, opSelect},
-		{&ssa.SliceToArrayPointer{}, opSliceToArrayPointer},
-		{&ssa.Range{}, opRange},
-		{&ssa.Next{}, opNext},
-		{&ssa.TypeAssert{}, opTypeAssert},
-		{&ssa.Extract{}, opExtract},
-		{&ssa.Jump{}, opJump},
-		{&ssa.If{}, opIf},
-		{&ssa.Return{}, opReturn},
-		{&ssa.RunDefers{}, opRunDefers},
-		{&ssa.Panic{}, opPanic},
-		{&ssa.Go{}, opGo},
-		{&ssa.Defer{}, opDefer},
-		{&ssa.Send{}, opSend},
-		{&ssa.Store{}, opStore},
-		{&ssa.MapUpdate{}, opMapUpdate},
-		{&ssa.DebugRef{}, opDebugRef},
+		{&ssa.Alloc{}, obj.OpAlloc},
+		{&ssa.Phi{}, obj.OpPhi},
+		{&ssa.Call{}, obj.OpCall},
+		{&ssa.BinOp{}, obj.OpBinOp},
+		{&ssa.UnOp{}, obj.OpUnOp},
+		{&ssa.ChangeInterface{}, obj.OpChangeInterface},
+		{&ssa.ChangeType{}, obj.OpChangeType},
+		{&ssa.Convert{}, obj.OpConvert},
+		{&ssa.MakeInterface{}, obj.OpMakeInterface},
+		{&ssa.MakeClosure{}, obj.OpMakeClosure},
+		{&ssa.MakeChan{}, obj.OpMakeChan},
+		{&ssa.MakeMap{}, obj.OpMakeMap},
+		{&ssa.MakeSlice{}, obj.OpMakeSlice},
+		{&ssa.Slice{}, obj.OpSlice},
+		{&ssa.FieldAddr{}, obj.OpFieldAddr},
+		{&ssa.Field{}, obj.OpField},
+		{&ssa.IndexAddr{}, obj.OpIndexAddr},
+		{&ssa.Index{}, obj.OpIndex},
+		{&ssa.Lookup{}, obj.OpLookup},
+		{&ssa.Select{}, obj.OpSelect},
+		{&ssa.SliceToArrayPointer{}, obj.OpSliceToArrayPointer},
+		{&ssa.Range{}, obj.OpRange},
+		{&ssa.Next{}, obj.OpNext},
+		{&ssa.TypeAssert{}, obj.OpTypeAssert},
+		{&ssa.Extract{}, obj.OpExtract},
+		{&ssa.Jump{}, obj.OpJump},
+		{&ssa.If{}, obj.OpIf},
+		{&ssa.Return{}, obj.OpReturn},
+		{&ssa.RunDefers{}, obj.OpRunDefers},
+		{&ssa.Panic{}, obj.OpPanic},
+		{&ssa.Go{}, obj.OpGo},
+		{&ssa.Defer{}, obj.OpDefer},
+		{&ssa.Send{}, obj.OpSend},
+		{&ssa.Store{}, obj.OpStore},
+		{&ssa.MapUpdate{}, obj.OpMapUpdate},
+		{&ssa.DebugRef{}, obj.OpDebugRef},
 	}
-	expected := make(map[reflect.Type]instructionOpcode)
+	expected := make(map[reflect.Type]obj.Opcode)
 	for _, test := range tests {
 		expected[reflect.TypeOf(test.instr)] = test.op
 	}
@@ -266,7 +267,7 @@ func opcodeExtra(m map[string]int, s string, a []int, x any, c chan int) int {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	seen := make(map[instructionOpcode]bool)
+	seen := make(map[obj.Opcode]bool)
 	for _, p := range i.funcs {
 		for pc, d := range p.Code {
 			instr := p.ssaInstrs[pc]
@@ -282,7 +283,7 @@ func opcodeExtra(m map[string]int, s string, a []int, x any, c chan int) int {
 			t.Errorf("%T: opcode %v not exercised", test.instr, test.op)
 		}
 	}
-	if describeInstruction(&function{}, nil, nil, nil).Op != opInvalid {
+	if describeInstruction(&function{}, nil, nil, nil).Op != obj.OpInvalid {
 		t.Fatal("unknown instruction must be invalid")
 	}
 }
@@ -421,7 +422,7 @@ func swap(n int) int {
 			p := i.funcs[i.mainpkg.Func("swap")]
 			var groups int
 			for pc, desc := range p.Code {
-				if desc.Op != opPhi {
+				if desc.Op != obj.OpPhi {
 					continue
 				}
 				groups++
@@ -598,7 +599,7 @@ func closure(n int) int { f := func() int { return n }; return f() }
 				if _, ok := p.elidedExtract[ex]; !ok {
 					t.Fatal("unexpected extract destination")
 				}
-				want := register(-1)
+				want := obj.Register(-1)
 				if uses := ex.Referrers(); uses != nil && len(*uses) > 0 {
 					want = descriptionRegister(p, ex)
 				}
@@ -729,16 +730,16 @@ type closureExecutionLayout struct {
 	base             int
 	nres, narg, nenv int
 	used, cached     int32
-	cacheRegs        []register
-	gcRegs           [][]register
+	cacheRegs        []obj.Register
+	gcRegs           [][]obj.Register
 	gcReady          []atomic.Bool
 	gcPlan           *gcLivenessPlan
 	gcMu             sync.Mutex
 	clearRanges      []stackRange
-	localRefs        []register
+	localRefs        []obj.Register
 	hasGCRegs        bool
 	frameCacheSafe   bool
-	childFrameReg    register
+	childFrameReg    obj.Register
 	memoFlags        uint8
 	metadata         functionMetadata
 }
@@ -884,7 +885,7 @@ func TestDescriptionValueMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			counts := map[instructionOpcode]int{}
+			counts := map[obj.Opcode]int{}
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
 					switch v := p.ssaInstrs[pc].(type) {
@@ -937,7 +938,7 @@ func TestDescriptionValueMetadata(t *testing.T) {
 					}
 				}
 			}
-			for _, op := range []instructionOpcode{opField, opFieldAddr, opLookup, opTypeAssert} {
+			for _, op := range []obj.Opcode{obj.OpField, obj.OpFieldAddr, obj.OpLookup, obj.OpTypeAssert} {
 				if counts[op] == 0 {
 					t.Fatalf("missing opcode %d", op)
 				}
@@ -994,7 +995,7 @@ func TestDescriptionTypeMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			counts := map[instructionOpcode]int{}
+			counts := map[obj.Opcode]int{}
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
 					switch aux := d.Aux.(type) {
@@ -1065,7 +1066,7 @@ func TestDescriptionTypeMetadata(t *testing.T) {
 					}
 				}
 			}
-			for _, op := range []instructionOpcode{opChangeType, opConvert, opChangeInterface, opMakeInterface, opAlloc, opMakeSlice, opMakeMap, opMakeChan, opSliceToArrayPointer} {
+			for _, op := range []obj.Opcode{obj.OpChangeType, obj.OpConvert, obj.OpChangeInterface, obj.OpMakeInterface, obj.OpAlloc, obj.OpMakeSlice, obj.OpMakeMap, obj.OpMakeChan, obj.OpSliceToArrayPointer} {
 				if counts[op] == 0 {
 					t.Fatalf("missing metadata opcode %d", op)
 				}
@@ -1278,7 +1279,7 @@ func panicf(x any) { panic(x) }
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			counts := map[instructionOpcode]int{}
+			counts := map[obj.Opcode]int{}
 			var sendStates, recvStates int
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
@@ -1337,7 +1338,7 @@ func panicf(x any) { panic(x) }
 					counts[d.Op]++
 				}
 			}
-			for _, op := range []instructionOpcode{opSelect, opSend, opStore, opMapUpdate, opPanic} {
+			for _, op := range []obj.Opcode{obj.OpSelect, obj.OpSend, obj.OpStore, obj.OpMapUpdate, obj.OpPanic} {
 				if counts[op] == 0 {
 					t.Fatalf("missing metadata opcode %d", op)
 				}
@@ -1512,8 +1513,8 @@ func TestDescriptionCallSiteMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			kinds := map[callKind]int{}
-			ops := map[instructionOpcode]int{}
+			kinds := map[obj.CallKind]int{}
+			ops := map[obj.Opcode]int{}
 			var directCalls, boundCalls int
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
@@ -1592,12 +1593,12 @@ func TestDescriptionCallSiteMetadata(t *testing.T) {
 			if directCalls != 1 || boundCalls != 1 {
 				t.Fatalf("method call coverage direct=%d bound=%d", directCalls, boundCalls)
 			}
-			for _, kind := range []callKind{callStatic, callDynamic, callBuiltin, callInvoke} {
+			for _, kind := range []obj.CallKind{callStatic, callDynamic, callBuiltin, callInvoke} {
 				if kinds[kind] == 0 {
 					t.Fatalf("missing kind %d", kind)
 				}
 			}
-			for _, op := range []instructionOpcode{opCall, opGo, opDefer} {
+			for _, op := range []obj.Opcode{obj.OpCall, obj.OpGo, obj.OpDefer} {
 				if ops[op] == 0 {
 					t.Fatalf("missing call opcode %d", op)
 				}
@@ -1641,7 +1642,7 @@ func TestControlDescriptionExecution(t *testing.T) {
 					}
 					if descriptionMode != 0 {
 						for pc, d := range p.Code {
-							if d.Op != opJump && d.Op != opIf && d.Op != opPhi {
+							if d.Op != obj.OpJump && d.Op != obj.OpIf && d.Op != obj.OpPhi {
 								continue
 							}
 							executor := makeInstruction(nil, d)
@@ -1691,7 +1692,7 @@ func TestControlDescriptionBranchAndPhi(t *testing.T) {
 	// A named bool must use the runtime boolean accessor.
 	type flag bool
 	for _, condition := range []value{true, false, flag(true), flag(false)} {
-		d := typedInstruction{Op: opIf, Args: []register{0}, Aux: ifAux{Targets: [2]int32{1, 2}}}
+		d := typedInstruction{Op: obj.OpIf, Args: []obj.Register{0}, Aux: ifAux{Targets: [2]int32{1, 2}}}
 		execute := makeInstruction(nil, d)
 		p := &function{}
 		p.Blocks = []int{0, 4, 8}
@@ -1705,7 +1706,7 @@ func TestControlDescriptionBranchAndPhi(t *testing.T) {
 			t.Fatalf("condition %v: pc=%d want %d", condition, fr.ipc, want)
 		}
 	}
-	jump := makeInstruction(nil, typedInstruction{Op: opJump, Aux: jumpAux{Target: 1}})
+	jump := makeInstruction(nil, typedInstruction{Op: obj.OpJump, Aux: jumpAux{Target: 1}})
 	if false {
 		t.Fatal("missing Jump executor")
 	}
@@ -1716,7 +1717,7 @@ func TestControlDescriptionBranchAndPhi(t *testing.T) {
 	if jumpFrame.ipc != 4 || jumpFrame.block != 1 || jumpFrame.pred != 0 {
 		t.Fatalf("Jump state: pc=%d block=%d pred=%d", jumpFrame.ipc, jumpFrame.block, jumpFrame.pred)
 	}
-	d := typedInstruction{Op: opPhi, Aux: phiAux{Preds: []int32{1}, Results: []register{0, 1}, Edges: [][]register{{1}, {0}}}}
+	d := typedInstruction{Op: obj.OpPhi, Aux: phiAux{Preds: []int32{1}, Results: []obj.Register{0, 1}, Edges: [][]obj.Register{{1}, {0}}}}
 	execute := makeInstruction(nil, d)
 	fr := &frame{pred: 1, stack: []value{1, 2}}
 	execute(fr)
@@ -1789,7 +1790,7 @@ func TestControlDescriptionIfSpecialization(t *testing.T) {
 	}
 	for _, basic := range []bool{false, true} {
 		for _, condition := range []bool{false, true} {
-			d := typedInstruction{Op: opIf, Args: []register{0}, Aux: ifAux{Targets: [2]int32{1, 2}, BasicBool: basic}}
+			d := typedInstruction{Op: obj.OpIf, Args: []obj.Register{0}, Aux: ifAux{Targets: [2]int32{1, 2}, BasicBool: basic}}
 			execute := makeInstruction(nil, d)
 			p := &function{}
 			p.Blocks = []int{0, 4, 8}
@@ -1844,11 +1845,11 @@ func BenchmarkControlDescriptionBranch(b *testing.B) {
 
 func TestControlDescriptionWithoutBlock(t *testing.T) {
 	jump := describeInstruction(&function{}, &ssa.Jump{}, nil, nil)
-	if aux, ok := jump.Aux.(jumpAux); jump.Op != opJump || !ok || aux.Target != 0 {
+	if aux, ok := jump.Aux.(jumpAux); jump.Op != obj.OpJump || !ok || aux.Target != 0 {
 		t.Fatalf("Jump without block: %#v", jump)
 	}
 	branch := describeInstruction(&function{}, &ssa.If{Cond: ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])}, nil, nil)
-	if aux, ok := branch.Aux.(ifAux); branch.Op != opIf || !ok || aux.Targets != [2]int32{} || !aux.Constant || !aux.Condition {
+	if aux, ok := branch.Aux.(ifAux); branch.Op != obj.OpIf || !ok || aux.Targets != [2]int32{} || !aux.Constant || !aux.Condition {
 		t.Fatalf("If without block: %#v", branch)
 	}
 }
@@ -1879,7 +1880,7 @@ func TestValueDescriptionExecution(t *testing.T) {
 				fallback := 0
 				for _, p := range i.funcs {
 					for pc, d := range p.Code {
-						if d.Op != opBinOp && d.Op != opUnOp {
+						if d.Op != obj.OpBinOp && d.Op != obj.OpUnOp {
 							continue
 						}
 						switch aux := d.Aux.(type) {
@@ -1936,7 +1937,7 @@ func TestValueDescriptionConstants(t *testing.T) {
 	for _, op := range []token.Token{token.ADD, token.SUB, token.MUL} {
 		for _, constants := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
 			aux := binaryOpAux{Op: op, Type: reflect.TypeFor[int](), Constant: constants, Values: [2]value{7, 3}}
-			d := typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: aux}
+			d := typedInstruction{Op: obj.OpBinOp, Result: 2, Args: []obj.Register{0, 1}, Aux: aux}
 			execute := makeInstruction(nil, d)
 			if execute == nil {
 				t.Fatal("missing executor")
@@ -1967,7 +1968,7 @@ func TestValueDescriptionConstants(t *testing.T) {
 		typ         reflect.Type
 		input, want value
 	}{{token.SUB, reflect.TypeFor[int](), 7, -7}, {token.NOT, reflect.TypeFor[bool](), true, false}} {
-		execute := makeInstruction(nil, typedInstruction{Op: opUnOp, Result: 0, Args: []register{-1}, Aux: unaryOpAux{Op: c.op, Type: c.typ, Constant: true, Value: c.input}})
+		execute := makeInstruction(nil, typedInstruction{Op: obj.OpUnOp, Result: 0, Args: []obj.Register{-1}, Aux: unaryOpAux{Op: c.op, Type: c.typ, Constant: true, Value: c.input}})
 		if execute == nil {
 			t.Fatal("missing unary executor")
 		}
@@ -1986,14 +1987,14 @@ func TestValueDescriptionIntOverflow(t *testing.T) {
 		op         token.Token
 		x, y, want int
 	}{{token.ADD, max, 1, min}, {token.SUB, min, 1, max}, {token.MUL, max, 2, -2}} {
-		execute := makeInstruction(nil, typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: binaryOpAux{Op: c.op, Type: reflect.TypeFor[int]()}})
+		execute := makeInstruction(nil, typedInstruction{Op: obj.OpBinOp, Result: 2, Args: []obj.Register{0, 1}, Aux: binaryOpAux{Op: c.op, Type: reflect.TypeFor[int]()}})
 		fr := &frame{stack: []value{c.x, c.y, nil}}
 		execute(fr)
 		if fr.reg(2) != c.want {
 			t.Fatalf("%v: %v want %v", c.op, fr.reg(2), c.want)
 		}
 	}
-	execute := makeInstruction(nil, typedInstruction{Op: opUnOp, Result: 1, Args: []register{0}, Aux: unaryOpAux{Op: token.SUB, Type: reflect.TypeFor[int]()}})
+	execute := makeInstruction(nil, typedInstruction{Op: obj.OpUnOp, Result: 1, Args: []obj.Register{0}, Aux: unaryOpAux{Op: token.SUB, Type: reflect.TypeFor[int]()}})
 	fr := &frame{stack: []value{min, nil}}
 	execute(fr)
 	if fr.reg(1) != min {
@@ -2103,7 +2104,7 @@ func TestBinaryDescriptionMatrix(t *testing.T) {
 			count := 0
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
-					if d.Op == opBinOp {
+					if d.Op == obj.OpBinOp {
 						count++
 						execute := makeInstruction(nil, d)
 						if execute == nil {
@@ -2193,7 +2194,7 @@ func TestUnaryDescriptionExecution(t *testing.T) {
 				}
 				for _, p := range i.funcs {
 					for pc, d := range p.Code {
-						if d.Op == opUnOp {
+						if d.Op == obj.OpUnOp {
 							execute := makeInstruction(nil, d)
 							if execute == nil {
 								t.Fatal("unsupported unary")
@@ -2345,7 +2346,7 @@ func TestBinaryDescriptionConstantSpecializations(t *testing.T) {
 	}
 	for _, p := range i.funcs {
 		for pc, d := range p.Code {
-			if d.Op != opBinOp {
+			if d.Op != obj.OpBinOp {
 				continue
 			}
 			aux := d.Aux.(binaryOpAux)
@@ -2413,7 +2414,7 @@ func TestUnaryDescriptionConstantSpecializations(t *testing.T) {
 	defer i.UnsafeRelease()
 	for _, p := range i.funcs {
 		for pc, d := range p.Code {
-			if d.Op != opUnOp || (d.Aux.(unaryOpAux).Op != token.SUB && d.Aux.(unaryOpAux).Op != token.XOR && d.Aux.(unaryOpAux).Op != token.NOT) {
+			if d.Op != obj.OpUnOp || (d.Aux.(unaryOpAux).Op != token.SUB && d.Aux.(unaryOpAux).Op != token.XOR && d.Aux.(unaryOpAux).Op != token.NOT) {
 				continue
 			}
 			aux := d.Aux.(unaryOpAux)
@@ -2477,7 +2478,7 @@ func TestUnaryDescriptionGlobalReceive(t *testing.T) {
 				} else {
 					ch <- 9
 				}
-				d := typedInstruction{Op: opUnOp, Result: 1, Args: []register{0}, Aux: unaryOpAux{Op: token.ARROW, Type: reflect.TypeFor[chan int](), Global: global, CommaOk: comma, Value: ch}}
+				d := typedInstruction{Op: obj.OpUnOp, Result: 1, Args: []obj.Register{0}, Aux: unaryOpAux{Op: token.ARROW, Type: reflect.TypeFor[chan int](), Global: global, CommaOk: comma, Value: ch}}
 				execute := makeInstruction(nil, d)
 				if execute == nil {
 					t.Fatal("missing receive")
@@ -2502,8 +2503,8 @@ func TestUnaryDescriptionGlobalReceive(t *testing.T) {
 }
 
 func TestEmptyPhiDescription(t *testing.T) {
-	for _, aux := range []phiAux{{}, {Results: []register{0}}, {Edges: [][]register{{0}}}} {
-		execute := makeInstruction(nil, typedInstruction{Op: opPhi, Aux: aux})
+	for _, aux := range []phiAux{{}, {Results: []obj.Register{0}}, {Edges: [][]obj.Register{{0}}}} {
+		execute := makeInstruction(nil, typedInstruction{Op: obj.OpPhi, Aux: aux})
 		if execute == nil {
 			t.Fatal("empty Phi returned nil executor")
 		}
@@ -2525,7 +2526,7 @@ func TestPhiDirectAssignment(t *testing.T) {
 			for j := range preds {
 				preds[j] = int32(j + 1)
 			}
-			execute := makeInstruction(nil, typedInstruction{Op: opPhi, Aux: phiAux{Results: c.results, Edges: c.edges, Preds: preds}})
+			execute := makeInstruction(nil, typedInstruction{Op: obj.OpPhi, Aux: phiAux{Results: c.results, Edges: c.edges, Preds: preds}})
 			unknown := &frame{pred: -1, stack: []value{10, 20, 30, 40}}
 			execute(unknown)
 			if !reflect.DeepEqual(unknown.stack, []value{10, 20, 30, 40}) || unknown.phiVals != nil {
@@ -2607,26 +2608,26 @@ func branch(n int) int {
 	}
 	var sawBranch bool
 	for pc, desc := range p.Code {
-		if desc.Op == opIf || desc.Op == opJump {
+		if desc.Op == obj.OpIf || desc.Op == obj.OpJump {
 			sawBranch = true
 			switch desc.Op {
-			case opIf:
+			case obj.OpIf:
 				if _, ok := desc.Aux.(ifAux); !ok {
 					t.Fatalf("missing If targets at pc %d", pc)
 				}
-			case opJump:
+			case obj.OpJump:
 				if _, ok := desc.Aux.(jumpAux); !ok {
 					t.Fatalf("missing Jump target at pc %d", pc)
 				}
 			}
 		}
-		if desc.Op == opBinOp {
+		if desc.Op == obj.OpBinOp {
 			aux, ok := desc.Aux.(binaryOpAux)
 			if !ok || aux.Op == token.ILLEGAL {
 				t.Fatalf("missing binary operator at pc %d", pc)
 			}
 		}
-		if desc.Op == opInvalid {
+		if desc.Op == obj.OpInvalid {
 			t.Fatalf("invalid opcode at pc %d", pc)
 		}
 		_ = p.PosForPC(pc) // Some synthetic instructions have no source position.
@@ -2823,7 +2824,7 @@ func TestDescriptionPreservesDirectCall(t *testing.T) {
 		}
 		for _, p := range i.funcs {
 			for pc, d := range p.Code {
-				if d.Op == opCall {
+				if d.Op == obj.OpCall {
 					aux := instructionCallMetadata(d.Aux)
 					wantDirect := p.ssaInstrs[pc].(*ssa.Call).Call.StaticCallee().Name() == "Value"
 					if _, direct := d.Aux.(directCallAux); direct != wantDirect {
@@ -2973,12 +2974,12 @@ func TestDescriptionDirectCallExecution(t *testing.T) {
 		}, 42},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			args := make([]register, len(test.args))
+			args := make([]obj.Register, len(test.args))
 			for n := range args {
-				args[n] = register(n)
+				args[n] = obj.Register(n)
 			}
-			result := register(len(args))
-			d := typedInstruction{Op: opCall, Result: result, Aux: directCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic, Arguments: args}}, Adapter: test.adapter}}
+			result := obj.Register(len(args))
+			d := typedInstruction{Op: obj.OpCall, Result: result, Aux: directCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic, Arguments: args}}, Adapter: test.adapter}}
 			interp := &Interp{}
 			run := makeInstruction(interp, d)
 			if run == nil {
@@ -3000,7 +3001,7 @@ func TestDescriptionDirectCallExecution(t *testing.T) {
 		})
 	}
 	t.Run("panic", func(t *testing.T) {
-		d := typedInstruction{Op: opCall, Aux: directCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic}}, Adapter: func(DirectCallContext) { panic("direct panic") }}}
+		d := typedInstruction{Op: obj.OpCall, Aux: directCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic}}, Adapter: func(DirectCallContext) { panic("direct panic") }}}
 		defer func() {
 			if got := recover(); got != "direct panic" {
 				t.Fatalf("panic=%v", got)
@@ -3023,14 +3024,14 @@ func TestDescriptionExternalCallExecution(t *testing.T) {
 				})
 			}
 			for _, extracted := range []bool{false, true} {
-				aux := externalCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic, Arguments: []register{0}}}, External: external}
-				result := register(1)
+				aux := externalCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic, Arguments: []obj.Register{0}}}, External: external}
+				result := obj.Register(1)
 				if extracted {
-					aux.ExtractResults = []register{1, 2}
+					aux.ExtractResults = []obj.Register{1, 2}
 					result = -1
 				}
 				interp := &Interp{}
-				run := makeInstruction(interp, typedInstruction{Op: opCall, Result: result, Aux: aux})
+				run := makeInstruction(interp, typedInstruction{Op: obj.OpCall, Result: result, Aux: aux})
 				if run == nil {
 					t.Fatal("missing external executor")
 				}
@@ -3050,18 +3051,18 @@ func TestDescriptionExternalCallExecution(t *testing.T) {
 		})
 	}
 	for _, aux := range []instructionAux{directCallAux{}, externalCallAux{}, bodyCallAux{}} {
-		if makeInstruction(nil, typedInstruction{Op: opCall, Aux: aux}) != nil {
+		if makeInstruction(nil, typedInstruction{Op: obj.OpCall, Aux: aux}) != nil {
 			t.Fatal("unresolved target executor")
 		}
 	}
 }
 
 func TestDescriptionCallFallbacks(t *testing.T) {
-	if makeInstruction(nil, typedInstruction{Op: opMakeClosure, Aux: closureAux{}}) != nil {
+	if makeInstruction(nil, typedInstruction{Op: obj.OpMakeClosure, Aux: closureAux{}}) != nil {
 		t.Fatal("unresolved closure executor")
 	}
-	for _, kind := range []callKind{callStatic, callDynamic, callBuiltin, callInvoke} {
-		if makeInstruction(nil, typedInstruction{Op: opCall, Aux: callAux{callSiteAux: callSiteAux{Kind: kind}}}) != nil {
+	for _, kind := range []obj.CallKind{callStatic, callDynamic, callBuiltin, callInvoke} {
+		if makeInstruction(nil, typedInstruction{Op: obj.OpCall, Aux: callAux{callSiteAux: callSiteAux{Kind: kind}}}) != nil {
 			t.Fatal("unresolved call executor")
 		}
 	}
@@ -3121,7 +3122,7 @@ func TestDescriptionGoDeferExecution(t *testing.T) {
 				supported := 0
 				for _, p := range i.funcs {
 					for _, d := range p.Code {
-						if d.Op != opGo && d.Op != opDefer {
+						if d.Op != obj.OpGo && d.Op != obj.OpDefer {
 							continue
 						}
 						switch d.Aux.(type) {
@@ -3151,14 +3152,14 @@ func TestDescriptionDeferStackExecution(t *testing.T) {
 	interp := &Interp{}
 	for _, external := range []bool{false, true} {
 		t.Run(fmt.Sprintf("external=%v", external), func(t *testing.T) {
-			base := callAux{callSiteAux: callSiteAux{Kind: callStatic, DeferStack: 0, Arguments: []register{1}}}
+			base := callAux{callSiteAux: callSiteAux{Kind: callStatic, DeferStack: 0, Arguments: []obj.Register{1}}}
 			body := &function{}
 			var aux instructionAux = bodyCallAux{callAux: base, Body: body}
 			ext := reflect.ValueOf(func(int) {})
 			if external {
 				aux = externalCallAux{callAux: base, External: ext}
 			}
-			run := makeInstruction(interp, typedInstruction{Op: opDefer, Aux: aux})
+			run := makeInstruction(interp, typedInstruction{Op: obj.OpDefer, Aux: aux})
 			var head *_defer
 			fr := &frame{stack: []value{&head, 42}}
 			run(fr)
@@ -3175,7 +3176,7 @@ func TestDescriptionDeferStackExecution(t *testing.T) {
 			}
 		})
 	}
-	for _, op := range []instructionOpcode{opGo, opDefer} {
+	for _, op := range []obj.Opcode{obj.OpGo, obj.OpDefer} {
 		for _, aux := range []instructionAux{callAux{}, bodyCallAux{}, externalCallAux{}} {
 			if makeInstruction(interp, typedInstruction{Op: op, Aux: aux}) != nil {
 				t.Fatal("unresolved go/defer should have no executor")
@@ -3214,7 +3215,7 @@ func TestDescriptionRangeDefer(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer i.UnsafeRelease()
-				kinds := map[callKind]bool{}
+				kinds := map[obj.CallKind]bool{}
 				external, body := false, false
 				for _, p := range i.funcs {
 					for pc, d := range p.Code {
@@ -3263,8 +3264,8 @@ func TestDescriptionRangeDefer(t *testing.T) {
 func TestDescriptionBoxedDeferStack(t *testing.T) {
 	var head *_defer
 	ext := reflect.ValueOf(func(int) {})
-	aux := externalCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic, DeferStack: 0, Arguments: []register{1}}}, External: ext}
-	run := makeInstruction(&Interp{}, typedInstruction{Op: opDefer, Aux: aux})
+	aux := externalCallAux{callAux: callAux{callSiteAux: callSiteAux{Kind: callStatic, DeferStack: 0, Arguments: []obj.Register{1}}}, External: ext}
+	run := makeInstruction(&Interp{}, typedInstruction{Op: obj.OpDefer, Aux: aux})
 	fr := &frame{stack: []value{unsafe.Pointer(&head), 42}}
 	run(fr)
 	if head == nil || head.args[0] != 42 || fr._defer != nil {
@@ -3303,7 +3304,7 @@ func TestDescriptionDynamicCalls(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer i.UnsafeRelease()
-				ops := map[instructionOpcode]bool{}
+				ops := map[obj.Opcode]bool{}
 				for _, p := range i.funcs {
 					for _, d := range p.Code {
 						if _, ok := d.Aux.(dynamicCallAux); ok {
@@ -3315,7 +3316,7 @@ func TestDescriptionDynamicCalls(t *testing.T) {
 					}
 					p.functionCompilation = functionCompilation{}
 				}
-				if mode != 0 && (!ops[opCall] || !ops[opGo] || !ops[opDefer]) {
+				if mode != 0 && (!ops[obj.OpCall] || !ops[obj.OpGo] || !ops[obj.OpDefer]) {
 					t.Fatalf("missing dynamic ops %v", ops)
 				}
 				for n := 0; n < 3; n++ {
@@ -3326,7 +3327,7 @@ func TestDescriptionDynamicCalls(t *testing.T) {
 			})
 		}
 	}
-	for _, op := range []instructionOpcode{opCall, opGo, opDefer} {
+	for _, op := range []obj.Opcode{obj.OpCall, obj.OpGo, obj.OpDefer} {
 		if makeInstruction(nil, typedInstruction{Op: op, Aux: dynamicCallAux{callAux: callAux{callSiteAux: callSiteAux{Target: -1}}}}) != nil {
 			t.Fatal("unresolved dynamic target")
 		}
@@ -3347,7 +3348,7 @@ func TestDescriptionImmediateClosures(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	seen := map[instructionOpcode]bool{}
+	seen := map[obj.Opcode]bool{}
 	for _, p := range i.funcs {
 		for pc, d := range p.Code {
 			var call *ssa.CallCommon
@@ -3371,7 +3372,7 @@ func TestDescriptionImmediateClosures(t *testing.T) {
 		}
 		p.functionCompilation = functionCompilation{}
 	}
-	if !seen[opCall] || !seen[opGo] || !seen[opDefer] {
+	if !seen[obj.OpCall] || !seen[obj.OpGo] || !seen[obj.OpDefer] {
 		t.Fatalf("missing immediate ops %v", seen)
 	}
 	if got, err := i.RunFunc("Run"); err != nil || got != 5 {
@@ -3454,8 +3455,8 @@ func TestInstructionBuiltinOutputAndErrors(t *testing.T) {
 	ctx.SetPrintOutput(&output)
 	interp := &Interp{ctx: ctx}
 	for _, name := range []string{"print", "println"} {
-		d := typedInstruction{Op: opCall, Result: -1, Aux: builtinCallAux{
-			callAux:       callAux{callSiteAux: callSiteAux{Name: name, Arguments: []register{0}}},
+		d := typedInstruction{Op: obj.OpCall, Result: -1, Aux: builtinCallAux{
+			callAux:       callAux{callSiteAux: callSiteAux{Name: name, Arguments: []obj.Register{0}}},
 			InterfaceArgs: []bool{true},
 		}}
 		run := makeInstruction(interp, d)
@@ -3468,14 +3469,14 @@ func TestInstructionBuiltinOutputAndErrors(t *testing.T) {
 		t.Fatalf("output=%q", output.String())
 	}
 	for _, name := range []string{"unknown"} {
-		if makeInstruction(interp, typedInstruction{Op: opCall, Aux: builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: name}}}}) != nil {
+		if makeInstruction(interp, typedInstruction{Op: obj.OpCall, Aux: builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: name}}}}) != nil {
 			t.Fatalf("unsupported builtin %s selected an unexpected executor", name)
 		}
 	}
 	t.Run("closed channel", func(t *testing.T) {
 		ch := make(chan int)
 		close(ch)
-		d := typedInstruction{Op: opCall, Result: -1, Aux: builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: "close", Arguments: []register{0}}}}}
+		d := typedInstruction{Op: obj.OpCall, Result: -1, Aux: builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: "close", Arguments: []obj.Register{0}}}}}
 		defer func() {
 			if recover() == nil {
 				t.Fatal("missing close panic")
@@ -3508,12 +3509,12 @@ func TestInstructionBuiltinFastPaths(t *testing.T) {
 		{"Offsetof", nil, uintptr(24)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			args := make([]register, len(test.args))
+			args := make([]obj.Register, len(test.args))
 			for n := range args {
-				args[n] = register(n + 1)
+				args[n] = obj.Register(n + 1)
 			}
 			aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: test.name, Arguments: args}}, Constant: 24}
-			run := makeInstruction(interp, typedInstruction{Op: opCall, Result: 0, Aux: aux})
+			run := makeInstruction(interp, typedInstruction{Op: obj.OpCall, Result: 0, Aux: aux})
 			fr := &frame{stack: append([]value{nil}, test.args...)}
 			run(fr)
 			if !reflect.DeepEqual(fr.reg(0), test.want) {
@@ -3522,15 +3523,15 @@ func TestInstructionBuiltinFastPaths(t *testing.T) {
 		})
 	}
 	for _, value := range []value{[]int{1, 2}, map[int]int{1: 2}} {
-		aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: "clear", Arguments: []register{0}}}}
-		makeInstruction(interp, typedInstruction{Op: opCall, Result: -1, Aux: aux})(&frame{stack: []any{value}})
+		aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: "clear", Arguments: []obj.Register{0}}}}
+		makeInstruction(interp, typedInstruction{Op: obj.OpCall, Result: -1, Aux: aux})(&frame{stack: []any{value}})
 		if v := reflect.ValueOf(value); v.Kind() == reflect.Map && v.Len() != 0 || v.Kind() == reflect.Slice && v.Index(0).Int() != 0 {
 			t.Fatal("clear failed")
 		}
 	}
 	fr := &frame{stack: make([]value, 1)}
 	aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: "ssa:deferstack"}}}
-	makeInstruction(interp, typedInstruction{Op: opCall, Result: 0, Aux: aux})(fr)
+	makeInstruction(interp, typedInstruction{Op: obj.OpCall, Result: 0, Aux: aux})(fr)
 	if fr.reg(0) != &fr._defer {
 		t.Fatal("incorrect deferstack owner")
 	}
@@ -3625,9 +3626,9 @@ func TestInstructionBuiltinBranchCoverage(t *testing.T) {
 				if hook {
 					i.ctx.SetPanic(func(info *PanicInfo) { called = true })
 				}
-				args := make([]register, len(tc.args))
+				args := make([]obj.Register, len(tc.args))
 				for n := range args {
-					args[n] = register(n + 1)
+					args[n] = obj.Register(n + 1)
 				}
 				aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: tc.name, Arguments: args}}}
 				fr := &frame{pfn: p, caller: rootFrame(), stack: append([]value{nil}, tc.args...), block: 0}
@@ -3638,7 +3639,7 @@ func TestInstructionBuiltinBranchCoverage(t *testing.T) {
 							t.Fatalf("panic=%v bad=%v", r, tc.bad)
 						}
 					}()
-					makeInstruction(i, typedInstruction{Op: opCall, Result: 0, Aux: aux})(fr)
+					makeInstruction(i, typedInstruction{Op: obj.OpCall, Result: 0, Aux: aux})(fr)
 				}()
 				if hook && tc.bad && (tc.name == "panic" || tc.name == "Slice" || tc.name == "String" || tc.name == "ssa:wrapnilchk") && !called {
 					t.Fatal("panic callback was not called")
@@ -3650,9 +3651,9 @@ func TestInstructionBuiltinBranchCoverage(t *testing.T) {
 	for _, name := range []string{"min", "max"} {
 		for _, vs := range [][]value{{3, 1, 5}, {uint(3), uint(1), uint(5)}, {float64(3), float64(1), float64(5)}, {"b", "a", "c"}} {
 			// Later arguments deliberately occupy register zero.
-			aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: name, Arguments: []register{1, 0, 2}}}}
+			aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{Name: name, Arguments: []obj.Register{1, 0, 2}}}}
 			fr := &frame{stack: []value{vs[1], vs[0], vs[2], nil}}
-			makeInstruction(i, typedInstruction{Op: opCall, Result: 3, Aux: aux})(fr)
+			makeInstruction(i, typedInstruction{Op: obj.OpCall, Result: 3, Aux: aux})(fr)
 			want := vs[1]
 			if name == "max" {
 				want = vs[2]
@@ -3669,7 +3670,7 @@ func TestInstructionBuiltinBranchCoverage(t *testing.T) {
 				t.Fatal("missing layout error")
 			}
 		}()
-		makeInstruction(i, typedInstruction{Op: opCall, Result: 0, Aux: aux})(&frame{pfn: p, stack: []value{nil}})
+		makeInstruction(i, typedInstruction{Op: obj.OpCall, Result: 0, Aux: aux})(&frame{pfn: p, stack: []value{nil}})
 	}()
 }
 
@@ -3883,9 +3884,9 @@ func TestInstructionBuiltinMixedOutput(t *testing.T) {
 	for _, name := range []string{"print", "println"} {
 		output.Reset()
 		aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{
-			Name: name, Arguments: []register{0, 1, 2},
+			Name: name, Arguments: []obj.Register{0, 1, 2},
 		}}, InterfaceArgs: []bool{false, true, false}}
-		makeInstruction(interp, typedInstruction{Op: opCall, Result: -1, Aux: aux})(
+		makeInstruction(interp, typedInstruction{Op: obj.OpCall, Result: -1, Aux: aux})(
 			&frame{stack: []value{"value", 42, true}})
 		var iface bytes.Buffer
 		writeinterface(&iface, 42)
@@ -3995,7 +3996,7 @@ func Run() int {
 					t.Fatal(err)
 				}
 				defer i.UnsafeRelease()
-				ops := map[instructionOpcode]bool{}
+				ops := map[obj.Opcode]bool{}
 				for _, p := range i.funcs {
 					for _, d := range p.Code {
 						if _, ok := d.Aux.(invokeCallAux); ok {
@@ -4007,7 +4008,7 @@ func Run() int {
 					}
 					p.functionCompilation = functionCompilation{}
 				}
-				if mode != 0 && (!ops[opCall] || !ops[opGo] || !ops[opDefer]) {
+				if mode != 0 && (!ops[obj.OpCall] || !ops[obj.OpGo] || !ops[obj.OpDefer]) {
 					t.Fatalf("missing invoke ops %v", ops)
 				}
 				for n := 0; n < 3; n++ {
@@ -4018,7 +4019,7 @@ func Run() int {
 			})
 		}
 	}
-	for _, op := range []instructionOpcode{opCall, opGo, opDefer} {
+	for _, op := range []obj.Opcode{obj.OpCall, obj.OpGo, obj.OpDefer} {
 		for _, aux := range []invokeCallAux{{}, {callAux: callAux{callSiteAux: callSiteAux{Target: -1}}, Method: "M"}} {
 			if makeInstruction(nil, typedInstruction{Op: op, Aux: aux}) != nil {
 				t.Fatal("unresolved invoke selected an unexpected executor")
@@ -4200,7 +4201,7 @@ func Run() int {
 			})
 		}
 	}
-	for _, op := range []instructionOpcode{opCall, opGo, opDefer} {
+	for _, op := range []obj.Opcode{obj.OpCall, obj.OpGo, obj.OpDefer} {
 		if makeInstruction(nil, typedInstruction{Op: op, Aux: closureCallAux{}}) != nil {
 			t.Fatal("unresolved closure selected an unexpected executor")
 		}
@@ -4225,7 +4226,7 @@ func TestInstructionInvokeLookupFallbacks(t *testing.T) {
 					name = "Missing"
 				}
 				aux := invokeCallAux{callAux: callAux{callSiteAux: callSiteAux{Target: 0}}, Method: name}
-				run := makeInstruction(i, typedInstruction{Op: opCall, Result: 1, Aux: aux})
+				run := makeInstruction(i, typedInstruction{Op: obj.OpCall, Result: 1, Aux: aux})
 				fr := &frame{pfn: i.funcs[i.mainpkg.Func("Run")], stack: []value{receiver, nil}, ipc: 1}
 				for n := 0; n < 2; n++ {
 					func() {
@@ -4408,10 +4409,10 @@ func sliced(s []int, l, h int) []int { return s[l:h] }
 			}
 			defer i.UnsafeRelease()
 			if mode&EnableInstructionExecution != 0 {
-				seen := map[instructionOpcode]bool{}
+				seen := map[obj.Opcode]bool{}
 				for _, p := range i.funcs {
 					for _, d := range p.Code {
-						if d.Op == opTypeAssert || d.Op == opSliceToArrayPointer {
+						if d.Op == obj.OpTypeAssert || d.Op == obj.OpSliceToArrayPointer {
 							if !d.RuntimeBound || makeInstruction(i, d) == nil {
 								t.Fatalf("opcode %d has no bound executor", d.Op)
 							}
@@ -4419,7 +4420,7 @@ func sliced(s []int, l, h int) []int { return s[l:h] }
 						}
 					}
 				}
-				if !seen[opTypeAssert] || !seen[opSliceToArrayPointer] {
+				if !seen[obj.OpTypeAssert] || !seen[obj.OpSliceToArrayPointer] {
 					t.Fatal("missing reviewed execution opcodes")
 				}
 			}
@@ -4495,10 +4496,10 @@ func indexAddr(p *[2]int) *int { return &p[0] }
 
 func TestInstructionRuntimeRegisterSelection(t *testing.T) {
 	for _, bound := range []bool{false, true} {
-		d := typedInstruction{Op: opConvert, Result: 4, Args: []register{2}, Aux: conversionAux{Source: reflect.TypeOf(0), Target: reflect.TypeOf(int64(0))}}
+		d := typedInstruction{Op: obj.OpConvert, Result: 4, Args: []obj.Register{2}, Aux: conversionAux{Source: reflect.TypeOf(0), Target: reflect.TypeOf(int64(0))}}
 		if bound {
 			bindRuntimeRegisters(&d)
-			d.Result, d.Args = 0, []register{0}
+			d.Result, d.Args = 0, []obj.Register{0}
 		}
 		fr := &frame{stack: []value{99, nil, 7, nil, nil}}
 		makeInstruction(nil, d)(fr)
@@ -4506,7 +4507,7 @@ func TestInstructionRuntimeRegisterSelection(t *testing.T) {
 			t.Fatalf("bound=%t: registers=%v", bound, fr.stack)
 		}
 	}
-	p := &function{functionCompilation: functionCompilation{descriptionIndex: map[ssa.Value]register{&ssa.Parameter{}: 0}}}
+	p := &function{functionCompilation: functionCompilation{descriptionIndex: map[ssa.Value]obj.Register{&ssa.Parameter{}: 0}}}
 	p.UnsafeRelease()
 	if p.descriptionIndex != nil {
 		t.Fatal("UnsafeRelease retained description registers")
@@ -4687,7 +4688,7 @@ func Run() int {
 // checkInstructionLayout validates the instruction backend's own frame contract.
 func checkInstructionLayout(t *testing.T, p *function, gc bool) {
 	t.Helper()
-	check := func(r register) {
+	check := func(r obj.Register) {
 		t.Helper()
 		if r < -1 || int(r) >= len(p.stack) {
 			t.Fatalf("%s: register %d outside frame of %d slots", p.Fn, r, len(p.stack))
@@ -4773,7 +4774,7 @@ func recoverSlice(n,c int) (ok bool) { defer func(){ok=recover()!=nil}(); slice(
 	// ordinary SSA make instructions generally use a bidirectional channel.
 	for _, dir := range []reflect.ChanDir{reflect.RecvDir, reflect.SendDir} {
 		typ := reflect.ChanOf(dir, reflect.TypeOf(0))
-		run := makeInstruction(i, typedInstruction{Op: opMakeChan, Result: 1, Args: []register{0}, Aux: creationAux{Target: typ}})
+		run := makeInstruction(i, typedInstruction{Op: obj.OpMakeChan, Result: 1, Args: []obj.Register{0}, Aux: creationAux{Target: typ}})
 		fr := &frame{stack: []value{1, nil}}
 		run(fr)
 		if reflect.TypeOf(fr.reg(1)) != typ {
@@ -4865,20 +4866,20 @@ func Run() int {a,b:=one(5);c,d:=two(a,b);return c+d}`
 	for _, fn := range i.funcs {
 		switch fn.Fn.Name() {
 		case "one", "two":
-			args := []register{0}
+			args := []obj.Register{0}
 			if fn.Fn.Name() == "two" {
 				args = append(args, 1)
 			}
-			if makeInstructionBodyCallSpecializer(fn, args, []register{2, 3}) == nil {
+			if makeInstructionBodyCallSpecializer(fn, args, []obj.Register{2, 3}) == nil {
 				t.Fatalf("missing specializer for %s", fn.Fn)
 			}
-			if makeInstructionBodyCallSpecializer(fn, args, []register{2, -1}) != nil {
+			if makeInstructionBodyCallSpecializer(fn, args, []obj.Register{2, -1}) != nil {
 				t.Fatal("specialized discarded result")
 			}
 			atomic.StoreInt32(&fn.cached, 1)
 			caller := &frame{pfn: &function{}, stack: []value{5, 6, nil, nil, nil}}
 			caller.pfn.childFrameReg = 4
-			run := makeInstructionBodyCallSpecializer(fn, args, []register{2, 3})
+			run := makeInstructionBodyCallSpecializer(fn, args, []obj.Register{2, 3})
 			run(caller)
 			spare, ok := caller.stack[4].(*frame)
 			if !ok || spare.caller != nil || caller.callee != nil {
@@ -4889,7 +4890,7 @@ func Run() int {a,b:=one(5);c,d:=two(a,b);return c+d}`
 				t.Fatalf("%s did not reuse its child", fn.Fn)
 			}
 		case "recovering":
-			if makeInstructionBodyCallSpecializer(fn, []register{0}, []register{2, 3}) != nil {
+			if makeInstructionBodyCallSpecializer(fn, []obj.Register{0}, []obj.Register{2, 3}) != nil {
 				t.Fatal("specialized recovering body")
 			}
 		}
@@ -4912,7 +4913,7 @@ func TestPR598FieldAddrOffsetExecution(t *testing.T) {
 			t.Run(fmt.Sprintf("cached=%t/bound=%t", cached, bound), func(t *testing.T) {
 				left, right := &record{hidden: 7}, &record{hidden: 11}
 				d := typedInstruction{
-					Op: opFieldAddr, Result: 1, Args: []register{0},
+					Op: obj.OpFieldAddr, Result: 1, Args: []obj.Register{0},
 					Aux: fieldAux{Index: -1, Source: reflect.TypeFor[*record](), Field: field.Type, Offset: field.Offset, Cached: cached, ReceiverCache: 2},
 				}
 				if bound {
@@ -4974,7 +4975,7 @@ func nilAfterValid() {
 			p := i.funcs[i.mainpkg.Func("update")]
 			cachedFields := 0
 			for _, d := range p.Code {
-				if d.Op != opFieldAddr {
+				if d.Op != obj.OpFieldAddr {
 					continue
 				}
 				aux := d.Aux.(fieldAux)
@@ -5021,7 +5022,7 @@ func TestPR598ChangeTypeNilZero(t *testing.T) {
 	} {
 		t.Run(target.String(), func(t *testing.T) {
 			for _, bound := range []bool{false, true} {
-				d := typedInstruction{Op: opChangeType, Result: 1, Args: []register{0}, Aux: conversionAux{Source: target, Target: target}}
+				d := typedInstruction{Op: obj.OpChangeType, Result: 1, Args: []obj.Register{0}, Aux: conversionAux{Source: target, Target: target}}
 				if bound {
 					bindRuntimeRegisters(&d)
 					d.Result, d.Args = 99, nil
@@ -5145,10 +5146,10 @@ func TestPR598SliceAssertLazyInstruction(t *testing.T) {
 				in   []value
 				want value
 			}{
-				{"slice", typedInstruction{Op: opSlice, Result: 3, Args: []register{0, 1, 2}, Aux: sliceAux{Low: true, High: true, Target: reflect.TypeFor[[]int]()}}, []value{[]int{1, 2, 3}, 1, 2, nil}, []int{2}},
-				{"string", typedInstruction{Op: opSlice, Result: 3, Args: []register{0, 1, 2}, Aux: sliceAux{Low: true, High: true, Target: reflect.TypeFor[string]()}}, []value{"abc", 1, 2, nil}, "b"},
-				{"assert", typedInstruction{Op: opTypeAssert, Result: 1, Args: []register{0}, Aux: typeAssertAux{Source: reflect.TypeFor[any](), Target: reflect.TypeFor[int](), AssertedType: types.Typ[types.Int]}}, []value{42, nil}, 42},
-				{"assertCommaOK", typedInstruction{Op: opTypeAssert, Result: 1, Args: []register{0}, Aux: typeAssertAux{Source: reflect.TypeFor[any](), Target: reflect.TypeFor[int](), AssertedType: types.Typ[types.Int], CommaOk: true}}, []value{42, nil}, tuple{42, true}},
+				{"slice", typedInstruction{Op: obj.OpSlice, Result: 3, Args: []obj.Register{0, 1, 2}, Aux: sliceAux{Low: true, High: true, Target: reflect.TypeFor[[]int]()}}, []value{[]int{1, 2, 3}, 1, 2, nil}, []int{2}},
+				{"string", typedInstruction{Op: obj.OpSlice, Result: 3, Args: []obj.Register{0, 1, 2}, Aux: sliceAux{Low: true, High: true, Target: reflect.TypeFor[string]()}}, []value{"abc", 1, 2, nil}, "b"},
+				{"assert", typedInstruction{Op: obj.OpTypeAssert, Result: 1, Args: []obj.Register{0}, Aux: typeAssertAux{Source: reflect.TypeFor[any](), Target: reflect.TypeFor[int](), AssertedType: types.Typ[types.Int]}}, []value{42, nil}, 42},
+				{"assertCommaOK", typedInstruction{Op: obj.OpTypeAssert, Result: 1, Args: []obj.Register{0}, Aux: typeAssertAux{Source: reflect.TypeFor[any](), Target: reflect.TypeFor[int](), AssertedType: types.Typ[types.Int], CommaOk: true}}, []value{42, nil}, tuple{42, true}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					d := tc.d
@@ -5194,7 +5195,7 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 			replacement := fmt.Errorf("replacement panic")
 			ctx.SetPanic(func(info *PanicInfo) {
 				switch info.funcInstr.(type) {
-				case *ssa.Slice, *ssa.TypeAssert, bytecodeSource, *bytecodeSource:
+				case *ssa.Slice, *ssa.TypeAssert, obj.Source, *obj.Source:
 					seen = append(seen, info.funcInstr)
 					if info.Position().Filename != "pr598_slice_assert.go" {
 						t.Errorf("invalid panic position: %v", info.Position())
@@ -5298,13 +5299,13 @@ func TestPR598ExecutorBoundaryCoverage(t *testing.T) {
 		stack []value
 		want  value
 	}{
-		{"index", typedInstruction{Op: opIndex, Result: 2, Args: []register{0, 1}, Aux: indexAux{}}, []value{[]int{3, 9}, 1, nil}, 9},
-		{"stringLookup", typedInstruction{Op: opLookup, Result: 2, Args: []register{0, 1}, Aux: lookupAux{}}, []value{"abc", 1, nil}, byte('b')},
-		{"mapLookup", typedInstruction{Op: opLookup, Result: 2, Args: []register{0, 1}, Aux: lookupAux{Element: reflect.TypeFor[int]()}}, []value{map[string]int{"x": 7}, "x", nil}, 7},
-		{"threeIndexSlice", typedInstruction{Op: opSlice, Result: 4, Args: []register{0, 1, 2, 3}, Aux: sliceAux{Low: true, High: true, Max: true, Target: reflect.TypeFor[[]int]()}}, []value{[]int{1, 2, 3}, 0, 2, 2, nil}, []int{1, 2}},
-		{"namedSlice", typedInstruction{Op: opSlice, Result: 3, Args: []register{0, 1, 2}, Aux: sliceAux{Low: true, High: true, Target: reflect.TypeFor[ints]()}}, []value{ints{1, 2, 3}, 1, 2, nil}, ints{2}},
-		{"arrayPointer", typedInstruction{Op: opSliceToArrayPointer, Result: 1, Args: []register{0}, Aux: conversionAux{Target: reflect.TypeFor[*[2]int]()}}, []value{[]int{3, 4}, nil}, &[2]int{3, 4}},
-		{"interfaceMove", typedInstruction{Op: opMakeInterface, Result: 1, Args: []register{0}, Aux: conversionAux{}}, []value{42, nil}, 42},
+		{"index", typedInstruction{Op: obj.OpIndex, Result: 2, Args: []obj.Register{0, 1}, Aux: indexAux{}}, []value{[]int{3, 9}, 1, nil}, 9},
+		{"stringLookup", typedInstruction{Op: obj.OpLookup, Result: 2, Args: []obj.Register{0, 1}, Aux: lookupAux{}}, []value{"abc", 1, nil}, byte('b')},
+		{"mapLookup", typedInstruction{Op: obj.OpLookup, Result: 2, Args: []obj.Register{0, 1}, Aux: lookupAux{Element: reflect.TypeFor[int]()}}, []value{map[string]int{"x": 7}, "x", nil}, 7},
+		{"threeIndexSlice", typedInstruction{Op: obj.OpSlice, Result: 4, Args: []obj.Register{0, 1, 2, 3}, Aux: sliceAux{Low: true, High: true, Max: true, Target: reflect.TypeFor[[]int]()}}, []value{[]int{1, 2, 3}, 0, 2, 2, nil}, []int{1, 2}},
+		{"namedSlice", typedInstruction{Op: obj.OpSlice, Result: 3, Args: []obj.Register{0, 1, 2}, Aux: sliceAux{Low: true, High: true, Target: reflect.TypeFor[ints]()}}, []value{ints{1, 2, 3}, 1, 2, nil}, ints{2}},
+		{"arrayPointer", typedInstruction{Op: obj.OpSliceToArrayPointer, Result: 1, Args: []obj.Register{0}, Aux: conversionAux{Target: reflect.TypeFor[*[2]int]()}}, []value{[]int{3, 4}, nil}, &[2]int{3, 4}},
+		{"interfaceMove", typedInstruction{Op: obj.OpMakeInterface, Result: 1, Args: []obj.Register{0}, Aux: conversionAux{}}, []value{42, nil}, 42},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -5317,29 +5318,29 @@ func TestPR598ExecutorBoundaryCoverage(t *testing.T) {
 		})
 	}
 	for _, d := range []typedInstruction{
-		{Op: opDebugRef},
-		{Op: opRange, Args: []register{0}, Aux: rangeAux{Source: reflect.TypeFor[int]()}},
-		{Op: opFieldAddr, Args: []register{0}, Aux: fieldAux{}},
-		{Op: opSlice, Args: []register{-1}, Aux: sliceAux{}},
-		{Op: opChangeType, Args: []register{-1}, Aux: conversionAux{}},
-		{Op: opConvert, Args: []register{-1}, Aux: conversionAux{}},
-		{Op: opSliceToArrayPointer, Args: []register{-1}, Aux: conversionAux{}},
-		{Op: opMakeInterface, Args: []register{-1}, Aux: conversionAux{}},
-		{Op: opTypeAssert, Args: []register{-1}, Aux: typeAssertAux{}},
+		{Op: obj.OpDebugRef},
+		{Op: obj.OpRange, Args: []obj.Register{0}, Aux: rangeAux{Source: reflect.TypeFor[int]()}},
+		{Op: obj.OpFieldAddr, Args: []obj.Register{0}, Aux: fieldAux{}},
+		{Op: obj.OpSlice, Args: []obj.Register{-1}, Aux: sliceAux{}},
+		{Op: obj.OpChangeType, Args: []obj.Register{-1}, Aux: conversionAux{}},
+		{Op: obj.OpConvert, Args: []obj.Register{-1}, Aux: conversionAux{}},
+		{Op: obj.OpSliceToArrayPointer, Args: []obj.Register{-1}, Aux: conversionAux{}},
+		{Op: obj.OpMakeInterface, Args: []obj.Register{-1}, Aux: conversionAux{}},
+		{Op: obj.OpTypeAssert, Args: []obj.Register{-1}, Aux: typeAssertAux{}},
 	} {
 		if makeInstruction(nil, d) != nil {
 			t.Fatalf("accepted incomplete opcode %v", d.Op)
 		}
 	}
 	fr := &frame{stack: []value{tuple{1}}}
-	makeInstruction(nil, typedInstruction{Op: opExtract, Result: -1, Args: []register{0}, Aux: extractAux{Index: 0}})(fr)
+	makeInstruction(nil, typedInstruction{Op: obj.OpExtract, Result: -1, Args: []obj.Register{0}, Aux: extractAux{Index: 0}})(fr)
 	ch := make(chan any, 1)
-	makeInstruction(&Interp{}, typedInstruction{Op: opSend, Args: []register{0, 1}, Aux: sendAux{}})(&frame{stack: []value{ch, nil}})
+	makeInstruction(&Interp{}, typedInstruction{Op: obj.OpSend, Args: []obj.Register{0, 1}, Aux: sendAux{}})(&frame{stack: []value{ch, nil}})
 	if got := <-ch; got != nil {
 		t.Fatalf("sent %#v", got)
 	}
 	var out any = 42
-	makeInstruction(nil, typedInstruction{Op: opStore, Args: []register{0, 1}, Aux: storeAux{}})(&frame{stack: []value{&out, nil}})
+	makeInstruction(nil, typedInstruction{Op: obj.OpStore, Args: []obj.Register{0, 1}, Aux: storeAux{}})(&frame{stack: []value{&out, nil}})
 	if out != nil {
 		t.Fatalf("stored %#v", out)
 	}
@@ -5423,11 +5424,11 @@ func TestInstructionScalarChangeType(t *testing.T) {
 				for _, bound := range []bool{false, true} {
 					target := reflect.TypeOf(want)
 					t.Run(fmt.Sprintf("%T_to_%T/bound=%t", from, want, bound), func(t *testing.T) {
-						d := typedInstruction{Op: opChangeType, Result: 2, Args: []register{1}, Aux: conversionAux{Source: reflect.TypeOf(from), Target: target}}
+						d := typedInstruction{Op: obj.OpChangeType, Result: 2, Args: []obj.Register{1}, Aux: conversionAux{Source: reflect.TypeOf(from), Target: target}}
 						if bound {
 							bindRuntimeRegisters(&d)
 							d.Result = 0
-							d.Args = []register{0}
+							d.Args = []obj.Register{0}
 						}
 						run := makeInstruction(nil, d)
 						fr := &frame{stack: []value{"sentinel", from, nil}}
@@ -5449,7 +5450,7 @@ func TestInstructionScalarChangeType(t *testing.T) {
 		}
 	}
 	type counter int
-	d := typedInstruction{Op: opChangeType, Result: 1, Args: []register{0}, Aux: conversionAux{Source: reflect.TypeFor[counter](), Target: reflect.TypeFor[int]()}}
+	d := typedInstruction{Op: obj.OpChangeType, Result: 1, Args: []obj.Register{0}, Aux: conversionAux{Source: reflect.TypeFor[counter](), Target: reflect.TypeFor[int]()}}
 	fr := &frame{stack: []value{counter(42), nil}}
 	run := makeInstruction(nil, d)
 	if n := testing.AllocsPerRun(1000, func() { run(fr) }); n != 0 {
@@ -5506,7 +5507,7 @@ func TestInstructionScalarChangeTypeSSA(t *testing.T) {
 			found := false
 			for _, p := range i.funcs {
 				for _, d := range p.Code {
-					if d.Op == opChangeType {
+					if d.Op == obj.OpChangeType {
 						found = true
 					}
 				}
@@ -5911,8 +5912,8 @@ func Nil()int {var v target;return v.Value()}
 func TestInstructionDirectPhiPlan(t *testing.T) {
 	for _, bound := range []bool{false, true} {
 		t.Run(fmt.Sprint(bound), func(t *testing.T) {
-			aux := phiAux{Results: []register{0, 1}, Edges: [][]register{{2, 4, 6}, {3, 5, 7}}, Preds: []int32{3, 8, 12}}
-			d := typedInstruction{Op: opPhi, Aux: aux}
+			aux := phiAux{Results: []obj.Register{0, 1}, Edges: [][]obj.Register{{2, 4, 6}, {3, 5, 7}}, Preds: []int32{3, 8, 12}}
+			d := typedInstruction{Op: obj.OpPhi, Aux: aux}
 			if bound {
 				bindRuntimeRegisters(&d)
 				aux = d.Aux.(phiAux)
@@ -5945,7 +5946,7 @@ func TestInstructionDirectPhiPlan(t *testing.T) {
 			if fr.reg(0) != 20 {
 				t.Fatal("compiled plan changed with metadata")
 			}
-			run = makeInstruction(nil, typedInstruction{Op: opPhi, Aux: aux, RuntimeBound: bound})
+			run = makeInstruction(nil, typedInstruction{Op: obj.OpPhi, Aux: aux, RuntimeBound: bound})
 			run(fr)
 			want := 70
 			if bound {
@@ -6023,13 +6024,13 @@ func TestInstructionCoverageConversionsAndDiagnostics(t *testing.T) {
 		{[2]int{3, 4}, reflect.TypeFor[array](), func(v value) bool { return v.(array) == array{3, 4} }},
 	} {
 		fr := &frame{stack: []value{tc.in, nil}}
-		run := makeInstruction(nil, typedInstruction{Op: opChangeType, Result: 1, Args: []register{0}, Aux: conversionAux{Source: reflect.TypeOf(tc.in), Target: tc.target}})
+		run := makeInstruction(nil, typedInstruction{Op: obj.OpChangeType, Result: 1, Args: []obj.Register{0}, Aux: conversionAux{Source: reflect.TypeOf(tc.in), Target: tc.target}})
 		run(fr)
 		if !tc.check(fr.reg(1)) {
 			t.Fatalf("conversion to %v: %#v", tc.target, fr.reg(1))
 		}
 	}
-	for _, op := range []instructionOpcode{opGo, opDefer} {
+	for _, op := range []obj.Opcode{obj.OpGo, obj.OpDefer} {
 		if makeInstruction(nil, typedInstruction{Op: op, Aux: directCallAux{callAux: callAux{callSiteAux: callSiteAux{Target: -1}}}}) != nil {
 			t.Fatal("accepted missing direct call target")
 		}
@@ -6136,7 +6137,7 @@ func TestInstructionCallbacksWithoutSSASourceTable(t *testing.T) {
 		debugEvents++
 	})
 	ctx.SetPanic(func(info *PanicInfo) {
-		if _, ok := info.funcInstr.(*bytecodeSource); ok {
+		if _, ok := info.funcInstr.(*obj.Source); ok {
 			panicEvents++
 			if info.Position().Filename != "native_source.go" {
 				t.Errorf("bad native source: %v", info.Position())
@@ -6165,7 +6166,7 @@ func Run(n int)[]int {x:=[]int{1,2};return x[:n]}`)
 
 func TestPR599DebugRefNoPosition(t *testing.T) {
 	for _, aux := range []instructionDebugRefAux{{}, {Object: types.NewVar(token.NoPos, nil, "x", types.Typ[types.Int])}} {
-		run := makeInstruction(nil, typedInstruction{Op: opDebugRef, Aux: aux})
+		run := makeInstruction(nil, typedInstruction{Op: obj.OpDebugRef, Aux: aux})
 		if run == nil {
 			t.Fatal("no-position debug instruction must remain executable")
 		}
@@ -6179,17 +6180,17 @@ func TestPR599DebugRefVariableOperands(t *testing.T) {
 	variable := types.NewVar(pos, nil, "x", types.Typ[types.Int])
 	for _, tc := range []struct {
 		name        string
-		args        []register
-		runtimeArgs []register
+		args        []obj.Register
+		runtimeArgs []obj.Register
 		bound       bool
 		want        bool
 	}{
 		{name: "missing"},
-		{name: "negative", args: []register{-1}},
-		{name: "valid", args: []register{1}, want: true},
-		{name: "boundMissing", args: []register{0}, bound: true},
-		{name: "boundNegative", args: []register{0}, runtimeArgs: []register{-1}, bound: true},
-		{name: "boundValid", args: []register{0}, runtimeArgs: []register{1}, bound: true, want: true},
+		{name: "negative", args: []obj.Register{-1}},
+		{name: "valid", args: []obj.Register{1}, want: true},
+		{name: "boundMissing", args: []obj.Register{0}, bound: true},
+		{name: "boundNegative", args: []obj.Register{0}, runtimeArgs: []obj.Register{-1}, bound: true},
+		{name: "boundValid", args: []obj.Register{0}, runtimeArgs: []obj.Register{1}, bound: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := NewContext(0)
@@ -6213,7 +6214,7 @@ func TestPR599DebugRefVariableOperands(t *testing.T) {
 				}
 			})
 			run := makeInstruction(&Interp{ctx: ctx}, typedInstruction{
-				Op: opDebugRef, Args: tc.args, RuntimeArgs: tc.runtimeArgs, RuntimeBound: tc.bound,
+				Op: obj.OpDebugRef, Args: tc.args, RuntimeArgs: tc.runtimeArgs, RuntimeBound: tc.bound,
 				Aux: instructionDebugRefAux{Pos: pos, Object: variable},
 			})
 			run(&frame{stack: []value{"wrong register", 42}})
@@ -6238,7 +6239,7 @@ func Run(p *int) int {
 					return
 				}
 				panicEvents++
-				source, ok := info.funcInstr.(*bytecodeSource)
+				source, ok := info.funcInstr.(*obj.Source)
 				if !ok {
 					t.Errorf("panic source = %T, want *bytecodeSource", info.funcInstr)
 					return
@@ -6259,10 +6260,10 @@ func Run(p *int) int {
 			}
 			defer i.UnsafeRelease()
 			var p *function
-			var sourceInfo bytecodeSource
+			var sourceInfo obj.Source
 			for _, fn := range i.funcs {
 				for _, d := range fn.Code {
-					if d.Op == opUnOp && d.Aux.(unaryOpAux).Op == token.MUL && d.Source.Position.IsValid() {
+					if d.Op == obj.OpUnOp && d.Aux.(unaryOpAux).Op == token.MUL && d.Source.Position.IsValid() {
 						p, sourceInfo = fn, d.Source
 					}
 				}
@@ -6272,7 +6273,7 @@ func Run(p *int) int {
 				t.Fatal("missing unary dereference")
 			}
 			if global {
-				d := typedInstruction{Op: opUnOp, Source: sourceInfo, Result: 1, Args: []register{0}, Aux: unaryOpAux{Op: token.MUL, Global: true, Value: (*int)(nil)}}
+				d := typedInstruction{Op: obj.OpUnOp, Source: sourceInfo, Result: 1, Args: []obj.Register{0}, Aux: unaryOpAux{Op: token.MUL, Global: true, Value: (*int)(nil)}}
 				execute := makeUnaryInstruction(d)
 				func() {
 					defer func() {
@@ -6385,26 +6386,26 @@ func TestInstructionFunctionNameCache(t *testing.T) {
 
 func TestInstructionOpcodeNames(t *testing.T) {
 	cases := []struct {
-		op   instructionOpcode
+		op   obj.Opcode
 		name string
 	}{
-		{opInvalid, "invalid"}, {opAlloc, "alloc"}, {opPhi, "phi"},
-		{opCall, "call"}, {opBinOp, "binop"}, {opUnOp, "unop"},
-		{opChangeInterface, "changeinterface"}, {opChangeType, "changetype"},
-		{opConvert, "convert"}, {opMakeInterface, "makeinterface"},
-		{opMakeClosure, "makeclosure"}, {opMakeChan, "makechan"},
-		{opMakeMap, "makemap"}, {opMakeSlice, "makeslice"}, {opSlice, "slice"},
-		{opFieldAddr, "fieldaddr"}, {opField, "field"},
-		{opIndexAddr, "indexaddr"}, {opIndex, "index"}, {opLookup, "lookup"},
-		{opSelect, "select"}, {opSliceToArrayPointer, "slicetoarraypointer"},
-		{opRange, "range"}, {opNext, "next"}, {opTypeAssert, "typeassert"},
-		{opExtract, "extract"}, {opJump, "jump"}, {opIf, "if"},
-		{opReturn, "return"}, {opRunDefers, "rundefers"}, {opPanic, "panic"},
-		{opGo, "go"}, {opDefer, "defer"}, {opSend, "send"},
-		{opStore, "store"}, {opMapUpdate, "mapupdate"}, {opDebugRef, "debugref"},
-		{instructionOpcode(65535), "unknown"},
+		{obj.OpInvalid, "invalid"}, {obj.OpAlloc, "alloc"}, {obj.OpPhi, "phi"},
+		{obj.OpCall, "call"}, {obj.OpBinOp, "binop"}, {obj.OpUnOp, "unop"},
+		{obj.OpChangeInterface, "changeinterface"}, {obj.OpChangeType, "changetype"},
+		{obj.OpConvert, "convert"}, {obj.OpMakeInterface, "makeinterface"},
+		{obj.OpMakeClosure, "makeclosure"}, {obj.OpMakeChan, "makechan"},
+		{obj.OpMakeMap, "makemap"}, {obj.OpMakeSlice, "makeslice"}, {obj.OpSlice, "slice"},
+		{obj.OpFieldAddr, "fieldaddr"}, {obj.OpField, "field"},
+		{obj.OpIndexAddr, "indexaddr"}, {obj.OpIndex, "index"}, {obj.OpLookup, "lookup"},
+		{obj.OpSelect, "select"}, {obj.OpSliceToArrayPointer, "slicetoarraypointer"},
+		{obj.OpRange, "range"}, {obj.OpNext, "next"}, {obj.OpTypeAssert, "typeassert"},
+		{obj.OpExtract, "extract"}, {obj.OpJump, "jump"}, {obj.OpIf, "if"},
+		{obj.OpReturn, "return"}, {obj.OpRunDefers, "rundefers"}, {obj.OpPanic, "panic"},
+		{obj.OpGo, "go"}, {obj.OpDefer, "defer"}, {obj.OpSend, "send"},
+		{obj.OpStore, "store"}, {obj.OpMapUpdate, "mapupdate"}, {obj.OpDebugRef, "debugref"},
+		{obj.Opcode(65535), "unknown"},
 	}
-	if len(cases) != int(opDebugRef)+2 {
+	if len(cases) != int(obj.OpDebugRef)+2 {
 		t.Fatal("opcode name cases need updating")
 	}
 	for _, c := range cases {
@@ -6412,7 +6413,7 @@ func TestInstructionOpcodeNames(t *testing.T) {
 			if got := c.op.String(); got != c.name {
 				t.Fatalf("opcode %d: got %q want %q", c.op, got, c.name)
 			}
-			source := bytecodeSource{Opcode: uint16(c.op)}
+			source := obj.Source{Opcode: uint16(c.op)}
 			if got := source.String(); got != "bytecode "+c.name {
 				t.Fatalf("source: %q", got)
 			}
@@ -6430,9 +6431,9 @@ func TestInstructionConstructionAllocations(t *testing.T) {
 		d      typedInstruction
 		budget float64
 	}{
-		{"arithmetic", typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int]()}}, 1},
-		{"index", typedInstruction{Op: opIndex, Result: 2, Args: []register{0, 1}, Aux: indexAux{}}, 2},
-		{"indexaddr", typedInstruction{Op: opIndexAddr, Result: 2, Args: []register{0, 1}, Aux: indexAux{}}, 2},
+		{"arithmetic", typedInstruction{Op: obj.OpBinOp, Result: 2, Args: []obj.Register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int]()}}, 1},
+		{"index", typedInstruction{Op: obj.OpIndex, Result: 2, Args: []obj.Register{0, 1}, Aux: indexAux{}}, 2},
+		{"indexaddr", typedInstruction{Op: obj.OpIndexAddr, Result: 2, Args: []obj.Register{0, 1}, Aux: indexAux{}}, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Build outside execution to catch descriptor and diagnostic captures.
@@ -6476,10 +6477,10 @@ func Run()int{a,b:=pair();return a+b}`)
 			t.Fatalf("operand=%v,%v", k, v)
 		}
 	}
-	d := typedInstruction{Aux: callAux{callSiteAux: callSiteAux{Target: 3, Arguments: []register{4, 5}}, ExtractResults: []register{6, 7}}}
+	d := typedInstruction{Aux: callAux{callSiteAux: callSiteAux{Target: 3, Arguments: []obj.Register{4, 5}}, ExtractResults: []obj.Register{6, 7}}}
 	bindRuntimeRegisters(&d)
 	bound := d.Aux.(callAux)
-	if bound.runtime.Target != 3 || !reflect.DeepEqual(bound.runtime.Arguments, []register{4, 5}) || !reflect.DeepEqual(bound.runtime.ExtractResults, []register{6, 7}) {
+	if bound.runtime.Target != 3 || !reflect.DeepEqual(bound.runtime.Arguments, []obj.Register{4, 5}) || !reflect.DeepEqual(bound.runtime.ExtractResults, []obj.Register{6, 7}) {
 		t.Fatalf("bound=%+v", bound)
 	}
 	bound.Arguments[0] = 99
@@ -6559,7 +6560,7 @@ func TestInstructionNativeErrorBranches(t *testing.T) {
 		if info.FunctionName() != "main.Run" {
 			t.Errorf("function=%q", info.FunctionName())
 		}
-		if _, ok := info.funcInstr.(*bytecodeSource); !ok {
+		if _, ok := info.funcInstr.(*obj.Source); !ok {
 			t.Errorf("source=%T", info.funcInstr)
 		}
 	})
@@ -6572,7 +6573,7 @@ func TestInstructionNativeErrorBranches(t *testing.T) {
 		stack []value
 		want  string
 	}{
-		{"field", typedInstruction{Op: opField, Result: 1, Args: []register{0}, Aux: fieldAux{}}, []value{(*struct{ X int })(nil), nil}, "invalid memory address or nil pointer dereference"},
+		{"field", typedInstruction{Op: obj.OpField, Result: 1, Args: []obj.Register{0}, Aux: fieldAux{}}, []value{(*struct{ X int })(nil), nil}, "invalid memory address or nil pointer dereference"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.d.Source.Function = "main.Run"
@@ -6757,14 +6758,14 @@ func TestBytecodeDispatchIntegerShapes(t *testing.T) {
 		for shape := 0; shape < 4; shape++ {
 			for _, pair := range [][2]int{{13, 6}, {-17, 3}, {0, -1}, {int(^uint(0) >> 1), 1}} {
 				aux := binaryOpAux{Op: op, Type: reflect.TypeFor[int](), Constant: [2]bool{shape&1 != 0, shape&2 != 0}, Values: [2]value{pair[0], pair[1]}}
-				d := typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: aux}
+				d := typedInstruction{Op: obj.OpBinOp, Result: 2, Args: []obj.Register{0, 1}, Aux: aux}
 				entry, ok := lowerDispatch(&d)
 				if !ok {
 					t.Fatalf("cannot lower %s shape %d", op, shape)
 				}
 				reference := &frame{stack: []value{pair[0], pair[1], nil}}
 				makeInstruction(nil, d)(reference)
-				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
+				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []obj.Register(nil)}}}}}
 				fr := &frame{pfn: p, stack: []value{pair[0], pair[1], nil}}
 				runBytecodeDispatch(fr)
 				if !reflect.DeepEqual(fr.stack[2], reference.stack[2]) {
@@ -6776,20 +6777,20 @@ func TestBytecodeDispatchIntegerShapes(t *testing.T) {
 }
 
 func TestBytecodeDispatchBoundOperands(t *testing.T) {
-	d := typedInstruction{Op: opBinOp, Result: 0, Args: []register{0, 0}, RuntimeBound: true, RuntimeResult: 2, RuntimeArgs: []register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int]()}}
+	d := typedInstruction{Op: obj.OpBinOp, Result: 0, Args: []obj.Register{0, 0}, RuntimeBound: true, RuntimeResult: 2, RuntimeArgs: []obj.Register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int]()}}
 	entry, ok := lowerDispatch(&d)
 	if !ok || entry.result != 2 || entry.x != 0 || entry.y != 1 || entry.op != dispatchAdd {
 		t.Fatalf("entry=%+v ok=%v", entry, ok)
 	}
 	// Execution uses the lowered operands after planning metadata is released.
-	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
+	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []obj.Register(nil)}}}}}
 	fr := &frame{pfn: p, stack: []value{11, 31, nil}}
 	runBytecodeDispatch(fr)
 	if fr.stack[2] != 42 {
 		t.Fatalf("result=%v", fr.stack[2])
 	}
 	for _, bad := range []typedInstruction{
-		{Op: opAlloc},
+		{Op: obj.OpAlloc},
 	} {
 		if _, ok := lowerDispatch(&bad); ok {
 			t.Fatalf("unexpected direct lowering: %+v", bad)
@@ -6829,11 +6830,11 @@ func TestBytecodeDispatchFusedComparisons(t *testing.T) {
 
 func TestBytecodeDispatchPhiPlan(t *testing.T) {
 	for _, cyclic := range []bool{false, true} {
-		edges := [][]register{{2}, {3}}
+		edges := [][]obj.Register{{2}, {3}}
 		if cyclic {
-			edges = [][]register{{1}, {0}}
+			edges = [][]obj.Register{{1}, {0}}
 		}
-		d := typedInstruction{Op: opPhi, Aux: phiAux{Preds: []int32{7}, Results: []register{0, 1}, Edges: edges}}
+		d := typedInstruction{Op: obj.OpPhi, Aux: phiAux{Preds: []int32{7}, Results: []obj.Register{0, 1}, Edges: edges}}
 		lowered, ok := lowerDispatch(&d)
 		if !ok {
 			t.Fatal("missing phi plan")
@@ -6921,7 +6922,7 @@ func Unsafe(x int)int{return divide(x)}
 			inlined := 0
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
-					if aux, ok := d.Aux.(bodyCallAux); ok && d.Op == opCall && aux.Body != nil {
+					if aux, ok := d.Aux.(bodyCallAux); ok && d.Op == obj.OpCall && aux.Body != nil {
 						entry := p.dispatch[pc]
 						if aux.Body.Fn.Name() == "divide" && entry.op != dispatchRuntime {
 							t.Fatal("inlined possibly panicking division")
@@ -6951,7 +6952,7 @@ func Unsafe(x int)int{return divide(x)}
 
 func TestBytecodeDispatchScalarBinding(t *testing.T) {
 	for _, typ := range []reflect.Type{reflect.TypeFor[int8](), reflect.TypeFor[int16](), reflect.TypeFor[int32](), reflect.TypeFor[int64](), reflect.TypeFor[uint](), reflect.TypeFor[uint8](), reflect.TypeFor[uint16](), reflect.TypeFor[uint32](), reflect.TypeFor[uint64](), reflect.TypeFor[uintptr](), reflect.TypeFor[float32](), reflect.TypeFor[float64](), reflect.TypeFor[complex64](), reflect.TypeFor[complex128](), reflect.TypeFor[string](), reflect.TypeFor[bool]()} {
-		d := typedInstruction{Op: opBinOp, Args: []register{0, 1}, Result: 2, RuntimeBound: true, RuntimeArgs: []register{1, 2}, RuntimeResult: 0, Aux: binaryOpAux{Type: typ, RightType: typ, Op: token.EQL}}
+		d := typedInstruction{Op: obj.OpBinOp, Args: []obj.Register{0, 1}, Result: 2, RuntimeBound: true, RuntimeArgs: []obj.Register{1, 2}, RuntimeResult: 0, Aux: binaryOpAux{Type: typ, RightType: typ, Op: token.EQL}}
 		plan := bindScalarDispatch(&d)
 		if plan == nil || plan.run == nil || plan.result != 0 || plan.x != 1 || plan.y != 2 {
 			t.Fatalf("%v: %+v", typ, plan)
@@ -7059,7 +7060,7 @@ func TestBytecodeNumericOperations(t *testing.T) {
 		for _, op := range []token.Token{token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ} {
 			for shape := 0; shape < 4; shape++ {
 				x, y := valueOf(typ, 7), valueOf(typ, 3)
-				d := typedInstruction{Op: opBinOp, Result: 2, Args: []register{0, 1}, Aux: binaryOpAux{Type: typ, RightType: typ, Op: op, Constant: [2]bool{shape&1 != 0, shape&2 != 0}, Values: [2]value{x, y}}}
+				d := typedInstruction{Op: obj.OpBinOp, Result: 2, Args: []obj.Register{0, 1}, Aux: binaryOpAux{Type: typ, RightType: typ, Op: op, Constant: [2]bool{shape&1 != 0, shape&2 != 0}, Values: [2]value{x, y}}}
 				run := bindNumericOperation(&d)
 				if run == nil {
 					continue
@@ -7110,7 +7111,7 @@ func TestBytecodeNumericSpecialBits(t *testing.T) {
 					v.SetComplex(2 - 3i)
 				}
 				x := v.Interface()
-				d := typedInstruction{Op: opUnOp, Result: 1, Args: []register{0}, Aux: unaryOpAux{Op: op, Type: typ, Constant: constant, Value: x}}
+				d := typedInstruction{Op: obj.OpUnOp, Result: 1, Args: []obj.Register{0}, Aux: unaryOpAux{Op: op, Type: typ, Constant: constant, Value: x}}
 				run := bindNumericOperation(&d)
 				if run == nil {
 					continue
@@ -7146,19 +7147,19 @@ func Scalar(n int)int{return n+1}`
 			t.Fatalf("%s no numeric plan", p.Fn.Name())
 		}
 		plan := p.numeric
-		next := register(0)
+		next := obj.Register(0)
 		for j, r := range plan.offsets {
 			if r != next {
 				t.Fatalf("slot %d offset=%d want %d", j, r, next)
 			}
 			want := uint8(1)
-			if typ := plan.types[register(j)]; typ != nil && typ.Kind() == reflect.Complex128 {
+			if typ := plan.types[obj.Register(j)]; typ != nil && typ.Kind() == reflect.Complex128 {
 				want = 2
 			}
 			if plan.widths[j] != want {
 				t.Fatalf("slot %d width=%d want %d", j, plan.widths[j], want)
 			}
-			next += register(want)
+			next += obj.Register(want)
 		}
 		if int(next) != len(plan.initial) {
 			t.Fatalf("layout size=%d initial=%d", next, len(plan.initial))
@@ -7399,7 +7400,7 @@ func TestBytecodeNumericConversions(t *testing.T) {
 					continue
 				}
 				for _, n := range p.numeric.code {
-					if (n.op == opConvert || n.op == opChangeType) && n.run != nil {
+					if (n.op == obj.OpConvert || n.op == obj.OpChangeType) && n.run != nil {
 						count++
 					}
 				}
@@ -7677,7 +7678,7 @@ func TestBytecodeNumericChildReuse(t *testing.T) {
 }
 
 func TestDispatchDescriptionValidation(t *testing.T) {
-	for _, op := range []instructionOpcode{opChangeInterface, opMakeInterface} {
+	for _, op := range []obj.Opcode{obj.OpChangeInterface, obj.OpMakeInterface} {
 		for _, bound := range []bool{false, true} {
 			d := typedInstruction{Op: op, RuntimeBound: bound, Aux: conversionAux{RuntimeSource: -1}}
 			if supportedDispatchDescription(&d) {
@@ -7691,7 +7692,7 @@ func TestDispatchDescriptionValidation(t *testing.T) {
 				a.RuntimeSource = 0
 				d.Aux = a
 			} else {
-				d.Args = []register{0}
+				d.Args = []obj.Register{0}
 			}
 			if !supportedDispatchDescription(&d) {
 				t.Fatalf("rejected valid %s", op)
@@ -7702,8 +7703,8 @@ func TestDispatchDescriptionValidation(t *testing.T) {
 		}
 	}
 	for _, d := range []typedInstruction{
-		{Op: opBinOp, Args: []register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[bool]()}},
-		{Op: opUnOp, Args: []register{0}, Aux: unaryOpAux{Op: token.NOT, Type: reflect.TypeFor[int]()}},
+		{Op: obj.OpBinOp, Args: []obj.Register{0, 1}, Aux: binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[bool]()}},
+		{Op: obj.OpUnOp, Args: []obj.Register{0}, Aux: unaryOpAux{Op: token.NOT, Type: reflect.TypeFor[int]()}},
 	} {
 		if supportedDispatchDescription(&d) {
 			t.Fatalf("accepted unsupported %s", d.Op)
@@ -7712,7 +7713,7 @@ func TestDispatchDescriptionValidation(t *testing.T) {
 }
 
 func TestNumericImportParametersOnly(t *testing.T) {
-	plan := &numericPlan{initial: []uint64{7, 0, 13, 0}, offsets: []register{0, 1, 2, 3}, widths: []uint8{1, 1, 1, 1}, registers: []register{0, 1, 2, 3}}
+	plan := &numericPlan{initial: []uint64{7, 0, 13, 0}, offsets: []obj.Register{0, 1, 2, 3}, widths: []uint8{1, 1, 1, 1}, registers: []obj.Register{0, 1, 2, 3}}
 	p := &function{functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{numeric: plan}}}
 	p.nres, p.narg = 1, 1
 	p.stack = make([]value, 4)
@@ -7747,7 +7748,7 @@ func TestNumericReturnOperandLimit(t *testing.T) {
 		}
 		for pc := range body.Code {
 			d := &body.Code[pc]
-			if d.Op != opReturn {
+			if d.Op != obj.OpReturn {
 				continue
 			}
 			a := d.Aux.(returnAux)
@@ -7755,7 +7756,7 @@ func TestNumericReturnOperandLimit(t *testing.T) {
 			if d.RuntimeBound && a.RuntimeResults != nil {
 				r = a.RuntimeResults
 			}
-			r = append(append([]register(nil), r...), r[0])
+			r = append(append([]obj.Register(nil), r...), r[0])
 			d.RuntimeBound = bound
 			if bound {
 				a.RuntimeResults = r
@@ -7766,7 +7767,7 @@ func TestNumericReturnOperandLimit(t *testing.T) {
 		}
 		finishNumericPlan(body)
 		for _, n := range body.numeric.code {
-			if n.op == opReturn && len(n.aux.([]register)) != 1 {
+			if n.op == obj.OpReturn && len(n.aux.([]obj.Register)) != 1 {
 				t.Fatalf("untrimmed results: %v", n.aux)
 			}
 		}
@@ -8231,14 +8232,14 @@ func TestBytecodeObjectInvokeCoverage(t *testing.T) {
 
 func TestDispatchObjectRejectedDescriptions(t *testing.T) {
 	for _, d := range []typedInstruction{
-		{Op: opInvalid},
-		{Op: opField, Aux: fieldAux{}}, {Op: opFieldAddr, Args: []register{0}, Aux: fieldAux{}},
-		{Op: opIndex, Args: []register{0}, Aux: indexAux{}}, {Op: opIndexAddr, Aux: indexAux{}},
-		{Op: opLookup, Args: []register{0}, Aux: lookupAux{}},
-		{Op: opSlice, Aux: sliceAux{}}, {Op: opSlice, Args: []register{0}, Aux: sliceAux{Low: true}},
-		{Op: opSlice, RuntimeBound: true, Aux: sliceAux{RuntimeSource: -1}},
-		{Op: opSliceToArrayPointer, Aux: conversionAux{Target: reflect.TypeFor[int]()}},
-		{Op: opRange}, {Op: opNext}, {Op: opMapUpdate}, {Op: opSend}, {Op: opStore},
+		{Op: obj.OpInvalid},
+		{Op: obj.OpField, Aux: fieldAux{}}, {Op: obj.OpFieldAddr, Args: []obj.Register{0}, Aux: fieldAux{}},
+		{Op: obj.OpIndex, Args: []obj.Register{0}, Aux: indexAux{}}, {Op: obj.OpIndexAddr, Aux: indexAux{}},
+		{Op: obj.OpLookup, Args: []obj.Register{0}, Aux: lookupAux{}},
+		{Op: obj.OpSlice, Aux: sliceAux{}}, {Op: obj.OpSlice, Args: []obj.Register{0}, Aux: sliceAux{Low: true}},
+		{Op: obj.OpSlice, RuntimeBound: true, Aux: sliceAux{RuntimeSource: -1}},
+		{Op: obj.OpSliceToArrayPointer, Aux: conversionAux{Target: reflect.TypeFor[int]()}},
+		{Op: obj.OpRange}, {Op: obj.OpNext}, {Op: obj.OpMapUpdate}, {Op: obj.OpSend}, {Op: obj.OpStore},
 	} {
 		t.Run(d.Op.String()+fmt.Sprint(d.RuntimeBound), func(t *testing.T) {
 			if _, ok := bindDispatchObject(&d); ok {
@@ -8247,9 +8248,9 @@ func TestDispatchObjectRejectedDescriptions(t *testing.T) {
 		})
 	}
 	for _, d := range []typedInstruction{
-		{Op: opConvert, Aux: conversionAux{}},
-		{Op: opConvert, Args: []register{0}, Aux: conversionAux{Source: reflect.TypeFor[int]()}},
-		{Op: opConvert, RuntimeBound: true, Aux: conversionAux{RuntimeSource: -1, Source: reflect.TypeFor[int](), Target: reflect.TypeFor[int64]()}},
+		{Op: obj.OpConvert, Aux: conversionAux{}},
+		{Op: obj.OpConvert, Args: []obj.Register{0}, Aux: conversionAux{Source: reflect.TypeFor[int]()}},
+		{Op: obj.OpConvert, RuntimeBound: true, Aux: conversionAux{RuntimeSource: -1, Source: reflect.TypeFor[int](), Target: reflect.TypeFor[int64]()}},
 	} {
 		if _, ok := bindDispatchConversion(&d); ok {
 			t.Fatal("accepted incomplete conversion")
@@ -8511,7 +8512,7 @@ func Run(n int)int{return fib(n)}`
 			t.Fatal(err)
 		}
 		body := i.funcs[i.mainpkg.Func("fib")]
-		if body.Code[0].Op != opCall || body.dispatch[0].execute == nil || body.memoFlags == 0 {
+		if body.Code[0].Op != obj.OpCall || body.dispatch[0].execute == nil || body.memoFlags == 0 {
 			t.Fatal("memo entry call wrapper was replaced")
 		}
 		if _, ok := inlineDispatchLeaf(body, &body.Code[0]); !ok {

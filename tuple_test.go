@@ -17,6 +17,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -267,7 +268,7 @@ func TestCallSpecializerRegistry(t *testing.T) {
 	shape := callSpecializerShape{2, 2}
 	original := callSpecializers[shape]
 	called := false
-	registerCallSpecializer(shape, func(interp *Interp, fn *function, args, dests []register) func(*frame) {
+	registerCallSpecializer(shape, func(interp *Interp, fn *function, args, dests []obj.Register) func(*frame) {
 		called = true
 		return original(interp, fn, args, dests)
 	})

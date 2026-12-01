@@ -18,6 +18,7 @@ package ixgo
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -356,7 +357,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 				continue
 			}
 			if !instructionExecution && instructionSupported && visit.intp.ctx.Mode&EnableInstructionDescriptions != 0 {
-				var dests []register
+				var dests []obj.Register
 				if call, ok := instr.(ssa.Value); ok {
 					dests = describeCallResults(pfn, call)
 				}
@@ -555,12 +556,12 @@ func wrapReturnReloadNamedResults(pfn *function) func(func(*frame)) func(*frame)
 	}
 }
 
-func namedResultRegs(pfn *function) []register {
+func namedResultRegs(pfn *function) []obj.Register {
 	results := pfn.Fn.Signature.Results()
 	if results.Len() == 0 {
 		return nil
 	}
-	regs := make([]register, results.Len())
+	regs := make([]obj.Register, results.Len())
 	found := false
 	for i := 0; i < results.Len(); i++ {
 		regs[i] = -1

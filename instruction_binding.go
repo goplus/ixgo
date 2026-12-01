@@ -3,6 +3,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
 )
@@ -12,13 +13,13 @@ import (
 // resolve its type table to the same representation.
 // This input is transient and is never read by an instruction executor.
 type numericBindingInput struct {
-	types      map[register]reflect.Type
+	types      map[obj.Register]reflect.Type
 	results    []reflect.Type
 	boundaries []numericBoundary
 }
 
 type numericBoundary struct {
-	reads, writes []register
+	reads, writes []obj.Register
 }
 
 func numericBindingEnabled(p *function) bool {
@@ -49,7 +50,7 @@ func bindInstruction(interp *Interp, d typedInstruction) func(*frame) {
 // Keep unsupported operator shapes and missing interface operands as load-time errors.
 func supportedDispatchDescription(d *typedInstruction) bool {
 	switch d.Op {
-	case opBinOp:
+	case obj.OpBinOp:
 		a := d.Aux.(binaryOpAux)
 		if a.Type == nil {
 			return false
@@ -71,7 +72,7 @@ func supportedDispatchDescription(d *typedInstruction) bool {
 			return true
 		}
 		return false
-	case opUnOp:
+	case obj.OpUnOp:
 		a := d.Aux.(unaryOpAux)
 		if a.Type == nil {
 			return false
@@ -90,8 +91,8 @@ func supportedDispatchDescription(d *typedInstruction) bool {
 			return k == reflect.Chan
 		}
 		return false
-	case opChangeInterface, opMakeInterface:
-		r := register(-1)
+	case obj.OpChangeInterface, obj.OpMakeInterface:
+		r := obj.Register(-1)
 		if d.RuntimeBound {
 			r = d.Aux.(conversionAux).RuntimeSource
 		} else if len(d.Args) > 0 {

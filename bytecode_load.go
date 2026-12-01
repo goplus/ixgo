@@ -5,8 +5,8 @@ package ixgo
 import (
 	"encoding/json"
 	"fmt"
-	"go/constant"
-	"go/parser"
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"io"
@@ -56,13 +56,13 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	// These options change register layouts or recovery protocols at compilation.
 	const structural = DisableRecover | EnableCachedReg | ExperimentalSupportGC
-	if ctx.Mode&structural != p.Mode&structural {
+	if ctx.Mode&structural != Mode(p.Mode)&structural {
 		return nil, fmt.Errorf("ixgo bytecode: incompatible execution mode")
 	}
 	if ctx.Mode&OptionLoadRutimeImethod != 0 {
 		return nil, fmt.Errorf("ixgo bytecode: runtime-only method filtering requires source compilation")
 	}
-	td, err := newBytecodeTypeDecoder(p.Types)
+	td, err := bc.NewTypeDecoder(p.Types)
 	if err != nil {
 		return nil, err
 	}
@@ -82,20 +82,18 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 				return nil, fmt.Errorf("ixgo bytecode: host package %s: %w", pkg.Path, err)
 			}
 		}
-		if td.packages[pkg.Path] == nil {
-			td.packages[pkg.Path] = types.NewPackage(pkg.Path, pkg.Name)
-		}
+		td.EnsurePackage(pkg.Path, pkg.Name)
 	}
-	mainTypes := td.packages[p.Main]
+	mainTypes := td.Package(p.Main)
 	if mainTypes == nil {
 		return nil, fmt.Errorf("ixgo bytecode: missing main package")
 	}
 	for _, m := range p.Members {
-		pkg := td.packages[m.Package]
+		pkg := td.Package(m.Package)
 		if pkg == nil {
 			return nil, fmt.Errorf("ixgo bytecode: invalid member package")
 		}
-		t, e := td.typ(m.Type)
+		t, e := td.Type(m.Type)
 		if e != nil {
 			return nil, e
 		}
@@ -108,14 +106,11 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		case "type":
 			pkg.Scope().Insert(types.NewTypeName(0, pkg, m.Name, t))
 		case "constant":
-			expr, parseErr := parser.ParseExpr(m.Value)
-			v := constant.MakeUnknown()
-			if parseErr == nil {
-				v = bytecodeAuxConstant(expr)
-			}
-			if v.Kind() == constant.Unknown {
+			v, parseErr := bc.ParseConstant(m.Value)
+			if parseErr != nil {
 				return nil, fmt.Errorf("ixgo bytecode: invalid constant %s", m.Name)
 			}
+
 			pkg.Scope().Insert(types.NewConst(0, pkg, m.Name, t, v))
 		default:
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
@@ -124,7 +119,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	prog := ssa.NewProgram(fset, 0)
 	packages := make(map[string]*ssa.Package)
 	// CreatePackage creates API shells without building executable SSA blocks.
-	for path, pkg := range td.packages {
+	for path, pkg := range td.Packages() {
 		packages[path] = prog.CreatePackage(pkg, nil, nil, true)
 	}
 	var rctx *reflectx.Context
@@ -136,14 +131,14 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		rctx = reflectx.NewContext()
 	}
 	i := &Interp{ctx: ctx, rctx: rctx, mainpkg: packages[p.Main], globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
-	d := &bytecodeDecoder{interp: i, types: td, externals: make(map[string]bytecodeExternal), externalsCache: make(map[string]reflect.Value)}
+	d := &bytecodeDecoder{interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
 	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
 	i.record = NewTypesRecord(ctx, rctx, prog, ctx.Loader, finder, nil)
 	for id, node := range p.Types.Types {
-		t, e := td.typ(bytecodeTypeID(id + 1))
+		t, e := td.Type(bc.TypeID(id + 1))
 		if e != nil {
 			return nil, e
 		}
@@ -172,7 +167,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	base := fnBase
 	for _, f := range p.Functions {
-		t, e := td.typ(f.Signature)
+		t, e := td.Type(f.Signature)
 		if e != nil {
 			return nil, e
 		}
@@ -191,14 +186,14 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			}
 			sf.Pkg.Members[f.Member] = sf
 		}
-		fn := &function{Interp: i, functionCompilation: functionCompilation{Fn: sf}, functionExecution: functionExecution{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: append([]register(nil), f.CacheRegs...), localRefs: append([]register(nil), f.LocalRefs...), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
+		fn := &function{Interp: i, functionCompilation: functionCompilation{Fn: sf}, functionExecution: functionExecution{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: obj.Register(f.ChildFrame), hasGCRegs: f.HasGC, base: base}}
 		base += len(f.Code) + 2
 		fn.metadata = functionMetadata{name: f.NameMetadata, entry: f.Entry, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
 		for _, r := range f.ClearRanges {
 			if r[0] < 0 || r[1] < r[0] || int(r[1]) > len(f.Stack) {
 				return nil, fmt.Errorf("ixgo bytecode: invalid cleanup range")
 			}
-			fn.clearRanges = append(fn.clearRanges, stackRange{r[0], r[1]})
+			fn.clearRanges = append(fn.clearRanges, stackRange{obj.Register(r[0]), obj.Register(r[1])})
 		}
 		fn.frameCacheSafe = len(fn.clearRanges) == 0 && len(fn.localRefs) == 0
 		if f.Recover {
@@ -217,7 +212,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	// Bind concrete method declarations before reflectx constructs their tables.
 	for _, m := range p.Methods {
-		t, e := td.typ(m.Type)
+		t, e := td.Type(m.Type)
 		if e != nil {
 			return nil, e
 		}
@@ -228,7 +223,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		finder.methods[bytecodeMethodKey(t, m.Name)] = fn
 	}
 	for _, n := range p.RuntimeTypeNames {
-		t, e := td.typ(n.Type)
+		t, e := td.Type(n.Type)
 		if e != nil {
 			return nil, e
 		}
@@ -290,7 +285,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		}
 		fn.Code = make([]typedInstruction, 0, len(f.Code))
 		for _, x := range f.Code {
-			fn.Code = append(fn.Code, typedInstruction{Source: x.Source, Op: x.Op, Result: x.Result, Args: x.Args, ArgKinds: x.ArgKinds, Aux: d.packedAux(x.Aux), RuntimeResult: x.RuntimeResult, RuntimeArgs: x.RuntimeArgs, RuntimeBound: x.RuntimeBound})
+			fn.Code = append(fn.Code, typedInstruction{Source: x.Source, Op: x.Op, Result: obj.Register(x.Result), Args: d.registersFromWire(x.Args), ArgKinds: x.ArgKinds, Aux: d.packedAux(x.Aux), RuntimeResult: obj.Register(x.RuntimeResult), RuntimeArgs: d.registersFromWire(x.RuntimeArgs), RuntimeBound: x.RuntimeBound})
 		}
 		if d.err != nil {
 			return nil, d.err
@@ -306,7 +301,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			}
 		}
 		for _, pc := range f.InjectReturns {
-			if pc < 0 || pc >= len(fn.Code) || fn.Code[pc].Op != opReturn {
+			if pc < 0 || pc >= len(fn.Code) || fn.Code[pc].Op != obj.OpReturn {
 				return nil, fmt.Errorf("ixgo bytecode: invalid injected return")
 			}
 			original := fn.Instrs[pc]
@@ -318,7 +313,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 				original(fr)
 				for n, r := range regs {
 					if r >= 0 {
-						if ptr := fr.reg(r); ptr != nil {
+						if ptr := fr.reg(obj.Register(r)); ptr != nil {
 							fr.stack[n] = reflect.ValueOf(ptr).Elem().Interface()
 						}
 					}
@@ -332,9 +327,9 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			if len(f.GCRegs) != len(f.Code) {
 				return nil, fmt.Errorf("ixgo bytecode: missing GC data")
 			}
-			fn.gcRegs = make([][]register, len(f.GCRegs))
+			fn.gcRegs = make([][]obj.Register, len(f.GCRegs))
 			for pc, regs := range f.GCRegs {
-				fn.gcRegs[pc] = append([]register(nil), regs...)
+				fn.gcRegs[pc] = d.registersFromWire(regs)
 			}
 			fn.gcReady = make([]atomic.Bool, len(f.Code))
 			for pc, regs := range fn.gcRegs {
@@ -378,15 +373,15 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	for j, f := range p.Functions {
 		if f.Numeric != nil {
-			input := numericBindingInput{types: make(map[register]reflect.Type, len(f.Numeric.Types)), results: make([]reflect.Type, len(f.Numeric.Results)), boundaries: make([]numericBoundary, len(f.Numeric.Boundaries))}
+			input := numericBindingInput{types: make(map[obj.Register]reflect.Type, len(f.Numeric.Types)), results: make([]reflect.Type, len(f.Numeric.Results)), boundaries: make([]numericBoundary, len(f.Numeric.Boundaries))}
 			for r, t := range f.Numeric.Types {
-				input.types[r] = d.reflectType(t)
+				input.types[obj.Register(r)] = d.reflectType(t)
 			}
 			for n, t := range f.Numeric.Results {
 				input.results[n] = d.reflectType(t)
 			}
 			for n, x := range f.Numeric.Boundaries {
-				input.boundaries[n] = numericBoundary{x.Reads, x.Writes}
+				input.boundaries[n] = numericBoundary{d.registersFromWire(x.Reads), d.registersFromWire(x.Writes)}
 			}
 			bindNumericPlan(d.functions[j], input)
 		}
@@ -429,7 +424,7 @@ func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) f
 
 func validateBytecodeFunction(fn *function) error {
 	size := len(fn.stack)
-	reg := func(r register) bool { return r >= -1 && int(r) < size }
+	reg := func(r obj.Register) bool { return r >= -1 && int(r) < size }
 	for _, pc := range fn.Blocks {
 		if pc < 0 || pc >= len(fn.Code) {
 			return fmt.Errorf("ixgo bytecode: invalid block entry")
@@ -439,10 +434,10 @@ func validateBytecodeFunction(fn *function) error {
 		return fmt.Errorf("ixgo bytecode: missing entry block")
 	}
 	for _, d := range fn.Code {
-		if d.Op <= opInvalid || d.Op > opDebugRef || !reg(d.Result) || !reg(d.RuntimeResult) {
+		if d.Op <= obj.OpInvalid || d.Op > obj.OpDebugRef || !reg(d.Result) || !reg(d.RuntimeResult) {
 			return fmt.Errorf("ixgo bytecode: invalid opcode or result register")
 		}
-		for _, args := range [][]register{d.Args, d.RuntimeArgs} {
+		for _, args := range [][]obj.Register{d.Args, d.RuntimeArgs} {
 			for _, r := range args {
 				if !reg(r) {
 					return fmt.Errorf("ixgo bytecode: invalid operand register")

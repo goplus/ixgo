@@ -5,6 +5,7 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"math"
@@ -19,8 +20,8 @@ type dispatchRuntimeCall struct {
 	numeric                                      atomic.Pointer[numericCallPlan]
 	receiverType                                 reflect.Type
 	interp                                       *Interp
-	result, target                               register
-	args, dests                                  []register
+	result, target                               obj.Register
+	args, dests                                  []obj.Register
 	body                                         *function
 	external                                     reflect.Value
 	adapter                                      DirectCallAdapter
@@ -30,45 +31,45 @@ type dispatchRuntimeCall struct {
 type dispatchRuntimeInvoke struct {
 	last           atomic.Pointer[dispatchRuntimeCall]
 	interp         *Interp
-	source         bytecodeSource
+	source         obj.Source
 	method         string
-	result, target register
-	args, dests    []register
+	result, target obj.Register
+	args, dests    []obj.Register
 	methods        sync.Map
 }
 type dispatchRuntimeBuiltin struct {
 	interp *Interp
-	source bytecodeSource
-	result register
-	args   []register
+	source obj.Source
+	result obj.Register
+	args   []obj.Register
 	aux    builtinCallAux
 }
 type dispatchRuntimeAsync struct {
 	interp        *Interp
 	desc          callDescription
-	stack         register
+	stack         obj.Register
 	interfaceArgs []bool
 	goCall        bool
 }
 type dispatchRuntimeClosure struct {
-	result    register
+	result    obj.Register
 	body      *function
 	signature reflect.Type
-	bindings  []register
+	bindings  []obj.Register
 }
 type dispatchRuntimePanic struct {
 	interp  *Interp
-	source  bytecodeSource
-	operand register
+	source  obj.Source
+	operand obj.Register
 }
 type dispatchRuntimeAssert struct {
-	source          bytecodeSource
-	result, operand register
+	source          obj.Source
+	result, operand obj.Register
 	operands        typeAssertOperands
 }
 type dispatchRuntimeSelect struct {
 	interp    *Interp
-	result    register
+	result    obj.Register
 	states    []selectOperands
 	zeros     []reflect.Value
 	recvZeros []value
@@ -81,7 +82,7 @@ type dispatchRuntimeDebug struct {
 	fset     *token.FileSet
 	position token.Position
 	tracker  *ExecutionTracker
-	operand  register
+	operand  obj.Register
 }
 
 func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
@@ -369,7 +370,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		result, args = d.RuntimeResult, d.RuntimeArgs
 	}
 	switch d.Op {
-	case opCall:
+	case obj.OpCall:
 		p := &dispatchRuntimeCall{interp: interp, result: result}
 		switch aux := d.Aux.(type) {
 		case builtinCallAux:
@@ -393,7 +394,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			if d.RuntimeBound {
 				target, ia, dests = aux.runtime.Target, aux.runtime.Arguments, aux.runtime.ExtractResults
 			}
-			return &dispatchRuntimeInvoke{interp: interp, source: d.Source, method: aux.Method, result: result, target: target, args: append([]register{target}, ia...), dests: dests}, true
+			return &dispatchRuntimeInvoke{interp: interp, source: d.Source, method: aux.Method, result: result, target: target, args: append([]obj.Register{target}, ia...), dests: dests}, true
 		case dynamicCallAux:
 			p.target, p.args, p.dests = aux.Target, aux.Arguments, aux.ExtractResults
 			if d.RuntimeBound {
@@ -424,7 +425,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			typ := p.external.Type()
 			p.withFrame = typ.NumIn() > 0 && typ.In(0) == typFramePtr
 		case closureCallAux:
-			p.body, p.args, p.dests = aux.Body, append(append([]register(nil), aux.Arguments...), aux.Bindings...), aux.ExtractResults
+			p.body, p.args, p.dests = aux.Body, append(append([]obj.Register(nil), aux.Arguments...), aux.Bindings...), aux.ExtractResults
 			if d.RuntimeBound {
 				p.args, p.dests = aux.runtime.Arguments, aux.runtime.ExtractResults
 			}
@@ -444,8 +445,8 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		}
 		bindDispatchRuntimeBody(p)
 		return p, true
-	case opGo, opDefer:
-		p := &dispatchRuntimeAsync{interp: interp, goCall: d.Op == opGo}
+	case obj.OpGo, obj.OpDefer:
+		p := &dispatchRuntimeAsync{interp: interp, goCall: d.Op == obj.OpGo}
 		switch aux := d.Aux.(type) {
 		case closureCallAux:
 			if aux.Body == nil {
@@ -517,19 +518,19 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			return nil, false
 		}
 		return p, true
-	case opMakeClosure:
+	case obj.OpMakeClosure:
 		aux := d.Aux.(closureAux)
 		if aux.Body == nil {
 			return nil, false
 		}
 		return &dispatchRuntimeClosure{result: result, body: aux.Body, signature: aux.Signature, bindings: aux.Bindings}, true
-	case opPanic:
+	case obj.OpPanic:
 		operand := d.Aux.(panicAux).RuntimeValue
 		if !d.RuntimeBound && len(d.Args) > 0 {
 			operand = d.Args[0]
 		}
 		return &dispatchRuntimePanic{interp: interp, source: d.Source, operand: operand}, true
-	case opTypeAssert:
+	case obj.OpTypeAssert:
 		aux := d.Aux.(typeAssertAux)
 		operand := aux.RuntimeSource
 		if !d.RuntimeBound && len(d.Args) > 0 {
@@ -539,7 +540,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			return nil, false
 		}
 		return &dispatchRuntimeAssert{source: d.Source, result: result, operand: operand, operands: typeAssertOperands{typ: aux.Target, sourceType: aux.Source, assertedType: aux.AssertedType, commaOk: aux.CommaOk}}, true
-	case opSelect:
+	case obj.OpSelect:
 		aux := d.Aux.(selectAux)
 		p := &dispatchRuntimeSelect{interp: interp, result: result, blocking: aux.Blocking, states: make([]selectOperands, len(aux.States)), zeros: make([]reflect.Value, len(aux.States)), recvZeros: make([]value, 0, len(aux.States))}
 		pos := 0
@@ -556,7 +557,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			pos++
 		}
 		return p, true
-	case opDebugRef:
+	case obj.OpDebugRef:
 		aux, ok := d.Aux.(instructionDebugRefAux)
 		if !ok {
 			return nil, false

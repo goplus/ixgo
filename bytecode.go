@@ -3,12 +3,10 @@
 package ixgo
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/json"
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
+
 	"fmt"
-	"go/token"
 	"go/types"
 	"io"
 	"reflect"
@@ -21,10 +19,10 @@ import (
 	"github.com/visualfc/xtype"
 )
 
-const bytecodeVersion = 2
-const maxBytecodeSize = 64 << 20
+const bytecodeVersion = bc.Version
+const maxBytecodeSize = bc.MaxSize
 
-var bytecodeMagic = [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, bytecodeVersion}
+var bytecodeMagic = bc.Magic
 
 // Bytecode is a compiled program with process-independent references. Its file
 // format is versioned and requires the same Go runtime version, GOOS, GOARCH,
@@ -32,7 +30,7 @@ var bytecodeMagic = [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, bytecodeVersion}
 // It stores executable code, not a snapshot of an interpreter's mutable state.
 // Load files only from trusted sources: their code has the privileges of the host.
 type Bytecode struct {
-	program       bytecodeProgram
+	program       bc.Program
 	validation    sync.Once
 	validationErr error
 }
@@ -40,95 +38,8 @@ type Bytecode struct {
 // The description is private and immutable after export or decoding. Only the
 // host-independent structural result is shared across interpreter instances.
 func (b *Bytecode) validate() error {
-	b.validation.Do(func() { b.validationErr = validateBytecodeProgramData(&b.program) })
+	b.validation.Do(func() { b.validationErr = bc.Validate(&b.program) })
 	return b.validationErr
-}
-
-type bytecodeProgram struct {
-	RuntimeTypeNames                  []bytecodeRuntimeName
-	FileSet                           json.RawMessage
-	Externals                         []bytecodeExternal
-	Members                           []bytecodeMember
-	Version                           int
-	GoVersion, GOOS, GOARCH, Compiler string
-	Mode                              Mode
-	Main                              string
-	Packages                          []bytecodePackage
-	Types                             bytecodeTypeTable
-	Functions                         []bytecodeFunction
-	Globals                           []bytecodeGlobal
-	Methods                           []bytecodeMethod
-	GC                                bool
-}
-type bytecodeRuntimeName struct {
-	Type          bytecodeTypeID
-	Name, Package string
-}
-type bytecodeExternal struct {
-	Symbol, Package, Name string
-	Receiver, Signature   bytecodeTypeID
-}
-type bytecodeMember struct {
-	Package, Name, Kind string
-	Type                bytecodeTypeID
-	Value               string
-}
-
-type bytecodePackage struct {
-	Path, Name string
-	Host       bool
-}
-type bytecodeFunction struct {
-	Memo                  *bytecodeMemoDescription
-	InjectReturns         []int
-	NamedResults          []register
-	Name, Package, Member string
-	Signature             bytecodeTypeID
-	Args, Results, Env    int
-	Stack                 []bytecodeValue
-	Blocks                []int
-	Code                  []bytecodeInstruction
-	Recover               bool
-	RecoverPC             int32
-	CacheRegs             []register
-	ClearRanges           [][2]register
-	LocalRefs             []register
-	ChildFrame            register
-	HasGC                 bool
-	GCRegs                [][]register
-	NameMetadata          string
-	Entry                 token.Position
-	Positions             []token.Pos
-	InterfaceThunk        bool
-	Numeric               *bytecodeNumericInput
-}
-type bytecodeNumericInput struct {
-	Types      map[register]bytecodeTypeID
-	Results    []bytecodeTypeID
-	Boundaries []bytecodeBoundary
-}
-type bytecodeBoundary struct{ Reads, Writes []register }
-type bytecodeInstruction struct {
-	Source        bytecodeSource
-	Op            instructionOpcode
-	Result        register
-	Args          []register
-	ArgKinds      []operandKind
-	Aux           bytecodePackedAux
-	RuntimeResult register
-	RuntimeArgs   []register
-	RuntimeBound  bool
-}
-type bytecodeGlobal struct {
-	Name     string
-	Type     bytecodeTypeID
-	Alias    string
-	External bool
-}
-type bytecodeMethod struct {
-	Type     bytecodeTypeID
-	Name     string
-	Function uint32
 }
 
 type externalFunctionKey struct {
@@ -137,23 +48,24 @@ type externalFunctionKey struct {
 }
 
 type bytecodeEncoder struct {
-	specialTypes   map[reflect.Type]bytecodeTypeID
-	runtimeNames   map[bytecodeTypeID]bytecodeRuntimeName
+	specialTypes   map[reflect.Type]bc.TypeID
+	runtimeNames   map[bc.TypeID]bc.RuntimeName
 	hostGlobals    map[string]reflect.Type
 	usedGlobals    map[string]bool
-	externals      map[string]bytecodeExternal
+	externals      map[string]bc.External
 	externalValues map[string]reflect.Value
 	externalIndex  map[externalFunctionKey]string
 	interp         *Interp
-	types          *bytecodeTypeEncoder
+	types          *bc.TypeEncoder
 	functions      map[*function]uint32
 	globals        map[uintptr]string
 	err            error
 }
 type bytecodeDecoder struct {
-	externals      map[string]bytecodeExternal
+	registers      []obj.Register
+	externals      map[string]bc.External
 	interp         *Interp
-	types          *bytecodeTypeDecoder
+	types          *bc.TypeDecoder
 	functions      []*function
 	externalsCache map[string]reflect.Value
 	err            error
@@ -164,50 +76,14 @@ func (b *Bytecode) MarshalBinary() ([]byte, error) {
 	if b == nil {
 		return nil, fmt.Errorf("ixgo bytecode: nil program")
 	}
-	payload, err := encodeBytecodeProgram(&b.program)
-	if err != nil {
-		return nil, err
-	}
-	if len(payload) > maxBytecodeSize {
-		return nil, fmt.Errorf("ixgo bytecode: program exceeds %d bytes", maxBytecodeSize)
-	}
-	sum := sha256.Sum256(payload)
-	out := make([]byte, 44+len(payload))
-	copy(out, bytecodeMagic[:])
-	binary.LittleEndian.PutUint32(out[8:], uint32(len(payload)))
-	copy(out[12:], sum[:])
-	copy(out[44:], payload)
-	return out, nil
+	return bc.Marshal(&b.program)
 }
 
-// ReadBytecode reads a versioned compiled program. It validates the envelope and
-// checksum; Load validates references and compatibility before binding executors.
+// ReadBytecode validates the file envelope before runtime compatibility and binding.
 func ReadBytecode(r io.Reader) (*Bytecode, error) {
-	var header [44]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return nil, fmt.Errorf("ixgo bytecode: header: %w", err)
-	}
-	if !bytes.Equal(header[:8], bytecodeMagic[:]) {
-		return nil, fmt.Errorf("ixgo bytecode: invalid magic or format version")
-	}
-	size := binary.LittleEndian.Uint32(header[8:])
-	if size > maxBytecodeSize {
-		return nil, fmt.Errorf("ixgo bytecode: payload exceeds limit")
-	}
-	payload := make([]byte, int(size))
-	if _, err := io.ReadFull(r, payload); err != nil {
-		return nil, fmt.Errorf("ixgo bytecode: payload: %w", err)
-	}
-	sum := sha256.Sum256(payload)
-	if !bytes.Equal(sum[:], header[12:]) {
-		return nil, fmt.Errorf("ixgo bytecode: checksum mismatch")
-	}
-	p, err := decodeBytecodeProgram(payload)
+	p, err := bc.Read(r)
 	if err != nil {
-		return nil, fmt.Errorf("ixgo bytecode: %w", err)
-	}
-	if p.Version != bytecodeVersion {
-		return nil, fmt.Errorf("ixgo bytecode: unsupported version %d", p.Version)
+		return nil, err
 	}
 	return &Bytecode{program: p}, nil
 }
@@ -225,7 +101,7 @@ func (b *Bytecode) WriteTo(w io.Writer) (int64, error) {
 	return int64(n), err
 }
 
-func (e *bytecodeEncoder) reflectType(rt reflect.Type) bytecodeTypeID {
+func (e *bytecodeEncoder) reflectType(rt reflect.Type) bc.TypeID {
 	if rt == nil {
 		return 0
 	}
@@ -245,31 +121,31 @@ func (e *bytecodeEncoder) reflectType(rt reflect.Type) bytecodeTypeID {
 	}
 	if special != nil {
 		if e.specialTypes == nil {
-			e.specialTypes = make(map[reflect.Type]bytecodeTypeID)
+			e.specialTypes = make(map[reflect.Type]bc.TypeID)
 		}
-		id := e.types.add(special)
+		id := e.types.Add(special)
 		e.specialTypes[rt] = id
 		return id
 	}
 	if t, ok := e.interp.record.LookupLocalTypes(rt); ok {
-		id := e.types.add(t)
+		id := e.types.Add(t)
 		if _, ok := t.(*types.Named); ok && rt.Name() != "" && rt.PkgPath() != "" {
 			if e.runtimeNames == nil {
-				e.runtimeNames = make(map[bytecodeTypeID]bytecodeRuntimeName)
+				e.runtimeNames = make(map[bc.TypeID]bc.RuntimeName)
 			}
-			e.runtimeNames[id] = bytecodeRuntimeName{id, rt.Name(), rt.PkgPath()}
+			e.runtimeNames[id] = bc.RuntimeName{id, rt.Name(), rt.PkgPath()}
 		}
 		return id
 	}
 	if t, ok := e.interp.ctx.Loader.LookupTypes(rt); ok {
-		return e.types.add(t)
+		return e.types.Add(t)
 	}
 	if rt.Name() != "" && rt.PkgPath() != "" {
 		for _, pkg := range e.interp.ctx.Loader.Packages() {
 			if pkg.Path() == rt.PkgPath() {
 				if obj := pkg.Scope().Lookup(rt.Name()); obj != nil {
 					if t, ok := obj.(*types.TypeName); ok {
-						return e.types.add(t.Type())
+						return e.types.Add(t.Type())
 					}
 				}
 			}
@@ -325,7 +201,7 @@ func (e *bytecodeEncoder) reflectType(rt reflect.Type) bytecodeTypeID {
 		e.err = fmt.Errorf("ixgo bytecode: cannot encode runtime type %s", rt)
 		return 0
 	}
-	return e.types.add(t)
+	return e.types.Add(t)
 }
 func (e *bytecodeEncoder) goType(rt reflect.Type) types.Type {
 	id := e.reflectType(rt)
@@ -384,11 +260,11 @@ func (e *bytecodeEncoder) runtimeType(rt reflect.Type) types.Type {
 	return nil
 }
 
-func (d *bytecodeDecoder) reflectType(id bytecodeTypeID) reflect.Type {
+func (d *bytecodeDecoder) reflectType(id bc.TypeID) reflect.Type {
 	if id == 0 {
 		return nil
 	}
-	t, err := d.types.typ(id)
+	t, err := d.types.Type(id)
 	if err != nil {
 		d.err = err
 		return nil
@@ -532,7 +408,7 @@ func (d *bytecodeDecoder) directAdapter(name string) DirectCallAdapter {
 	return nil
 }
 
-func bytecodeCompatibility(p *bytecodeProgram) error {
+func bytecodeCompatibility(p *bc.Program) error {
 	if p.Version != bytecodeVersion || p.GoVersion != runtime.Version() || p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != Compiler {
 		return fmt.Errorf("ixgo bytecode: incompatible format or runtime (file %s/%s %s %s)", p.GOOS, p.GOARCH, p.Compiler, p.GoVersion)
 	}

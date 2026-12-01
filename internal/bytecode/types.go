@@ -1,6 +1,4 @@
-//go:build instruction
-
-package ixgo
+package bytecode
 
 import (
 	"fmt"
@@ -9,57 +7,20 @@ import (
 	"strings"
 )
 
-type bytecodeTypeID uint32
-
-// IDs are one-based indices into Types. The wire graph contains no Go objects.
-type bytecodeTypeTable struct {
-	Types    []bytecodeTypeNode
-	Packages []bytecodeTypePackage
-}
-
-type bytecodeTypePackage struct{ Path, Name string }
-type bytecodeTypeVar struct {
-	Name, Package string
-	Type          bytecodeTypeID
-	Embedded      bool
-	Tag           string
-}
-type bytecodeTypeMethod struct {
-	Name, Package string
-	Signature     bytecodeTypeID
-}
-type bytecodeTypeNode struct {
-	Kind          string
-	Name, Package string
-	// Scope is a per-object identity for local names; zero means package scope.
-	Scope                 bytecodeTypeID
-	Basic                 int
-	Len                   int64
-	Dir                   int
-	Elem, Key, Underlying bytecodeTypeID
-	Fields                []bytecodeTypeVar
-	Params, Results       []bytecodeTypeVar
-	Receiver              *bytecodeTypeVar
-	Variadic              bool
-	Methods               []bytecodeTypeMethod
-	Embeddeds             []bytecodeTypeID
-	Implicit              bool
-}
-
-type bytecodeTypeEncoder struct {
-	ids      map[types.Type]bytecodeTypeID
-	reverse  map[bytecodeTypeID]types.Type
-	data     bytecodeTypeTable
+type TypeEncoder struct {
+	ids      map[types.Type]TypeID
+	reverse  map[TypeID]types.Type
+	data     TypeTable
 	packages map[string]string
 	err      error
 	depth    int
 }
 
-func newBytecodeTypeEncoder() *bytecodeTypeEncoder {
-	return &bytecodeTypeEncoder{ids: make(map[types.Type]bytecodeTypeID), reverse: make(map[bytecodeTypeID]types.Type), packages: make(map[string]string)}
+func NewTypeEncoder() *TypeEncoder {
+	return &TypeEncoder{ids: make(map[types.Type]TypeID), reverse: make(map[TypeID]types.Type), packages: make(map[string]string)}
 }
 
-func (e *bytecodeTypeEncoder) pkg(p *types.Package) string {
+func (e *TypeEncoder) pkg(p *types.Package) string {
 	if p == nil {
 		return ""
 	}
@@ -69,28 +30,28 @@ func (e *bytecodeTypeEncoder) pkg(p *types.Package) string {
 		}
 	} else {
 		e.packages[p.Path()] = p.Name()
-		e.data.Packages = append(e.data.Packages, bytecodeTypePackage{p.Path(), p.Name()})
+		e.data.Packages = append(e.data.Packages, TypePackage{p.Path(), p.Name()})
 	}
 	return p.Path()
 }
 
-func (e *bytecodeTypeEncoder) variable(v *types.Var) bytecodeTypeVar {
-	return bytecodeTypeVar{Name: v.Name(), Package: e.pkg(v.Pkg()), Type: e.add(v.Type()), Embedded: v.Embedded()}
+func (e *TypeEncoder) variable(v *types.Var) TypeVar {
+	return TypeVar{Name: v.Name(), Package: e.pkg(v.Pkg()), Type: e.Add(v.Type()), Embedded: v.Embedded()}
 }
 
-func (e *bytecodeTypeEncoder) tuple(t *types.Tuple) []bytecodeTypeVar {
-	vs := make([]bytecodeTypeVar, t.Len())
+func (e *TypeEncoder) tuple(t *types.Tuple) []TypeVar {
+	vs := make([]TypeVar, t.Len())
 	for i := range vs {
 		vs[i] = e.variable(t.At(i))
 	}
 	return vs
 }
 
-func (e *bytecodeTypeEncoder) method(m *types.Func) bytecodeTypeMethod {
-	return bytecodeTypeMethod{m.Name(), e.pkg(m.Pkg()), e.add(m.Type())}
+func (e *TypeEncoder) method(m *types.Func) TypeMethod {
+	return TypeMethod{m.Name(), e.pkg(m.Pkg()), e.Add(m.Type())}
 }
 
-func (e *bytecodeTypeEncoder) add(t types.Type) bytecodeTypeID {
+func (e *TypeEncoder) Add(t types.Type) TypeID {
 	if t == nil || e.err != nil {
 		return 0
 	}
@@ -108,11 +69,11 @@ func (e *bytecodeTypeEncoder) add(t types.Type) bytecodeTypeID {
 		e.err = fmt.Errorf("bytecode types: type graph too large")
 		return 0
 	}
-	id := bytecodeTypeID(len(e.data.Types) + 1)
+	id := TypeID(len(e.data.Types) + 1)
 	e.ids[t] = id
 	e.reverse[id] = t
-	e.data.Types = append(e.data.Types, bytecodeTypeNode{})
-	n := bytecodeTypeNode{}
+	e.data.Types = append(e.data.Types, TypeNode{})
+	n := TypeNode{}
 	if t == types.Universe.Lookup("error").Type() {
 		n.Kind = "error"
 	} else {
@@ -120,15 +81,15 @@ func (e *bytecodeTypeEncoder) add(t types.Type) bytecodeTypeID {
 		case *types.Basic:
 			n.Kind, n.Basic = "basic", int(t.Kind())
 		case *types.Pointer:
-			n.Kind, n.Elem = "pointer", e.add(t.Elem())
+			n.Kind, n.Elem = "pointer", e.Add(t.Elem())
 		case *types.Slice:
-			n.Kind, n.Elem = "slice", e.add(t.Elem())
+			n.Kind, n.Elem = "slice", e.Add(t.Elem())
 		case *types.Array:
-			n.Kind, n.Elem, n.Len = "array", e.add(t.Elem()), t.Len()
+			n.Kind, n.Elem, n.Len = "array", e.Add(t.Elem()), t.Len()
 		case *types.Map:
-			n.Kind, n.Key, n.Elem = "map", e.add(t.Key()), e.add(t.Elem())
+			n.Kind, n.Key, n.Elem = "map", e.Add(t.Key()), e.Add(t.Elem())
 		case *types.Chan:
-			n.Kind, n.Elem, n.Dir = "chan", e.add(t.Elem()), int(t.Dir())
+			n.Kind, n.Elem, n.Dir = "chan", e.Add(t.Elem()), int(t.Dir())
 		case *types.Struct:
 			n.Kind = "struct"
 			for i := 0; i < t.NumFields(); i++ {
@@ -164,7 +125,7 @@ func (e *bytecodeTypeEncoder) add(t types.Type) bytecodeTypeID {
 				}
 				n.Name += "[" + strings.Join(args, ",") + "]"
 			}
-			n.Underlying = e.add(t.Underlying())
+			n.Underlying = e.Add(t.Underlying())
 			for i := 0; i < t.NumMethods(); i++ {
 				n.Methods = append(n.Methods, e.method(t.Method(i)))
 			}
@@ -179,7 +140,7 @@ func (e *bytecodeTypeEncoder) add(t types.Type) bytecodeTypeID {
 				n.Methods = append(n.Methods, e.method(t.ExplicitMethod(i)))
 			}
 			for i := 0; i < t.NumEmbeddeds(); i++ {
-				n.Embeddeds = append(n.Embeddeds, e.add(t.EmbeddedType(i)))
+				n.Embeddeds = append(n.Embeddeds, e.Add(t.EmbeddedType(i)))
 			}
 		default:
 			e.err = fmt.Errorf("bytecode types: unsupported type %T", t)
@@ -189,23 +150,23 @@ func (e *bytecodeTypeEncoder) add(t types.Type) bytecodeTypeID {
 	return id
 }
 
-func (e *bytecodeTypeEncoder) table() bytecodeTypeTable { return e.data }
+func (e *TypeEncoder) Table() TypeTable { return e.data }
 
-type bytecodeTypeDecoder struct {
+type TypeDecoder struct {
 	packages map[string]*types.Package
-	table    bytecodeTypeTable
+	table    TypeTable
 	types    []types.Type
 	state    []uint8
 }
 
-func newBytecodeTypeDecoder(table bytecodeTypeTable) (d *bytecodeTypeDecoder, err error) {
+func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			d = nil
 			err = fmt.Errorf("bytecode types: invalid table: %v", r)
 		}
 	}()
-	d = &bytecodeTypeDecoder{packages: make(map[string]*types.Package), table: table, types: make([]types.Type, len(table.Types)+1), state: make([]uint8, len(table.Types)+1)}
+	d = &TypeDecoder{packages: make(map[string]*types.Package), table: table, types: make([]types.Type, len(table.Types)+1), state: make([]uint8, len(table.Types)+1)}
 	for _, p := range table.Packages {
 		if p.Path == "" || p.Name == "" || d.packages[p.Path] != nil {
 			return nil, fmt.Errorf("bytecode types: invalid package %q", p.Path)
@@ -244,7 +205,7 @@ func newBytecodeTypeDecoder(table bytecodeTypeTable) (d *bytecodeTypeDecoder, er
 		}
 	}
 	for i := range table.Types {
-		if _, err = d.build(bytecodeTypeID(i+1), 0); err != nil {
+		if _, err = d.build(TypeID(i+1), 0); err != nil {
 			return nil, err
 		}
 	}
@@ -274,14 +235,14 @@ func newBytecodeTypeDecoder(table bytecodeTypeTable) (d *bytecodeTypeDecoder, er
 	return d, nil
 }
 
-func (d *bytecodeTypeDecoder) typ(id bytecodeTypeID) (types.Type, error) {
+func (d *TypeDecoder) Type(id TypeID) (types.Type, error) {
 	if uint64(id) >= uint64(len(d.types)) {
 		return nil, fmt.Errorf("bytecode types: invalid type ID %d", id)
 	}
 	return d.types[id], nil
 }
 
-func (d *bytecodeTypeDecoder) build(id bytecodeTypeID, depth int) (types.Type, error) {
+func (d *TypeDecoder) build(id TypeID, depth int) (types.Type, error) {
 	if depth > 512 {
 		return nil, fmt.Errorf("bytecode types: graph too deep")
 	}
@@ -294,7 +255,7 @@ func (d *bytecodeTypeDecoder) build(id bytecodeTypeID, depth int) (types.Type, e
 	d.state[id] = 1
 	n := d.table.Types[id-1]
 	var failure error
-	get := func(id bytecodeTypeID) types.Type {
+	get := func(id TypeID) types.Type {
 		if failure != nil {
 			return nil
 		}
@@ -302,14 +263,14 @@ func (d *bytecodeTypeDecoder) build(id bytecodeTypeID, depth int) (types.Type, e
 		failure = e
 		return t
 	}
-	variable := func(v bytecodeTypeVar, field bool) *types.Var {
+	variable := func(v TypeVar, field bool) *types.Var {
 		t := get(v.Type)
 		if field {
 			return types.NewField(token.NoPos, d.packages[v.Package], v.Name, t, v.Embedded)
 		}
 		return types.NewVar(token.NoPos, d.packages[v.Package], v.Name, t)
 	}
-	tuple := func(vs []bytecodeTypeVar) *types.Tuple {
+	tuple := func(vs []TypeVar) *types.Tuple {
 		vars := make([]*types.Var, len(vs))
 		for i, v := range vs {
 			vars[i] = variable(v, false)
@@ -376,10 +337,10 @@ func (d *bytecodeTypeDecoder) build(id bytecodeTypeID, depth int) (types.Type, e
 	return t, nil
 }
 
-func (d *bytecodeTypeDecoder) validate() error {
-	ref := func(id bytecodeTypeID) bool { return id > 0 && uint64(id) <= uint64(len(d.table.Types)) }
+func (d *TypeDecoder) validate() error {
+	ref := func(id TypeID) bool { return id > 0 && uint64(id) <= uint64(len(d.table.Types)) }
 	pkg := func(path string) bool { return path == "" || d.packages[path] != nil }
-	scopes := make(map[bytecodeTypeID]bool)
+	scopes := make(map[TypeID]bool)
 	for i, n := range d.table.Types {
 		bad := func() error { return fmt.Errorf("bytecode types: invalid node %d (%s)", i+1, n.Kind) }
 		if n.Scope != 0 {
@@ -422,7 +383,7 @@ func (d *bytecodeTypeDecoder) validate() error {
 		default:
 			return bad()
 		}
-		vs := append([]bytecodeTypeVar(nil), n.Fields...)
+		vs := append([]TypeVar(nil), n.Fields...)
 		vs = append(vs, n.Params...)
 		vs = append(vs, n.Results...)
 		if n.Receiver != nil {
@@ -459,8 +420,8 @@ func (d *bytecodeTypeDecoder) validate() error {
 	// go/types operations, which assume a checked input graph.
 	for _, mode := range []string{"layout", "embedding"} {
 		state := make([]uint8, len(d.types))
-		var visit func(bytecodeTypeID, int) error
-		visit = func(id bytecodeTypeID, depth int) error {
+		var visit func(TypeID, int) error
+		visit = func(id TypeID, depth int) error {
 			if depth > 512 {
 				return fmt.Errorf("bytecode types: graph too deep")
 			}
@@ -472,7 +433,7 @@ func (d *bytecodeTypeDecoder) validate() error {
 			}
 			state[id] = 1
 			n := d.table.Types[id-1]
-			var edges []bytecodeTypeID
+			var edges []TypeID
 			if n.Kind == "named" {
 				edges = append(edges, n.Underlying)
 			}
@@ -497,10 +458,46 @@ func (d *bytecodeTypeDecoder) validate() error {
 			return nil
 		}
 		for i := range d.table.Types {
-			if err := visit(bytecodeTypeID(i+1), 0); err != nil {
+			if err := visit(TypeID(i+1), 0); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
 }
+
+func (e *TypeEncoder) Err() error                         { return e.err }
+func (e *TypeEncoder) Type(id TypeID) types.Type          { return e.reverse[id] }
+func (d *TypeDecoder) Package(path string) *types.Package { return d.packages[path] }
+func (d *TypeDecoder) EnsurePackage(path, name string) *types.Package {
+	if p := d.packages[path]; p != nil {
+		return p
+	}
+	p := types.NewPackage(path, name)
+	d.packages[path] = p
+	return p
+}
+
+// Packages returns the decoder-owned package map for read-only iteration.
+// Use EnsurePackage to add a package.
+func (d *TypeDecoder) Packages() map[string]*types.Package { return d.packages }
+
+// RuntimeType reports whether a type can occur as a runtime value.
+func RuntimeType(t types.Type) bool {
+	if it, ok := t.Underlying().(*types.Interface); ok {
+		return it.IsMethodSet()
+	}
+	return true
+}
+
+// ValidateTypes performs structural validation and returns the reconstructed type
+// graph so callers can reuse it for binding without a second construction.
+func ValidateTypes(p *Program) (*TypeDecoder, error) {
+	if err := Validate(p); err != nil {
+		return nil, err
+	}
+	return NewTypeDecoder(p.Types)
+}
+
+// ValidateProgram checks the description and complete type graph.
+func ValidateProgram(p *Program) error { _, err := ValidateTypes(p); return err }

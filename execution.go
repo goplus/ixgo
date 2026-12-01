@@ -17,6 +17,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"sync"
 	"sync/atomic"
@@ -238,8 +239,8 @@ type executionFrame struct {
 }
 
 // executionReg is the optional tracking slot after results, arguments and captures.
-func (p *function) executionReg() register {
-	return register(p.nres + p.narg + p.nenv)
+func (p *function) executionReg() obj.Register {
+	return obj.Register(p.nres + p.narg + p.nenv)
 }
 
 func (fr *frame) executionFrame() *executionFrame {

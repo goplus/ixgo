@@ -5,6 +5,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
 
@@ -25,7 +26,7 @@ func bindScalarDispatch(d *typedInstruction) *dispatchScalarPlan {
 		p.y = args[1]
 	}
 	switch d.Op {
-	case opBinOp:
+	case obj.OpBinOp:
 		a := d.Aux.(binaryOpAux)
 		if a.Type == nil {
 			return nil
@@ -5037,7 +5038,7 @@ func bindScalarDispatch(d *typedInstruction) *dispatchScalarPlan {
 				}
 			}
 		}
-	case opUnOp:
+	case obj.OpUnOp:
 		a := d.Aux.(unaryOpAux)
 		if a.Type == nil {
 			return nil

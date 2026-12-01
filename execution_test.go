@@ -18,6 +18,7 @@ package ixgo
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -1703,9 +1704,9 @@ func captured(n int) int { f := func() int { return n+1 }; return f() }
 	}
 	defer interp.UnsafeRelease()
 	functions := make(map[string]*function)
-	gcBefore := make(map[*function][][]register)
+	gcBefore := make(map[*function][][]obj.Register)
 	for fn, p := range interp.funcs {
-		gcBefore[p] = make([][]register, len(p.gcRegs))
+		gcBefore[p] = make([][]obj.Register, len(p.gcRegs))
 		for pc := range p.gcRegs {
 			gcBefore[p][pc] = slices.Clone(p.gcRegsForPC(pc))
 		}
@@ -2113,21 +2114,21 @@ func selects() int { a:=make(chan int,1);n:=0;for i:=0;i<100;i++ { a<-2;select {
 
 type phiDirectAssignmentCase struct {
 	name    string
-	results []register
-	edges   [][]register
+	results []obj.Register
+	edges   [][]obj.Register
 	safe    bool
 }
 
 var phiDirectAssignmentCases = []phiDirectAssignmentCase{
 	{"empty", nil, nil, false},
-	{"empty-results", []register{0}, nil, false},
-	{"single", []register{0}, [][]register{{0, 2}}, true},
-	{"independent", []register{0, 1}, [][]register{{2, 3}, {3, 2}}, true},
-	{"safe-chain", []register{0, 1}, [][]register{{1}, {2}}, true},
-	{"unsafe-chain", []register{0, 1}, [][]register{{2}, {0}}, false},
-	{"swap", []register{0, 1}, [][]register{{1}, {0}}, false},
-	{"self", []register{0, 1}, [][]register{{0}, {0}}, true},
-	{"mixed-predecessors", []register{0, 1}, [][]register{{2, 1}, {3, 0}}, false},
+	{"empty-results", []obj.Register{0}, nil, false},
+	{"single", []obj.Register{0}, [][]obj.Register{{0, 2}}, true},
+	{"independent", []obj.Register{0, 1}, [][]obj.Register{{2, 3}, {3, 2}}, true},
+	{"safe-chain", []obj.Register{0, 1}, [][]obj.Register{{1}, {2}}, true},
+	{"unsafe-chain", []obj.Register{0, 1}, [][]obj.Register{{2}, {0}}, false},
+	{"swap", []obj.Register{0, 1}, [][]obj.Register{{1}, {0}}, false},
+	{"self", []obj.Register{0, 1}, [][]obj.Register{{0}, {0}}, true},
+	{"mixed-predecessors", []obj.Register{0, 1}, [][]obj.Register{{2, 1}, {3, 0}}, false},
 }
 
 func TestPhiDirectAssignmentDependencies(t *testing.T) {
@@ -2365,7 +2366,7 @@ func Run(items []struct{}) {
 			seen, seenBytecode := false, false
 			ctx.SetPanic(func(info *PanicInfo) {
 				seen = true
-				if _, ok := info.funcInstr.(*bytecodeSource); ok {
+				if _, ok := info.funcInstr.(*obj.Source); ok {
 					seenBytecode = true
 					pos := info.Position()
 					if !info.Pos().IsValid() || pos.Filename != "append_overflow.go" || pos.Line != 3 {

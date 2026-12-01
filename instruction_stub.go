@@ -2,6 +2,8 @@
 
 package ixgo
 
+import "github.com/goplus/ixgo/internal/obj"
+
 import "golang.org/x/tools/go/ssa"
 
 const instructionSupported = false
@@ -10,10 +12,10 @@ const instructionSupported = false
 // in the instruction-tagged build.
 type typedInstruction struct{}
 
-func describeCallResults(*function, ssa.Value) []register { return nil }
-func bindRuntimeRegisters(*typedInstruction)              {}
+func describeCallResults(*function, ssa.Value) []obj.Register { return nil }
+func bindRuntimeRegisters(*typedInstruction)                  {}
 
-func describeInstruction(*function, ssa.Instruction, []*ssa.Value, []register) typedInstruction {
+func describeInstruction(*function, ssa.Instruction, []*ssa.Value, []obj.Register) typedInstruction {
 	return typedInstruction{}
 }
 

@@ -1,0 +1,54 @@
+package bytecode
+
+import (
+	"fmt"
+	"go/constant"
+	"go/types"
+)
+
+// EncodeDebugObject preserves declaration identity using the supplied type ID.
+func EncodeDebugObject(obj types.Object, id TypeID) (DebugObject, error) {
+	if obj == nil {
+		return DebugObject{}, nil
+	}
+	out := DebugObject{Name: obj.Name(), Pos: obj.Pos(), Type: id}
+	if pkg := obj.Pkg(); pkg != nil {
+		out.PackagePath, out.PackageName = pkg.Path(), pkg.Name()
+	}
+	switch obj := obj.(type) {
+	case *types.Var:
+		out.Kind = "var"
+	case *types.Const:
+		out.Kind = "const"
+		if obj.Val().Kind() == constant.Unknown {
+			return out, fmt.Errorf("bytecode: unsupported unknown debug constant")
+		}
+		out.Constant = obj.Val().ExactString()
+	default:
+		return out, fmt.Errorf("bytecode: unsupported debug object %T", obj)
+	}
+	return out, nil
+}
+
+// DecodeDebugObject restores a declaration using an already reconstructed type.
+func DecodeDebugObject(obj DebugObject, typ types.Type) (types.Object, error) {
+	if obj.Kind == "" {
+		return nil, nil
+	}
+	var pkg *types.Package
+	if obj.PackagePath != "" {
+		pkg = types.NewPackage(obj.PackagePath, obj.PackageName)
+	}
+	switch obj.Kind {
+	case "var":
+		return types.NewVar(obj.Pos, pkg, obj.Name, typ), nil
+	case "const":
+		v, err := ParseConstant(obj.Constant)
+		if err != nil {
+			return nil, fmt.Errorf("bytecode: invalid debug constant %q", obj.Constant)
+		}
+		return types.NewConst(obj.Pos, pkg, obj.Name, typ, v), nil
+	default:
+		return nil, fmt.Errorf("bytecode: unknown debug object kind %q", obj.Kind)
+	}
+}

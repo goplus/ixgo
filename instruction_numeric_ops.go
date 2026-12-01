@@ -5,6 +5,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"math"
 	"reflect"
@@ -16,7 +17,7 @@ func bindNumericOperation(d *typedInstruction) func([]uint64, *numericInstructio
 		return nil
 	}
 	switch d.Op {
-	case opBinOp:
+	case obj.OpBinOp:
 		a, ok := d.Aux.(binaryOpAux)
 		if !ok || a.Type == nil {
 			return nil
@@ -2267,7 +2268,7 @@ func bindNumericOperation(d *typedInstruction) func([]uint64, *numericInstructio
 				}
 			}
 		}
-	case opUnOp:
+	case obj.OpUnOp:
 		a, ok := d.Aux.(unaryOpAux)
 		if !ok || a.Type == nil {
 			return nil
