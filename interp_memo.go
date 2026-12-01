@@ -526,7 +526,8 @@ func compatibleReceiverPlan(p, q *MemoReceiverPlan) bool {
 // InstallScalarMemo installs scalar result memoization.
 func (p *function) InstallScalarMemo() {
 	if instructionSupported && p.Interp.ctx.Mode&EnableBytecodeDispatch != 0 {
-		// Linear recursion has no repeated subproblems within one invocation.
+		// Dispatch conservatively skips functions with fewer than two static self-call sites;
+		// loop-shaped recursive calls may still contain repeated subproblems.
 		calls := 0
 		for _, block := range p.Fn.Blocks {
 			for _, instr := range block.Instrs {

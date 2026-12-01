@@ -70,13 +70,13 @@ func Nil()(r int){defer func(){if recover()!=nil{r=42}}();acc(2,nil);return 0}`
 
 func BenchmarkDispatchMemo(b *testing.B) {
 	// Run with -tags instruction; otherwise the Mode flags select stack fallback.
-	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func sum(n int)int{if n==0{return 0};return n+sum(n-1)};func Run(n int)int{return fib(n)}
+	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func sum(n int)int{if n==0{return 0};return n+sum(n-1)};func loop(n int,k int)int{if k==0{return 0};return loop(n-1,k-1)+loop(n-2,k-1)};func Run(n int)int{return fib(n)}
 type I interface{Next(int)int};type T struct{};func(T)Next(x int)int{return x+1}
 func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x}`
 	for _, work := range []struct {
 		name    string
 		n, want int
-	}{{"Run", 20, 6765}, {"sum", 200, 20100}, {"Interface", 40, 40}} {
+	}{{"Run", 20, 6765}, {"sum", 200, 20100}, {"loop", 8, 0}, {"Interface", 40, 40}} {
 		for _, m := range []struct {
 			name string
 			mode ixgo.Mode

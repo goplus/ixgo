@@ -2,8 +2,10 @@
 package memo
 
 import (
-	"github.com/goplus/ixgo"
 	"go/types"
+	"sync"
+
+	"github.com/goplus/ixgo"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -16,7 +18,7 @@ func install(p ixgo.MemoInstaller, fn *ssa.Function) {
 	}
 	if plan := analyzeReceiver(fn); plan != nil {
 		// Invocation-local caches need recursion; its helpers also track field transforms.
-		if !recursiveReceiverGraph(fn, plan.Functions) && !recursiveReceiverHelper(fn) {
+		if !recursiveReceiverRootCycle(fn, plan.Functions) && !recursiveReceiverHelper(fn) {
 			return
 		}
 		p.InstallReceiverMemo(&ixgo.MemoReceiverPlan{
@@ -47,15 +49,65 @@ func convertUpdates(src map[*ssa.Store]receiverUpdate) map[*ssa.Store]ixgo.MemoR
 }
 
 // Helpers must track field transforms when called by a recursive receiver graph.
+// The cache is keyed by SSA program and receiver type to avoid repeated scans.
+var receiverEligibility = struct {
+	sync.Mutex
+	byProgram map[*ssa.Program]map[types.Type]map[*ssa.Function]bool
+}{byProgram: make(map[*ssa.Program]map[types.Type]map[*ssa.Function]bool)}
+
+// recursiveReceiverHelper is cached per SSA program because method-set scans
+// otherwise repeat the receiver analysis for every method on the type.
 func recursiveReceiverHelper(fn *ssa.Function) bool {
-	methods := types.NewMethodSet(fn.Signature.Recv().Type())
-	for i := 0; i < methods.Len(); i++ {
-		root := fn.Prog.MethodValue(methods.At(i))
-		if root == fn {
-			continue
+	if fn == nil || fn.Signature.Recv() == nil {
+		return false
+	}
+	receiverEligibility.Lock()
+	defer receiverEligibility.Unlock()
+	byType := receiverEligibility.byProgram[fn.Prog]
+	if byType == nil {
+		byType = make(map[types.Type]map[*ssa.Function]bool)
+		receiverEligibility.byProgram[fn.Prog] = byType
+	}
+	key := fn.Signature.Recv().Type()
+	cached := byType[key]
+	if cached == nil {
+		cached = make(map[*ssa.Function]bool)
+		byType[key] = cached
+		methods := types.NewMethodSet(key)
+		for i := 0; i < methods.Len(); i++ {
+			root := fn.Prog.MethodValue(methods.At(i))
+			plan := analyzeReceiver(root)
+			if plan == nil || !recursiveReceiverRootCycle(root, plan.Functions) {
+				continue
+			}
+			for candidate := range plan.Functions {
+				cached[candidate] = true
+			}
 		}
-		if plan := analyzeReceiver(root); plan != nil && plan.Functions[fn] && recursiveReceiverGraph(root, plan.Functions) {
-			return true
+	}
+	return cached[fn]
+}
+
+func recursiveReceiverRootCycle(root *ssa.Function, functions map[*ssa.Function]bool) bool {
+	if root == nil || !functions[root] {
+		return false
+	}
+	return recursiveReceiverGraph(root, functions) && receiverCanReach(root, root, functions, map[*ssa.Function]bool{})
+}
+
+func receiverCanReach(current, target *ssa.Function, functions map[*ssa.Function]bool, seen map[*ssa.Function]bool) bool {
+	if seen[current] {
+		return false
+	}
+	seen[current] = true
+	for _, block := range current.Blocks {
+		for _, instr := range block.Instrs {
+			if call, ok := instr.(*ssa.Call); ok {
+				callee := call.Call.StaticCallee()
+				if functions[callee] && (callee == target || receiverCanReach(callee, target, functions, seen)) {
+					return true
+				}
+			}
 		}
 	}
 	return false

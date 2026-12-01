@@ -72,6 +72,7 @@ func TestReceiverMemoNeedsRecursiveGraph(t *testing.T) {
  type T struct{}
  func(T)Next(x int)int{return x+1}
  func(t T)Chain(x int)int{return t.Next(x)}
+ func(t T)Wrap(n int)int{return t.Rec(n)}
  func(t T)Help(n int)int{return n+2}
  func(t T)Rec(n int)int{if n<2{return t.Help(n)-2};return t.Rec(n-1)+t.Rec(n-2)}
  func(t T)A(n int)int{if n==0{return 1};return t.B(n-1)}
@@ -83,7 +84,7 @@ func TestReceiverMemoNeedsRecursiveGraph(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		want bool
-	}{{"Next", false}, {"Chain", false}, {"Rec", true}, {"A", true}, {"B", true}} {
+	}{{"Next", false}, {"Chain", false}, {"Wrap", false}, {"Rec", true}, {"A", true}, {"B", true}} {
 		selection := types.NewMethodSet(named).Lookup(nil, tc.name)
 		if selection == nil {
 			t.Fatal("missing method", tc.name)
@@ -93,7 +94,7 @@ func TestReceiverMemoNeedsRecursiveGraph(t *testing.T) {
 		if plan == nil {
 			t.Fatal("missing analyzed plan", tc.name)
 		}
-		if got := recursiveReceiverGraph(fn, plan.Functions); got != tc.want {
+		if got := recursiveReceiverRootCycle(fn, plan.Functions); got != tc.want {
 			t.Fatalf("%s recursive=%v want %v", tc.name, got, tc.want)
 		}
 		installer := &recordMemoInstaller{}

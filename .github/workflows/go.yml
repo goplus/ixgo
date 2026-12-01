@@ -22,7 +22,7 @@ jobs:
         go-version: ${{ matrix.go-version }}
 
     - name: Test ixgo
-      run: go test -race -v -coverprofile="coverage.txt" -covermode=atomic .
+      run: go test -race -v -coverprofile="coverage.txt" -covermode=atomic . ./memo
 
     - name: Test instruction backend
       run: go test -race -v -tags instruction -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo
