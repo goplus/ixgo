@@ -138,6 +138,7 @@ type functionExecution struct {
 
 	// Keep optional descriptions after the closure backend fields so enabling
 	// instruction metadata does not shift the hot execution layout.
+	bytecodeExecution
 	Code []typedInstruction
 }
 
@@ -211,6 +212,7 @@ func (p *function) UnsafeRelease() {
 	p.elidedExtract = nil
 	p.elidedTuples = nil
 	p.Code = nil
+	p.clearBytecodeExecution()
 	p.Instrs = nil
 	p.Recover = nil
 	p.Blocks = nil
@@ -267,8 +269,8 @@ func (p *function) allocFrame(caller *frame) *frame {
 }
 
 func (p *function) deleteFrame(caller *frame, fr *frame) {
-	if p.memoFlags != 0 && fr.memoState != nil {
-		fr.memoState.reset()
+	if p.memoFlags != 0 && fr.extension != nil {
+		fr.extension.reset()
 	}
 	p.Interp.trackDeferFrame(caller)
 	if caller.callee == fr {
@@ -315,8 +317,8 @@ func (p *function) deleteFrameToCaller(caller *frame, fr *frame) {
 		p.deleteFrame(caller, fr)
 		return
 	}
-	if p.memoFlags != 0 && fr.memoState != nil {
-		fr.memoState.reset()
+	if p.memoFlags != 0 && fr.extension != nil {
+		fr.extension.reset()
 	}
 	if caller.deferid != 0 {
 		p.Interp.trackDeferFrame(caller)
@@ -682,8 +684,8 @@ type selectOperands struct {
 }
 
 func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *frame) {
-	if instructionSupported && interp != nil && interp.ctx.Mode&EnableInstructionExecution != 0 {
-		panic("stack lowering called with instruction execution enabled")
+	if instructionSupported && interp != nil && interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
+		panic("stack lowering called with instruction or bytecode dispatch execution enabled")
 	}
 	switch instr := instr.(type) {
 	case *ssa.Alloc:
@@ -1343,16 +1345,25 @@ func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *fr
 			if vv == nil {
 				return func(fr *frame) {
 					x := reflect.ValueOf(fr.reg(ia))
+					if !x.IsValid() || x.IsNil() {
+						panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+					}
 					SetValue(x.Elem(), reflect.New(x.Elem().Type()).Elem())
 				}
 			}
 			return func(fr *frame) {
 				x := reflect.ValueOf(fr.reg(ia))
+				if !x.IsValid() || x.IsNil() {
+					panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+				}
 				SetValue(x.Elem(), reflect.ValueOf(vv))
 			}
 		}
 		return func(fr *frame) {
 			x := reflect.ValueOf(fr.reg(ia))
+			if !x.IsValid() || x.IsNil() {
+				panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+			}
 			val := fr.reg(iv)
 			v := reflect.ValueOf(val)
 			if v.IsValid() {
@@ -1716,7 +1727,24 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 			}
 			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
 				method = func(fr *frame) {
-					interp.invokeDirectCall(fr, adapter, ir, ia)
+					if dests == nil {
+						interp.invokeDirectCall(fr, adapter, ir, ia)
+						return
+					}
+					// Elided tuples still need a temporary result slot for adapters.
+					scratch := ir
+					if scratch < 0 {
+						scratch = iv
+					}
+					spare := fr.reg(scratch)
+					interp.invokeDirectCall(fr, adapter, scratch, ia)
+					values := fr.reg(scratch).(tuple)
+					fr.setReg(scratch, spare)
+					for j, dest := range dests {
+						if dest >= 0 {
+							fr.setReg(dest, values[j])
+						}
+					}
 				}
 			} else {
 				method = func(fr *frame) {

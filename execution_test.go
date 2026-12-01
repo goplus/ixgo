@@ -2302,7 +2302,7 @@ func TestDebugInfoEmptyAccessors(t *testing.T) {
 func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
 	modes := []Mode{0}
 	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution)
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
 	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
@@ -2332,7 +2332,7 @@ func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
 func TestTypeAssertionDifferentScopesDiagnostic(t *testing.T) {
 	modes := []Mode{0}
 	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution)
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
 	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
@@ -2357,7 +2357,7 @@ func Run(items []struct{}) {
 }`
 	modes := []Mode{0}
 	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution)
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
 	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
@@ -2390,9 +2390,188 @@ func Run(items []struct{}) {
 			if _, err := i.RunFunc("Run", items); err == nil || !seen {
 				t.Fatalf("err=%v callback=%v", err, seen)
 			}
-			if mode&EnableInstructionExecution != 0 && !seenBytecode {
+			if mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && !seenBytecode {
 				t.Fatal("missing native bytecode panic callback")
 			}
 		})
+	}
+}
+
+func BenchmarkBackendGuard(b *testing.B) {
+	const src = `package main
+func add(x int)int{return x+1}
+func Arithmetic(n int)int{x:=0;for j:=0;j<n;j++{x=(x+j)*3-j};return x}
+func Calls(n int)int{x:=0;for j:=0;j<n;j++{x=add(x)};return x}
+func branch(x int)int{if x<0{return -x};return x+1}
+func General(n int)int{x:=0;for j:=0;j<n;j++{x=branch(x)};return x}
+func Slice(n int)int{s:=make([]int,n);for j:=range s{s[j]=j+1};x:=0;for _,v:=range s{x+=v};return x}
+type I interface{Next(int)int};type T struct{};func(T)Next(x int)int{return x+1}
+func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x}
+func rec(n int)int{if n==0{return 1};return n*rec(n-1)}
+func Recursive(n int)int{return rec(n)}`
+	modes := []struct {
+		name string
+		mode Mode
+	}{{"stack", 0}, {"stack_no_memo", DisableMemo}}
+	if instructionSupported {
+		modes = append(modes, struct {
+			name string
+			mode Mode
+		}{"closure", DisableMemo | EnableInstructionExecution}, struct {
+			name string
+			mode Mode
+		}{"dispatch", DisableMemo | EnableBytecodeDispatch})
+	}
+	for _, m := range modes {
+		for _, name := range []string{"Arithmetic", "Calls", "General", "Slice", "Interface", "Recursive"} {
+			b.Run(name+"/"+m.name, func(b *testing.B) {
+				ctx := NewContext(m.mode)
+				ctx.SetLeastCallForEnablePool(0)
+				i, e := ctx.LoadInterp("guard.go", src)
+				if e != nil {
+					b.Fatal(e)
+				}
+				b.Cleanup(i.UnsafeRelease)
+				n := 40
+				if name == "Recursive" {
+					n = 10
+				}
+				want, e := i.RunFunc(name, n)
+				if e != nil {
+					b.Fatal(e)
+				}
+				for j := 0; j < 20; j++ {
+					i.RunFunc(name, n)
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for b.Loop() {
+					got, e := i.RunFunc(name, n)
+					if e != nil || got != want {
+						b.Fatal(got, e, want)
+					}
+				}
+			})
+		}
+		b.Run("Load/"+m.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				ctx := NewContext(m.mode)
+				ctx.SetLeastCallForEnablePool(0)
+				i, e := ctx.LoadInterp("guard.go", src)
+				if e != nil {
+					b.Fatal(e)
+				}
+				i.UnsafeRelease()
+			}
+		})
+	}
+}
+
+func TestExternalInvokeAdapterMultiResults(t *testing.T) {
+	const src = `package main
+ import "io"
+ import "fmt"
+ func Read(r io.Reader)string{b:=make([]byte,2);n,e:=r.Read(b);if n!=2||e!=nil{panic(fmt.Sprintf("n=%d err=%v",n,e))};s:=string(b);n,e=r.Read(b);if n!=1||e!=nil{panic("second read")};s+=string(b[:n]);n,e=r.Read(b);if n!=0||e!=io.EOF{panic("EOF")};return s}`
+	typ := reflect.TypeFor[*strings.Reader]()
+	old, exists := directCallMethods.Load(typ)
+	methods := new(sync.Map)
+	calls := 0
+	methods.Store("Read", DirectCallAdapter(func(c DirectCallContext) {
+		calls++
+		n, e := DirectCallArg[*strings.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
+		c.SetResult(tuple{n, e})
+	}))
+	directCallMethods.Store(typ, methods)
+	defer func() {
+		if exists {
+			directCallMethods.Store(typ, old)
+		} else {
+			directCallMethods.Delete(typ)
+		}
+	}()
+	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+		i, err := NewContext(DisableMemo|mode).LoadInterp("external_reader.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := calls
+		for j := 0; j < 3; j++ {
+			got, err := i.RunFunc("Read", strings.NewReader("abc"))
+			if err != nil || got != "abc" {
+				t.Fatalf("mode=%v got=%v err=%v calls=%d", mode, got, err, calls-before)
+			}
+		}
+		if calls-before != 9 {
+			t.Fatalf("mode %v adapter calls=%d", mode, calls-before)
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestNilPointerStoreDiagnostics(t *testing.T) {
+	const src = `package main
+func Computed(p *int,v int){*p=v+1}
+func Constant(p *int){*p=7}
+func Zero(p *interface{}){*p=nil}
+func Object(p *string,v string){*p=v}
+func Recover()(r int){defer func(){if recover()!=nil{r=42}}();Computed(nil,2);return 0}
+`
+	const message = "runtime error: invalid memory address or nil pointer dereference"
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
+	}
+	for _, mode := range modes {
+		for _, hook := range []bool{false, true} {
+			ctx := NewContext(DisableMemo | mode)
+			ctx.SetLeastCallForEnablePool(0)
+			positions := map[string]int{}
+			lines := map[string]int{"main.Computed": 2, "main.Constant": 3, "main.Zero": 4, "main.Object": 5}
+			if hook {
+				ctx.SetPanic(func(info *PanicInfo) {
+					if line, ok := lines[info.FunctionName()]; ok {
+						positions[info.FunctionName()]++
+						if info.Position().Filename != "nil_store.go" || info.Position().Line != line {
+							t.Errorf("position=%v", info.Position())
+						}
+					}
+				})
+			}
+			i, err := ctx.LoadInterp("nil_store.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for repeat := 0; repeat < 3; repeat++ {
+				// Alternate valid and nil writes to expose stale boxed values in pooled frames.
+				x := 0
+				got, err := i.RunFunc("Computed", &x, 9)
+				if err != nil || got != nil || x != 10 {
+					t.Fatalf("valid store=%v,%v x=%d", got, err, x)
+				}
+				cases := []struct {
+					name string
+					args []Value
+				}{{"Computed", []Value{(*int)(nil), 2}}, {"Constant", []Value{(*int)(nil)}}, {"Zero", []Value{(*interface{})(nil)}}, {"Object", []Value{(*string)(nil), "value"}}}
+				for _, tc := range cases {
+					_, err := i.RunFunc(tc.name, tc.args...)
+					if err == nil || err.Error() != message {
+						t.Fatalf("mode=%v hook=%v %s err=%v", mode, hook, tc.name, err)
+					}
+				}
+				got, err = i.RunFunc("Recover")
+				if err != nil || got != 42 {
+					t.Fatal(got, err)
+				}
+			}
+			if hook {
+				for name := range lines {
+					if positions[name] == 0 {
+						t.Errorf("missing position for %s", name)
+					}
+				}
+			}
+			i.UnsafeRelease()
+		}
 	}
 }

@@ -32,7 +32,7 @@ jobs:
       shell: bash
       run: |
         go run instruction_exec_gen.go
-        git diff --exit-code -- instruction_ops.go
+        git diff --exit-code -- instruction_ops.go instruction_exec.go instruction_dispatch.go instruction_dispatch_ops.go instruction_dispatch_scalar.go instruction_numeric_ops.go
 
     - name: Test xgobuild
       run: go test -race -v -coverprofile="coverage.xgobuild.txt" -covermode=atomic ./xgobuild

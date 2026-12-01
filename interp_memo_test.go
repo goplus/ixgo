@@ -716,14 +716,14 @@ func TestComposeReceiverParentRejectsIncompatiblePlans(t *testing.T) {
 	childPlan := &MemoReceiverPlan{Receiver: &MemoReceiverState{
 		Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{true}, Bitwise: []bool{false},
 	}}
-	parent := &frame{memoState: &interpreterMemoState{receiver: &interpreterReceiverState{
+	parent := &frame{extension: &frameExtension{receiver: &interpreterReceiverState{
 		memo: &interpreterReceiverMemo{plan: parentPlan, receiver: receiver}, fields: []reflect.Value{field}, affine: []receiverTransform{{a: 1}},
 	}}}
-	child := &frame{caller: parent, memoState: &interpreterMemoState{receiver: &interpreterReceiverState{
+	child := &frame{caller: parent, extension: &frameExtension{receiver: &interpreterReceiverState{
 		memo: &interpreterReceiverMemo{plan: childPlan, receiver: receiver}, fields: []reflect.Value{field},
 	}}}
 	composeReceiverParent(child, []receiverTransform{{a: 2, b: 3}})
-	if got := parent.memoState.receiver.affine[0]; got != (receiverTransform{a: 1}) {
+	if got := parent.extension.receiver.affine[0]; got != (receiverTransform{a: 1}) {
 		t.Fatalf("incompatible receiver plans composed transform: %#v", got)
 	}
 }
@@ -745,8 +745,8 @@ func TestInterpreterReceiverStateAndHits(t *testing.T) {
 			ret := p.Instrs[j]
 			p.Instrs[j] = func(fr *frame) {
 				ret(fr)
-				if fr.memoState != nil && fr.memoState.receiver.memo != nil {
-					hits += fr.memoState.receiver.memo.hits
+				if fr.extension != nil && fr.extension.receiver.memo != nil {
+					hits += fr.extension.receiver.memo.hits
 				}
 			}
 		}
@@ -970,8 +970,8 @@ func receiverHits(methods []*function) *uint64 {
 				ret := p.Instrs[j]
 				p.Instrs[j] = func(fr *frame) {
 					ret(fr)
-					if fr.memoState != nil && fr.memoState.receiver.memo != nil {
-						*hits += fr.memoState.receiver.memo.hits
+					if fr.extension != nil && fr.extension.receiver.memo != nil {
+						*hits += fr.extension.receiver.memo.hits
 					}
 				}
 			}
@@ -1682,8 +1682,8 @@ func f(n int) int { if n == 0 { return 0 }; return f(n-1)+1 }
 			ret := p.Instrs[j]
 			p.Instrs[j] = func(fr *frame) {
 				cache := (*interpreterMemo)(nil)
-				if fr.memoState != nil {
-					cache = fr.memoState.memo
+				if fr.extension != nil {
+					cache = fr.extension.memo
 				}
 				ret(fr)
 				if cache != nil {
@@ -1717,8 +1717,8 @@ func f(n int, p *int) { if n == 0 { *p += 1; return }; f(n-1, p) }
 			ret := p.Instrs[j]
 			p.Instrs[j] = func(fr *frame) {
 				cache := (*interpreterAccumulatorMemo)(nil)
-				if fr.memoState != nil {
-					cache = fr.memoState.accumulator.memo
+				if fr.extension != nil {
+					cache = fr.extension.accumulator.memo
 				}
 				ret(fr)
 				if cache != nil {
@@ -1758,8 +1758,8 @@ func TestInterpreterReceiverCacheBound(t *testing.T) {
 			ret := p.Instrs[j]
 			p.Instrs[j] = func(fr *frame) {
 				ret(fr)
-				if fr.memoState != nil {
-					if cache := fr.memoState.receiver.memo; cache != nil {
+				if fr.extension != nil {
+					if cache := fr.extension.receiver.memo; cache != nil {
 						if len(cache.values) > interpreterReceiverCacheLimit {
 							t.Fatal("cache exceeded limit", len(cache.values))
 						}
@@ -1902,7 +1902,7 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 			t.Fatalf("mode %v: %v, %v", mode, got, err)
 		}
 	}
-	if EnableCachedReg != 1<<14 || LastMode != EnableInstructionExecution || EnableInstructionExecution != EnableInstructionDescriptions<<1 || EnableInstructionDescriptions != EnableGCExecutionPlan<<1 || EnableGCExecutionPlan != DisableMemo<<1 || DisableMemo != EnableCachedReg<<1 {
+	if EnableCachedReg != 1<<14 || LastMode != EnableBytecodeDispatch || EnableBytecodeDispatch != EnableInstructionExecution<<1 || EnableInstructionExecution != EnableInstructionDescriptions<<1 || EnableInstructionDescriptions != EnableGCExecutionPlan<<1 || EnableGCExecutionPlan != DisableMemo<<1 || DisableMemo != EnableCachedReg<<1 {
 		t.Fatal("unexpected mode bit allocation")
 	}
 }

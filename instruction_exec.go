@@ -729,8 +729,12 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		if !d.RuntimeBound && len(d.Args) >= 2 {
 			ia, iv = d.Args[0], d.Args[1]
 		}
+		source := d.Source
 		return func(fr *frame) {
 			x := reflect.ValueOf(fr.reg(ia))
+			if !x.IsValid() || x.IsNil() {
+				panic(fr.runtimeError(&source, "invalid memory address or nil pointer dereference"))
+			}
 			v := reflect.ValueOf(fr.reg(iv))
 			if v.IsValid() {
 				SetValue(x.Elem(), v)
@@ -1316,10 +1320,14 @@ func makeInstructionBodyCallSpecializer(body *function, args, dests []register) 
 		if arg1 >= 0 {
 			child.stack[3] = fr.reg(arg1)
 		}
-		for child.ipc != -1 {
-			run := child.pfn.Instrs[child.ipc]
-			child.ipc++
-			run(child)
+		if len(child.pfn.dispatch) != 0 {
+			runBytecodeDispatch(child)
+		} else {
+			for child.ipc != -1 {
+				run := child.pfn.Instrs[child.ipc]
+				child.ipc++
+				run(child)
+			}
 		}
 		fr.setReg(result0, child.stack[0])
 		fr.setReg(result1, child.stack[1])

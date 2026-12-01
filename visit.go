@@ -292,7 +292,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		pfn.stack = append(pfn.stack, nil)
 	}
 
-	instructionExecution := instructionSupported && visit.intp.ctx.Mode&EnableInstructionExecution != 0
+	instructionExecution := instructionSupported && visit.intp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
 	if instructionExecution {
 		planInstructionLayout(pfn)
 	}
@@ -301,7 +301,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		Instrs := make([]func(*frame), len(b.Instrs))
 		ssaInstrs := make([]ssa.Instruction, len(b.Instrs))
 		var descriptions []typedInstruction
-		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution) != 0 {
+		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
 			descriptions = make([]typedInstruction, len(b.Instrs))
 		}
 		var index int
@@ -457,11 +457,12 @@ func (visit *visitor) function(fn *ssa.Function) {
 		pfn.Blocks = append(pfn.Blocks, offset)
 		pfn.Instrs = append(pfn.Instrs, Instrs[:index]...)
 		pfn.ssaInstrs = append(pfn.ssaInstrs, ssaInstrs[:index]...)
-		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution) != 0 {
+		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
 			pfn.Code = append(pfn.Code, descriptions[:index]...)
 		}
 		if b == fn.Recover && visit.intp.ctx.Mode&DisableRecover == 0 {
 			pfn.Recover = pfn.Instrs[offset:]
+			pfn.setBytecodeRecover(int32(offset))
 		}
 	}
 	if leave != nil {
@@ -493,6 +494,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		visit.intp.ctx.evalCallFn == nil && visit.intp.ctx.debugFunc == nil {
 		applyMemoPlugin(pfn, fn)
 	}
+	finishDispatch(pfn)
 	pfn.base = visit.base
 	visit.base += len(pfn.ssaInstrs) + 2
 	pfn.initPool()
