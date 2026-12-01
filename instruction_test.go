@@ -8098,3 +8098,35 @@ func TestBytecodeRecursiveReturnOperands(t *testing.T) {
 		i.UnsafeRelease()
 	}
 }
+
+func TestNumericRejectedCallLayout(t *testing.T) {
+	const src = `package main;func pair(x int)(int,string){return x+1,"ok"};func Run(x int)int{a,s:=pair(x);return a+len(s)}`
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("rejected_call.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for j := 0; j < 5; j++ {
+		got, err := i.RunFunc("Run", 40)
+		if err != nil || got != 43 {
+			t.Fatal(got, err)
+		}
+	}
+	found := false
+	for _, p := range i.funcs {
+		if p.Fn.Name() != "Run" || p.numeric == nil {
+			continue
+		}
+		for _, n := range p.numeric.code {
+			if n.call != nil && n.call.body.Fn.Name() == "pair" {
+				found = true
+				if n.call.layout.Load() != rejectedNumericCallLayout {
+					t.Fatal("missing rejected layout cache")
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing numeric call site")
+	}
+}

@@ -464,6 +464,7 @@ func generateDispatchValueOperations() {
 						check(err)
 						typed := parsed.Decls[0].(*ast.FuncDecl)
 						typed.Name.Name = name + kind
+						pruned := 0
 						ast.Inspect(typed.Body, func(node ast.Node) bool {
 							sw, ok := node.(*ast.SwitchStmt)
 							if !ok {
@@ -480,9 +481,16 @@ func generateDispatchValueOperations() {
 									selected = append(selected, c)
 								}
 							}
+							if len(selected) != 1 {
+								failText(name + kind + ": missing or duplicate shift kind")
+							}
+							pruned++
 							sw.Body.List = selected
 							return true
 						})
+						if pruned != 3 {
+							failText(name + kind + ": expected three left-kind switches")
+						}
 						check(format.Node(&helpers, fs, typed))
 						helpers.WriteString("\n\n")
 						args := []ast.Expr{}

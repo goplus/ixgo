@@ -616,6 +616,9 @@ func importNumeric(fr *frame, plan *numericPlan, slots []uint64) {
 	}
 }
 
+// A shared immutable sentinel caches a rejected layout after target planning.
+var rejectedNumericCallLayout = &numericCallLayout{}
+
 type numericCallLayout struct {
 	args, results           []numericMove
 	objects                 []numericObjectArgument
@@ -641,9 +644,12 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 	if layout == nil {
 		layout = bindNumericCallLayout(plan, target, call)
 		if layout == nil {
-			return false
+			layout = rejectedNumericCallLayout
 		}
 		call.layout.CompareAndSwap(nil, layout)
+	}
+	if layout == rejectedNumericCallLayout {
+		return false
 	}
 	if target.leaf {
 		if cap(caller.extension.phi) < len(target.initial) {
