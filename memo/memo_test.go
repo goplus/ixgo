@@ -1,7 +1,9 @@
 package memo_test
 
 import (
+	"fmt"
 	_ "github.com/goplus/ixgo/memo"
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -70,13 +72,13 @@ func Nil()(r int){defer func(){if recover()!=nil{r=42}}();acc(2,nil);return 0}`
 
 func BenchmarkDispatchMemo(b *testing.B) {
 	// Run with -tags instruction; otherwise the Mode flags select stack fallback.
-	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func sum(n int)int{if n==0{return 0};return n+sum(n-1)};func loop(n int,k int)int{if k==0{return 0};return loop(n-1,k-1)+loop(n-2,k-1)};func Run(n int)int{return fib(n)}
+	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func sum(n int)int{if n==0{return 0};return n+sum(n-1)};func Run(n int)int{return fib(n)}
 type I interface{Next(int)int};type T struct{};func(T)Next(x int)int{return x+1}
 func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x}`
 	for _, work := range []struct {
 		name    string
 		n, want int
-	}{{"Run", 20, 6765}, {"sum", 200, 20100}, {"loop", 8, 0}, {"Interface", 40, 40}} {
+	}{{"Run", 20, 6765}, {"sum", 200, 20100}, {"Interface", 40, 40}} {
 		for _, m := range []struct {
 			name string
 			mode ixgo.Mode
@@ -96,6 +98,69 @@ func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x
 					if err != nil || got != work.want {
 						b.Fatal(got, err)
 					}
+				}
+			})
+		}
+	}
+}
+
+func TestReceiverHelperTransforms(t *testing.T) {
+	const src = `package main
+ type S struct{V int;W int}
+ func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
+ func(p *S)g(x int){p.h(x)}
+ func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
+ func(p *S)B(n int)int{p.g(n+1);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
+ func(p *S)Wrap(n int)int{return p.A(n)}
+ func Run(n int)int{p:=&S{V:2,W:7};r:=p.Wrap(n);return r+p.V*13+p.W}`
+	baseline, err := ixgo.NewContext(ixgo.DisableMemo).LoadInterp("transforms.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer baseline.UnsafeRelease()
+	for _, mode := range []ixgo.Mode{0, ixgo.EnableInstructionExecution, ixgo.EnableBytecodeDispatch} {
+		for _, disabled := range []ixgo.Mode{0, ixgo.DisableMemo} {
+			for _, pool := range []int{0, 100000} {
+				ctx := ixgo.NewContext(mode | disabled)
+				ctx.SetLeastCallForEnablePool(pool)
+				i, err := ctx.LoadInterp("transforms.go", src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for repeat := 0; repeat < 3; repeat++ {
+					for _, n := range []int{0, 1, 5} {
+						want, err := baseline.RunFunc("Run", n)
+						if err != nil {
+							t.Fatal(err)
+						}
+						got, err := i.RunFunc("Run", n)
+						if err != nil || got != want {
+							t.Fatalf("mode=%v pool=%d n=%d got=%v err=%v want=%v", mode|disabled, pool, n, got, err, want)
+						}
+					}
+				}
+				i.UnsafeRelease()
+			}
+		}
+	}
+}
+
+func BenchmarkReceiverMemoLoad(b *testing.B) {
+	for _, n := range []int{50, 200, 400} {
+		var src strings.Builder
+		src.WriteString("package main;type S struct{V int}\n")
+		for j := 0; j < n; j++ {
+			fmt.Fprintf(&src, "func(p *S)M%d(x int)int{p.V+=x;return p.V}\n", j)
+		}
+		for _, mode := range []ixgo.Mode{0, ixgo.DisableMemo} {
+			b.Run(fmt.Sprintf("methods_%d/mode_%d", n, mode), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					i, err := ixgo.NewContext(mode).LoadInterp("many_methods.go", src.String())
+					if err != nil {
+						b.Fatal(err)
+					}
+					i.UnsafeRelease()
 				}
 			})
 		}

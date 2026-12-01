@@ -8,6 +8,7 @@ package memo
 import (
 	"go/types"
 	"testing"
+	"weak"
 
 	"github.com/goplus/ixgo"
 )
@@ -106,7 +107,7 @@ func TestReceiverMemoNeedsRecursiveGraph(t *testing.T) {
 	selection := types.NewMethodSet(named).Lookup(nil, "Help")
 	fn := pkg.Prog.MethodValue(selection)
 	plan := analyzeReceiver(fn)
-	if plan == nil || recursiveReceiverGraph(fn, plan.Functions) {
+	if plan == nil || recursiveReceiverRootCycle(fn, plan.Functions) {
 		t.Fatal("expected acyclic helper plan")
 	}
 	installer := &recordMemoInstaller{}
@@ -121,3 +122,77 @@ type recordMemoInstaller struct{ receiver bool }
 func (*recordMemoInstaller) InstallScalarMemo()                           {}
 func (p *recordMemoInstaller) InstallReceiverMemo(*ixgo.MemoReceiverPlan) { p.receiver = true }
 func (*recordMemoInstaller) InstallAccumulatorMemo(int, bool)             {}
+
+func TestReceiverEligibilityGuards(t *testing.T) {
+	if recursiveReceiverHelper(nil) || recursiveReceiverRootCycle(nil, nil) {
+		t.Fatal("nil function accepted")
+	}
+	pkg, err := ixgo.NewContext(0).LoadFile("guards.go", `package main;func Plain(x int)int{return x}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recursiveReceiverHelper(pkg.Func("Plain")) {
+		t.Fatal("ordinary function accepted")
+	}
+}
+
+func TestReceiverHelperCache(t *testing.T) {
+	pkg, err := ixgo.NewContext(0).LoadFile("helper_cache.go", `package main
+ type Base struct{}
+ func(Base)Value(x int)int{return x}
+ type S struct{Base;V int;W int}
+ func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
+ func(p *S)g(x int){p.h(x)}
+ func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
+ func(p *S)B(n int)int{p.g(n);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
+ func(p *S)Wrap(n int)int{return p.A(n)}
+ type Other struct{}
+ func(Other)Next(x int)int{return x+1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := types.NewMethodSet(types.NewPointer(pkg.Type("S").Type()))
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{{"h", true}, {"g", true}, {"A", true}, {"B", true}, {"Wrap", false}} {
+		fn := pkg.Prog.MethodValue(methods.Lookup(pkg.Pkg, tc.name))
+		installer := &recordMemoInstaller{}
+		install(installer, fn)
+		if installer.receiver != tc.want {
+			t.Fatalf("%s installed=%v want=%v", tc.name, installer.receiver, tc.want)
+		}
+		for j := 0; j < 4; j++ {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if got := recursiveReceiverHelper(fn); got != tc.want {
+					t.Errorf("cached %s=%v", tc.name, got)
+				}
+			})
+		}
+	}
+	other := pkg.Prog.MethodValue(types.NewMethodSet(pkg.Type("Other").Type()).Lookup(nil, "Next"))
+	if recursiveReceiverHelper(other) {
+		t.Fatal("cache crossed receiver types")
+	}
+}
+
+func TestReceiverCacheCanonicalPointer(t *testing.T) {
+	pkg, err := ixgo.NewContext(0).LoadFile("pointer_keys.go", `package main;type S struct{V int};func(p *S)One(x int)int{return p.V+x};func(p *S)Two(x int)int{return p.V-x}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := types.NewMethodSet(types.NewPointer(pkg.Type("S").Type()))
+	for _, name := range []string{"One", "Two"} {
+		fn := pkg.Prog.MethodValue(methods.Lookup(pkg.Pkg, name))
+		if recursiveReceiverHelper(fn) {
+			t.Fatal("acyclic method accepted")
+		}
+	}
+	receiverEligibility.Lock()
+	defer receiverEligibility.Unlock()
+	byType := receiverEligibility.byProgram[weak.Make(pkg.Prog)]
+	if len(byType) != 1 {
+		t.Fatalf("pointer receiver cache entries=%d want 1", len(byType))
+	}
+}
