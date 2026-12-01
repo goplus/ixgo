@@ -8061,3 +8061,40 @@ func TestBytecodeLengthNamedAndNil(t *testing.T) {
 		i.UnsafeRelease()
 	}
 }
+
+func TestBytecodeRecursiveReturnOperands(t *testing.T) {
+	const src = `package main
+ func Pair(n int)(int,int){if n==0{return 2,3};a,b:=Pair(n-1);if n%2==0{return b,a+b};return a+b,a}
+ func Wide(n int,x complex128)complex128{if n==0{return x};return Wide(n-1,x*(1+1i))+1}
+ func Fibonacci(n int)int{if n<2{return n};return Fibonacci(n-1)+Fibonacci(n-2)}
+ func Run(n int)int{a,b:=Pair(n);return a*100+b}`
+	var wants []Value
+	for _, mode := range []Mode{EnableInstructionExecution, EnableBytecodeDispatch} {
+		ctx := NewContext(DisableMemo | mode)
+		ctx.SetLeastCallForEnablePool(0)
+		i, err := ctx.LoadInterp("recursive_operands.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases := []struct {
+			name string
+			args []Value
+		}{{"Run", []Value{0}}, {"Run", []Value{7}}, {"Run", []Value{8}}, {"Wide", []Value{5, complex128(2 - 3i)}}, {"Fibonacci", []Value{12}}}
+		for j, tc := range cases {
+			for repeat := 0; repeat < 5; repeat++ {
+				got, err := i.RunFunc(tc.name, tc.args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == EnableInstructionExecution {
+					if repeat == 0 {
+						wants = append(wants, got)
+					}
+				} else if !reflect.DeepEqual(got, wants[j]) {
+					t.Fatalf("%s=%v want %v", tc.name, got, wants[j])
+				}
+			}
+		}
+		i.UnsafeRelease()
+	}
+}

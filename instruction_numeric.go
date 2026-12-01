@@ -22,6 +22,7 @@ func (p *function) bytecodeRecoverOffset() int32 { return p.dispatchRecover }
 
 // Numeric buffers exist only in instruction-enabled builds.
 type numericFrameStorage struct {
+	returnPC     int32
 	child        *frame
 	slots, phi   []uint64
 	numericDirty []bool
@@ -563,34 +564,8 @@ func executeNumeric(fr *frame, rawReturn bool) {
 			}
 		case opReturn:
 			if rawReturn {
-				results := n.aux.([]register)
-				if len(results) == 1 {
-					w := register(plan.widths[0])
-					src, dst := plan.offsets[results[0]], plan.offsets[0]
-					copy(slots[dst:dst+w], slots[src:src+w])
-					pc = -1
-					continue
-				}
-				count := 0
-				for j := range results {
-					count += int(plan.widths[j])
-				}
-				if cap(fr.extension.phi) < count {
-					fr.extension.phi = make([]uint64, count)
-				}
-				temp := fr.extension.phi[:count]
-				offset := 0
-				for j, r := range results {
-					w := int(plan.widths[j])
-					copy(temp[offset:offset+w], slots[plan.offsets[r]:plan.offsets[r]+register(w)])
-					offset += w
-				}
-				offset = 0
-				for j := range results {
-					w := int(plan.widths[j])
-					copy(slots[plan.offsets[j]:plan.offsets[j]+register(w)], temp[offset:offset+w])
-					offset += w
-				}
+				// The caller copies directly from the selected return operands.
+				fr.extension.returnPC = pc - 1
 				pc = -1
 				continue
 			}
@@ -677,7 +652,11 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 		raw := caller.extension.phi[:len(target.initial)]
 		copy(raw, target.initial)
 		for _, m := range layout.args {
-			copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
+			if m.width == 1 {
+				raw[m.dst] = slots[m.src]
+			} else {
+				copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
+			}
 		}
 		var results []register
 		if !target.leafBranches {
@@ -718,7 +697,11 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 	}
 	clear(child.extension.numericDirty[:len(body.stack)])
 	for _, m := range layout.args {
-		copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
+		if m.width == 1 {
+			raw[m.dst] = slots[m.src]
+		} else {
+			copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
+		}
 	}
 	for _, r := range layout.dirtyArgs {
 		child.extension.numericDirty[r] = true
@@ -728,8 +711,14 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 	}
 	executeNumeric(child, true)
 	if child.ipc == -1 {
+		results := target.code[child.extension.returnPC].aux.([]register)
 		for _, m := range layout.results {
-			copy(slots[m.dst:m.dst+register(m.width)], raw[m.src:m.src+register(m.width)])
+			src := target.offsets[results[m.src]]
+			if m.width == 1 {
+				slots[m.dst] = raw[src]
+			} else {
+				copy(slots[m.dst:m.dst+register(m.width)], raw[src:src+register(m.width)])
+			}
 		}
 		for _, r := range layout.dirtyResults {
 			dirty[r] = true
@@ -905,7 +894,7 @@ func bindNumericCallLayout(plan, target *numericPlan, call *numericCallPlan) *nu
 		if r < 0 {
 			continue
 		}
-		layout.results = append(layout.results, numericMove{plan.offsets[r], target.offsets[j], int(plan.widths[r])})
+		layout.results = append(layout.results, numericMove{plan.offsets[r], register(j), int(plan.widths[r])})
 		layout.dirtyResults = append(layout.dirtyResults, r)
 	}
 	return layout
