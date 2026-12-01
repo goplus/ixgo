@@ -1,0 +1,466 @@
+//go:build instruction
+
+package ixgo
+
+import (
+	"encoding/json"
+	"fmt"
+	"go/constant"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/goplus/reflectx"
+	"golang.org/x/tools/go/ssa"
+)
+
+// LoadBytecode reads and links compiled code into a new interpreter. It does not
+// run package initialization; call RunInit before calling program entry points.
+func (ctx *Context) LoadBytecode(r io.Reader) (*Interp, error) {
+	b, err := ReadBytecode(r)
+	if err != nil {
+		return nil, err
+	}
+	return b.Load(ctx)
+}
+
+// Load resolves all references and constructs fresh runtime execution plans.
+// Source-specific tracing, REPL evaluation and entry/leave hooks are rejected.
+func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			interp = nil
+			err = fmt.Errorf("ixgo bytecode load: %v", v)
+		}
+	}()
+	if b == nil || ctx == nil {
+		return nil, fmt.Errorf("ixgo bytecode: nil program or context")
+	}
+	p := &b.program
+	if err = validateBytecodeProgramData(p); err != nil {
+		return nil, err
+	}
+	if err = bytecodeCompatibility(p); err != nil {
+		return nil, err
+	}
+	if ctx.Mode&EnableBytecodeDispatch == 0 {
+		return nil, fmt.Errorf("ixgo bytecode: loading requires EnableBytecodeDispatch")
+	}
+	if ctx.Mode&EnableTracing != 0 || ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.execution != nil {
+		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
+	}
+	// These options change register layouts or recovery protocols at compilation.
+	const structural = DisableRecover | EnableCachedReg | ExperimentalSupportGC
+	if ctx.Mode&structural != p.Mode&structural {
+		return nil, fmt.Errorf("ixgo bytecode: incompatible execution mode")
+	}
+	if ctx.Mode&OptionLoadRutimeImethod != 0 {
+		return nil, fmt.Errorf("ixgo bytecode: runtime-only method filtering requires source compilation")
+	}
+	td, err := newBytecodeTypeDecoder(p.Types)
+	if err != nil {
+		return nil, err
+	}
+	fset := token.NewFileSet()
+	if len(p.FileSet) == 0 {
+		return nil, fmt.Errorf("ixgo bytecode: missing source positions")
+	}
+	if err = fset.Read(func(v any) error { return json.Unmarshal(p.FileSet, v) }); err != nil {
+		return nil, fmt.Errorf("ixgo bytecode: source positions: %w", err)
+	}
+	ctx.FileSet = fset
+	ctx.loadPkgMu.Lock()
+	defer ctx.loadPkgMu.Unlock()
+	for _, pkg := range p.Packages {
+		if pkg.Host && registerPkgs[pkg.Path] != nil {
+			if _, err = ctx.Loader.Import(pkg.Path); err != nil {
+				return nil, fmt.Errorf("ixgo bytecode: host package %s: %w", pkg.Path, err)
+			}
+		}
+		if td.packages[pkg.Path] == nil {
+			td.packages[pkg.Path] = types.NewPackage(pkg.Path, pkg.Name)
+		}
+	}
+	mainTypes := td.packages[p.Main]
+	if mainTypes == nil {
+		return nil, fmt.Errorf("ixgo bytecode: missing main package")
+	}
+	for _, m := range p.Members {
+		pkg := td.packages[m.Package]
+		if pkg == nil {
+			return nil, fmt.Errorf("ixgo bytecode: invalid member package")
+		}
+		t, e := td.typ(m.Type)
+		if e != nil {
+			return nil, e
+		}
+		if pkg.Scope().Lookup(m.Name) != nil {
+			continue
+		}
+		switch m.Kind {
+		case "global":
+			pkg.Scope().Insert(types.NewVar(0, pkg, m.Name, t))
+		case "type":
+			pkg.Scope().Insert(types.NewTypeName(0, pkg, m.Name, t))
+		case "constant":
+			expr, parseErr := parser.ParseExpr(m.Value)
+			v := constant.MakeUnknown()
+			if parseErr == nil {
+				v = bytecodeAuxConstant(expr)
+			}
+			if v.Kind() == constant.Unknown {
+				return nil, fmt.Errorf("ixgo bytecode: invalid constant %s", m.Name)
+			}
+			pkg.Scope().Insert(types.NewConst(0, pkg, m.Name, t, v))
+		default:
+			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
+		}
+	}
+	prog := ssa.NewProgram(fset, 0)
+	packages := make(map[string]*ssa.Package)
+	// CreatePackage creates API shells without building executable SSA blocks.
+	for path, pkg := range td.packages {
+		packages[path] = prog.CreatePackage(pkg, nil, nil, true)
+	}
+	var rctx *reflectx.Context
+	if ctx.Mode&SupportMultipleInterp == 0 {
+		reflectx.ResetAll()
+		rctx = reflectx.Default
+		rctx.Reset()
+	} else {
+		rctx = reflectx.NewContext()
+	}
+	i := &Interp{ctx: ctx, rctx: rctx, mainpkg: packages[p.Main], globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
+	d := &bytecodeDecoder{interp: i, types: td, externals: make(map[string]bytecodeExternal)}
+	for _, x := range p.Externals {
+		d.externals[x.Symbol] = x
+	}
+	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
+	i.record = NewTypesRecord(ctx, rctx, prog, ctx.Loader, finder, nil)
+	for id, node := range p.Types.Types {
+		t, e := td.typ(bytecodeTypeID(id + 1))
+		if e != nil {
+			return nil, e
+		}
+		var rt reflect.Type
+		if node.Kind == "pointer" {
+			if ptr, ok := t.(*types.Pointer); ok {
+				if ptr.Elem() == types.Typ[types.Invalid] {
+					rt = reflect.TypeFor[*_defer]()
+				} else if pp, ok := ptr.Elem().(*types.Pointer); ok && pp.Elem() == types.Typ[types.Invalid] {
+					rt = reflect.TypeFor[**_defer]()
+				} else if n, ok := ptr.Elem().(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "ixgo.bytecode.internal" && n.Obj().Name() == "Frame" {
+					rt = reflect.TypeFor[*frame]()
+				}
+			}
+		}
+		if rt != nil {
+			i.preloadTypes[t] = rt
+			i.record.saveType(t, rt, false)
+		}
+	}
+	if ctx.MethodChecker != nil {
+		check := ctx.MethodChecker(ctx, prog)
+		rctx.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
+			return m.Type != tyUnusedFunc && m.FuncId != -1 && check(t, m)
+		})
+	}
+	base := fnBase
+	for _, f := range p.Functions {
+		t, e := td.typ(f.Signature)
+		if e != nil {
+			return nil, e
+		}
+		sig, ok := t.(*types.Signature)
+		if !ok {
+			return nil, fmt.Errorf("ixgo bytecode: invalid function signature")
+		}
+		if f.Args < 0 || f.Results != sig.Results().Len() || f.Env < 0 || f.Args+f.Results+f.Env > len(f.Stack) || len(f.Code) == 0 {
+			return nil, fmt.Errorf("ixgo bytecode: invalid function layout %q", f.Name)
+		}
+		sf := prog.NewFunction(f.Name, sig, "loaded bytecode")
+		sf.Pkg = packages[f.Package]
+		if f.Member != "" {
+			if sf.Pkg == nil {
+				return nil, fmt.Errorf("ixgo bytecode: invalid member package")
+			}
+			sf.Pkg.Members[f.Member] = sf
+		}
+		fn := &function{Interp: i, functionCompilation: functionCompilation{Fn: sf}, functionExecution: functionExecution{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: append([]register(nil), f.CacheRegs...), localRefs: append([]register(nil), f.LocalRefs...), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
+		base += len(f.Code) + 2
+		fn.metadata = functionMetadata{name: f.NameMetadata, entry: f.Entry, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
+		for _, r := range f.ClearRanges {
+			if r[0] < 0 || r[1] < r[0] || int(r[1]) > len(f.Stack) {
+				return nil, fmt.Errorf("ixgo bytecode: invalid cleanup range")
+			}
+			fn.clearRanges = append(fn.clearRanges, stackRange{r[0], r[1]})
+		}
+		fn.frameCacheSafe = len(fn.clearRanges) == 0 && len(fn.localRefs) == 0
+		if f.Recover {
+			if f.RecoverPC < 0 || int(f.RecoverPC) >= len(f.Code) {
+				return nil, fmt.Errorf("ixgo bytecode: invalid recover entry")
+			}
+			fn.Recover = make([]func(*frame), 0)
+			fn.setBytecodeRecover(f.RecoverPC)
+		}
+		i.funcs[sf] = fn
+		d.functions = append(d.functions, fn)
+		// Declaration methods and selection wrappers share a stable receiver key.
+		if recv := sig.Recv(); recv != nil {
+			finder.methods[bytecodeMethodKey(recv.Type(), sf.Name())] = fn
+		}
+	}
+	// Bind concrete method declarations before reflectx constructs their tables.
+	for _, m := range p.Methods {
+		t, e := td.typ(m.Type)
+		if e != nil {
+			return nil, e
+		}
+		fn := d.function(m.Function)
+		if fn == nil {
+			return nil, fmt.Errorf("ixgo bytecode: invalid method reference")
+		}
+		finder.methods[bytecodeMethodKey(t, m.Name)] = fn
+	}
+	for _, n := range p.RuntimeTypeNames {
+		t, e := td.typ(n.Type)
+		if e != nil {
+			return nil, e
+		}
+		named, ok := t.(*types.Named)
+		if !ok || n.Name == "" {
+			return nil, fmt.Errorf("ixgo bytecode: invalid runtime type name")
+		}
+		rt := i.preToType(named)
+		if rt.Name() == n.Name && rt.PkgPath() == n.Package {
+			continue
+		}
+		if _, host := ctx.Loader.LookupReflect(named); host || n.Package == "" {
+			return nil, fmt.Errorf("ixgo bytecode: incompatible runtime type name")
+		}
+		// NamedTypeOf allocates writable descriptors for interpreted named types.
+		reflectx.SetTypeName(rt, n.Package, n.Name)
+	}
+	for _, g := range p.Globals {
+		if g.Alias != "" {
+			continue
+		}
+		t := d.reflectType(g.Type)
+		if d.err != nil {
+			return nil, d.err
+		}
+		var v reflect.Value
+		if g.External {
+			var ok bool
+			v, ok = findExternValue(i, g.Name)
+			if !ok {
+				if index := strings.LastIndexByte(g.Name, '.'); index > 0 {
+					if pkg, found := i.installed(g.Name[:index]); found {
+						v, ok = pkg.Vars[g.Name[index+1:]]
+					}
+				}
+			}
+
+			if !ok || v.Kind() != reflect.Ptr || v.Type().Elem() != t {
+				return nil, fmt.Errorf("ixgo bytecode: unresolved global %s", g.Name)
+			}
+		} else {
+			v = reflect.New(t)
+		}
+		i.globals[g.Name] = v.Interface()
+	}
+	for _, g := range p.Globals {
+		if g.Alias != "" {
+			v, ok := i.globals[g.Alias]
+			if !ok {
+				return nil, fmt.Errorf("ixgo bytecode: invalid global alias")
+			}
+			i.globals[g.Name] = v
+		}
+	}
+	for j, f := range p.Functions {
+		fn := d.functions[j]
+		for n, v := range f.Stack {
+			fn.stack[n] = d.value(v)
+		}
+		for _, x := range f.Code {
+			fn.Code = append(fn.Code, typedInstruction{Source: x.Source, Op: x.Op, Result: x.Result, Args: x.Args, ArgKinds: x.ArgKinds, Aux: d.aux(x.Aux), RuntimeResult: x.RuntimeResult, RuntimeArgs: x.RuntimeArgs, RuntimeBound: x.RuntimeBound})
+		}
+		if d.err != nil {
+			return nil, d.err
+		}
+		if err = validateBytecodeFunction(fn); err != nil {
+			return nil, err
+		}
+		fn.Instrs = make([]func(*frame), len(fn.Code))
+		for pc, x := range fn.Code {
+			fn.Instrs[pc] = bindInstruction(i, x)
+			if fn.Instrs[pc] == nil {
+				return nil, fmt.Errorf("ixgo bytecode: unsupported instruction %s", x.Op)
+			}
+		}
+		for _, pc := range f.InjectReturns {
+			if pc < 0 || pc >= len(fn.Code) || fn.Code[pc].Op != opReturn {
+				return nil, fmt.Errorf("ixgo bytecode: invalid injected return")
+			}
+			original := fn.Instrs[pc]
+			regs := f.NamedResults
+			fn.Instrs[pc] = func(fr *frame) {
+				if fr._defer != nil {
+					fr.runDefers()
+				}
+				original(fr)
+				for n, r := range regs {
+					if r >= 0 {
+						if ptr := fr.reg(r); ptr != nil {
+							fr.stack[n] = reflect.ValueOf(ptr).Elem().Interface()
+						}
+					}
+				}
+			}
+		}
+		if f.Recover {
+			fn.Recover = fn.Instrs[f.RecoverPC:]
+		}
+		if f.HasGC && p.GC {
+			if len(f.GCRegs) != len(f.Code) {
+				return nil, fmt.Errorf("ixgo bytecode: missing GC data")
+			}
+			fn.gcRegs = make([][]register, len(f.GCRegs))
+			for pc, regs := range f.GCRegs {
+				fn.gcRegs[pc] = append([]register(nil), regs...)
+			}
+			fn.gcReady = make([]atomic.Bool, len(f.Code))
+			for pc, regs := range fn.gcRegs {
+				for _, r := range regs {
+					if r < 0 || int(r) >= len(fn.stack) {
+						return nil, fmt.Errorf("ixgo bytecode: invalid GC register")
+					}
+				}
+				fn.gcReady[pc].Store(true)
+			}
+		}
+		fn.pool = &sync.Pool{New: func() any { return &frame{pfn: fn, stack: append([]value(nil), fn.stack...)} }}
+	}
+	for _, m := range p.Methods {
+		rt := d.reflectType(m.Type)
+		if d.err != nil {
+			return nil, d.err
+		}
+		if i.msets[rt] == nil {
+			i.msets[rt] = make(map[string]*function)
+		}
+		i.msets[rt][m.Name] = d.function(m.Function)
+	}
+	memoFunctions := make(map[uint32]*function, len(d.functions))
+	for j, f := range d.functions {
+		memoFunctions[uint32(j+1)] = f
+	}
+	for j, f := range p.Functions {
+		if ctx.Mode&DisableMemo == 0 {
+			if err = bindBytecodeMemo(d.functions[j], f.Memo, memoFunctions); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// All callee attributes are available before specialization. A first dispatch
+	// pass supplies leaf bodies independent of file function order.
+	for _, fn := range d.functions {
+		bindDispatch(fn)
+	}
+	for _, fn := range d.functions {
+		bindDispatch(fn)
+	}
+	for j, f := range p.Functions {
+		if f.Numeric != nil {
+			input := numericBindingInput{types: make(map[register]reflect.Type), results: make([]reflect.Type, len(f.Numeric.Results)), boundaries: make([]numericBoundary, len(f.Numeric.Boundaries))}
+			for r, t := range f.Numeric.Types {
+				input.types[r] = d.reflectType(t)
+			}
+			for n, t := range f.Numeric.Results {
+				input.results[n] = d.reflectType(t)
+			}
+			for n, x := range f.Numeric.Boundaries {
+				input.boundaries[n] = numericBoundary{x.Reads, x.Writes}
+			}
+			bindNumericPlan(d.functions[j], input)
+		}
+	}
+	if d.err != nil {
+		return nil, d.err
+	}
+	return i, nil
+}
+
+type bytecodeMethodFinder struct {
+	decoder *bytecodeDecoder
+	methods map[string]*function
+}
+
+func bytecodeMethodKey(t types.Type, name string) string {
+	return types.TypeString(t, func(p *types.Package) string { return p.Path() }) + "." + name
+}
+func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) func([]reflect.Value) []reflect.Value {
+	recv := method.Type().(*types.Signature).Recv()
+	if recv != nil {
+		if fn := f.methods[bytecodeMethodKey(recv.Type(), method.Name())]; fn != nil {
+			return func(args []reflect.Value) []reflect.Value { return fn.callFunctionByReflect(rt, args, nil) }
+		}
+	}
+	// Host methods use registered runtime types; this path never invokes SSA.
+	if recv != nil {
+		if t, ok := f.decoder.interp.ctx.Loader.LookupReflect(recv.Type()); ok {
+			if m, ok := reflectx.MethodByName(t, method.Name()); ok {
+				if rt.IsVariadic() {
+					return m.Func.CallSlice
+				}
+				return m.Func.Call
+			}
+		}
+	}
+	f.decoder.err = fmt.Errorf("ixgo bytecode: unresolved method %s", method.FullName())
+	return func([]reflect.Value) []reflect.Value { panic(f.decoder.err) }
+}
+
+func validateBytecodeFunction(fn *function) error {
+	size := len(fn.stack)
+	reg := func(r register) bool { return r >= -1 && int(r) < size }
+	for _, pc := range fn.Blocks {
+		if pc < 0 || pc >= len(fn.Code) {
+			return fmt.Errorf("ixgo bytecode: invalid block entry")
+		}
+	}
+	if len(fn.Blocks) == 0 {
+		return fmt.Errorf("ixgo bytecode: missing entry block")
+	}
+	for _, d := range fn.Code {
+		if d.Op <= opInvalid || d.Op > opDebugRef || !reg(d.Result) || !reg(d.RuntimeResult) {
+			return fmt.Errorf("ixgo bytecode: invalid opcode or result register")
+		}
+		for _, args := range [][]register{d.Args, d.RuntimeArgs} {
+			for _, r := range args {
+				if !reg(r) {
+					return fmt.Errorf("ixgo bytecode: invalid operand register")
+				}
+			}
+		}
+		switch a := d.Aux.(type) {
+		case jumpAux:
+			if a.Target < 0 || int(a.Target) >= len(fn.Blocks) {
+				return fmt.Errorf("ixgo bytecode: invalid jump")
+			}
+		case ifAux:
+			for _, t := range a.Targets {
+				if t < 0 || int(t) >= len(fn.Blocks) {
+					return fmt.Errorf("ixgo bytecode: invalid branch")
+				}
+			}
+		}
+	}
+	return nil
+}
