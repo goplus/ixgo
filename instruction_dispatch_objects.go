@@ -286,6 +286,9 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 		}
 	case opStore:
 		x, v := reflect.ValueOf(fr.reg(p.a)), reflect.ValueOf(fr.reg(p.b))
+		if !x.IsValid() || x.IsNil() {
+			panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
+		}
 		if v.IsValid() {
 			SetValue(x.Elem(), v)
 		} else {

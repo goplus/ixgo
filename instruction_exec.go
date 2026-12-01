@@ -729,8 +729,12 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		if !d.RuntimeBound && len(d.Args) >= 2 {
 			ia, iv = d.Args[0], d.Args[1]
 		}
+		source := d.Source
 		return func(fr *frame) {
 			x := reflect.ValueOf(fr.reg(ia))
+			if !x.IsValid() || x.IsNil() {
+				panic(fr.runtimeError(&source, "invalid memory address or nil pointer dereference"))
+			}
 			v := reflect.ValueOf(fr.reg(iv))
 			if v.IsValid() {
 				SetValue(x.Elem(), v)

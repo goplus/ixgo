@@ -1345,16 +1345,25 @@ func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *fr
 			if vv == nil {
 				return func(fr *frame) {
 					x := reflect.ValueOf(fr.reg(ia))
+					if !x.IsValid() || x.IsNil() {
+						panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+					}
 					SetValue(x.Elem(), reflect.New(x.Elem().Type()).Elem())
 				}
 			}
 			return func(fr *frame) {
 				x := reflect.ValueOf(fr.reg(ia))
+				if !x.IsValid() || x.IsNil() {
+					panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+				}
 				SetValue(x.Elem(), reflect.ValueOf(vv))
 			}
 		}
 		return func(fr *frame) {
 			x := reflect.ValueOf(fr.reg(ia))
+			if !x.IsValid() || x.IsNil() {
+				panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+			}
 			val := fr.reg(iv)
 			v := reflect.ValueOf(val)
 			if v.IsValid() {

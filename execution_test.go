@@ -2508,3 +2508,70 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
 		i.UnsafeRelease()
 	}
 }
+
+func TestNilPointerStoreDiagnostics(t *testing.T) {
+	const src = `package main
+func Computed(p *int,v int){*p=v+1}
+func Constant(p *int){*p=7}
+func Zero(p *interface{}){*p=nil}
+func Object(p *string,v string){*p=v}
+func Recover()(r int){defer func(){if recover()!=nil{r=42}}();Computed(nil,2);return 0}
+`
+	const message = "runtime error: invalid memory address or nil pointer dereference"
+	modes := []Mode{0}
+	if instructionSupported {
+		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
+	}
+	for _, mode := range modes {
+		for _, hook := range []bool{false, true} {
+			ctx := NewContext(DisableMemo | mode)
+			ctx.SetLeastCallForEnablePool(0)
+			positions := map[string]int{}
+			lines := map[string]int{"main.Computed": 2, "main.Constant": 3, "main.Zero": 4, "main.Object": 5}
+			if hook {
+				ctx.SetPanic(func(info *PanicInfo) {
+					if line, ok := lines[info.FunctionName()]; ok {
+						positions[info.FunctionName()]++
+						if info.Position().Filename != "nil_store.go" || info.Position().Line != line {
+							t.Errorf("position=%v", info.Position())
+						}
+					}
+				})
+			}
+			i, err := ctx.LoadInterp("nil_store.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for repeat := 0; repeat < 3; repeat++ {
+				// Alternate valid and nil writes to expose stale boxed values in pooled frames.
+				x := 0
+				got, err := i.RunFunc("Computed", &x, 9)
+				if err != nil || got != nil || x != 10 {
+					t.Fatalf("valid store=%v,%v x=%d", got, err, x)
+				}
+				cases := []struct {
+					name string
+					args []Value
+				}{{"Computed", []Value{(*int)(nil), 2}}, {"Constant", []Value{(*int)(nil)}}, {"Zero", []Value{(*interface{})(nil)}}, {"Object", []Value{(*string)(nil), "value"}}}
+				for _, tc := range cases {
+					_, err := i.RunFunc(tc.name, tc.args...)
+					if err == nil || err.Error() != message {
+						t.Fatalf("mode=%v hook=%v %s err=%v", mode, hook, tc.name, err)
+					}
+				}
+				got, err = i.RunFunc("Recover")
+				if err != nil || got != 42 {
+					t.Fatal(got, err)
+				}
+			}
+			if hook {
+				for name := range lines {
+					if positions[name] == 0 {
+						t.Errorf("missing position for %s", name)
+					}
+				}
+			}
+			i.UnsafeRelease()
+		}
+	}
+}

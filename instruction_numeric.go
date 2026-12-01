@@ -241,7 +241,7 @@ func finishNumericPlan(p *function) {
 				address, source = args[0], args[1]
 			}
 			if numericType(a.Value) && source >= 0 {
-				n.memory = &numericMemoryPlan{address: address, slot: plan.offsets[source], typ: a.Value, store: true}
+				n.memory = &numericMemoryPlan{address: address, slot: plan.offsets[source], typ: a.Value, store: true, source: d.Source}
 			} else {
 				n.host = &p.dispatch[pc]
 			}
@@ -759,6 +759,7 @@ func executeNumericBoundary(fr *frame, d *dispatchInstruction) {
 }
 
 type numericMemoryPlan struct {
+	source        bytecodeSource
 	address, slot register
 	typ           reflect.Type
 	store, global bool
@@ -773,6 +774,9 @@ func executeNumericMemory(fr *frame, slots []uint64, p *numericMemoryPlan) {
 	v := reflect.ValueOf(address).Elem()
 	if !v.IsValid() {
 		d := &fr.pfn.dispatch[fr.ipc-1]
+		if p.store {
+			panic(fr.runtimeError(&p.source, "invalid memory address or nil pointer dereference"))
+		}
 		// The direct unary executor retains the precise source diagnostic.
 		executeNumericBoundary(fr, d)
 		return
