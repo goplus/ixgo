@@ -20,8 +20,10 @@ import (
 
 // LoadBytecode reads and links compiled code into a new interpreter. It does not
 // run package initialization; call RunInit before calling program entry points.
-func (ctx *Context) LoadBytecode(r io.Reader) (*Interp, error) {
-	b, err := ReadBytecode(r)
+// validate controls checksum, compatibility, structural and execution-time
+// validation as described by ReadBytecode. Pass false only for trusted artifacts.
+func (ctx *Context) LoadBytecode(r io.Reader, validate bool) (*Interp, error) {
+	b, err := ReadBytecode(r, validate)
 	if err != nil {
 		return nil, err
 	}
@@ -41,11 +43,13 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, fmt.Errorf("ixgo bytecode: nil program or context")
 	}
 	p := &b.program
-	if err = b.validate(); err != nil {
-		return nil, err
-	}
-	if err = bytecodeCompatibility(p); err != nil {
-		return nil, err
+	if !b.skipRuntimeChecks {
+		if err = b.validate(); err != nil {
+			return nil, err
+		}
+		if err = bytecodeCompatibility(p); err != nil {
+			return nil, err
+		}
 	}
 	if ctx.Mode&EnableBytecodeDispatch == 0 {
 		return nil, fmt.Errorf("ixgo bytecode: loading requires EnableBytecodeDispatch")
@@ -130,7 +134,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		rctx = reflectx.NewContext()
 	}
 	i := &Interp{ctx: ctx, rctx: rctx, mainpkg: packages[p.Main], globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
-	d := &bytecodeDecoder{interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
+	d := &bytecodeDecoder{skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
@@ -289,8 +293,10 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		if d.err != nil {
 			return nil, d.err
 		}
-		if err = validateBytecodeFunction(fn); err != nil {
-			return nil, err
+		if !b.skipRuntimeChecks {
+			if err = validateBytecodeFunction(fn); err != nil {
+				return nil, err
+			}
 		}
 		fn.Instrs = make([]func(*frame), len(fn.Code))
 		for pc, x := range fn.Code {
@@ -388,7 +394,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	if d.err != nil {
 		return nil, d.err
 	}
-	i.loadedBytecode = &Bytecode{program: b.program}
+	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
 	return i, nil
 }
 

@@ -31,9 +31,10 @@ var bytecodeMagic = bc.Magic
 // It stores executable code, not a snapshot of an interpreter's mutable state.
 // Load files only from trusted sources: their code has the privileges of the host.
 type Bytecode struct {
-	program       bc.Program
-	validation    sync.Once
-	validationErr error
+	program           bc.Program
+	skipRuntimeChecks bool
+	validation        sync.Once
+	validationErr     error
 }
 
 // The description is private and immutable after export or decoding. Only the
@@ -63,13 +64,14 @@ type bytecodeEncoder struct {
 	err            error
 }
 type bytecodeDecoder struct {
-	registers      []obj.Register
-	externals      map[string]bc.External
-	interp         *Interp
-	types          *bc.TypeDecoder
-	functions      []*function
-	externalsCache map[string]reflect.Value
-	err            error
+	registers         []obj.Register
+	skipRuntimeChecks bool
+	externals         map[string]bc.External
+	interp            *Interp
+	types             *bc.TypeDecoder
+	functions         []*function
+	externalsCache    map[string]reflect.Value
+	err               error
 }
 
 // MarshalBinary encodes a compiled program with a bounded payload and checksum.
@@ -80,13 +82,17 @@ func (b *Bytecode) MarshalBinary() ([]byte, error) {
 	return bc.Marshal(&b.program)
 }
 
-// ReadBytecode validates the file envelope before runtime compatibility and binding.
-func ReadBytecode(r io.Reader) (*Bytecode, error) {
-	p, err := bc.Read(r)
+// ReadBytecode decodes a compiled program. When validate is true, checksum,
+// compatibility, structural and execution-time checks are enabled. When false,
+// these checks are skipped; use this only for trusted, compatible artifacts.
+// Format decoding and resource limits always apply. The choice is retained by
+// the returned Bytecode and used by subsequent Load calls.
+func ReadBytecode(r io.Reader, validate bool) (*Bytecode, error) {
+	p, err := bc.Read(r, validate)
 	if err != nil {
 		return nil, err
 	}
-	return &Bytecode{program: p}, nil
+	return &Bytecode{program: p, skipRuntimeChecks: !validate}, nil
 }
 
 // WriteTo writes a program without changing interpreter state.

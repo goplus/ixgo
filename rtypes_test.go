@@ -689,7 +689,7 @@ func TestFieldXAndErrors(t *testing.T) {
 	if _, err := fieldX((*T)(nil), 0); err == nil {
 		t.Fatal("fieldX nil")
 	}
-	if _, err := fieldAddrAt((*T)(nil), 0, reflect.TypeOf(0), reflect.TypeOf((*T)(nil))); err == nil {
+	if _, err := fieldAddrAt((*T)(nil), 0, reflect.TypeOf(0)); err == nil {
 		t.Fatal("fieldAddrAt nil")
 	}
 	ms := allMethodX(reflect.TypeOf(v))
@@ -803,35 +803,4 @@ func TestEmptyTypeAndOffsetof(t *testing.T) {
 	fset := token.NewFileSet()
 	fset.AddFile("x.go", 1, 32)
 	_ = loc(fset, token.Pos(2))
-}
-
-func TestFieldAddrReceiverType(t *testing.T) {
-	type small struct{ A, B int64 }
-	type large struct{ A, B, C, D int64 }
-	expected := reflect.TypeFor[*large]()
-	for _, v := range []any{nil, 1, small{}, &small{}, (*small)(nil), (*large)(nil)} {
-		if _, err := fieldAddrAt(v, 24, reflect.TypeFor[int64](), expected); err == nil {
-			t.Fatalf("accepted %T", v)
-		}
-	}
-	type equivalent large
-	valueEquivalent := &equivalent{}
-	pEquivalent, errEquivalent := fieldAddrAt(valueEquivalent, 24, reflect.TypeFor[int64](), expected)
-	if errEquivalent != nil {
-		t.Fatal(errEquivalent)
-	}
-	*pEquivalent.(*int64) = 9
-	if valueEquivalent.D != 9 {
-		t.Fatal("layout-compatible receiver rejected")
-	}
-
-	value := &large{}
-	p, err := fieldAddrAt(value, 24, reflect.TypeFor[int64](), expected)
-	if err != nil {
-		t.Fatal(err)
-	}
-	*p.(*int64) = 7
-	if value.D != 7 {
-		t.Fatal("wrong field updated")
-	}
 }

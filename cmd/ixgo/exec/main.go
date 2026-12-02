@@ -21,7 +21,6 @@ import (
 
 	"github.com/goplus/ixgo/cmd/internal/base"
 	"github.com/goplus/ixgo/cmd/internal/build"
-	"github.com/goplus/ixgo/cmd/internal/bytecode"
 	"github.com/goplus/ixgo/cmd/internal/export"
 	"github.com/goplus/ixgo/cmd/internal/help"
 	"github.com/goplus/ixgo/cmd/internal/repl"
@@ -45,7 +44,6 @@ func init() {
 	base.Ixgo.Commands = []*base.Command{
 		run.Cmd,
 		build.Cmd,
-		bytecode.Cmd,
 		test.Cmd,
 		repl.Cmd,
 		version.Cmd,

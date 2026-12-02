@@ -213,7 +213,11 @@ func executeDispatchObject(fr *frame, plan interface{}) {
 			if a.Cached && fr.reg(p.result) != nil && fr.reg(a.ReceiverCache) == fr.reg(p.a) {
 				return
 			}
-			v, err = fieldAddrAt(fr.reg(p.a), a.Offset, a.Field, a.Source)
+			if a.Checked {
+				v, err = checkedFieldAddrAt(fr.reg(p.a), a.Offset, a.Field, a.Source)
+			} else {
+				v, err = fieldAddrAt(fr.reg(p.a), a.Offset, a.Field)
+			}
 			if err == nil && a.Cached {
 				fr.setReg(a.ReceiverCache, fr.reg(p.a))
 			}

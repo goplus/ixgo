@@ -82,12 +82,52 @@ jobs:
       with:
         go-version: '1.26.0'
 
-    - name: Build Go 1.26.0 bytecode runner
+    - name: Build Go 1.26.0 runner
       shell: bash
       run: |
         mkdir -p "$RUNNER_TEMP/bytecode-cross-patch"
         echo "BYTECODE_BASE_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
-        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-base" ./cmd/ixgo
+        cat > "$RUNNER_TEMP/bytecode-cross-patch/runner.go" <<'EOF'
+        package main
+
+        import (
+          "fmt"
+          "os"
+          "github.com/goplus/ixgo"
+          _ "github.com/goplus/ixgo/pkg/fmt"
+        )
+
+        func run() error {
+          ctx := ixgo.NewContext(ixgo.EnableBytecodeDispatch)
+          switch os.Args[1] {
+          case "build":
+            interp, err := ctx.LoadInterp(os.Args[3], nil)
+            if err != nil { return err }
+            defer interp.UnsafeRelease()
+            artifact, err := interp.ExportBytecode()
+            if err != nil { return err }
+            data, err := artifact.MarshalBinary()
+            if err != nil { return err }
+            return os.WriteFile(os.Args[2], data, 0600)
+          case "run":
+            file, err := os.Open(os.Args[2])
+            if err != nil { return err }
+            defer file.Close()
+            interp, err := ctx.LoadBytecode(file, true)
+            if err != nil { return err }
+            defer interp.UnsafeRelease()
+            code, err := ctx.RunInterp(interp, os.Args[2], nil)
+            if err != nil { return err }
+            if code != 0 { return fmt.Errorf("exit code %d", code) }
+            return nil
+          }
+          return fmt.Errorf("unknown operation")
+        }
+        func main() {
+          if err := run(); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+        }
+        EOF
+        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-base" "$RUNNER_TEMP/bytecode-cross-patch/runner.go"
 
     - name: Set up latest Go 1.26 patch
       uses: actions/setup-go@v6
@@ -95,13 +135,13 @@ jobs:
         go-version: '1.26.x'
         check-latest: true
 
-    - name: Build latest Go 1.26 bytecode runner
+    - name: Build latest Go 1.26 runner
       shell: bash
       run: |
         go version
         test "$(go env GOVERSION)" != go1.26.0
         echo "BYTECODE_LATEST_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
-        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-latest" ./cmd/ixgo
+        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-latest" "$RUNNER_TEMP/bytecode-cross-patch/runner.go"
 
     - name: Export and load bytecode in both patch directions
       shell: bash
@@ -114,8 +154,6 @@ jobs:
         run_latest() {
           GOROOT="$BYTECODE_LATEST_GOROOT" PATH="$BYTECODE_LATEST_GOROOT/bin:$PATH" "$@"
         }
-        "$work/ixgo-base" bytecode build -h
-        "$work/ixgo-latest" bytecode run -h
         cat > "$work/main.go" <<'EOF'
         package main
 
@@ -168,12 +206,12 @@ jobs:
         run_latest go run "$work/main.go" > "$work/native-latest.txt"
         diff -u "$work/expected.txt" "$work/native-base.txt"
         diff -u "$work/expected.txt" "$work/native-latest.txt"
-        run_base "$work/ixgo-base" bytecode build -o "$work/base.ixbc" "$work/main.go"
-        run_latest "$work/ixgo-latest" bytecode build -o "$work/latest.ixbc" "$work/main.go"
+        run_base "$work/ixgo-base" build "$work/base.ixbc" "$work/main.go"
+        run_latest "$work/ixgo-latest" build "$work/latest.ixbc" "$work/main.go"
         rm "$work/main.go"
         for producer in base latest; do
           for consumer in base latest; do
-            "run_$consumer" "$work/ixgo-$consumer" bytecode run "$work/$producer.ixbc" > "$work/$producer-to-$consumer.txt"
+            "run_$consumer" "$work/ixgo-$consumer" run "$work/$producer.ixbc" > "$work/$producer-to-$consumer.txt"
             diff -u "$work/expected.txt" "$work/$producer-to-$consumer.txt"
           done
         done

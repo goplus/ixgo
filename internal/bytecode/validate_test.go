@@ -12,11 +12,12 @@ func TestValidationReferenceBoundaries(t *testing.T) {
 		name   string
 		mutate func(*Program)
 	}{
+		{"unbound", func(p *Program) { p.Functions[0].Code[0].RuntimeBound = false }},
 		{"call kind", func(p *Program) {
-			p.Functions[0].Code[0] = Instruction{Op: obj.OpCall, Aux: PackAux(Aux{Kind: AuxCall, Call: CallAux{Kind: 255}})}
+			p.Functions[0].Code[0] = Instruction{RuntimeBound: true, Op: obj.OpCall, Aux: PackAux(Aux{Kind: AuxCall, Call: CallAux{Kind: 255}})}
 		}},
 		{"select direction", func(p *Program) {
-			p.Functions[0].Code[0] = Instruction{Op: obj.OpSelect, Aux: PackAux(Aux{Kind: AuxSelect, States: []SelectState{{Dir: reflect.SelectDir(255)}}})}
+			p.Functions[0].Code[0] = Instruction{RuntimeBound: true, Op: obj.OpSelect, Aux: PackAux(Aux{Kind: AuxSelect, States: []SelectState{{Dir: reflect.SelectDir(255)}}})}
 		}},
 		{"layout overflow", func(p *Program) { p.Functions[0].Args = math.MaxInt; p.Functions[0].Results = math.MaxInt }},
 		{"operand kind", func(p *Program) {
@@ -24,18 +25,18 @@ func TestValidationReferenceBoundaries(t *testing.T) {
 			p.Functions[0].Code[0].ArgKinds = []obj.OperandKind{255}
 		}},
 		{"body reference", func(p *Program) {
-			p.Functions[0].Code[0] = Instruction{Op: obj.OpCall, Aux: PackAux(Aux{Kind: AuxBodyCall, Body: 2})}
+			p.Functions[0].Code[0] = Instruction{RuntimeBound: true, Op: obj.OpCall, Aux: PackAux(Aux{Kind: AuxBodyCall, Body: 2})}
 		}},
 		{"select type", func(p *Program) {
-			p.Functions[0].Code[0] = Instruction{Op: obj.OpSelect, Aux: PackAux(Aux{Kind: AuxSelect, States: []SelectState{{Chan: 2}}})}
+			p.Functions[0].Code[0] = Instruction{RuntimeBound: true, Op: obj.OpSelect, Aux: PackAux(Aux{Kind: AuxSelect, States: []SelectState{{Chan: 2}}})}
 		}},
 		{"debug type", func(p *Program) {
-			p.Functions[0].Code[0] = Instruction{Op: obj.OpDebugRef, Aux: PackAux(Aux{Kind: AuxInstructionDebugRef, Object: DebugObject{Type: 2}})}
+			p.Functions[0].Code[0] = Instruction{RuntimeBound: true, Op: obj.OpDebugRef, Aux: PackAux(Aux{Kind: AuxInstructionDebugRef, Object: DebugObject{Type: 2}})}
 		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}, Functions: []Function{{Name: "Run", Stack: []Value{{}}, Blocks: []int{0}, Code: []Instruction{{Op: obj.OpReturn, Aux: PackAux(Aux{Kind: AuxReturn})}}}}}
+			p := Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}, Functions: []Function{{Name: "Run", Stack: []Value{{}}, Blocks: []int{0}, Code: []Instruction{{RuntimeBound: true, Op: obj.OpReturn, Aux: PackAux(Aux{Kind: AuxReturn})}}}}}
 			if err := Validate(&p); err != nil {
 				t.Fatalf("invalid fixture: %v", err)
 			}
@@ -82,6 +83,40 @@ func TestProgramValidationErrors(t *testing.T) {
 			tc.mutate(&p)
 			if err := Validate(&p); err == nil {
 				t.Fatal("accepted malformed program")
+			}
+		})
+	}
+}
+
+func TestFunctionMetadataValidationFailures(t *testing.T) {
+	fresh := func() Program {
+		return Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}, Functions: []Function{{Name: "F", Stack: []Value{{}}, Blocks: []int{0}, Code: []Instruction{{RuntimeBound: true, Op: obj.OpReturn, Aux: PackAux(Aux{Kind: AuxReturn})}}}}}
+	}
+	cases := []struct {
+		name   string
+		mutate func(*Program, *Function)
+	}{
+		{"signature", func(p *Program, f *Function) { f.Signature = 99 }},
+		{"cache", func(p *Program, f *Function) { f.CacheRegs = []obj.Register{2} }},
+		{"local", func(p *Program, f *Function) { f.LocalRefs = []obj.Register{2} }},
+		{"named result", func(p *Program, f *Function) { f.NamedResults = []obj.Register{2} }},
+		{"block", func(p *Program, f *Function) { f.Blocks = []int{1} }},
+		{"recover", func(p *Program, f *Function) { f.Recover = true; f.RecoverPC = 1 }},
+		{"cleanup", func(p *Program, f *Function) { f.ClearRanges = [][2]obj.Register{{1, 0}} }},
+		{"gc count", func(p *Program, f *Function) { p.GC = true; f.HasGC = true }},
+		{"gc register", func(p *Program, f *Function) { f.GCRegs = [][]obj.Register{{2}} }},
+		{"instruction result", func(p *Program, f *Function) { f.Code[0].Result = 2 }},
+		{"injected return", func(p *Program, f *Function) { f.InjectReturns = []int{2} }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := fresh()
+			if err := Validate(&p); err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(&p, &p.Functions[0])
+			if err := Validate(&p); err == nil {
+				t.Fatal("accepted invalid metadata")
 			}
 		})
 	}

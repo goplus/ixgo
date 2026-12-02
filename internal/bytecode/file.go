@@ -32,7 +32,10 @@ func Marshal(p *Program) ([]byte, error) {
 	copy(out[44:], payload)
 	return out, nil
 }
-func Read(r io.Reader) (Program, error) {
+
+// Read decodes a framed program. validate enables checksum verification.
+// Framing, format version and decoding resource limits are always enforced.
+func Read(r io.Reader, validate bool) (Program, error) {
 	var header [44]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return Program{}, fmt.Errorf("ixgo bytecode: header: %w", err)
@@ -48,9 +51,11 @@ func Read(r io.Reader) (Program, error) {
 	if _, err := io.ReadFull(r, payload); err != nil {
 		return Program{}, fmt.Errorf("ixgo bytecode: payload: %w", err)
 	}
-	sum := sha256.Sum256(payload)
-	if !bytes.Equal(sum[:], header[12:]) {
-		return Program{}, fmt.Errorf("ixgo bytecode: checksum mismatch")
+	if validate {
+		sum := sha256.Sum256(payload)
+		if !bytes.Equal(sum[:], header[12:]) {
+			return Program{}, fmt.Errorf("ixgo bytecode: checksum mismatch")
+		}
 	}
 	p, err := Decode(payload)
 	if err != nil {

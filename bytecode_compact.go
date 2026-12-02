@@ -2,7 +2,13 @@
 
 package ixgo
 
-import "github.com/goplus/ixgo/internal/obj"
+import (
+	"errors"
+	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
+	"reflect"
+	"unsafe"
+)
 
 import bc "github.com/goplus/ixgo/internal/bytecode"
 
@@ -52,4 +58,25 @@ func (d *bytecodeDecoder) packedAux(p bc.PackedAux) instructionAux {
 		return closureAux{Signature: d.reflectType(in.Signature), Body: d.auxBody(in.Body), Bindings: d.registersFromWire(in.Registers)}
 	}
 	return d.aux(p.Expand())
+}
+
+func checkedFieldAddrAt(v interface{}, offset uintptr, typ, source reflect.Type) (interface{}, error) {
+	if source != nil && reflect.TypeOf(v) == source {
+		if p := reflect.ValueOf(v).UnsafePointer(); p != nil {
+			return reflect.NewAt(typ, unsafe.Add(p, offset)).Interface(), nil
+		}
+	}
+	rv := reflect.ValueOf(v)
+	if !rv.IsValid() {
+		return nil, errors.New("invalid memory address or nil pointer dereference")
+	}
+	// Host and interpreted named types can have distinct identities with the
+	// same underlying layout. Pointer convertibility permits that safe case.
+	if rv.Type() != source && (rv.Kind() != reflect.Ptr || source == nil || source.Kind() != reflect.Ptr || !rv.Type().ConvertibleTo(source)) {
+		return nil, fmt.Errorf("field address receiver type mismatch: got %v, expected %v", rv.Type(), source)
+	}
+	if rv.IsNil() {
+		return nil, errors.New("invalid memory address or nil pointer dereference")
+	}
+	return reflect.NewAt(typ, unsafe.Add(unsafe.Pointer(rv.Pointer()), offset)).Interface(), nil
 }

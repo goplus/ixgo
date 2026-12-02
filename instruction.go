@@ -90,6 +90,8 @@ func (nextAux) instructionAux() {}
 // Offset describe the field within the struct, after dereferencing Source;
 // Offset is relative to the start of that struct.
 type fieldAux struct {
+	// Checked is set only by bytecode binding; source-compiled offsets are trusted.
+	Checked       bool
 	Cached        bool
 	ReceiverCache obj.Register
 	Index         int

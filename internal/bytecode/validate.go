@@ -154,6 +154,9 @@ func validateBytecodeWireFunction(p *Program, fi int) error {
 		}
 	}
 	for pc, d := range f.Code {
+		if !d.RuntimeBound {
+			return fmt.Errorf("%sunbound instruction %d", prefix, pc)
+		}
 		if d.Op <= obj.OpInvalid || d.Op > obj.OpDebugRef || !validReg(d.Result, len(f.Stack)) || !validReg(d.RuntimeResult, len(f.Stack)) || !validRegs(d.Args, len(f.Stack)) || !validRegs(d.RuntimeArgs, len(f.Stack)) || len(d.Args) != len(d.ArgKinds) {
 			return fmt.Errorf("%sinvalid instruction %d", prefix, pc)
 		}

@@ -5,13 +5,14 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
-	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/format"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"reflect"
+
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 func bytecodeAuxClone[T any](in []T) []T {
@@ -271,7 +272,6 @@ func (e *bytecodeEncoder) auxDebug(in instructionDebugRefAux) bc.Aux {
 			e.err = err
 		}
 	}
-
 	return out
 }
 
@@ -291,7 +291,6 @@ func (d *bytecodeDecoder) auxDebug(in bc.Aux) instructionDebugRefAux {
 			d.err = err
 		}
 	}
-
 	return out
 }
 
@@ -340,7 +339,7 @@ func (d *bytecodeDecoder) registersFromWire(in []obj.Register) []obj.Register {
 // Recompute layout-dependent offsets with the loading toolchain. Wire offsets
 // are advisory and must never reach unsafe field access directly.
 func (d *bytecodeDecoder) bindField(source, field bc.TypeID, index int, cached bool, receiver, runtimeSource obj.Register) fieldAux {
-	out := fieldAux{Source: d.reflectType(source), Field: d.reflectType(field), Index: index, Cached: cached, ReceiverCache: receiver, RuntimeSource: runtimeSource}
+	out := fieldAux{Checked: !d.skipRuntimeChecks, Source: d.reflectType(source), Field: d.reflectType(field), Index: index, Cached: cached, ReceiverCache: receiver, RuntimeSource: runtimeSource}
 	if d.err != nil {
 		return out
 	}

@@ -20,7 +20,7 @@ func TestFileEnvelopeFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	for n := 0; n < len(wire); n++ {
-		if _, err := Read(bytes.NewReader(wire[:n])); err == nil {
+		if _, err := Read(bytes.NewReader(wire[:n]), true); err == nil {
 			t.Fatalf("accepted truncated file %d", n)
 		}
 	}
@@ -42,7 +42,7 @@ func TestFileEnvelopeFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bad := tc.change(bytes.Clone(wire))
-			if _, err := Read(bytes.NewReader(bad)); err == nil {
+			if _, err := Read(bytes.NewReader(bad), true); err == nil {
 				t.Fatal("accepted invalid file")
 			}
 		})
@@ -50,17 +50,17 @@ func TestFileEnvelopeFailures(t *testing.T) {
 
 	// Read consumes one length-delimited artifact, leaving subsequent stream data.
 	stream := bytes.NewReader(append(bytes.Clone(wire), 1))
-	if _, err := Read(stream); err != nil || stream.Len() != 1 {
+	if _, err := Read(stream, true); err != nil || stream.Len() != 1 {
 		t.Fatal("stream framing changed")
 	}
 	wrongVersion, err := Marshal(&Program{Version: Version + 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Read(bytes.NewReader(wrongVersion)); err == nil {
+	if _, err := Read(bytes.NewReader(wrongVersion), true); err == nil {
 		t.Fatal("accepted unsupported version")
 	}
-	if _, err := Read(io.LimitReader(bytes.NewReader(wire), 0)); err == nil {
+	if _, err := Read(io.LimitReader(bytes.NewReader(wire), 0), true); err == nil {
 		t.Fatal("empty file")
 	}
 }

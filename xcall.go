@@ -18,7 +18,6 @@ package ixgo
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"unsafe"
 
@@ -33,17 +32,9 @@ func fieldAddrX(v interface{}, index int) (interface{}, error) {
 	return reflectx.FieldX(x, index).Addr().Interface(), nil
 }
 
-func fieldAddrAt(v interface{}, offset uintptr, typ, source reflect.Type) (interface{}, error) {
+func fieldAddrAt(v interface{}, offset uintptr, typ reflect.Type) (interface{}, error) {
 	rv := reflect.ValueOf(v)
-	if !rv.IsValid() {
-		return nil, errors.New("invalid memory address or nil pointer dereference")
-	}
-	// Host and interpreted named types can have distinct identities with the
-	// same underlying layout. Pointer convertibility permits that safe case.
-	if rv.Type() != source && (rv.Kind() != reflect.Ptr || source == nil || source.Kind() != reflect.Ptr || !rv.Type().ConvertibleTo(source)) {
-		return nil, fmt.Errorf("field address receiver type mismatch: got %v, expected %v", rv.Type(), source)
-	}
-	if rv.IsNil() {
+	if !rv.IsValid() || rv.IsNil() {
 		return nil, errors.New("invalid memory address or nil pointer dereference")
 	}
 	return reflect.NewAt(typ, unsafe.Add(unsafe.Pointer(rv.Pointer()), offset)).Interface(), nil
