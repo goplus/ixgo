@@ -142,6 +142,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
 	i.record = NewTypesRecord(ctx, rctx, prog, ctx.Loader, finder, nil)
+	bindBytecodeHostTypes(i, p, td)
 	for id, node := range p.Types.Types {
 		t, e := td.Type(bc.TypeID(id + 1))
 		if e != nil {
@@ -426,6 +427,17 @@ func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) f
 			}
 		}
 	}
+	// Registered host methods may belong to private receiver types that have no
+	// public type registration. Use the same symbol fallback as source execution.
+	if value, ok := externValues.Load(method.FullName()); ok {
+		v := value.(reflect.Value)
+		if v.Kind() == reflect.Func {
+			if v.Type().IsVariadic() {
+				return v.CallSlice
+			}
+			return v.Call
+		}
+	}
 	f.decoder.err = fmt.Errorf("ixgo bytecode: unresolved method %s", method.FullName())
 	return func([]reflect.Value) []reflect.Value { panic(f.decoder.err) }
 }
@@ -466,4 +478,82 @@ func validateBytecodeFunction(fn *function) error {
 		}
 	}
 	return nil
+}
+
+// Private host types can be reachable through public host fields and signatures
+// without having a registration entry of their own. Preserve their identities.
+func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) {
+	named := make(map[string]reflect.Type)
+	seen := make(map[reflect.Type]bool)
+	var visit func(reflect.Type)
+	visit = func(t reflect.Type) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		if t.Name() != "" && t.PkgPath() != "" {
+			named[t.PkgPath()+"."+t.Name()] = t
+		}
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Chan:
+			visit(t.Elem())
+		case reflect.Map:
+			visit(t.Key())
+			visit(t.Elem())
+		case reflect.Struct:
+			for n := 0; n < t.NumField(); n++ {
+				visit(t.Field(n).Type)
+			}
+		case reflect.Func:
+			for n := 0; n < t.NumIn(); n++ {
+				visit(t.In(n))
+			}
+			for n := 0; n < t.NumOut(); n++ {
+				visit(t.Out(n))
+			}
+		}
+		for n := 0; n < t.NumMethod(); n++ {
+			visit(t.Method(n).Type)
+		}
+		if t.Name() != "" && t.Kind() != reflect.Pointer {
+			visit(reflect.PointerTo(t))
+		}
+	}
+	for _, pkg := range p.Packages {
+		if !pkg.Host {
+			continue
+		}
+		host, ok := i.ctx.Loader.Installed(pkg.Path)
+		if !ok {
+			continue
+		}
+		for _, t := range host.NamedTypes {
+			visit(t)
+		}
+		for _, t := range host.AliasTypes {
+			visit(t)
+		}
+		for _, t := range host.Interfaces {
+			visit(t)
+		}
+		for _, v := range host.Funcs {
+			visit(v.Type())
+		}
+		for _, v := range host.Vars {
+			visit(v.Type())
+		}
+	}
+	for n, node := range p.Types.Types {
+		if node.Kind != bc.TypeNamed {
+			continue
+		}
+		rt := named[node.Package+"."+node.Name]
+		if rt == nil {
+			continue
+		}
+		t, err := td.Type(bc.TypeID(n + 1))
+		if err == nil {
+			i.record.saveType(t, rt, false)
+		}
+	}
 }

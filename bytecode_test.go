@@ -28,6 +28,7 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 func TestBytecodeRoundTrip(t *testing.T) {
@@ -2940,3 +2941,95 @@ func TestBytecodeUncheckedBindingRejectsInvalidLayout(t *testing.T) {
 		})
 	}
 }
+
+func TestBytecodePrivateMethodSymbolFallback(t *testing.T) {
+	pkg := types.NewPackage("ixgo.test/private", "private")
+	named := types.NewNamed(types.NewTypeName(0, pkg, "hidden", nil), types.NewStruct(nil, nil), nil)
+	recv := types.NewVar(0, pkg, "", types.NewPointer(named))
+	for _, variadic := range []bool{false, true} {
+		t.Run(fmt.Sprint(variadic), func(t *testing.T) {
+			param := types.Type(types.Typ[types.Int])
+			if variadic {
+				param = types.NewSlice(param)
+			}
+			sig := types.NewSignatureType(recv, nil, nil, types.NewTuple(types.NewVar(0, pkg, "n", param)), types.NewTuple(types.NewVar(0, pkg, "", types.Typ[types.Int])), variadic)
+			method := types.NewFunc(0, pkg, "privateCall", sig)
+			host := reflect.ValueOf(func(_ *int, n int) int { return n + 1 })
+			args := []reflect.Value{reflect.ValueOf(new(int)), reflect.ValueOf(41)}
+			if variadic {
+				host = reflect.ValueOf(func(_ *int, ns ...int) int {
+					s := 0
+					for _, n := range ns {
+						s += n
+					}
+					return s
+				})
+				args[1] = reflect.ValueOf([]int{20, 22})
+			}
+			externValues.Store(method.FullName(), host)
+			defer externValues.Delete(method.FullName())
+			i := &Interp{ctx: NewContext(0)}
+			d := bytecodeDecoder{interp: i}
+			finder := bytecodeMethodFinder{decoder: &d}
+			call := finder.FindMethod(host.Type(), method)
+			if d.err != nil {
+				t.Fatal(d.err)
+			}
+			if got := call(args)[0].Int(); got != 42 {
+				t.Fatalf("got %d", got)
+			}
+		})
+	}
+}
+
+type bytecodePrivateHost struct{ N int }
+
+func (*bytecodePrivateHost) hidden() {}
+
+type bytecodePublicHost struct{ Private *bytecodePrivateHost }
+
+func TestBytecodeReachableHostTypes(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch)
+	loader := ctx.Loader.(*TypesLoader)
+	root := reflect.TypeFor[bytecodePublicHost]()
+	target := reflect.TypeFor[bytecodePrivateHost]()
+	e := bc.NewTypeEncoder()
+	pkg := types.NewPackage(target.PkgPath(), "ixgo")
+	named := types.NewNamed(types.NewTypeName(0, pkg, target.Name(), nil), types.NewStruct([]*types.Var{types.NewField(0, pkg, "N", types.Typ[types.Int], false)}, nil), nil)
+	id := e.Add(named)
+	td, err := bc.NewTypeDecoder(e.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, err := td.Type(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		host *Package
+	}{
+		{"field", &Package{NamedTypes: map[string]reflect.Type{"Public": root}}},
+		{"alias", &Package{AliasTypes: map[string]reflect.Type{"Public": root}}},
+		{"function", &Package{Funcs: map[string]reflect.Value{"New": reflect.ValueOf(func() *bytecodePrivateHost { return nil })}}},
+		{"variable", &Package{Vars: map[string]reflect.Value{"Private": reflect.ValueOf(new(*bytecodePrivateHost))}}},
+		{"interface", &Package{Interfaces: map[string]reflect.Type{"Public": reflect.TypeFor[interface{ Get() *bytecodePrivateHost }]()}}},
+		{"method", &Package{NamedTypes: map[string]reflect.Type{"Public": reflect.TypeFor[bytecodeHostMethodResult]()}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loader.installed["host.test"] = tc.host
+			i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
+			bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td)
+			if got := i.record.tcache.At(typ); got != target {
+				t.Fatalf("private host type identity lost: %v", got)
+			}
+			if got := i.record.rcache[target]; got != typ {
+				t.Fatalf("private host reverse mapping lost: %v", got)
+			}
+		})
+	}
+}
+
+type bytecodeHostMethodResult struct{}
+
+func (*bytecodeHostMethodResult) Get() *bytecodePrivateHost { return nil }

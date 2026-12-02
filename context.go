@@ -342,6 +342,24 @@ func (i *PanicInfo) Position() token.Position {
 	return i.fset.Position(i.Pos())
 }
 
+// Parent returns the SSA function that owns the diagnostic when the source is
+// backed by an SSA function. It is retained for source compatibility; bytecode
+// diagnostics may not have an SSA parent.
+//
+// Deprecated: use FunctionName when only the function name is needed.
+func (i *PanicInfo) Parent() *ssa.Function {
+	if i == nil {
+		return nil
+	}
+	if fn, ok := i.funcInstr.(*ssa.Function); ok {
+		return fn
+	}
+	if source, ok := i.funcInstr.(interface{ Parent() *ssa.Function }); ok {
+		return source.Parent()
+	}
+	return nil
+}
+
 // FunctionName identifies the executing function without exposing compiler objects.
 func (i *PanicInfo) FunctionName() string {
 	if i == nil {
