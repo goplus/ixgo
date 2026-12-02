@@ -2982,6 +2982,20 @@ func TestBytecodePrivateMethodSymbolFallback(t *testing.T) {
 	}
 }
 
+func TestBytecodePrivateMethodNonFunction(t *testing.T) {
+	pkg := types.NewPackage("ixgo.test/private", "private")
+	sig := types.NewSignatureType(nil, nil, nil, nil, nil, false)
+	method := types.NewFunc(0, pkg, "notFunction", sig)
+	externValues.Store(method.FullName(), reflect.ValueOf(42))
+	defer externValues.Delete(method.FullName())
+	d := bytecodeDecoder{interp: &Interp{ctx: NewContext(0)}}
+	finder := bytecodeMethodFinder{decoder: &d}
+	finder.FindMethod(reflect.TypeFor[int](), method)
+	if d.err == nil {
+		t.Fatal("accepted non-function method symbol")
+	}
+}
+
 type bytecodePrivateHost struct{ N int }
 
 func (*bytecodePrivateHost) hidden() {}
@@ -2994,8 +3008,7 @@ func TestBytecodeReachableHostTypes(t *testing.T) {
 	root := reflect.TypeFor[bytecodePublicHost]()
 	target := reflect.TypeFor[bytecodePrivateHost]()
 	e := bc.NewTypeEncoder()
-	pkg := types.NewPackage(target.PkgPath(), "ixgo")
-	named := types.NewNamed(types.NewTypeName(0, pkg, target.Name(), nil), types.NewStruct([]*types.Var{types.NewField(0, pkg, "N", types.Typ[types.Int], false)}, nil), nil)
+	named := loader.ToType(target)
 	id := e.Add(named)
 	td, err := bc.NewTypeDecoder(e.Table())
 	if err != nil {
@@ -3019,7 +3032,9 @@ func TestBytecodeReachableHostTypes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			loader.installed["host.test"] = tc.host
 			i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
-			bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td)
+			if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+				t.Fatal(err)
+			}
 			if got := i.record.tcache.At(typ); got != target {
 				t.Fatalf("private host type identity lost: %v", got)
 			}
@@ -3033,3 +3048,157 @@ func TestBytecodeReachableHostTypes(t *testing.T) {
 type bytecodeHostMethodResult struct{}
 
 func (*bytecodeHostMethodResult) Get() *bytecodePrivateHost { return nil }
+
+func TestBytecodeHostTypeBindingRejectsMismatch(t *testing.T) {
+	for _, kind := range []string{"local", "layout", "method"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := NewContext(EnableBytecodeDispatch)
+			loader := ctx.Loader.(*TypesLoader)
+			rt := reflect.TypeFor[bytecodePrivateHost]()
+			host := loader.ToType(rt)
+			loader.installed["host.test"] = &Package{NamedTypes: map[string]reflect.Type{"Host": rt}}
+			e := bc.NewTypeEncoder()
+			id := e.Add(host)
+			table := e.Table()
+			switch kind {
+			case "local":
+				table.Types[id-1].Scope = id
+			case "layout":
+				table.Types[table.Types[id-1].Underlying-1].Fields = nil
+			case "method":
+				table.Types[id-1].Methods = nil
+			}
+			td, err := bc.NewTypeDecoder(table)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
+			err = bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: table}, td)
+			if kind == "local" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				typ, _ := td.Type(id)
+				if i.record.tcache.At(typ) != nil {
+					t.Fatal("bound local type")
+				}
+			} else if err == nil {
+				t.Fatal("accepted incompatible host type")
+			}
+		})
+	}
+}
+
+func TestBytecodeHostTypeEqual(t *testing.T) {
+	parse := func(source string) types.Type {
+		t.Helper()
+		fs := token.NewFileSet()
+		f, err := parser.ParseFile(fs, "host.go", "package host;"+source, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, err := (&types.Config{}).Check("host.test", fs, []*ast.File{f}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkg.Scope().Lookup("T").Type()
+	}
+	for _, tc := range []struct {
+		name, a, b string
+		want       bool
+	}{
+		{"recursive", "type T struct{ Next *T }", "type T struct{ Next *T }", true},
+		{"basic", "type T = int", "type T = string", false},
+		{"named kind", "type T int", "type T = int", false},
+		{"underlying", "type T int", "type T string", false},
+		{"method signature", "type T int;func(T) M(int){}", "type T int;func(T) M(string){}", false},
+		{"method name", "type T int;func(T) M(){}", "type T int;func(T) N(){}", false},
+		{"method receiver", "type T int;func(T) M(){}", "type T int;func(*T) M(){}", false},
+		{"slice", "type T = []int", "type T = []int", true},
+		{"array", "type T = [3]int", "type T = [3]int", true},
+		{"array length", "type T = [3]int", "type T = [4]int", false},
+		{"map", "type T = map[string]int", "type T = map[string]int", true},
+		{"map key", "type T = map[string]int", "type T = map[int]int", false},
+		{"channel", "type T = chan int", "type T = chan int", true},
+		{"channel direction", "type T = chan int", "type T = <-chan int", false},
+		{"struct count", "type T = struct{X int}", "type T = struct{}", false},
+		{"field type", "type T = struct{X int}", "type T = struct{X string}", false},
+		{"field name", "type T = struct{X int}", "type T = struct{Y int}", false},
+		{"field tag", "type T = struct{X int `a`}", "type T = struct{X int `b`}", false},
+		{"tuple arity", "type T = func(int)", "type T = func()", false},
+		{"tuple type", "type T = func(int)", "type T = func(string)", false},
+		{"variadic", "type T = func(...int)", "type T = func([]int)", false},
+		{"signature kind", "type T = func()", "type T = int", false},
+		{"interface", "type T = interface{M(int)}", "type T = interface{M(int)}", true},
+		{"interface count", "type T = interface{M()}", "type T = interface{}", false},
+		{"interface name", "type T = interface{M()}", "type T = interface{N()}", false},
+		{"interface signature", "type T = interface{M(int)}", "type T = interface{M(string)}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := parse(tc.a), parse(tc.b)
+			if got := bytecodeHostTypeEqual(a, b, make(map[[2]types.Type]bool)); got != tc.want {
+				t.Fatalf("equal(%s,%s)=%v", a, b, got)
+			}
+		})
+	}
+	t.Run("local", func(t *testing.T) {
+		pkg := types.NewPackage("host.test", "host")
+		a := types.NewNamed(types.NewTypeName(0, pkg, "T", nil), types.Typ[types.Int], nil)
+		b := types.NewNamed(types.NewTypeName(0, pkg, "T", nil), types.Typ[types.Int], nil)
+		if bytecodeHostTypeEqual(a, b, make(map[[2]types.Type]bool)) {
+			t.Fatal("accepted local identity")
+		}
+	})
+	t.Run("receiver presence", func(t *testing.T) {
+		a := types.NewSignatureType(types.NewVar(0, nil, "", types.Typ[types.Int]), nil, nil, nil, nil, false)
+		b := types.NewSignatureType(nil, nil, nil, nil, nil, false)
+		if bytecodeHostTypeEqual(a, b, make(map[[2]types.Type]bool)) {
+			t.Fatal("accepted receiver mismatch")
+		}
+	})
+	t.Run("unsupported union", func(t *testing.T) {
+		a := types.NewUnion([]*types.Term{types.NewTerm(false, types.Typ[types.Int])})
+		b := types.NewUnion([]*types.Term{types.NewTerm(false, types.Typ[types.Int])})
+		if bytecodeHostTypeEqual(a, b, make(map[[2]types.Type]bool)) {
+			t.Fatal("accepted union")
+		}
+	})
+	t.Run("nil package", func(t *testing.T) {
+		makeType := func() types.Type {
+			return types.NewNamed(types.NewTypeName(0, nil, "T", nil), types.Typ[types.Int], nil)
+		}
+		if !bytecodeHostTypeEqual(makeType(), makeType(), make(map[[2]types.Type]bool)) {
+			t.Fatal("unequal package-less types")
+		}
+	})
+}
+
+func TestBytecodeHostTypeBindingAmbiguous(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch)
+	loader := ctx.Loader.(*TypesLoader)
+	rt := reflect.TypeFor[bytecodePrivateHost]()
+	e := bc.NewTypeEncoder()
+	e.Add(loader.ToType(rt))
+	other := reflectx.NamedTypeOf(rt.PkgPath(), rt.Name(), reflect.TypeFor[struct{ S string }]())
+	loader.installed["host.test"] = &Package{NamedTypes: map[string]reflect.Type{"A": rt, "B": other}}
+	td, err := bc.NewTypeDecoder(e.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
+	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err == nil || !strings.Contains(err.Error(), "ambiguous host type") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestBytecodeHostTypeBindingInvalidType(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch)
+	td, err := bc.NewTypeDecoder(bc.TypeTable{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &bc.Program{Types: bc.TypeTable{Types: []bc.TypeNode{{Kind: bc.TypeNamed, Package: "host.test", Name: "Missing"}}}}
+	if err := bindBytecodeHostTypes(&Interp{ctx: ctx}, p, td); err == nil || !strings.Contains(err.Error(), "invalid type ID") {
+		t.Fatalf("got %v", err)
+	}
+}

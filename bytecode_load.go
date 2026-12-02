@@ -142,7 +142,9 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
 	i.record = NewTypesRecord(ctx, rctx, prog, ctx.Loader, finder, nil)
-	bindBytecodeHostTypes(i, p, td)
+	if err := bindBytecodeHostTypes(i, p, td); err != nil {
+		return nil, err
+	}
 	for id, node := range p.Types.Types {
 		t, e := td.Type(bc.TypeID(id + 1))
 		if e != nil {
@@ -482,7 +484,23 @@ func validateBytecodeFunction(fn *function) error {
 
 // Private host types can be reachable through public host fields and signatures
 // without having a registration entry of their own. Preserve their identities.
-func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) {
+func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
+	sourcePackages := make(map[string]bool)
+	for _, pkg := range p.Packages {
+		if !pkg.Host {
+			sourcePackages[pkg.Path] = true
+		}
+	}
+	wanted := make(map[string]bool)
+	for _, node := range p.Types.Types {
+		if node.Kind == bc.TypeNamed && node.Scope == 0 && !sourcePackages[node.Package] {
+			wanted[node.Package+"."+node.Name] = true
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	ambiguous := make(map[string]bool)
 	named := make(map[string]reflect.Type)
 	seen := make(map[reflect.Type]bool)
 	var visit func(reflect.Type)
@@ -492,7 +510,13 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) {
 		}
 		seen[t] = true
 		if t.Name() != "" && t.PkgPath() != "" {
-			named[t.PkgPath()+"."+t.Name()] = t
+			key := t.PkgPath() + "." + t.Name()
+			if wanted[key] {
+				if old := named[key]; old != nil && old != t {
+					ambiguous[key] = true
+				}
+				named[key] = t
+			}
 		}
 		switch t.Kind() {
 		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Chan:
@@ -519,41 +543,183 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) {
 			visit(reflect.PointerTo(t))
 		}
 	}
-	for _, pkg := range p.Packages {
-		if !pkg.Host {
+	// Direct registrations are authoritative; walk the host graph only for
+	// names the loader cannot resolve. Avoid retaining loader state across loads.
+	missing := false
+	for n, node := range p.Types.Types {
+		if node.Kind != bc.TypeNamed || node.Scope != 0 || !wanted[node.Package+"."+node.Name] {
 			continue
 		}
-		host, ok := i.ctx.Loader.Installed(pkg.Path)
-		if !ok {
-			continue
+		typ, err := td.Type(bc.TypeID(n + 1))
+		if err != nil {
+			return err
 		}
-		for _, t := range host.NamedTypes {
-			visit(t)
+		if rt, ok := i.ctx.Loader.LookupReflect(typ); ok {
+			named[node.Package+"."+node.Name] = rt
+		} else {
+			missing = true
 		}
-		for _, t := range host.AliasTypes {
-			visit(t)
-		}
-		for _, t := range host.Interfaces {
-			visit(t)
-		}
-		for _, v := range host.Funcs {
-			visit(v.Type())
-		}
-		for _, v := range host.Vars {
-			visit(v.Type())
+	}
+	if missing {
+		for _, pkg := range p.Packages {
+			if !pkg.Host {
+				continue
+			}
+			host, ok := i.ctx.Loader.Installed(pkg.Path)
+			if !ok {
+				continue
+			}
+			for _, t := range host.NamedTypes {
+				visit(t)
+			}
+			for _, t := range host.AliasTypes {
+				visit(t)
+			}
+			for _, t := range host.Interfaces {
+				visit(t)
+			}
+			for _, v := range host.Funcs {
+				visit(v.Type())
+			}
+			for _, v := range host.Vars {
+				visit(v.Type())
+			}
 		}
 	}
 	for n, node := range p.Types.Types {
-		if node.Kind != bc.TypeNamed {
+		if node.Kind != bc.TypeNamed || node.Scope != 0 || !wanted[node.Package+"."+node.Name] {
 			continue
+		}
+		if ambiguous[node.Package+"."+node.Name] {
+			return fmt.Errorf("bytecode: ambiguous host type %s.%s", node.Package, node.Name)
 		}
 		rt := named[node.Package+"."+node.Name]
 		if rt == nil {
 			continue
 		}
 		t, err := td.Type(bc.TypeID(n + 1))
-		if err == nil {
-			i.record.saveType(t, rt, false)
+		if err != nil {
+			return err
 		}
+		host, ok := i.ctx.Loader.LookupTypes(rt)
+		if !ok || !bytecodeHostTypeEqual(t, host, make(map[[2]types.Type]bool)) {
+			return fmt.Errorf("bytecode: incompatible host type %s.%s", node.Package, node.Name)
+		}
+		i.record.saveType(t, rt, false)
 	}
+	return nil
+}
+
+// Compare decoded and installed types structurally across distinct go/types packages.
+func bytecodeHostTypeEqual(a, b types.Type, seen map[[2]types.Type]bool) bool {
+	a, b = types.Unalias(a), types.Unalias(b)
+	if a == b {
+		return true
+	}
+	key := [2]types.Type{a, b}
+	if seen[key] {
+		return true
+	}
+	seen[key] = true
+	eq := func(x, y types.Type) bool { return bytecodeHostTypeEqual(x, y, seen) }
+	pkg := func(p *types.Package) string {
+		if p == nil {
+			return ""
+		}
+		return p.Path()
+	}
+	switch x := a.(type) {
+	case *types.Basic:
+		y, ok := b.(*types.Basic)
+		return ok && x.Kind() == y.Kind()
+	case *types.Named:
+		y, ok := b.(*types.Named)
+		if !ok || x.Obj().Name() != y.Obj().Name() || pkg(x.Obj().Pkg()) != pkg(y.Obj().Pkg()) || x.NumMethods() != y.NumMethods() {
+			return false
+		}
+		if p := x.Obj().Pkg(); p != nil && x.Obj().Parent() != p.Scope() {
+			return false
+		}
+		if !eq(x.Underlying(), y.Underlying()) {
+			return false
+		}
+		for n := 0; n < x.NumMethods(); n++ {
+			m := x.Method(n)
+			var found bool
+			for k := 0; k < y.NumMethods(); k++ {
+				h := y.Method(k)
+				if m.Name() == h.Name() && pkg(m.Pkg()) == pkg(h.Pkg()) {
+					if !eq(m.Type(), h.Type()) {
+						return false
+					}
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	case *types.Pointer:
+		y, ok := b.(*types.Pointer)
+		return ok && eq(x.Elem(), y.Elem())
+	case *types.Slice:
+		y, ok := b.(*types.Slice)
+		return ok && eq(x.Elem(), y.Elem())
+	case *types.Array:
+		y, ok := b.(*types.Array)
+		return ok && x.Len() == y.Len() && eq(x.Elem(), y.Elem())
+	case *types.Map:
+		y, ok := b.(*types.Map)
+		return ok && eq(x.Key(), y.Key()) && eq(x.Elem(), y.Elem())
+	case *types.Chan:
+		y, ok := b.(*types.Chan)
+		return ok && x.Dir() == y.Dir() && eq(x.Elem(), y.Elem())
+	case *types.Struct:
+		y, ok := b.(*types.Struct)
+		if !ok || x.NumFields() != y.NumFields() {
+			return false
+		}
+		for n := 0; n < x.NumFields(); n++ {
+			f, g := x.Field(n), y.Field(n)
+			if f.Name() != g.Name() || f.Embedded() != g.Embedded() || x.Tag(n) != y.Tag(n) || (!f.Exported() && pkg(f.Pkg()) != pkg(g.Pkg())) || !eq(f.Type(), g.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Tuple:
+		y, ok := b.(*types.Tuple)
+		if !ok || x.Len() != y.Len() {
+			return false
+		}
+		for n := 0; n < x.Len(); n++ {
+			if !eq(x.At(n).Type(), y.At(n).Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Signature:
+		y, ok := b.(*types.Signature)
+		if !ok || x.Variadic() != y.Variadic() || (x.Recv() == nil) != (y.Recv() == nil) {
+			return false
+		}
+		if x.Recv() != nil && !eq(x.Recv().Type(), y.Recv().Type()) {
+			return false
+		}
+		return eq(x.Params(), y.Params()) && eq(x.Results(), y.Results())
+	case *types.Interface:
+		y, ok := b.(*types.Interface)
+		if !ok || x.NumMethods() != y.NumMethods() {
+			return false
+		}
+		for n := 0; n < x.NumMethods(); n++ {
+			m, h := x.Method(n), y.Method(n)
+			if m.Name() != h.Name() || (!m.Exported() && pkg(m.Pkg()) != pkg(h.Pkg())) || !eq(m.Type(), h.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
