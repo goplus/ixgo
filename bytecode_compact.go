@@ -5,12 +5,12 @@ package ixgo
 import (
 	"errors"
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"reflect"
 	"unsafe"
-)
 
-import bc "github.com/goplus/ixgo/internal/bytecode"
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
+)
 
 func (d *bytecodeDecoder) packedAux(p bc.PackedAux) instructionAux {
 	switch in := p.Data.(type) {

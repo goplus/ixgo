@@ -83,9 +83,10 @@ func (b *Bytecode) MarshalBinary() ([]byte, error) {
 }
 
 // ReadBytecode decodes a compiled program. When validate is true, checksum,
-// compatibility, structural and execution-time checks are enabled. When false,
-// these checks are skipped; use this only for trusted, compatible artifacts.
-// Format decoding and resource limits always apply. The choice is retained by
+// structural and execution-time checks are enabled. When false, these checks
+// are skipped; use this only for trusted artifacts. Runtime compatibility is
+// always checked on Load. Format decoding and resource limits always apply.
+// The choice is retained by
 // the returned Bytecode and used by subsequent Load calls.
 func ReadBytecode(r io.Reader, validate bool) (*Bytecode, error) {
 	p, err := bc.Read(r, validate)

@@ -40,9 +40,6 @@ type Command struct {
 	// Short is the short description shown in the 'ixgo help' output.
 	Short string
 
-	// Long is the detailed command help shown by the command-specific usage.
-	Long string
-
 	// Flag is a set of flags specific to this command.
 	Flag flag.FlagSet
 
@@ -63,10 +60,10 @@ var Ixgo = &Command{
 func (c *Command) LongName() string {
 	name := c.UsageLine
 	name = strings.TrimPrefix(name, "ixgo ")
-	if i := strings.IndexAny(name, "[<"); i >= 0 {
+	if i := strings.Index(name, " "); i >= 0 {
 		name = name[:i]
 	}
-	return strings.TrimSpace(name)
+	return name
 }
 
 // Name returns the command's short name: the last word in the usage line before a flag or argument.
@@ -80,11 +77,7 @@ func (c *Command) Name() string {
 
 // Usage show the command usage.
 func (c *Command) Usage(w io.Writer) {
-	detail := c.Long
-	if detail == "" {
-		detail = c.Short
-	}
-	fmt.Fprintf(w, "%s\n\nUsage: %s\n", detail, c.UsageLine)
+	fmt.Fprintf(w, "%s\n\nUsage: %s\n", c.Short, c.UsageLine)
 
 	// restore output of flag
 	defer c.Flag.SetOutput(c.Flag.Output())

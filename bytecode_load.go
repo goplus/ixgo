@@ -20,8 +20,9 @@ import (
 
 // LoadBytecode reads and links compiled code into a new interpreter. It does not
 // run package initialization; call RunInit before calling program entry points.
-// validate controls checksum, compatibility, structural and execution-time
-// validation as described by ReadBytecode. Pass false only for trusted artifacts.
+// validate controls checksum, structural and execution-time validation as
+// described by ReadBytecode. Compatibility is always checked on load.
+// Pass false only for trusted artifacts.
 func (ctx *Context) LoadBytecode(r io.Reader, validate bool) (*Interp, error) {
 	b, err := ReadBytecode(r, validate)
 	if err != nil {
@@ -47,9 +48,10 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		if err = b.validate(); err != nil {
 			return nil, err
 		}
-		if err = bytecodeCompatibility(p); err != nil {
-			return nil, err
-		}
+	}
+	// Compatibility depends on the loading environment, even for trusted files.
+	if err = bytecodeCompatibility(p); err != nil {
+		return nil, err
 	}
 	if ctx.Mode&EnableBytecodeDispatch == 0 {
 		return nil, fmt.Errorf("ixgo bytecode: loading requires EnableBytecodeDispatch")

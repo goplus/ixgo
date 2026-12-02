@@ -2521,6 +2521,16 @@ func TestBytecodeAuxiliaryErrorBranches(t *testing.T) {
 	if d.auxAdapter("") != nil {
 		t.Fatal("empty adapter")
 	}
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("missing_adapter.go", `package main;func Run(){}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	missing := bytecodeDecoder{interp: i}
+	if missing.auxAdapter("ixgo.coverage.UnresolvedAuxAdapter") != nil || missing.err == nil {
+		t.Fatal("accepted unresolved auxiliary adapter")
+	}
+
 	if bytecodeCloneEdges(nil) != nil {
 		t.Fatal("nil edges")
 	}
@@ -2799,6 +2809,133 @@ func TestBytecodeReadValidation(t *testing.T) {
 				}
 			} else if !check {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestBytecodeCompatibilityAlwaysChecked(t *testing.T) {
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("compatibility.go", `package main;func Run(){}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, validate := range []bool{false, true} {
+		for _, field := range []string{"Version", "GoVersion", "GOOS", "GOARCH", "Compiler"} {
+			t.Run(fmt.Sprint(validate, "/", field), func(t *testing.T) {
+				artifact, err := ReadBytecode(bytes.NewReader(wire), validate)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch field {
+				case "Version":
+					artifact.program.Version++
+				case "GoVersion":
+					artifact.program.GoVersion = "go1.16"
+				case "GOOS":
+					artifact.program.GOOS = "incompatible"
+				case "GOARCH":
+					artifact.program.GOARCH = "incompatible"
+				case "Compiler":
+					artifact.program.Compiler = "incompatible"
+				}
+				if loaded, err := artifact.Load(NewContext(mode)); err == nil {
+					loaded.UnsafeRelease()
+					t.Fatal("accepted incompatible artifact")
+				}
+			})
+		}
+	}
+}
+
+func TestBytecodeMemoBindingFailures(t *testing.T) {
+	fresh := func() (*function, *bc.MemoDescription, map[uint32]*function) {
+		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, narg: 1, nres: 1, stack: make([]value, 2)}}
+		plan := &bc.MemoDescription{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{true}, Bitwise: []bool{false}}}
+		return p, plan, map[uint32]*function{0: p}
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*function, *bc.MemoDescription, map[uint32]*function)
+	}{
+		{"no instructions", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { p.Instrs = nil }},
+		{"no entry", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { p.Instrs[0] = nil }},
+		{"no returns", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { d.Returns = nil }},
+		{"missing return", func(p *function, d *bc.MemoDescription, m map[uint32]*function) {
+			p.Code = append(p.Code, typedInstruction{Op: obj.OpReturn})
+			p.Instrs = append(p.Instrs, func(*frame) {})
+		}},
+		{"scalar receiver", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { d.Kind = interpreterMemoScalar }},
+		{"receiver arity", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { p.narg = 0 }},
+		{"empty path", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { d.Receiver.Fields[0] = nil }},
+		{"mixed updates", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { d.Receiver.Bitwise[0] = true }},
+		{"negative path", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { d.Receiver.Fields[0][0] = -1 }},
+		{"different graph", func(p *function, d *bc.MemoDescription, m map[uint32]*function) { m[0] = &function{} }},
+		{"bad update", func(p *function, d *bc.MemoDescription, m map[uint32]*function) {
+			d.Updates = []bc.MemoReceiverUpdate{{PC: 2}}
+		}},
+		{"missing operand", func(p *function, d *bc.MemoDescription, m map[uint32]*function) {
+			d.Updates = []bc.MemoReceiverUpdate{{PC: 0, Field: 0, Op: token.ADD}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, d, m := fresh()
+			tc.mutate(p, d, m)
+			if err := bindBytecodeMemo(p, d, m); err == nil {
+				t.Fatal("accepted invalid memo plan")
+			}
+			if p.memoDescription != nil || p.memoFlags != 0 {
+				t.Fatal("failed installation mutated memo state")
+			}
+		})
+	}
+}
+
+func TestBytecodeUncheckedBindingRejectsInvalidLayout(t *testing.T) {
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("binding_failures.go", `package main;func Run()int{return 1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, tc := range []struct {
+		name   string
+		mutate func(*bc.Program)
+	}{
+		{"member package", func(p *bc.Program) { p.Members = append(p.Members, bc.Member{Package: "absent", Name: "X"}) }},
+		{"member type", func(p *bc.Program) {
+			p.Members = append(p.Members, bc.Member{Package: p.Main, Name: "X", Type: 99999, Kind: bc.MemberType})
+		}},
+		{"signature reference", func(p *bc.Program) { p.Functions[0].Signature = 99999 }},
+		{"signature shape", func(p *bc.Program) { p.Functions[0].Signature = 0 }},
+		{"arity", func(p *bc.Program) { p.Functions[0].Args = -1 }},
+		{"member function package", func(p *bc.Program) { p.Functions[0].Package = "absent"; p.Functions[0].Member = "X" }},
+		{"cleanup", func(p *bc.Program) { p.Functions[0].ClearRanges = [][2]obj.Register{{1, 0}} }},
+		{"recover", func(p *bc.Program) { p.Functions[0].Recover = true; p.Functions[0].RecoverPC = -1 }},
+		{"method type", func(p *bc.Program) { p.Methods = []bc.Method{{Type: 99999}} }},
+		{"method function", func(p *bc.Program) { p.Methods = []bc.Method{{Function: 99999}} }},
+		{"runtime name type", func(p *bc.Program) { p.RuntimeTypeNames = []bc.RuntimeName{{Type: 99999}} }},
+		{"runtime name shape", func(p *bc.Program) { p.RuntimeTypeNames = []bc.RuntimeName{{Type: 0, Name: "X"}} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := i.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.skipRuntimeChecks = true
+			tc.mutate(&b.program)
+			if loaded, err := b.Load(NewContext(mode)); err == nil {
+				loaded.UnsafeRelease()
+				t.Fatal("accepted invalid binding layout")
 			}
 		})
 	}

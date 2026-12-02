@@ -53,17 +53,10 @@ go install github.com/goplus/ixgo/cmd/qexp@latest
 ixgo             # ixgo repl mode
 ixgo run         # run a Go/XGo package
 ixgo build       # compile a Go/XGo package
-ixgo bytecode    # build or run persistent bytecode (instruction tag)
 ixgo test        # test a package
 ixgo version     # print version
 ixgo export      # export Go package to ixgo builtin package
 ```
-
-### Persistent bytecode (optional)
-
-Build with `-tags instruction` to compile programs to `.ixbc` files and load them
-in another process. See [Persistent bytecode](bytecode.md) for CLI commands, the
-Go API, compatibility requirements and verification.
 
 ### ixgo run mode
 ```
