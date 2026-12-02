@@ -3,7 +3,6 @@
 package ixgo
 
 import (
-	"encoding/json"
 	"fmt"
 	"github.com/goplus/ixgo/internal/obj"
 	"go/types"
@@ -219,7 +218,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		}
 		return p.Methods[a].Type < p.Methods[b].Type
 	})
-	if err = i.ctx.FileSet.Write(func(v any) error { p.FileSet, err = json.Marshal(v); return err }); err != nil {
+	if p.FileSet, err = bc.EncodeFileSet(i.ctx.FileSet); err != nil {
 		return nil, err
 	}
 	for name := range e.usedGlobals {

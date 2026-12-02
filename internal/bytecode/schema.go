@@ -1,7 +1,6 @@
 package bytecode
 
 import (
-	"encoding/json"
 	"go/token"
 	"reflect"
 
@@ -10,7 +9,7 @@ import (
 
 type Program struct {
 	RuntimeTypeNames                  []RuntimeName
-	FileSet                           json.RawMessage
+	FileSet                           []byte
 	Externals                         []External
 	Members                           []Member
 	Version                           int

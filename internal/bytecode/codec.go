@@ -2,7 +2,6 @@ package bytecode
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
@@ -275,7 +274,7 @@ func codecbytecodeProgramEncode(e *bytecodeDataEncoder, v *Program) {
 		codec__bytecodeRuntimeNameEncode(e, &v.RuntimeTypeNames)
 	}
 	if m0&(uint64(1)<<1) != 0 {
-		codecjson_RawMessageEncode(e, &v.FileSet)
+		codecBytesEncode(e, &v.FileSet)
 	}
 	if m0&(uint64(1)<<2) != 0 {
 		codec__bytecodeExternalEncode(e, &v.Externals)
@@ -335,7 +334,7 @@ func codecbytecodeProgramDecode(d *bytecodeDataDecoder, v *Program) {
 		codec__bytecodeRuntimeNameDecode(d, &v.RuntimeTypeNames)
 	}
 	if m0&(uint64(1)<<1) != 0 {
-		codecjson_RawMessageDecode(d, &v.FileSet)
+		codecBytesDecode(d, &v.FileSet)
 	}
 	if m0&(uint64(1)<<2) != 0 {
 		codec__bytecodeExternalDecode(d, &v.Externals)
@@ -494,7 +493,7 @@ func codecstringDecode(d *bytecodeDataDecoder, v *string) {
 	*v = string(d.text())
 }
 
-func codecjson_RawMessageEncode(e *bytecodeDataEncoder, v *json.RawMessage) {
+func codecBytesEncode(e *bytecodeDataEncoder, v *[]byte) {
 	if *v == nil {
 		e.u(0)
 		return
@@ -515,7 +514,7 @@ func codecjson_RawMessageEncode(e *bytecodeDataEncoder, v *json.RawMessage) {
 	e.data = append(e.data, (*v)...)
 }
 
-func codecjson_RawMessageDecode(d *bytecodeDataDecoder, v *json.RawMessage) {
+func codecBytesDecode(d *bytecodeDataDecoder, v *[]byte) {
 	n := d.u()
 	if d.err != nil || n == 0 {
 		return
@@ -526,7 +525,7 @@ func codecjson_RawMessageDecode(d *bytecodeDataDecoder, v *json.RawMessage) {
 		return
 	}
 	d.budget -= n
-	*v = make(json.RawMessage, int(n))
+	*v = make([]byte, int(n))
 	copy(*v, d.data[d.off:d.off+int(n)])
 	d.off += int(n)
 }

@@ -3,7 +3,6 @@
 package ixgo
 
 import (
-	"encoding/json"
 	"fmt"
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/obj"
@@ -66,11 +65,11 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	if err != nil {
 		return nil, err
 	}
-	fset := token.NewFileSet()
+	var fset *token.FileSet
 	if len(p.FileSet) == 0 {
 		return nil, fmt.Errorf("ixgo bytecode: missing source positions")
 	}
-	if err = fset.Read(func(v any) error { return json.Unmarshal(p.FileSet, v) }); err != nil {
+	if fset, err = bc.DecodeFileSet(p.FileSet); err != nil {
 		return nil, fmt.Errorf("ixgo bytecode: source positions: %w", err)
 	}
 	ctx.FileSet = fset

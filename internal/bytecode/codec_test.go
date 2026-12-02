@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"github.com/goplus/ixgo/internal/obj"
 	"math"
@@ -37,7 +36,7 @@ func TestBytecodeCodecRoundTrip(t *testing.T) {
 	codecRoundTrip(t, Program{})
 	codecRoundTrip(t, Program{
 		Version:          Version,
-		FileSet:          json.RawMessage{},
+		FileSet:          []byte{},
 		RuntimeTypeNames: []RuntimeName{},
 		Externals:        []External{},
 		Members:          []Member{},
@@ -52,7 +51,7 @@ func TestBytecodeCodecRoundTrip(t *testing.T) {
 		Types: TypeTable{Types: []TypeNode{{Receiver: &TypeVar{}}}},
 	})
 	codecRoundTrip(t, Program{
-		FileSet: json.RawMessage{0, 0x80, 0xff},
+		FileSet: []byte{0, 0x80, 0xff},
 		Functions: []Function{{
 			Numeric: &NumericInput{Types: map[obj.Register]TypeID{-1: math.MaxUint32, math.MinInt: 0, math.MaxInt: 1}},
 			Stack:   []Value{{Bits: math.MaxUint64, Imag: math.MaxUint64, Text: "\x00\xff中文"}},
