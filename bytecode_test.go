@@ -3202,3 +3202,132 @@ func TestBytecodeHostTypeBindingInvalidType(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestBytecodeGenericHostRoundTrip(t *testing.T) {
+
+	for _, source := range []string{
+		`package main;import "log";func Run()int{log.SetFlags(0);log.Print(1);return 42}`,
+		`package main;import "sync/atomic";func Run()int{var p atomic.Pointer[string];s:="ok";p.Store(&s);return len(*p.Load())}`,
+	} {
+		t.Run(source, func(t *testing.T) {
+			mode := DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+			i, err := NewContext(mode).LoadInterp("generic.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			b, err := i.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := b.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, validate := range []bool{true, false} {
+				j, err := NewContext(mode).LoadBytecode(bytes.NewReader(data), validate)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer j.UnsafeRelease()
+				if err := j.RunInit(); err != nil {
+					t.Fatal(err)
+				}
+				got, err := j.RunFunc("Run")
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := 0
+				if strings.Contains(source, "log") {
+					want = 42
+				} else if strings.Contains(source, "sync/atomic") {
+					want = 2
+				}
+				if got != want {
+					t.Fatalf("got %v want %v", got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestBytecodePrunedPrivateMethod(t *testing.T) {
+	build := func(name string, placeholder bool) types.Type {
+		pkg := types.NewPackage("host.test", "host")
+		obj := types.NewTypeName(0, pkg, "T", nil)
+		n := types.NewNamed(obj, types.NewStruct(nil, nil), nil)
+		pkg.Scope().Insert(obj)
+		arg := types.Type(types.Typ[types.Int])
+		if placeholder {
+			p := types.NewPackage(reflect.TypeFor[_unused]().PkgPath(), "ixgo")
+			arg = types.NewNamed(types.NewTypeName(0, p, "_unused", nil), types.NewStruct(nil, nil), nil)
+		}
+		sig := types.NewSignatureType(types.NewVar(0, pkg, "", n), nil, nil, types.NewTuple(types.NewVar(0, nil, "", arg)), nil, false)
+		n.AddMethod(types.NewFunc(0, pkg, name, sig))
+		return n
+	}
+	for _, name := range []string{"hidden", "Exported"} {
+		for _, reverse := range []bool{false, true} {
+			a, b := build(name, true), build(name, false)
+			if reverse {
+				a, b = b, a
+			}
+			got := bytecodeHostTypeEqual(a, b, make(map[[2]types.Type]bool))
+			if got != (name == "hidden") {
+				t.Fatalf("%s reverse=%v equal=%v", name, reverse, got)
+			}
+		}
+	}
+}
+
+func TestBytecodeHostDirectMappingWins(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch)
+	loader := ctx.Loader.(*TypesLoader)
+	rt := reflect.TypeFor[bytecodePrivateHost]()
+	host := loader.ToType(rt)
+	loader.installed[rt.PkgPath()] = &Package{NamedTypes: map[string]reflect.Type{rt.Name(): rt}}
+	conflict := reflectx.NamedTypeOf(rt.PkgPath(), rt.Name(), reflect.TypeFor[struct{ Bad string }]())
+	loader.installed["host.test"] = &Package{NamedTypes: map[string]reflect.Type{"Conflict": conflict}}
+	e := bc.NewTypeEncoder()
+	id := e.Add(host)
+	// An unresolved type forces the fallback graph traversal.
+	p := types.NewPackage("absent.test", "absent")
+	obj := types.NewTypeName(0, p, "Missing", nil)
+	missing := types.NewNamed(obj, types.NewStruct(nil, nil), nil)
+	p.Scope().Insert(obj)
+	e.Add(missing)
+	td, err := bc.NewTypeDecoder(e.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
+	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+		t.Fatal(err)
+	}
+	typ, _ := td.Type(id)
+	if i.record.tcache.At(typ) != rt {
+		t.Fatal("direct mapping overwritten")
+	}
+}
+
+func TestBytecodeUncachedHostMetadata(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch)
+	loader := ctx.Loader.(*TypesLoader)
+	rt := reflect.TypeFor[bytecodePrivateHost]()
+	e := bc.NewTypeEncoder()
+	id := e.Add(loader.ToType(rt))
+	loader.rcache.Delete(rt)
+	loader.installed["host.test"] = &Package{Vars: map[string]reflect.Value{"V": reflect.ValueOf(new(bytecodePrivateHost))}}
+	td, err := bc.NewTypeDecoder(e.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
+	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+		t.Fatal(err)
+	}
+	typ, _ := td.Type(id)
+	if i.record.tcache.At(typ) != rt {
+		t.Fatal("uncached host not bound")
+	}
+}

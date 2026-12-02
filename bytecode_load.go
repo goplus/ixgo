@@ -500,6 +500,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 	if len(wanted) == 0 {
 		return nil
 	}
+	direct := make(map[string]bool)
 	ambiguous := make(map[string]bool)
 	named := make(map[string]reflect.Type)
 	seen := make(map[reflect.Type]bool)
@@ -511,7 +512,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 		seen[t] = true
 		if t.Name() != "" && t.PkgPath() != "" {
 			key := t.PkgPath() + "." + t.Name()
-			if wanted[key] {
+			if wanted[key] && !direct[key] {
 				if old := named[key]; old != nil && old != t {
 					ambiguous[key] = true
 				}
@@ -554,38 +555,72 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 		if err != nil {
 			return err
 		}
-		if rt, ok := i.ctx.Loader.LookupReflect(typ); ok {
-			named[node.Package+"."+node.Name] = rt
+		rt, ok := i.ctx.Loader.LookupReflect(typ)
+		if node.Package == reflect.TypeFor[_unused]().PkgPath() && node.Name == "_unused" {
+			rt, ok = reflect.TypeFor[_unused](), true
+		}
+		if ok {
+			key := node.Package + "." + node.Name
+			named[key] = rt
+			direct[key] = true
 		} else {
 			missing = true
 		}
 	}
 	if missing {
-		for _, pkg := range p.Packages {
-			if !pkg.Host {
-				continue
+		// Follow types referenced by this artifact before considering registration
+		// roots. No cached graph survives changes to the loader's registrations.
+		for _, rt := range named {
+			visit(rt)
+		}
+		for _, ext := range p.Externals {
+			if host, ok := i.ctx.Loader.Installed(ext.Package); ok {
+				if v, ok := host.Funcs[ext.Name]; ok {
+					visit(v.Type())
+				}
+				if v, ok := host.Vars[ext.Name]; ok {
+					visit(v.Type())
+				}
 			}
-			host, ok := i.ctx.Loader.Installed(pkg.Path)
-			if !ok {
-				continue
+		}
+		// Artifacts can reference a private host type without retaining its public
+		// root. Search remaining registrations only when the targeted walk misses.
+		unresolved := false
+		for key := range wanted {
+			if named[key] == nil {
+				unresolved = true
+				break
 			}
-			for _, t := range host.NamedTypes {
-				visit(t)
-			}
-			for _, t := range host.AliasTypes {
-				visit(t)
-			}
-			for _, t := range host.Interfaces {
-				visit(t)
-			}
-			for _, v := range host.Funcs {
-				visit(v.Type())
-			}
-			for _, v := range host.Vars {
-				visit(v.Type())
+		}
+		if unresolved {
+			for _, pkg := range p.Packages {
+				if !pkg.Host {
+					continue
+				}
+				host, ok := i.ctx.Loader.Installed(pkg.Path)
+				if !ok {
+					continue
+				}
+				for _, rt := range host.NamedTypes {
+					visit(rt)
+				}
+				for _, rt := range host.AliasTypes {
+					visit(rt)
+				}
+				for _, rt := range host.Interfaces {
+					visit(rt)
+				}
+				for _, v := range host.Funcs {
+					visit(v.Type())
+				}
+				for _, v := range host.Vars {
+					visit(v.Type())
+				}
 			}
 		}
 	}
+	compared := make(map[[2]types.Type]bool)
+
 	for n, node := range p.Types.Types {
 		if node.Kind != bc.TypeNamed || node.Scope != 0 || !wanted[node.Package+"."+node.Name] {
 			continue
@@ -602,7 +637,14 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 			return err
 		}
 		host, ok := i.ctx.Loader.LookupTypes(rt)
-		if !ok || !bytecodeHostTypeEqual(t, host, make(map[[2]types.Type]bool)) {
+		if !ok {
+			if converter, yes := i.ctx.Loader.(interface{ ToType(reflect.Type) types.Type }); yes {
+				host = converter.ToType(rt)
+			} else {
+				return fmt.Errorf("bytecode: host type metadata unavailable for %s.%s", node.Package, node.Name)
+			}
+		}
+		if !bytecodeHostTypeEqual(t, host, compared) {
 			return fmt.Errorf("bytecode: incompatible host type %s.%s", node.Package, node.Name)
 		}
 		i.record.saveType(t, rt, false)
@@ -649,7 +691,7 @@ func bytecodeHostTypeEqual(a, b types.Type, seen map[[2]types.Type]bool) bool {
 			for k := 0; k < y.NumMethods(); k++ {
 				h := y.Method(k)
 				if m.Name() == h.Name() && pkg(m.Pkg()) == pkg(h.Pkg()) {
-					if !eq(m.Type(), h.Type()) {
+					if (m.Exported() || (!bytecodeUnusedSignature(m.Type()) && !bytecodeUnusedSignature(h.Type()))) && !eq(m.Type(), h.Type()) {
 						return false
 					}
 					found = true
@@ -722,4 +764,14 @@ func bytecodeHostTypeEqual(a, b types.Type, seen map[[2]types.Type]bool) bool {
 		return true
 	}
 	return false
+}
+
+// Linker-pruned private methods retain a name but have no runtime signature.
+func bytecodeUnusedSignature(t types.Type) bool {
+	sig, ok := t.(*types.Signature)
+	if !ok || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 0 {
+		return false
+	}
+	n, ok := sig.Params().At(0).Type().(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == reflect.TypeFor[_unused]().PkgPath() && n.Obj().Name() == "_unused"
 }

@@ -40,6 +40,34 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.loadedBytecode != nil {
 		return &Bytecode{program: i.loadedBytecode.program, skipRuntimeChecks: i.loadedBytecode.skipRuntimeChecks}, nil
 	}
+	// Reflected method tables include methods not reached by source calls.
+	// Complete their bodies before assigning persistent function IDs.
+	visit := visitor{intp: i, prog: i.mainpkg.Prog, pkgs: make(map[*ssa.Package]bool), seen: make(map[*ssa.Function]bool), base: fnBase}
+	for _, pkg := range i.mainpkg.Prog.AllPackages() {
+		if _, host := i.ctx.Loader.Installed(pkg.Pkg.Path()); !host {
+			visit.pkgs[pkg] = true
+		}
+	}
+	for fn, f := range i.funcs {
+		if len(f.Code) > 0 {
+			visit.seen[fn] = true
+			if next := f.base + len(f.ssaInstrs) + 2; next > visit.base {
+				visit.base = next
+			}
+		}
+	}
+	for {
+		pending := false
+		for fn, f := range i.funcs {
+			if len(f.Code) == 0 && fn.Blocks != nil && !hasTypeParam(fn.Type()) && !visit.seen[fn] {
+				visit.function(fn)
+				pending = true
+			}
+		}
+		if !pending {
+			break
+		}
+	}
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[uintptr]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[externalFunctionKey]string), hostGlobals: make(map[string]reflect.Type), usedGlobals: make(map[string]bool)}
 	p := bc.Program{Version: bytecodeVersion, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler, Mode: bc.Mode(i.ctx.Mode), Main: i.mainpkg.Pkg.Path(), GC: i.gcEnabled}
 	var functions []*function

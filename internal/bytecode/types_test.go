@@ -184,3 +184,31 @@ func TestTypeValidationAPIs(t *testing.T) {
 		t.Fatal("accepted constraint as runtime type")
 	}
 }
+
+func TestBytecodeGenericInstanceIdentity(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire;type Box[T any] struct{Next *Box[T];Value T}`)
+	origin := p.Scope().Lookup("Box").Type()
+	a, err := types.Instantiate(types.NewContext(), origin, []types.Type{types.Typ[types.String]}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := types.Instantiate(types.NewContext(), origin, []types.Type{types.Typ[types.String]}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := types.Instantiate(types.NewContext(), origin, []types.Type{types.Typ[types.Int]}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewTypeEncoder()
+	aid, bid, cid := e.Add(a), e.Add(b), e.Add(c)
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	if aid != bid || aid == cid {
+		t.Fatalf("IDs %d %d %d", aid, bid, cid)
+	}
+	if _, err := NewTypeDecoder(e.Table()); err != nil {
+		t.Fatal(err)
+	}
+}

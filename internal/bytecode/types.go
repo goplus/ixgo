@@ -5,15 +5,18 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type TypeEncoder struct {
-	ids      map[types.Type]TypeID
-	reverse  map[TypeID]types.Type
-	data     TypeTable
-	packages map[string]string
-	err      error
-	depth    int
+	ids       map[types.Type]TypeID
+	instances typeutil.Map
+	reverse   map[TypeID]types.Type
+	data      TypeTable
+	packages  map[string]string
+	err       error
+	depth     int
 }
 
 func NewTypeEncoder() *TypeEncoder {
@@ -59,6 +62,15 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 	if id := e.ids[t]; id != 0 {
 		return id
 	}
+	// Independent instantiation contexts can produce identical generic instances.
+	// Preserve nominal identity for ordinary named and local types.
+	if n, ok := t.(*types.Named); ok && n.TypeArgs().Len() != 0 {
+		if cached := e.instances.At(n); cached != nil {
+			id := cached.(TypeID)
+			e.ids[t] = id
+			return id
+		}
+	}
 	if e.depth > 512 {
 		e.err = fmt.Errorf("bytecode types: graph too deep")
 		return 0
@@ -71,6 +83,9 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 	}
 	id := TypeID(len(e.data.Types) + 1)
 	e.ids[t] = id
+	if n, ok := t.(*types.Named); ok && n.TypeArgs().Len() != 0 {
+		e.instances.Set(n, id)
+	}
 	e.reverse[id] = t
 	e.data.Types = append(e.data.Types, TypeNode{})
 	n := TypeNode{}
