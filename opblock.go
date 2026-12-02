@@ -640,12 +640,13 @@ func findExternFunc(interp *Interp, fn *ssa.Function) (ext reflect.Value, ok boo
 func makeFieldAddrInstr(pfn *function, instr *ssa.FieldAddr) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix := pfn.regIndex(instr.X)
-	structTyp := pfn.Interp.preToType(instr.X.Type().Underlying().(*types.Pointer).Elem())
+	sourceTyp := pfn.Interp.preToType(instr.X.Type())
+	structTyp := sourceTyp.Elem()
 	field := structTyp.Field(instr.Field)
 	fieldTyp := field.Type
 	offset := field.Offset
 	return func(fr *frame) {
-		v, err := fieldAddrAt(fr.reg(ix), offset, fieldTyp)
+		v, err := fieldAddrAt(fr.reg(ix), offset, fieldTyp, sourceTyp)
 		if err != nil {
 			panic(fr.runtimeError(instr, err.Error()))
 		}
@@ -657,7 +658,8 @@ func makeCachedFieldAddrInstr(pfn *function, instr *ssa.FieldAddr) func(fr *fram
 	ir := pfn.regIndex(instr)
 	ix := pfn.regIndex(instr.X)
 	recvCacheReg := pfn.newCacheReg()
-	structTyp := pfn.Interp.preToType(instr.X.Type().Underlying().(*types.Pointer).Elem())
+	sourceTyp := pfn.Interp.preToType(instr.X.Type())
+	structTyp := sourceTyp.Elem()
 	field := structTyp.Field(instr.Field)
 	fieldTyp := field.Type
 	offset := field.Offset
@@ -668,7 +670,7 @@ func makeCachedFieldAddrInstr(pfn *function, instr *ssa.FieldAddr) func(fr *fram
 		if fr.stack[ir] != nil && fr.stack[recvCacheReg] == receiver {
 			return
 		}
-		v, err := fieldAddrAt(receiver, offset, fieldTyp)
+		v, err := fieldAddrAt(receiver, offset, fieldTyp, sourceTyp)
 		if err != nil {
 			panic(fr.runtimeError(instr, err.Error()))
 		}

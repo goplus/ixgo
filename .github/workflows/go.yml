@@ -121,13 +121,20 @@ jobs:
 
         import "fmt"
 
+        type payload struct {
+          Marker byte
+          Value int64
+        }
+
         type counter struct {
-          Value int
+          Prefix byte
+          payload
+          Tail int64
         }
 
         func (c *counter) Add(n int) int {
-          c.Value += n
-          return c.Value
+          c.Value += int64(n)
+          return int(c.Value)
         }
 
         type adder interface {
@@ -139,7 +146,9 @@ jobs:
         func init() { seed = 7 }
 
         func main() {
-          c := &counter{Value: seed}
+          c := &counter{payload: payload{Marker: 1, Value: int64(seed)}, Tail: 11}
+          nested := &c.payload.Value
+          *nested += 0
           var a adder = c
           value := a.Add(8)
           n := seed
@@ -149,7 +158,7 @@ jobs:
           }
           first, second := next(5), next(3)
           values := []int{value}
-          table := map[string]int{"value": c.Value}
+          table := map[string]int64{"value": c.Value}
           fmt.Printf("seed=%d value=%d closure=%d/%d interface=%d slice=%d map=%d\n",
             seed, c.Value, first, second, a.(*counter).Value, values[0], table["value"])
         }

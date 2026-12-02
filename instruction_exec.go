@@ -425,7 +425,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 					if fr.reg(result) != nil && fr.reg(aux.ReceiverCache) == receiver {
 						return
 					}
-					v, err := fieldAddrAt(receiver, aux.Offset, aux.Field)
+					v, err := fieldAddrAt(receiver, aux.Offset, aux.Field, aux.Source)
 					if err != nil {
 						panic(fr.runtimeError(sourceInfo, err.Error()))
 					}
@@ -434,7 +434,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				}
 			}
 			return func(fr *frame) {
-				v, err := fieldAddrAt(fr.reg(source), aux.Offset, aux.Field)
+				v, err := fieldAddrAt(fr.reg(source), aux.Offset, aux.Field, aux.Source)
 				if err != nil {
 					panic(fr.runtimeError(sourceInfo, err.Error()))
 				}
