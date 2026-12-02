@@ -9,6 +9,9 @@ import (
 )
 
 func TestFileEnvelopeFailures(t *testing.T) {
+	if Version != 1 || Magic != [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, 1} {
+		t.Fatal("unexpected format version")
+	}
 	if _, err := Marshal(nil); err == nil {
 		t.Fatal("nil program")
 	}

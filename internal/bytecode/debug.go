@@ -17,9 +17,9 @@ func EncodeDebugObject(obj types.Object, id TypeID) (DebugObject, error) {
 	}
 	switch obj := obj.(type) {
 	case *types.Var:
-		out.Kind = "var"
+		out.Kind = DebugObjectVar
 	case *types.Const:
-		out.Kind = "const"
+		out.Kind = DebugObjectConst
 		if obj.Val().Kind() == constant.Unknown {
 			return out, fmt.Errorf("bytecode: unsupported unknown debug constant")
 		}
@@ -32,7 +32,7 @@ func EncodeDebugObject(obj types.Object, id TypeID) (DebugObject, error) {
 
 // DecodeDebugObject restores a declaration using an already reconstructed type.
 func DecodeDebugObject(obj DebugObject, typ types.Type) (types.Object, error) {
-	if obj.Kind == "" {
+	if obj.Kind == DebugObjectNone {
 		return nil, nil
 	}
 	var pkg *types.Package
@@ -40,9 +40,9 @@ func DecodeDebugObject(obj DebugObject, typ types.Type) (types.Object, error) {
 		pkg = types.NewPackage(obj.PackagePath, obj.PackageName)
 	}
 	switch obj.Kind {
-	case "var":
+	case DebugObjectVar:
 		return types.NewVar(obj.Pos, pkg, obj.Name, typ), nil
-	case "const":
+	case DebugObjectConst:
 		v, err := ParseConstant(obj.Constant)
 		if err != nil {
 			return nil, fmt.Errorf("bytecode: invalid debug constant %q", obj.Constant)

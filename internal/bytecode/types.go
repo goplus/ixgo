@@ -75,36 +75,36 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 	e.data.Types = append(e.data.Types, TypeNode{})
 	n := TypeNode{}
 	if t == types.Universe.Lookup("error").Type() {
-		n.Kind = "error"
+		n.Kind = TypeError
 	} else {
 		switch t := t.(type) {
 		case *types.Basic:
-			n.Kind, n.Basic = "basic", int(t.Kind())
+			n.Kind, n.Basic = TypeBasic, int(t.Kind())
 		case *types.Pointer:
-			n.Kind, n.Elem = "pointer", e.Add(t.Elem())
+			n.Kind, n.Elem = TypePointer, e.Add(t.Elem())
 		case *types.Slice:
-			n.Kind, n.Elem = "slice", e.Add(t.Elem())
+			n.Kind, n.Elem = TypeSlice, e.Add(t.Elem())
 		case *types.Array:
-			n.Kind, n.Elem, n.Len = "array", e.Add(t.Elem()), t.Len()
+			n.Kind, n.Elem, n.Len = TypeArray, e.Add(t.Elem()), t.Len()
 		case *types.Map:
-			n.Kind, n.Key, n.Elem = "map", e.Add(t.Key()), e.Add(t.Elem())
+			n.Kind, n.Key, n.Elem = TypeMap, e.Add(t.Key()), e.Add(t.Elem())
 		case *types.Chan:
-			n.Kind, n.Elem, n.Dir = "chan", e.Add(t.Elem()), int(t.Dir())
+			n.Kind, n.Elem, n.Dir = TypeChan, e.Add(t.Elem()), int(t.Dir())
 		case *types.Struct:
-			n.Kind = "struct"
+			n.Kind = TypeStruct
 			for i := 0; i < t.NumFields(); i++ {
 				v := e.variable(t.Field(i))
 				v.Tag = t.Tag(i)
 				n.Fields = append(n.Fields, v)
 			}
 		case *types.Tuple:
-			n.Kind, n.Params = "tuple", e.tuple(t)
+			n.Kind, n.Params = TypeTuple, e.tuple(t)
 		case *types.Signature:
 			if t.TypeParams().Len() != 0 {
 				e.err = fmt.Errorf("bytecode types: unsupported generic signature %v", t)
 				break
 			}
-			n.Kind, n.Params, n.Results, n.Variadic = "signature", e.tuple(t.Params()), e.tuple(t.Results()), t.Variadic()
+			n.Kind, n.Params, n.Results, n.Variadic = TypeSignature, e.tuple(t.Params()), e.tuple(t.Results()), t.Variadic()
 			if t.Recv() != nil {
 				v := e.variable(t.Recv())
 				n.Receiver = &v
@@ -114,7 +114,7 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 				e.err = fmt.Errorf("bytecode types: unsupported generic named type %v", t)
 				break
 			}
-			n.Kind, n.Name, n.Package = "named", t.Obj().Name(), e.pkg(t.Obj().Pkg())
+			n.Kind, n.Name, n.Package = TypeNamed, t.Obj().Name(), e.pkg(t.Obj().Pkg())
 			if p := t.Obj().Pkg(); p == nil || t.Obj().Parent() != p.Scope() {
 				n.Scope = id
 			}
@@ -135,7 +135,7 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 				e.err = fmt.Errorf("bytecode types: unsupported constraint interface %v", t)
 				break
 			}
-			n.Kind, n.Implicit = "interface", t.IsImplicit()
+			n.Kind, n.Implicit = TypeInterface, t.IsImplicit()
 			for i := 0; i < t.NumExplicitMethods(); i++ {
 				n.Methods = append(n.Methods, e.method(t.ExplicitMethod(i)))
 			}
@@ -177,7 +177,7 @@ func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 		return nil, err
 	}
 	for i, n := range table.Types {
-		if n.Kind == "named" {
+		if n.Kind == TypeNamed {
 			obj := types.NewTypeName(token.NoPos, d.packages[n.Package], n.Name, nil)
 			d.types[i+1] = types.NewNamed(obj, nil, nil)
 			var scope *types.Scope
@@ -196,7 +196,7 @@ func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 		}
 	}
 	for i, n := range table.Types {
-		if n.Kind == "named" {
+		if n.Kind == TypeNamed {
 			u, e := d.build(n.Underlying, 0)
 			if e != nil {
 				return nil, e
@@ -210,7 +210,7 @@ func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 		}
 	}
 	for i, n := range table.Types {
-		if n.Kind == "named" {
+		if n.Kind == TypeNamed {
 			for _, m := range n.Methods {
 				d.types[i+1].(*types.Named).AddMethod(types.NewFunc(token.NoPos, d.packages[m.Package], m.Name, d.types[m.Signature].(*types.Signature)))
 			}
@@ -279,21 +279,21 @@ func (d *TypeDecoder) build(id TypeID, depth int) (types.Type, error) {
 	}
 	var t types.Type
 	switch n.Kind {
-	case "basic":
+	case TypeBasic:
 		t = types.Typ[n.Basic]
-	case "error":
+	case TypeError:
 		t = types.Universe.Lookup("error").Type()
-	case "pointer":
+	case TypePointer:
 		t = types.NewPointer(get(n.Elem))
-	case "slice":
+	case TypeSlice:
 		t = types.NewSlice(get(n.Elem))
-	case "array":
+	case TypeArray:
 		t = types.NewArray(get(n.Elem), n.Len)
-	case "map":
+	case TypeMap:
 		t = types.NewMap(get(n.Key), get(n.Elem))
-	case "chan":
+	case TypeChan:
 		t = types.NewChan(types.ChanDir(n.Dir), get(n.Elem))
-	case "struct":
+	case TypeStruct:
 		fs := make([]*types.Var, len(n.Fields))
 		tags := make([]string, len(fs))
 		for i, v := range n.Fields {
@@ -301,16 +301,16 @@ func (d *TypeDecoder) build(id TypeID, depth int) (types.Type, error) {
 			tags[i] = v.Tag
 		}
 		t = types.NewStruct(fs, tags)
-	case "tuple":
+	case TypeTuple:
 		t = tuple(n.Params)
-	case "signature":
+	case TypeSignature:
 		var recv *types.Var
 		// Interface constructors assign their own receivers to explicit methods.
-		if n.Receiver != nil && d.table.Types[n.Receiver.Type-1].Kind != "interface" {
+		if n.Receiver != nil && d.table.Types[n.Receiver.Type-1].Kind != TypeInterface {
 			recv = variable(*n.Receiver, false)
 		}
 		t = types.NewSignatureType(recv, nil, nil, tuple(n.Params), tuple(n.Results), n.Variadic)
-	case "interface":
+	case TypeInterface:
 		ms := make([]*types.Func, len(n.Methods))
 		es := make([]types.Type, len(n.Embeddeds))
 		for i, m := range n.Methods {
@@ -344,7 +344,7 @@ func (d *TypeDecoder) validate() error {
 	for i, n := range d.table.Types {
 		bad := func() error { return fmt.Errorf("bytecode types: invalid node %d (%s)", i+1, n.Kind) }
 		if n.Scope != 0 {
-			if n.Kind != "named" || scopes[n.Scope] {
+			if n.Kind != TypeNamed || scopes[n.Scope] {
 				return bad()
 			}
 			scopes[n.Scope] = true
@@ -353,33 +353,33 @@ func (d *TypeDecoder) validate() error {
 			return bad()
 		}
 		switch n.Kind {
-		case "basic":
+		case TypeBasic:
 			if n.Basic <= int(types.Invalid) || n.Basic > int(types.UntypedNil) {
 				return bad()
 			}
-		case "error":
-		case "pointer", "slice", "array", "map", "chan":
+		case TypeError:
+		case TypePointer, TypeSlice, TypeArray, TypeMap, TypeChan:
 			if !ref(n.Elem) {
 				return bad()
 			}
-			if n.Kind == "array" && n.Len < 0 {
+			if n.Kind == TypeArray && n.Len < 0 {
 				return bad()
 			}
-			if n.Kind == "map" && !ref(n.Key) {
+			if n.Kind == TypeMap && !ref(n.Key) {
 				return bad()
 			}
-			if n.Kind == "chan" && (n.Dir < int(types.SendRecv) || n.Dir > int(types.RecvOnly)) {
+			if n.Kind == TypeChan && (n.Dir < int(types.SendRecv) || n.Dir > int(types.RecvOnly)) {
 				return bad()
 			}
-		case "named":
+		case TypeNamed:
 			if n.Name == "" || !ref(n.Underlying) {
 				return bad()
 			}
 			k := d.table.Types[n.Underlying-1].Kind
-			if k == "named" || k == "tuple" || k == "error" {
+			if k == TypeNamed || k == TypeTuple || k == TypeError {
 				return bad()
 			}
-		case "struct", "tuple", "signature", "interface":
+		case TypeStruct, TypeTuple, TypeSignature, TypeInterface:
 		default:
 			return bad()
 		}
@@ -395,17 +395,17 @@ func (d *TypeDecoder) validate() error {
 			}
 		}
 		if n.Variadic {
-			if n.Kind != "signature" || len(n.Params) == 0 {
+			if n.Kind != TypeSignature || len(n.Params) == 0 {
 				return bad()
 			}
-			if d.table.Types[n.Params[len(n.Params)-1].Type-1].Kind != "slice" {
+			if d.table.Types[n.Params[len(n.Params)-1].Type-1].Kind != TypeSlice {
 				return bad()
 			}
 		}
 		seen := make(map[string]bool)
 		for _, m := range n.Methods {
 			key := types.Id(d.packages[m.Package], m.Name)
-			if m.Name == "" || !pkg(m.Package) || !ref(m.Signature) || d.table.Types[m.Signature-1].Kind != "signature" || seen[key] {
+			if m.Name == "" || !pkg(m.Package) || !ref(m.Signature) || d.table.Types[m.Signature-1].Kind != TypeSignature || seen[key] {
 				return bad()
 			}
 			seen[key] = true
@@ -434,19 +434,19 @@ func (d *TypeDecoder) validate() error {
 			state[id] = 1
 			n := d.table.Types[id-1]
 			var edges []TypeID
-			if n.Kind == "named" {
+			if n.Kind == TypeNamed {
 				edges = append(edges, n.Underlying)
 			}
 			if mode == "layout" {
-				if n.Kind == "array" {
+				if n.Kind == TypeArray {
 					edges = append(edges, n.Elem)
 				}
-				if n.Kind == "struct" {
+				if n.Kind == TypeStruct {
 					for _, v := range n.Fields {
 						edges = append(edges, v.Type)
 					}
 				}
-			} else if n.Kind == "interface" {
+			} else if n.Kind == TypeInterface {
 				edges = append(edges, n.Embeddeds...)
 			}
 			for _, next := range edges {

@@ -539,7 +539,7 @@ func TestBytecodeAuxDebug(t *testing.T) {
 
 func TestBytecodeAuxErrors(t *testing.T) {
 	d := new(bytecodeDecoder)
-	if d.aux(bc.Aux{Kind: "unknown"}) != nil || d.err == nil {
+	if d.aux(bc.Aux{Kind: bc.AuxKind(255)}) != nil || d.err == nil {
 		t.Fatal("unknown aux kind accepted")
 	}
 	e := new(bytecodeEncoder)
@@ -556,8 +556,8 @@ func TestBytecodeAuxErrors(t *testing.T) {
 		t.Fatal("unsupported debug object accepted")
 	}
 	for _, input := range []bc.Aux{
-		{Kind: "instructionDebugRefAux", Expr: "("},
-		{Kind: "instructionDebugRefAux", Object: bc.DebugObject{Kind: "unsupported"}},
+		{Kind: bc.AuxInstructionDebugRef, Expr: "("},
+		{Kind: bc.AuxInstructionDebugRef, Object: bc.DebugObject{Kind: bc.DebugObjectKind(255)}},
 	} {
 		td, err := bc.NewTypeDecoder(bc.TypeTable{})
 		if err != nil {
@@ -1541,7 +1541,7 @@ func TestBytecodeInvalidRuntimeNames(t *testing.T) {
 	}
 	var id bc.TypeID
 	for n, x := range b.program.Types.Types {
-		if x.Kind == "named" && x.Name == "Value" {
+		if x.Kind == bc.TypeNamed && x.Name == "Value" {
 			id = bc.TypeID(n + 1)
 		}
 	}
@@ -1952,15 +1952,15 @@ func TestBytecodeValueMalformedRecipes(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := []bc.Value{
-		{Kind: "unknown"}, {Kind: "zero", Bits: 1}, {Kind: "int", Imag: 1}, {Kind: "zero", Text: "x"}, {Kind: "zero", Body: 1}, {Kind: "zero", Env: []bc.Value{{}}},
-		{Kind: "nil", Type: ids["bool"]}, {Kind: "invalid-reflect", Type: ids["bool"]}, {Kind: "reflect"}, {Kind: "reflect", Type: ids["bool"], Env: []bc.Value{{Kind: "nil"}}}, {Kind: "reflect", Type: ids["bool"], Env: []bc.Value{{Kind: "int", Type: ids["int8"]}}},
-		{Kind: "int"}, {Kind: "int", Type: 9999}, {Kind: "bool", Type: ids["bool"], Bits: 2}, {Kind: "bool", Type: ids["int8"]},
-		{Kind: "int", Type: ids["bool"]}, {Kind: "int", Type: ids["int8"], Bits: 128}, {Kind: "uint", Type: ids["bool"]}, {Kind: "uint", Type: ids["uint8"], Bits: 256},
-		{Kind: "float32", Type: ids["float32"], Bits: 1 << 32}, {Kind: "float32", Type: ids["bool"]}, {Kind: "float64", Type: ids["bool"]},
-		{Kind: "complex64", Type: ids["complex64"], Imag: 1 << 32}, {Kind: "complex64", Type: ids["bool"]}, {Kind: "complex128", Type: ids["bool"]}, {Kind: "string", Type: ids["bool"]},
-		{Kind: "global", Type: ids["bool"]}, {Kind: "global", Type: ids["pointer"], Text: "missing"},
-		{Kind: "external", Type: ids["bool"]}, {Kind: "external", Type: ids["func"], Text: "missing"},
-		{Kind: "function", Type: ids["bool"], Body: 1}, {Kind: "function", Type: ids["func"]}, {Kind: "function", Type: ids["func"], Body: 99},
+		{Kind: bc.ValueKind(255)}, {Kind: bc.ValueZero, Bits: 1}, {Kind: bc.ValueInt, Imag: 1}, {Kind: bc.ValueZero, Text: "x"}, {Kind: bc.ValueZero, Body: 1}, {Kind: bc.ValueZero, Env: []bc.Value{{}}},
+		{Kind: bc.ValueNil, Type: ids["bool"]}, {Kind: bc.ValueInvalidReflect, Type: ids["bool"]}, {Kind: bc.ValueReflect}, {Kind: bc.ValueReflect, Type: ids["bool"], Env: []bc.Value{{Kind: bc.ValueNil}}}, {Kind: bc.ValueReflect, Type: ids["bool"], Env: []bc.Value{{Kind: bc.ValueInt, Type: ids["int8"]}}},
+		{Kind: bc.ValueInt}, {Kind: bc.ValueInt, Type: 9999}, {Kind: bc.ValueBool, Type: ids["bool"], Bits: 2}, {Kind: bc.ValueBool, Type: ids["int8"]},
+		{Kind: bc.ValueInt, Type: ids["bool"]}, {Kind: bc.ValueInt, Type: ids["int8"], Bits: 128}, {Kind: bc.ValueUint, Type: ids["bool"]}, {Kind: bc.ValueUint, Type: ids["uint8"], Bits: 256},
+		{Kind: bc.ValueFloat32, Type: ids["float32"], Bits: 1 << 32}, {Kind: bc.ValueFloat32, Type: ids["bool"]}, {Kind: bc.ValueFloat64, Type: ids["bool"]},
+		{Kind: bc.ValueComplex64, Type: ids["complex64"], Imag: 1 << 32}, {Kind: bc.ValueComplex64, Type: ids["bool"]}, {Kind: bc.ValueComplex128, Type: ids["bool"]}, {Kind: bc.ValueString, Type: ids["bool"]},
+		{Kind: bc.ValueGlobal, Type: ids["bool"]}, {Kind: bc.ValueGlobal, Type: ids["pointer"], Text: "missing"},
+		{Kind: bc.ValueExternal, Type: ids["bool"]}, {Kind: bc.ValueExternal, Type: ids["func"], Text: "missing"},
+		{Kind: bc.ValueFunction, Type: ids["bool"], Body: 1}, {Kind: bc.ValueFunction, Type: ids["func"]}, {Kind: bc.ValueFunction, Type: ids["func"], Body: 99},
 	}
 	for n, v := range bad {
 		d := &bytecodeDecoder{interp: i, types: td}
@@ -1971,14 +1971,14 @@ func TestBytecodeValueMalformedRecipes(t *testing.T) {
 	}
 	i.globals["wrong"] = new(bool)
 	d := &bytecodeDecoder{interp: i, types: td}
-	d.value(bc.Value{Kind: "global", Type: ids["pointer"], Text: "wrong"})
+	d.value(bc.Value{Kind: bc.ValueGlobal, Type: ids["pointer"], Text: "wrong"})
 	if d.err == nil {
 		t.Fatal("accepted global type mismatch")
 	}
 	for _, limit := range []struct{ depth, nodes int }{{bytecodeValueMaxDepth + 1, 0}, {0, bytecodeValueMaxNodes}} {
 		d := &bytecodeDecoder{interp: i, types: td}
 		n := limit.nodes
-		d.decodeValue(bc.Value{Kind: "nil"}, limit.depth, &n)
+		d.decodeValue(bc.Value{Kind: bc.ValueNil}, limit.depth, &n)
 		if d.err == nil {
 			t.Fatal("decode budget bypassed")
 		}

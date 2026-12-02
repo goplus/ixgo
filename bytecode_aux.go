@@ -82,67 +82,67 @@ func (e *bytecodeEncoder) aux(in instructionAux) bc.Aux {
 	case nil:
 		return bc.Aux{}
 	case binaryOpAux:
-		return bc.Aux{Kind: "binaryOpAux", Type: e.reflectType(a.Type), RightType: e.reflectType(a.RightType), Op: a.Op, Constant: a.Constant, Values: [2]bc.Value{e.value(a.Values[0]), e.value(a.Values[1])}}
+		return bc.Aux{Kind: bc.AuxBinaryOp, Type: e.reflectType(a.Type), RightType: e.reflectType(a.RightType), Op: a.Op, Constant: a.Constant, Values: [2]bc.Value{e.value(a.Values[0]), e.value(a.Values[1])}}
 	case unaryOpAux:
-		return bc.Aux{Kind: "unaryOpAux", Type: e.reflectType(a.Type), Op: a.Op, CommaOk: a.CommaOk, Global: a.Global, Constant: [2]bool{a.Constant}, Values: [2]bc.Value{e.value(a.Value)}}
+		return bc.Aux{Kind: bc.AuxUnaryOp, Type: e.reflectType(a.Type), Op: a.Op, CommaOk: a.CommaOk, Global: a.Global, Constant: [2]bool{a.Constant}, Values: [2]bc.Value{e.value(a.Value)}}
 	case phiAux:
-		return bc.Aux{Kind: "phiAux", Preds: bytecodeAuxClone(a.Preds), Registers: bytecodeCloneRegisters(a.Results), RuntimeResults: bytecodeCloneRegisters(a.RuntimeResults), Edges: bytecodeCloneEdges(a.Edges), RuntimeEdges: bytecodeCloneEdges(a.RuntimeEdges)}
+		return bc.Aux{Kind: bc.AuxPhi, Preds: bytecodeAuxClone(a.Preds), Registers: bytecodeCloneRegisters(a.Results), RuntimeResults: bytecodeCloneRegisters(a.RuntimeResults), Edges: bytecodeCloneEdges(a.Edges), RuntimeEdges: bytecodeCloneEdges(a.RuntimeEdges)}
 	case jumpAux:
-		return bc.Aux{Kind: "jumpAux", JumpTarget: a.Target}
+		return bc.Aux{Kind: bc.AuxJump, JumpTarget: a.Target}
 	case ifAux:
-		return bc.Aux{Kind: "ifAux", Targets: a.Targets, Condition: a.Condition, BasicBool: a.BasicBool, Constant: [2]bool{a.Constant}}
+		return bc.Aux{Kind: bc.AuxIf, Targets: a.Targets, Condition: a.Condition, BasicBool: a.BasicBool, Constant: [2]bool{a.Constant}}
 	case returnAux:
-		return bc.Aux{Kind: "returnAux", Results: a.Results, RuntimeResults: bytecodeCloneRegisters(a.RuntimeResults)}
+		return bc.Aux{Kind: bc.AuxReturn, Results: a.Results, RuntimeResults: bytecodeCloneRegisters(a.RuntimeResults)}
 	case extractAux:
-		return bc.Aux{Kind: "extractAux", Index: a.Index}
+		return bc.Aux{Kind: bc.AuxExtract, Index: a.Index}
 	case nextAux:
-		return bc.Aux{Kind: "nextAux", IsString: a.IsString}
+		return bc.Aux{Kind: bc.AuxNext, IsString: a.IsString}
 	case fieldAux:
-		return bc.Aux{Kind: "fieldAux", Source: e.reflectType(a.Source), Field: e.reflectType(a.Field), Cached: a.Cached, ReceiverCache: obj.Register(a.ReceiverCache), Index: a.Index, Offset: a.Offset, RuntimeSource: obj.Register(a.RuntimeSource)}
+		return bc.Aux{Kind: bc.AuxField, Source: e.reflectType(a.Source), Field: e.reflectType(a.Field), Cached: a.Cached, ReceiverCache: obj.Register(a.ReceiverCache), Index: a.Index, Offset: a.Offset, RuntimeSource: obj.Register(a.RuntimeSource)}
 	case lookupAux:
-		return bc.Aux{Kind: "lookupAux", Source: e.reflectType(a.Source), Key: e.reflectType(a.Key), Element: e.reflectType(a.Element), CommaOk: a.CommaOk, RuntimeSource: obj.Register(a.RuntimeSource), RuntimeKey: obj.Register(a.RuntimeKey)}
+		return bc.Aux{Kind: bc.AuxLookup, Source: e.reflectType(a.Source), Key: e.reflectType(a.Key), Element: e.reflectType(a.Element), CommaOk: a.CommaOk, RuntimeSource: obj.Register(a.RuntimeSource), RuntimeKey: obj.Register(a.RuntimeKey)}
 	case indexAux:
-		return bc.Aux{Kind: "indexAux", Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), RuntimeSource: obj.Register(a.RuntimeSource), RuntimeIndex: obj.Register(a.RuntimeIndex)}
+		return bc.Aux{Kind: bc.AuxIndex, Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), RuntimeSource: obj.Register(a.RuntimeSource), RuntimeIndex: obj.Register(a.RuntimeIndex)}
 	case sliceAux:
-		return bc.Aux{Kind: "sliceAux", Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), Low: a.Low, High: a.High, Max: a.Max, MakeSliceCheck: a.MakeSliceCheck, RuntimeSource: obj.Register(a.RuntimeSource), RuntimeLow: obj.Register(a.RuntimeLow), RuntimeHigh: obj.Register(a.RuntimeHigh), RuntimeMax: obj.Register(a.RuntimeMax)}
+		return bc.Aux{Kind: bc.AuxSlice, Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), Low: a.Low, High: a.High, Max: a.Max, MakeSliceCheck: a.MakeSliceCheck, RuntimeSource: obj.Register(a.RuntimeSource), RuntimeLow: obj.Register(a.RuntimeLow), RuntimeHigh: obj.Register(a.RuntimeHigh), RuntimeMax: obj.Register(a.RuntimeMax)}
 	case rangeAux:
-		return bc.Aux{Kind: "rangeAux", Source: e.reflectType(a.Source), Key: e.reflectType(a.Key), Element: e.reflectType(a.Element)}
+		return bc.Aux{Kind: bc.AuxRange, Source: e.reflectType(a.Source), Key: e.reflectType(a.Key), Element: e.reflectType(a.Element)}
 	case typeAssertAux:
-		return bc.Aux{Kind: "typeAssertAux", Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), CommaOk: a.CommaOk, RuntimeSource: obj.Register(a.RuntimeSource), GoType: e.types.Add(a.AssertedType)}
+		return bc.Aux{Kind: bc.AuxTypeAssert, Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), CommaOk: a.CommaOk, RuntimeSource: obj.Register(a.RuntimeSource), GoType: e.types.Add(a.AssertedType)}
 	case conversionAux:
-		return bc.Aux{Kind: "conversionAux", Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), RuntimeSource: obj.Register(a.RuntimeSource)}
+		return bc.Aux{Kind: bc.AuxConversion, Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), RuntimeSource: obj.Register(a.RuntimeSource)}
 	case creationAux:
-		return bc.Aux{Kind: "creationAux", Target: e.reflectType(a.Target), Heap: a.Heap}
+		return bc.Aux{Kind: bc.AuxCreation, Target: e.reflectType(a.Target), Heap: a.Heap}
 	case sendAux:
-		return bc.Aux{Kind: "sendAux", Chan: e.reflectType(a.Chan), Type: e.reflectType(a.Value), RuntimeChan: obj.Register(a.RuntimeChan), RuntimeValue: obj.Register(a.RuntimeValue)}
+		return bc.Aux{Kind: bc.AuxSend, Chan: e.reflectType(a.Chan), Type: e.reflectType(a.Value), RuntimeChan: obj.Register(a.RuntimeChan), RuntimeValue: obj.Register(a.RuntimeValue)}
 	case storeAux:
-		return bc.Aux{Kind: "storeAux", Address: e.reflectType(a.Address), Type: e.reflectType(a.Value), RuntimeAddress: obj.Register(a.RuntimeAddress), RuntimeValue: obj.Register(a.RuntimeValue)}
+		return bc.Aux{Kind: bc.AuxStore, Address: e.reflectType(a.Address), Type: e.reflectType(a.Value), RuntimeAddress: obj.Register(a.RuntimeAddress), RuntimeValue: obj.Register(a.RuntimeValue)}
 	case mapUpdateAux:
-		return bc.Aux{Kind: "mapUpdateAux", Map: e.reflectType(a.Map), Key: e.reflectType(a.Key), Type: e.reflectType(a.Value)}
+		return bc.Aux{Kind: bc.AuxMapUpdate, Map: e.reflectType(a.Map), Key: e.reflectType(a.Key), Type: e.reflectType(a.Value)}
 	case panicAux:
-		return bc.Aux{Kind: "panicAux", Type: e.reflectType(a.Value), RuntimeValue: obj.Register(a.RuntimeValue)}
+		return bc.Aux{Kind: bc.AuxPanic, Type: e.reflectType(a.Value), RuntimeValue: obj.Register(a.RuntimeValue)}
 	case closureAux:
-		return bc.Aux{Kind: "closureAux", Signature: e.reflectType(a.Signature), Body: e.auxBody(a.Body), Registers: bytecodeCloneRegisters(a.Bindings)}
+		return bc.Aux{Kind: bc.AuxClosure, Signature: e.reflectType(a.Signature), Body: e.auxBody(a.Body), Registers: bytecodeCloneRegisters(a.Bindings)}
 	case callSiteAux:
-		return bc.Aux{Kind: "callSiteAux", Call: e.auxCall(callAux{callSiteAux: a})}
+		return bc.Aux{Kind: bc.AuxCallSite, Call: e.auxCall(callAux{callSiteAux: a})}
 	case callAux:
-		return bc.Aux{Kind: "callAux", Call: e.auxCall(a)}
+		return bc.Aux{Kind: bc.AuxCall, Call: e.auxCall(a)}
 	case directCallAux:
-		return bc.Aux{Kind: "directCallAux", Call: e.auxCall(a.callAux), Symbol: e.auxAdapter(a.Adapter)}
+		return bc.Aux{Kind: bc.AuxDirectCall, Call: e.auxCall(a.callAux), Symbol: e.auxAdapter(a.Adapter)}
 	case externalCallAux:
-		return bc.Aux{Kind: "externalCallAux", Call: e.auxCall(a.callAux), Symbol: e.externalFunction(a.External)}
+		return bc.Aux{Kind: bc.AuxExternalCall, Call: e.auxCall(a.callAux), Symbol: e.externalFunction(a.External)}
 	case dynamicCallAux:
-		return bc.Aux{Kind: "dynamicCallAux", Call: e.auxCall(a.callAux)}
+		return bc.Aux{Kind: bc.AuxDynamicCall, Call: e.auxCall(a.callAux)}
 	case closureCallAux:
-		return bc.Aux{Kind: "closureCallAux", Call: e.auxCall(a.callAux), Body: e.auxBody(a.Body), Registers: bytecodeCloneRegisters(a.Bindings)}
+		return bc.Aux{Kind: bc.AuxClosureCall, Call: e.auxCall(a.callAux), Body: e.auxBody(a.Body), Registers: bytecodeCloneRegisters(a.Bindings)}
 	case invokeCallAux:
-		return bc.Aux{Kind: "invokeCallAux", Call: e.auxCall(a.callAux), Method: a.Method}
+		return bc.Aux{Kind: bc.AuxInvokeCall, Call: e.auxCall(a.callAux), Method: a.Method}
 	case builtinCallAux:
-		return bc.Aux{Kind: "builtinCallAux", Call: e.auxCall(a.callAux), InterfaceArgs: bytecodeAuxClone(a.InterfaceArgs), BuiltinConstant: a.Constant, Error: a.Error, BuiltinRuntime: bc.BuiltinRegisters{Arguments: bytecodeCloneRegisters(a.Runtime.Arguments), Result: obj.Register(a.Runtime.Result), Bound: a.Runtime.Bound}}
+		return bc.Aux{Kind: bc.AuxBuiltinCall, Call: e.auxCall(a.callAux), InterfaceArgs: bytecodeAuxClone(a.InterfaceArgs), BuiltinConstant: a.Constant, Error: a.Error, BuiltinRuntime: bc.BuiltinRegisters{Arguments: bytecodeCloneRegisters(a.Runtime.Arguments), Result: obj.Register(a.Runtime.Result), Bound: a.Runtime.Bound}}
 	case bodyCallAux:
-		return bc.Aux{Kind: "bodyCallAux", Call: e.auxCall(a.callAux), Body: e.auxBody(a.Body)}
+		return bc.Aux{Kind: bc.AuxBodyCall, Call: e.auxCall(a.callAux), Body: e.auxBody(a.Body)}
 	case selectAux:
-		out := bc.Aux{Kind: "selectAux", Blocking: a.Blocking}
+		out := bc.Aux{Kind: bc.AuxSelect, Blocking: a.Blocking}
 		if a.States != nil {
 			out.States = make([]bc.SelectState, len(a.States))
 			for i, s := range a.States {
@@ -162,69 +162,69 @@ func (e *bytecodeEncoder) aux(in instructionAux) bc.Aux {
 
 func (d *bytecodeDecoder) aux(in bc.Aux) instructionAux {
 	switch in.Kind {
-	case "":
+	case bc.AuxNone:
 		return nil
-	case "binaryOpAux":
+	case bc.AuxBinaryOp:
 		return binaryOpAux{Type: d.reflectType(in.Type), RightType: d.reflectType(in.RightType), Op: in.Op, Constant: in.Constant, Values: [2]value{d.value(in.Values[0]), d.value(in.Values[1])}}
-	case "unaryOpAux":
+	case bc.AuxUnaryOp:
 		return unaryOpAux{Type: d.reflectType(in.Type), Op: in.Op, CommaOk: in.CommaOk, Global: in.Global, Constant: in.Constant[0], Value: d.value(in.Values[0])}
-	case "phiAux":
+	case bc.AuxPhi:
 		return phiAux{Preds: bytecodeAuxClone(in.Preds), Results: d.registersFromWire(in.Registers), RuntimeResults: d.registersFromWire(in.RuntimeResults), Edges: bytecodeCloneEdges(in.Edges), RuntimeEdges: bytecodeCloneEdges(in.RuntimeEdges)}
-	case "jumpAux":
+	case bc.AuxJump:
 		return jumpAux{Target: in.JumpTarget}
-	case "ifAux":
+	case bc.AuxIf:
 		return ifAux{Targets: in.Targets, Condition: in.Condition, BasicBool: in.BasicBool, Constant: in.Constant[0]}
-	case "returnAux":
+	case bc.AuxReturn:
 		return returnAux{Results: in.Results, RuntimeResults: d.registersFromWire(in.RuntimeResults)}
-	case "extractAux":
+	case bc.AuxExtract:
 		return extractAux{Index: in.Index}
-	case "nextAux":
+	case bc.AuxNext:
 		return nextAux{IsString: in.IsString}
-	case "fieldAux":
+	case bc.AuxField:
 		return fieldAux{Source: d.reflectType(in.Source), Field: d.reflectType(in.Field), Cached: in.Cached, ReceiverCache: obj.Register(in.ReceiverCache), Index: in.Index, Offset: in.Offset, RuntimeSource: obj.Register(in.RuntimeSource)}
-	case "lookupAux":
+	case bc.AuxLookup:
 		return lookupAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element), CommaOk: in.CommaOk, RuntimeSource: obj.Register(in.RuntimeSource), RuntimeKey: obj.Register(in.RuntimeKey)}
-	case "indexAux":
+	case bc.AuxIndex:
 		return indexAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: obj.Register(in.RuntimeSource), RuntimeIndex: obj.Register(in.RuntimeIndex)}
-	case "sliceAux":
+	case bc.AuxSlice:
 		return sliceAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), Low: in.Low, High: in.High, Max: in.Max, MakeSliceCheck: in.MakeSliceCheck, RuntimeSource: obj.Register(in.RuntimeSource), RuntimeLow: obj.Register(in.RuntimeLow), RuntimeHigh: obj.Register(in.RuntimeHigh), RuntimeMax: obj.Register(in.RuntimeMax)}
-	case "rangeAux":
+	case bc.AuxRange:
 		return rangeAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element)}
-	case "typeAssertAux":
+	case bc.AuxTypeAssert:
 		return typeAssertAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), CommaOk: in.CommaOk, RuntimeSource: obj.Register(in.RuntimeSource), AssertedType: d.auxType(in.GoType)}
-	case "conversionAux":
+	case bc.AuxConversion:
 		return conversionAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: obj.Register(in.RuntimeSource)}
-	case "creationAux":
+	case bc.AuxCreation:
 		return creationAux{Target: d.reflectType(in.Target), Heap: in.Heap}
-	case "sendAux":
+	case bc.AuxSend:
 		return sendAux{Chan: d.reflectType(in.Chan), Value: d.reflectType(in.Type), RuntimeChan: obj.Register(in.RuntimeChan), RuntimeValue: obj.Register(in.RuntimeValue)}
-	case "storeAux":
+	case bc.AuxStore:
 		return storeAux{Address: d.reflectType(in.Address), Value: d.reflectType(in.Type), RuntimeAddress: obj.Register(in.RuntimeAddress), RuntimeValue: obj.Register(in.RuntimeValue)}
-	case "mapUpdateAux":
+	case bc.AuxMapUpdate:
 		return mapUpdateAux{Map: d.reflectType(in.Map), Key: d.reflectType(in.Key), Value: d.reflectType(in.Type)}
-	case "panicAux":
+	case bc.AuxPanic:
 		return panicAux{Value: d.reflectType(in.Type), RuntimeValue: obj.Register(in.RuntimeValue)}
-	case "closureAux":
+	case bc.AuxClosure:
 		return closureAux{Signature: d.reflectType(in.Signature), Body: d.auxBody(in.Body), Bindings: d.registersFromWire(in.Registers)}
-	case "callSiteAux":
+	case bc.AuxCallSite:
 		return d.auxCall(in.Call).callSiteAux
-	case "callAux":
+	case bc.AuxCall:
 		return d.auxCall(in.Call)
-	case "directCallAux":
+	case bc.AuxDirectCall:
 		return directCallAux{callAux: d.auxCall(in.Call), Adapter: d.auxAdapter(in.Symbol)}
-	case "externalCallAux":
+	case bc.AuxExternalCall:
 		return externalCallAux{callAux: d.auxCall(in.Call), External: d.externalFunction(in.Symbol)}
-	case "dynamicCallAux":
+	case bc.AuxDynamicCall:
 		return dynamicCallAux{callAux: d.auxCall(in.Call)}
-	case "closureCallAux":
+	case bc.AuxClosureCall:
 		return closureCallAux{callAux: d.auxCall(in.Call), Body: d.auxBody(in.Body), Bindings: d.registersFromWire(in.Registers)}
-	case "invokeCallAux":
+	case bc.AuxInvokeCall:
 		return invokeCallAux{callAux: d.auxCall(in.Call), Method: in.Method}
-	case "builtinCallAux":
+	case bc.AuxBuiltinCall:
 		return builtinCallAux{callAux: d.auxCall(in.Call), InterfaceArgs: bytecodeAuxClone(in.InterfaceArgs), Constant: in.BuiltinConstant, Error: in.Error, Runtime: builtinRuntimeRegisters{Arguments: d.registersFromWire(in.BuiltinRuntime.Arguments), Result: obj.Register(in.BuiltinRuntime.Result), Bound: in.BuiltinRuntime.Bound}}
-	case "bodyCallAux":
+	case bc.AuxBodyCall:
 		return bodyCallAux{callAux: d.auxCall(in.Call), Body: d.auxBody(in.Body)}
-	case "selectAux":
+	case bc.AuxSelect:
 		out := selectAux{Blocking: in.Blocking}
 		if in.States != nil {
 			out.States = make([]selectStateAux, len(in.States))
@@ -233,7 +233,7 @@ func (d *bytecodeDecoder) aux(in bc.Aux) instructionAux {
 			}
 		}
 		return out
-	case "instructionDebugRefAux":
+	case bc.AuxInstructionDebugRef:
 		return d.auxDebug(in)
 	default:
 		if d.err == nil {
@@ -252,7 +252,7 @@ func (d *bytecodeDecoder) auxType(id bc.TypeID) types.Type {
 }
 
 func (e *bytecodeEncoder) auxDebug(in instructionDebugRefAux) bc.Aux {
-	out := bc.Aux{Kind: "instructionDebugRefAux", Pos: in.Pos, IsAddr: in.IsAddr}
+	out := bc.Aux{Kind: bc.AuxInstructionDebugRef, Pos: in.Pos, IsAddr: in.IsAddr}
 	if in.Expr != nil {
 		var buf bytes.Buffer
 		if err := format.Node(&buf, token.NewFileSet(), in.Expr); err != nil {
@@ -283,7 +283,7 @@ func (d *bytecodeDecoder) auxDebug(in bc.Aux) instructionDebugRefAux {
 		}
 		out.Expr = expr
 	}
-	if in.Object.Kind != "" {
+	if in.Object.Kind != bc.DebugObjectNone {
 		var err error
 		out.Object, err = bc.DecodeDebugObject(in.Object, d.auxType(in.Object.Type))
 		if err != nil && d.err == nil {

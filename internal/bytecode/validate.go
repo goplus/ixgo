@@ -7,18 +7,18 @@ import (
 )
 
 // bytecodeInstructionTags describes the wire auxiliary shape required by each opcode.
-var bytecodeInstructionTags = map[obj.Opcode]map[string]bool{
-	obj.OpAlloc: {"creationAux": true}, obj.OpPhi: {"phiAux": true},
-	obj.OpCall:  {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
-	obj.OpBinOp: {"binaryOpAux": true}, obj.OpUnOp: {"unaryOpAux": true},
-	obj.OpChangeInterface: {"conversionAux": true}, obj.OpChangeType: {"conversionAux": true}, obj.OpConvert: {"conversionAux": true}, obj.OpMakeInterface: {"conversionAux": true},
-	obj.OpMakeClosure: {"closureAux": true}, obj.OpMakeChan: {"creationAux": true}, obj.OpMakeMap: {"creationAux": true}, obj.OpMakeSlice: {"creationAux": true},
-	obj.OpSlice: {"sliceAux": true}, obj.OpFieldAddr: {"fieldAux": true}, obj.OpField: {"fieldAux": true}, obj.OpIndexAddr: {"indexAux": true}, obj.OpIndex: {"indexAux": true}, obj.OpLookup: {"lookupAux": true},
-	obj.OpSelect: {"selectAux": true}, obj.OpSliceToArrayPointer: {"conversionAux": true}, obj.OpRange: {"rangeAux": true}, obj.OpNext: {"nextAux": true}, obj.OpTypeAssert: {"typeAssertAux": true},
-	obj.OpExtract: {"extractAux": true}, obj.OpJump: {"jumpAux": true}, obj.OpIf: {"ifAux": true}, obj.OpReturn: {"returnAux": true}, obj.OpRunDefers: {}, obj.OpPanic: {"panicAux": true},
-	obj.OpGo:    {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
-	obj.OpDefer: {"callSiteAux": true, "callAux": true, "directCallAux": true, "externalCallAux": true, "dynamicCallAux": true, "invokeCallAux": true, "builtinCallAux": true, "bodyCallAux": true, "closureCallAux": true},
-	obj.OpSend:  {"sendAux": true}, obj.OpStore: {"storeAux": true}, obj.OpMapUpdate: {"mapUpdateAux": true}, obj.OpDebugRef: {"instructionDebugRefAux": true},
+var bytecodeInstructionTags = map[obj.Opcode]map[AuxKind]bool{
+	obj.OpAlloc: {AuxCreation: true}, obj.OpPhi: {AuxPhi: true},
+	obj.OpCall:  {AuxCallSite: true, AuxCall: true, AuxDirectCall: true, AuxExternalCall: true, AuxDynamicCall: true, AuxInvokeCall: true, AuxBuiltinCall: true, AuxBodyCall: true, AuxClosureCall: true},
+	obj.OpBinOp: {AuxBinaryOp: true}, obj.OpUnOp: {AuxUnaryOp: true},
+	obj.OpChangeInterface: {AuxConversion: true}, obj.OpChangeType: {AuxConversion: true}, obj.OpConvert: {AuxConversion: true}, obj.OpMakeInterface: {AuxConversion: true},
+	obj.OpMakeClosure: {AuxClosure: true}, obj.OpMakeChan: {AuxCreation: true}, obj.OpMakeMap: {AuxCreation: true}, obj.OpMakeSlice: {AuxCreation: true},
+	obj.OpSlice: {AuxSlice: true}, obj.OpFieldAddr: {AuxField: true}, obj.OpField: {AuxField: true}, obj.OpIndexAddr: {AuxIndex: true}, obj.OpIndex: {AuxIndex: true}, obj.OpLookup: {AuxLookup: true},
+	obj.OpSelect: {AuxSelect: true}, obj.OpSliceToArrayPointer: {AuxConversion: true}, obj.OpRange: {AuxRange: true}, obj.OpNext: {AuxNext: true}, obj.OpTypeAssert: {AuxTypeAssert: true},
+	obj.OpExtract: {AuxExtract: true}, obj.OpJump: {AuxJump: true}, obj.OpIf: {AuxIf: true}, obj.OpReturn: {AuxReturn: true}, obj.OpRunDefers: {}, obj.OpPanic: {AuxPanic: true},
+	obj.OpGo:    {AuxCallSite: true, AuxCall: true, AuxDirectCall: true, AuxExternalCall: true, AuxDynamicCall: true, AuxInvokeCall: true, AuxBuiltinCall: true, AuxBodyCall: true, AuxClosureCall: true},
+	obj.OpDefer: {AuxCallSite: true, AuxCall: true, AuxDirectCall: true, AuxExternalCall: true, AuxDynamicCall: true, AuxInvokeCall: true, AuxBuiltinCall: true, AuxBodyCall: true, AuxClosureCall: true},
+	obj.OpSend:  {AuxSend: true}, obj.OpStore: {AuxStore: true}, obj.OpMapUpdate: {AuxMapUpdate: true}, obj.OpDebugRef: {AuxInstructionDebugRef: true},
 }
 
 // Type construction validates the graph separately and supplies it to the loader.
@@ -38,7 +38,7 @@ func Validate(p *Program) error {
 			return fmt.Errorf("ixgo bytecode: invalid runtime type name reference")
 		}
 		t := p.Types.Types[n.Type-1]
-		if t.Kind != "named" || n.Name == "" || n.Package != t.Package ||
+		if t.Kind != TypeNamed || n.Name == "" || n.Package != t.Package ||
 			(n.Name != t.Name && (t.Scope == 0 || !strings.HasPrefix(n.Name, t.Name+"[") || !strings.HasSuffix(n.Name, "]"))) {
 			return fmt.Errorf("ixgo bytecode: inconsistent runtime type name %s.%s for %s.%s", n.Package, n.Name, t.Package, t.Name)
 		}
@@ -238,7 +238,7 @@ func validateBytecodeInstruction(p *Program, f *Function, d Instruction, pc int)
 			return fmt.Errorf("ixgo bytecode: invalid phi runtime edge")
 		}
 	}
-	if a.Kind == "phiAux" {
+	if a.Kind == AuxPhi {
 		for _, edge := range a.Edges {
 			if len(edge) != len(a.Preds) {
 				return fmt.Errorf("ixgo bytecode: invalid phi shape")
@@ -250,17 +250,17 @@ func validateBytecodeInstruction(p *Program, f *Function, d Instruction, pc int)
 			}
 		}
 	}
-	if a.Kind == "jumpAux" && (a.JumpTarget < 0 || int(a.JumpTarget) >= len(f.Blocks)) {
+	if a.Kind == AuxJump && (a.JumpTarget < 0 || int(a.JumpTarget) >= len(f.Blocks)) {
 		return fmt.Errorf("ixgo bytecode: invalid jump")
 	}
-	if a.Kind == "ifAux" {
+	if a.Kind == AuxIf {
 		for _, x := range a.Targets {
 			if x < 0 || int(x) >= len(f.Blocks) {
 				return fmt.Errorf("ixgo bytecode: invalid branch")
 			}
 		}
 	}
-	if a.Kind == "closureAux" || a.Kind == "closureCallAux" || a.Kind == "bodyCallAux" {
+	if a.Kind == AuxClosure || a.Kind == AuxClosureCall || a.Kind == AuxBodyCall {
 		if a.Body == 0 || int(a.Body) > len(p.Functions) || !regs(a.Registers) {
 			return fmt.Errorf("ixgo bytecode: invalid closure reference")
 		}

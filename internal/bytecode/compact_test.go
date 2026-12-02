@@ -14,10 +14,10 @@ func TestBytecodeCompactLayout(t *testing.T) {
 	t.Logf("instruction descriptor: %d bytes", size)
 }
 
-func TestBytecodeCompactPreservesV2(t *testing.T) {
+func TestBytecodeCompactPreservesV1(t *testing.T) {
 	var a Aux
 	codecPopulate(reflect.ValueOf(&a).Elem(), 0, false)
-	for _, kind := range []string{"", "binaryOpAux", "phiAux", "jumpAux", "callAux", "instructionDebugRefAux", "unknown"} {
+	for _, kind := range []AuxKind{AuxNone, AuxBinaryOp, AuxPhi, AuxJump, AuxCall, AuxInstructionDebugRef, AuxKind(255)} {
 		a.Kind = kind
 		packed := PackAux(a)
 		got := packed.Expand()
@@ -29,15 +29,15 @@ func TestBytecodeCompactPreservesV2(t *testing.T) {
 		current := bytecodeDataEncoder{budget: bytecodeCodecBudget}
 		codecPackedAuxEncode(&current, packed)
 		if old.err != nil || current.err != nil || !bytes.Equal(old.data, current.data) {
-			t.Fatalf("v2 encoding changed for %q", kind)
+			t.Fatalf("v1 encoding changed for %q", kind)
 		}
 	}
 }
 
 func TestBytecodeCompactDirectDecode(t *testing.T) {
-	kinds := []string{"binaryOpAux", "unaryOpAux", "phiAux", "jumpAux", "ifAux", "returnAux", "extractAux", "nextAux", "fieldAux", "lookupAux", "indexAux", "sliceAux", "rangeAux", "typeAssertAux", "conversionAux", "creationAux", "sendAux", "storeAux", "mapUpdateAux", "panicAux", "closureAux", "callSiteAux", "callAux", "directCallAux", "externalCallAux", "dynamicCallAux", "closureCallAux", "invokeCallAux", "builtinCallAux", "bodyCallAux", "selectAux", "instructionDebugRefAux"}
+	kinds := []AuxKind{AuxBinaryOp, AuxUnaryOp, AuxPhi, AuxJump, AuxIf, AuxReturn, AuxExtract, AuxNext, AuxField, AuxLookup, AuxIndex, AuxSlice, AuxRange, AuxTypeAssert, AuxConversion, AuxCreation, AuxSend, AuxStore, AuxMapUpdate, AuxPanic, AuxClosure, AuxCallSite, AuxCall, AuxDirectCall, AuxExternalCall, AuxDynamicCall, AuxClosureCall, AuxInvokeCall, AuxBuiltinCall, AuxBodyCall, AuxSelect, AuxInstructionDebugRef}
 	for _, kind := range kinds {
-		t.Run(kind, func(t *testing.T) {
+		t.Run(kind.String(), func(t *testing.T) {
 			// Populate each classified record through the public wire fields, retaining
 			// only fields selected by the classification. Then exercise the direct path.
 			var full Aux
@@ -69,17 +69,17 @@ func TestBytecodeCompactDirectDecode(t *testing.T) {
 }
 
 func TestBytecodeCompactFallbackDepth(t *testing.T) {
-	value := Value{Kind: "zero"}
+	value := Value{Kind: ValueZero}
 	for range 123 {
 		value = Value{Env: []Value{value}}
 	}
-	aux := Aux{Kind: "jumpAux", Values: [2]Value{value, {}}}
+	aux := Aux{Kind: AuxJump, Values: [2]Value{value, {}}}
 	p := Program{Functions: []Function{{Code: []Instruction{{Aux: PackAux(aux)}}}}}
 	codecRoundTrip(t, p)
 }
 
 func TestBytecodeCompactBudgetParity(t *testing.T) {
-	aux := Aux{Kind: "jumpAux"}
+	aux := Aux{Kind: AuxJump}
 	p := Program{Functions: []Function{{Code: []Instruction{{Aux: PackAux(aux)}}}}}
 	e := bytecodeDataEncoder{budget: bytecodeCodecBudget}
 	codecbytecodeProgramEncode(&e, &p)
@@ -100,7 +100,7 @@ func TestBytecodeCompactBudgetParity(t *testing.T) {
 func TestBytecodeCompactBlocksRetainRecords(t *testing.T) {
 	p := Program{Functions: []Function{{Code: make([]Instruction, 129)}}}
 	for n := range p.Functions[0].Code {
-		p.Functions[0].Code[n].Aux = PackAux(Aux{Kind: "jumpAux", JumpTarget: int32(n)})
+		p.Functions[0].Code[n].Aux = PackAux(Aux{Kind: AuxJump, JumpTarget: int32(n)})
 	}
 	data, err := Encode(&p)
 	if err != nil {

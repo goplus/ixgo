@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-const Version = 2
+const Version = 1
 const MaxSize = 64 << 20
 
 var Magic = [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, Version}

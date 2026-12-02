@@ -29,17 +29,17 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 		return bc.Value{}
 	}
 	if v == nil {
-		return bc.Value{Kind: "nil"}
+		return bc.Value{Kind: bc.ValueNil}
 	}
 	if rv, ok := v.(reflect.Value); ok {
 		if !rv.IsValid() {
-			return bc.Value{Kind: "invalid-reflect"}
+			return bc.Value{Kind: bc.ValueInvalidReflect}
 		}
 		if !rv.CanInterface() {
 			e.err = fmt.Errorf("bytecode values: inaccessible reflect.Value")
 			return bc.Value{}
 		}
-		return bc.Value{Kind: "reflect", Type: e.reflectType(rv.Type()), Env: []bc.Value{e.encodeValue(rv.Interface(), depth+1, nodes)}}
+		return bc.Value{Kind: bc.ValueReflect, Type: e.reflectType(rv.Type()), Env: []bc.Value{e.encodeValue(rv.Interface(), depth+1, nodes)}}
 	}
 	rv := reflect.ValueOf(v)
 	b := bc.Value{Type: e.reflectType(rv.Type())}
@@ -48,33 +48,33 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 	}
 	switch rv.Kind() {
 	case reflect.Bool:
-		b.Kind = "bool"
+		b.Kind = bc.ValueBool
 		if rv.Bool() {
 			b.Bits = 1
 		}
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		b.Kind, b.Bits = "int", uint64(rv.Int())
+		b.Kind, b.Bits = bc.ValueInt, uint64(rv.Int())
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		b.Kind, b.Bits = "uint", rv.Uint()
+		b.Kind, b.Bits = bc.ValueUint, rv.Uint()
 	case reflect.Float32:
-		b.Kind, b.Bits = "float32", uint64(math.Float32bits(float32(rv.Float())))
+		b.Kind, b.Bits = bc.ValueFloat32, uint64(math.Float32bits(float32(rv.Float())))
 	case reflect.Float64:
-		b.Kind, b.Bits = "float64", math.Float64bits(rv.Float())
+		b.Kind, b.Bits = bc.ValueFloat64, math.Float64bits(rv.Float())
 	case reflect.Complex64:
 		c := complex64(rv.Complex())
-		b.Kind, b.Bits, b.Imag = "complex64", uint64(math.Float32bits(real(c))), uint64(math.Float32bits(imag(c)))
+		b.Kind, b.Bits, b.Imag = bc.ValueComplex64, uint64(math.Float32bits(real(c))), uint64(math.Float32bits(imag(c)))
 	case reflect.Complex128:
 		c := rv.Complex()
-		b.Kind, b.Bits, b.Imag = "complex128", math.Float64bits(real(c)), math.Float64bits(imag(c))
+		b.Kind, b.Bits, b.Imag = bc.ValueComplex128, math.Float64bits(real(c)), math.Float64bits(imag(c))
 	case reflect.String:
-		b.Kind, b.Text = "string", rv.String()
+		b.Kind, b.Text = bc.ValueString, rv.String()
 	case reflect.Ptr:
 		if rv.IsNil() {
-			b.Kind = "zero"
+			b.Kind = bc.ValueZero
 			break
 		}
 		if symbol := e.globals[rv.Pointer()]; symbol != "" {
-			b.Kind, b.Text = "global", symbol
+			b.Kind, b.Text = bc.ValueGlobal, symbol
 			if e.usedGlobals != nil {
 				e.usedGlobals[symbol] = true
 			}
@@ -83,7 +83,7 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 		}
 	case reflect.Func:
 		if rv.IsNil() {
-			b.Kind = "zero"
+			b.Kind = bc.ValueZero
 			break
 		}
 		if c := e.interp.getMakeFuncVal(v); c != nil {
@@ -91,7 +91,7 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 				e.err = fmt.Errorf("bytecode values: unregistered interpreted function %v", rv.Type())
 				break
 			}
-			b.Kind, b.Body = "function", e.functions[c.pfn]
+			b.Kind, b.Body = bc.ValueFunction, e.functions[c.pfn]
 			if len(c.env) > bytecodeValueMaxNodes-*nodes {
 				e.err = fmt.Errorf("bytecode values: closure environment exceeds limit")
 				break
@@ -104,14 +104,14 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 				}
 			}
 		} else {
-			b.Kind, b.Text = "external", e.externalFunction(rv)
+			b.Kind, b.Text = bc.ValueExternal, e.externalFunction(rv)
 			if b.Text == "" && e.err == nil {
 				e.err = fmt.Errorf("bytecode values: unresolved external function %v", rv.Type())
 			}
 		}
 	default:
 		if rv.IsZero() {
-			b.Kind = "zero"
+			b.Kind = bc.ValueZero
 		} else {
 			e.err = fmt.Errorf("bytecode values: cannot snapshot nonzero %v", rv.Type())
 		}
@@ -139,31 +139,31 @@ func (d *bytecodeDecoder) decodeValue(b bc.Value, depth int, nodes *int) value {
 		return fail("value graph exceeds limit")
 	}
 	// Reject extraneous payloads as well as unknown tags before resolving types.
-	if b.Bits != 0 && b.Kind != "bool" && b.Kind != "int" && b.Kind != "uint" && b.Kind != "float32" && b.Kind != "float64" && b.Kind != "complex64" && b.Kind != "complex128" {
+	if b.Bits != 0 && b.Kind != bc.ValueBool && b.Kind != bc.ValueInt && b.Kind != bc.ValueUint && b.Kind != bc.ValueFloat32 && b.Kind != bc.ValueFloat64 && b.Kind != bc.ValueComplex64 && b.Kind != bc.ValueComplex128 {
 		return fail("unexpected numeric payload")
 	}
-	if b.Imag != 0 && b.Kind != "complex64" && b.Kind != "complex128" {
+	if b.Imag != 0 && b.Kind != bc.ValueComplex64 && b.Kind != bc.ValueComplex128 {
 		return fail("unexpected imaginary payload")
 	}
-	if b.Text != "" && b.Kind != "string" && b.Kind != "global" && b.Kind != "external" {
+	if b.Text != "" && b.Kind != bc.ValueString && b.Kind != bc.ValueGlobal && b.Kind != bc.ValueExternal {
 		return fail("unexpected text payload")
 	}
-	if b.Body != 0 && b.Kind != "function" {
+	if b.Body != 0 && b.Kind != bc.ValueFunction {
 		return fail("unexpected function body")
 	}
-	if len(b.Env) != 0 && b.Kind != "function" && b.Kind != "reflect" {
+	if len(b.Env) != 0 && b.Kind != bc.ValueFunction && b.Kind != bc.ValueReflect {
 		return fail("unexpected environment")
 	}
 	switch b.Kind {
-	case "nil", "invalid-reflect":
+	case bc.ValueNil, bc.ValueInvalidReflect:
 		if b.Type != 0 {
 			return fail("unexpected type")
 		}
-		if b.Kind == "invalid-reflect" {
+		if b.Kind == bc.ValueInvalidReflect {
 			return reflect.Value{}
 		}
 		return nil
-	case "reflect":
+	case bc.ValueReflect:
 		if b.Type == 0 || len(b.Env) != 1 {
 			return fail("invalid reflect.Value payload")
 		}
@@ -191,7 +191,7 @@ func (d *bytecodeDecoder) decodeValue(b bc.Value, depth int, nodes *int) value {
 			rv.Set(inner)
 		}
 		return rv
-	case "zero", "bool", "int", "uint", "float32", "float64", "complex64", "complex128", "string", "global", "function", "external":
+	case bc.ValueZero, bc.ValueBool, bc.ValueInt, bc.ValueUint, bc.ValueFloat32, bc.ValueFloat64, bc.ValueComplex64, bc.ValueComplex128, bc.ValueString, bc.ValueGlobal, bc.ValueFunction, bc.ValueExternal:
 	default:
 		return fail("unknown value tag")
 	}
@@ -207,49 +207,49 @@ func (d *bytecodeDecoder) decodeValue(b bc.Value, depth int, nodes *int) value {
 	}
 	rv := reflect.New(t).Elem()
 	switch b.Kind {
-	case "zero":
+	case bc.ValueZero:
 		return rv.Interface()
-	case "bool":
+	case bc.ValueBool:
 		if t.Kind() != reflect.Bool || b.Bits > 1 {
 			return fail("invalid boolean")
 		}
 		rv.SetBool(b.Bits != 0)
-	case "int":
+	case bc.ValueInt:
 		if t.Kind() < reflect.Int || t.Kind() > reflect.Int64 || rv.OverflowInt(int64(b.Bits)) {
 			return fail("invalid signed integer")
 		}
 		rv.SetInt(int64(b.Bits))
-	case "uint":
+	case bc.ValueUint:
 		if t.Kind() < reflect.Uint || t.Kind() > reflect.Uintptr || rv.OverflowUint(b.Bits) {
 			return fail("invalid unsigned integer")
 		}
 		rv.SetUint(b.Bits)
-	case "float32":
+	case bc.ValueFloat32:
 		if t.Kind() != reflect.Float32 || b.Bits > math.MaxUint32 {
 			return fail("invalid float32")
 		}
 		rv.SetFloat(float64(math.Float32frombits(uint32(b.Bits))))
-	case "float64":
+	case bc.ValueFloat64:
 		if t.Kind() != reflect.Float64 {
 			return fail("invalid float64")
 		}
 		rv.SetFloat(math.Float64frombits(b.Bits))
-	case "complex64":
+	case bc.ValueComplex64:
 		if t.Kind() != reflect.Complex64 || b.Bits > math.MaxUint32 || b.Imag > math.MaxUint32 {
 			return fail("invalid complex64")
 		}
 		rv.SetComplex(complex128(complex(math.Float32frombits(uint32(b.Bits)), math.Float32frombits(uint32(b.Imag)))))
-	case "complex128":
+	case bc.ValueComplex128:
 		if t.Kind() != reflect.Complex128 {
 			return fail("invalid complex128")
 		}
 		rv.SetComplex(complex(math.Float64frombits(b.Bits), math.Float64frombits(b.Imag)))
-	case "string":
+	case bc.ValueString:
 		if t.Kind() != reflect.String {
 			return fail("invalid string")
 		}
 		rv.SetString(b.Text)
-	case "global":
+	case bc.ValueGlobal:
 		if t.Kind() != reflect.Ptr || b.Text == "" {
 			return fail("invalid global reference")
 		}
@@ -262,7 +262,7 @@ func (d *bytecodeDecoder) decodeValue(b bc.Value, depth int, nodes *int) value {
 			return fail("global reference type mismatch")
 		}
 		return v
-	case "external":
+	case bc.ValueExternal:
 		if t.Kind() != reflect.Func || b.Text == "" {
 			return fail("invalid external function")
 		}
@@ -274,7 +274,7 @@ func (d *bytecodeDecoder) decodeValue(b bc.Value, depth int, nodes *int) value {
 			return fail("external function type mismatch")
 		}
 		return v.Interface()
-	case "function":
+	case bc.ValueFunction:
 		if t.Kind() != reflect.Func || b.Body == 0 {
 			return fail("invalid function reference")
 		}

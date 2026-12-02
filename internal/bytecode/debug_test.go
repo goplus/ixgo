@@ -28,7 +28,7 @@ func TestDebugObjectRoundTrip(t *testing.T) {
 	if _, err := EncodeDebugObject(types.NewTypeName(0, pkg, "T", types.Typ[types.Int]), 1); err == nil {
 		t.Fatal("accepted unsupported object")
 	}
-	for _, wire := range []DebugObject{{Kind: "unknown"}, {Kind: "const", Constant: "1/0"}, {Kind: "const", Constant: "bad("}} {
+	for _, wire := range []DebugObject{{Kind: DebugObjectKind(255)}, {Kind: DebugObjectConst, Constant: "1/0"}, {Kind: DebugObjectConst, Constant: "bad("}} {
 		if _, err := DecodeDebugObject(wire, types.Typ[types.Int]); err == nil {
 			t.Fatal("accepted invalid debug object")
 		}

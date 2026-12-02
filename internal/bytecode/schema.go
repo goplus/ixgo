@@ -2,9 +2,10 @@ package bytecode
 
 import (
 	"encoding/json"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
+
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 type Program struct {
@@ -32,9 +33,10 @@ type External struct {
 	Receiver, Signature   TypeID
 }
 type Member struct {
-	Package, Name, Kind string
-	Type                TypeID
-	Value               string
+	Kind          MemberKind
+	Package, Name string
+	Type          TypeID
+	Value         string
 }
 
 type Package struct {
@@ -97,7 +99,7 @@ type Method struct {
 // Aux contains only data; Kind selects the fields used by an instruction.
 // Slices deliberately have no omitempty tags: nil and empty are distinct.
 type Aux struct {
-	Kind            string
+	Kind            AuxKind
 	Op              token.Token
 	Type            TypeID
 	RightType       TypeID
@@ -178,14 +180,15 @@ type CallAux struct {
 
 // DebugObject preserves the basic declaration identity used by callbacks.
 type DebugObject struct {
-	Kind, Name, PackagePath, PackageName, Constant string
-	Pos                                            token.Pos
-	Type                                           TypeID
+	Kind                                     DebugObjectKind
+	Name, PackagePath, PackageName, Constant string
+	Pos                                      token.Pos
+	Type                                     TypeID
 }
 
 // Value contains only wire data, never interpreter objects or addresses.
 type Value struct {
-	Kind string
+	Kind ValueKind
 	Type TypeID
 	Bits uint64
 	Imag uint64
@@ -221,6 +224,58 @@ type MemoReceiverUpdate struct {
 	HasOperand bool
 }
 
+// TypeKind is the stable wire tag for a type node. New kinds append to this list.
+type TypeKind uint8
+
+const (
+	TypeInvalid TypeKind = iota
+	TypeBasic
+	TypeError
+	TypePointer
+	TypeSlice
+	TypeArray
+	TypeMap
+	TypeChan
+	TypeStruct
+	TypeTuple
+	TypeSignature
+	TypeNamed
+	TypeInterface
+)
+
+func (k TypeKind) String() string {
+	switch k {
+	case TypeInvalid:
+		return "invalid"
+	case TypeBasic:
+		return "basic"
+	case TypeError:
+		return "error"
+	case TypePointer:
+		return "pointer"
+	case TypeSlice:
+		return "slice"
+	case TypeArray:
+		return "array"
+	case TypeMap:
+		return "map"
+	case TypeChan:
+		return "chan"
+	case TypeStruct:
+		return "struct"
+	case TypeTuple:
+		return "tuple"
+	case TypeSignature:
+		return "signature"
+	case TypeNamed:
+		return "named"
+	case TypeInterface:
+		return "interface"
+	default:
+		return "unknown"
+	}
+}
+
 type TypeID uint32
 
 // IDs are one-based indices into Types. The wire graph contains no Go objects.
@@ -241,7 +296,7 @@ type TypeMethod struct {
 	Signature     TypeID
 }
 type TypeNode struct {
-	Kind          string
+	Kind          TypeKind
 	Name, Package string
 	// Scope is a per-object identity for local names; zero means package scope.
 	Scope                 TypeID
@@ -258,10 +313,10 @@ type TypeNode struct {
 	Implicit              bool
 }
 
-// PackedAux retains only fields used by an auxiliary kind. The v2 codec
+// PackedAux retains only fields used by an auxiliary kind. The codec
 // expands one temporary descriptor at a time, preserving the on-disk schema.
 type PackedAux struct {
-	Kind string
+	Kind AuxKind
 	Data any
 }
 type PackedBinary struct {
@@ -411,11 +466,11 @@ type PackedDebug struct {
 
 func PackAux(a Aux) PackedAux {
 	rest := a
-	rest.Kind = ""
+	rest.Kind = AuxNone
 	var data any
 	switch a.Kind {
-	case "":
-	case "binaryOpAux":
+	case AuxNone:
+	case AuxBinaryOp:
 		v := PackedBinary{Op: a.Op, Type: a.Type, RightType: a.RightType, Constant: a.Constant, Values: a.Values}
 		var zeroOp token.Token
 		rest.Op = zeroOp
@@ -428,7 +483,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroValues [2]Value
 		rest.Values = zeroValues
 		data = &v
-	case "unaryOpAux":
+	case AuxUnaryOp:
 		v := PackedUnary{Op: a.Op, Type: a.Type, CommaOk: a.CommaOk, Global: a.Global, Constant: a.Constant, Values: a.Values}
 		var zeroOp token.Token
 		rest.Op = zeroOp
@@ -443,7 +498,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroValues [2]Value
 		rest.Values = zeroValues
 		data = &v
-	case "phiAux":
+	case AuxPhi:
 		v := PackedPhi{Preds: a.Preds, Registers: a.Registers, RuntimeResults: a.RuntimeResults, Edges: a.Edges, RuntimeEdges: a.RuntimeEdges}
 		var zeroPreds []int32
 		rest.Preds = zeroPreds
@@ -456,12 +511,12 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeEdges [][]obj.Register
 		rest.RuntimeEdges = zeroRuntimeEdges
 		data = &v
-	case "jumpAux":
+	case AuxJump:
 		v := PackedJump{JumpTarget: a.JumpTarget}
 		var zeroJumpTarget int32
 		rest.JumpTarget = zeroJumpTarget
 		data = &v
-	case "ifAux":
+	case AuxIf:
 		v := PackedIf{Targets: a.Targets, Condition: a.Condition, BasicBool: a.BasicBool, Constant: a.Constant}
 		var zeroTargets [2]int32
 		rest.Targets = zeroTargets
@@ -472,24 +527,24 @@ func PackAux(a Aux) PackedAux {
 		var zeroConstant [2]bool
 		rest.Constant = zeroConstant
 		data = &v
-	case "returnAux":
+	case AuxReturn:
 		v := PackedReturn{Results: a.Results, RuntimeResults: a.RuntimeResults}
 		var zeroResults int
 		rest.Results = zeroResults
 		var zeroRuntimeResults []obj.Register
 		rest.RuntimeResults = zeroRuntimeResults
 		data = &v
-	case "extractAux":
+	case AuxExtract:
 		v := PackedExtract{Index: a.Index}
 		var zeroIndex int
 		rest.Index = zeroIndex
 		data = &v
-	case "nextAux":
+	case AuxNext:
 		v := PackedNext{IsString: a.IsString}
 		var zeroIsString bool
 		rest.IsString = zeroIsString
 		data = &v
-	case "fieldAux":
+	case AuxField:
 		v := PackedField{Source: a.Source, Field: a.Field, Cached: a.Cached, ReceiverCache: a.ReceiverCache, Index: a.Index, Offset: a.Offset, RuntimeSource: a.RuntimeSource}
 		var zeroSource TypeID
 		rest.Source = zeroSource
@@ -506,7 +561,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeSource obj.Register
 		rest.RuntimeSource = zeroRuntimeSource
 		data = &v
-	case "lookupAux":
+	case AuxLookup:
 		v := PackedLookup{Source: a.Source, Key: a.Key, Element: a.Element, CommaOk: a.CommaOk, RuntimeSource: a.RuntimeSource, RuntimeKey: a.RuntimeKey}
 		var zeroSource TypeID
 		rest.Source = zeroSource
@@ -521,7 +576,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeKey obj.Register
 		rest.RuntimeKey = zeroRuntimeKey
 		data = &v
-	case "indexAux":
+	case AuxIndex:
 		v := PackedIndex{Source: a.Source, Target: a.Target, RuntimeSource: a.RuntimeSource, RuntimeIndex: a.RuntimeIndex}
 		var zeroSource TypeID
 		rest.Source = zeroSource
@@ -532,7 +587,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeIndex obj.Register
 		rest.RuntimeIndex = zeroRuntimeIndex
 		data = &v
-	case "sliceAux":
+	case AuxSlice:
 		v := PackedSlice{Source: a.Source, Target: a.Target, Low: a.Low, High: a.High, Max: a.Max, MakeSliceCheck: a.MakeSliceCheck, RuntimeSource: a.RuntimeSource, RuntimeLow: a.RuntimeLow, RuntimeHigh: a.RuntimeHigh, RuntimeMax: a.RuntimeMax}
 		var zeroSource TypeID
 		rest.Source = zeroSource
@@ -555,7 +610,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeMax obj.Register
 		rest.RuntimeMax = zeroRuntimeMax
 		data = &v
-	case "rangeAux":
+	case AuxRange:
 		v := PackedRange{Source: a.Source, Key: a.Key, Element: a.Element}
 		var zeroSource TypeID
 		rest.Source = zeroSource
@@ -564,7 +619,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroElement TypeID
 		rest.Element = zeroElement
 		data = &v
-	case "typeAssertAux":
+	case AuxTypeAssert:
 		v := PackedAssert{Source: a.Source, Target: a.Target, CommaOk: a.CommaOk, RuntimeSource: a.RuntimeSource, GoType: a.GoType}
 		var zeroSource TypeID
 		rest.Source = zeroSource
@@ -577,7 +632,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroGoType TypeID
 		rest.GoType = zeroGoType
 		data = &v
-	case "conversionAux":
+	case AuxConversion:
 		v := PackedConversion{Source: a.Source, Target: a.Target, RuntimeSource: a.RuntimeSource}
 		var zeroSource TypeID
 		rest.Source = zeroSource
@@ -586,14 +641,14 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeSource obj.Register
 		rest.RuntimeSource = zeroRuntimeSource
 		data = &v
-	case "creationAux":
+	case AuxCreation:
 		v := PackedCreation{Target: a.Target, Heap: a.Heap}
 		var zeroTarget TypeID
 		rest.Target = zeroTarget
 		var zeroHeap bool
 		rest.Heap = zeroHeap
 		data = &v
-	case "sendAux":
+	case AuxSend:
 		v := PackedSend{Chan: a.Chan, Type: a.Type, RuntimeChan: a.RuntimeChan, RuntimeValue: a.RuntimeValue}
 		var zeroChan TypeID
 		rest.Chan = zeroChan
@@ -604,7 +659,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeValue obj.Register
 		rest.RuntimeValue = zeroRuntimeValue
 		data = &v
-	case "storeAux":
+	case AuxStore:
 		v := PackedStore{Address: a.Address, Type: a.Type, RuntimeAddress: a.RuntimeAddress, RuntimeValue: a.RuntimeValue}
 		var zeroAddress TypeID
 		rest.Address = zeroAddress
@@ -615,7 +670,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroRuntimeValue obj.Register
 		rest.RuntimeValue = zeroRuntimeValue
 		data = &v
-	case "mapUpdateAux":
+	case AuxMapUpdate:
 		v := PackedMap{Map: a.Map, Key: a.Key, Type: a.Type}
 		var zeroMap TypeID
 		rest.Map = zeroMap
@@ -624,14 +679,14 @@ func PackAux(a Aux) PackedAux {
 		var zeroType TypeID
 		rest.Type = zeroType
 		data = &v
-	case "panicAux":
+	case AuxPanic:
 		v := PackedPanic{Type: a.Type, RuntimeValue: a.RuntimeValue}
 		var zeroType TypeID
 		rest.Type = zeroType
 		var zeroRuntimeValue obj.Register
 		rest.RuntimeValue = zeroRuntimeValue
 		data = &v
-	case "closureAux":
+	case AuxClosure:
 		v := PackedClosure{Signature: a.Signature, Body: a.Body, Registers: a.Registers}
 		var zeroSignature TypeID
 		rest.Signature = zeroSignature
@@ -640,7 +695,7 @@ func PackAux(a Aux) PackedAux {
 		var zeroRegisters []obj.Register
 		rest.Registers = zeroRegisters
 		data = &v
-	case "callSiteAux", "callAux", "directCallAux", "externalCallAux", "dynamicCallAux", "closureCallAux", "invokeCallAux", "builtinCallAux", "bodyCallAux":
+	case AuxCallSite, AuxCall, AuxDirectCall, AuxExternalCall, AuxDynamicCall, AuxClosureCall, AuxInvokeCall, AuxBuiltinCall, AuxBodyCall:
 		v := PackedCall{Call: a.Call, Symbol: a.Symbol, Body: a.Body, Registers: a.Registers, Method: a.Method, InterfaceArgs: a.InterfaceArgs, BuiltinConstant: a.BuiltinConstant, Error: a.Error, BuiltinRuntime: a.BuiltinRuntime}
 		var zeroCall CallAux
 		rest.Call = zeroCall
@@ -661,14 +716,14 @@ func PackAux(a Aux) PackedAux {
 		var zeroBuiltinRuntime BuiltinRegisters
 		rest.BuiltinRuntime = zeroBuiltinRuntime
 		data = &v
-	case "selectAux":
+	case AuxSelect:
 		v := PackedSelect{Blocking: a.Blocking, States: a.States}
 		var zeroBlocking bool
 		rest.Blocking = zeroBlocking
 		var zeroStates []SelectState
 		rest.States = zeroStates
 		data = &v
-	case "instructionDebugRefAux":
+	case AuxInstructionDebugRef:
 		v := PackedDebug{Pos: a.Pos, IsAddr: a.IsAddr, Expr: a.Expr, Object: a.Object}
 		var zeroPos token.Pos
 		rest.Pos = zeroPos

@@ -656,7 +656,7 @@ func codec__bytecodeMemberEncode(e *bytecodeDataEncoder, v *[]Member) {
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 72) {
+	if !e.charge(uint64(len(*v)), 64) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -674,7 +674,7 @@ func codec__bytecodeMemberDecode(d *bytecodeDataDecoder, v *[]Member) {
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 72) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 64) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -688,7 +688,7 @@ func codec__bytecodeMemberDecode(d *bytecodeDataDecoder, v *[]Member) {
 }
 
 func codecbytecodeMemberZero(v *Member) bool {
-	return v.Package == "" && v.Name == "" && v.Kind == "" && v.Type == 0 && v.Value == ""
+	return v.Package == "" && v.Name == "" && v.Kind == MemberInvalid && v.Type == 0 && v.Value == ""
 }
 
 func codecbytecodeMemberEncode(e *bytecodeDataEncoder, v *Member) {
@@ -703,7 +703,7 @@ func codecbytecodeMemberEncode(e *bytecodeDataEncoder, v *Member) {
 	if !(v.Name == "") {
 		m0 |= uint64(1) << 1
 	}
-	if !(v.Kind == "") {
+	if !(v.Kind == MemberInvalid) {
 		m0 |= uint64(1) << 2
 	}
 	if !(v.Type == 0) {
@@ -720,7 +720,7 @@ func codecbytecodeMemberEncode(e *bytecodeDataEncoder, v *Member) {
 		codecstringEncode(e, &v.Name)
 	}
 	if m0&(uint64(1)<<2) != 0 {
-		codecstringEncode(e, &v.Kind)
+		codecuint8Encode(e, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<3) != 0 {
 		codecbytecodeTypeIDEncode(e, &v.Type)
@@ -747,7 +747,7 @@ func codecbytecodeMemberDecode(d *bytecodeDataDecoder, v *Member) {
 		codecstringDecode(d, &v.Name)
 	}
 	if m0&(uint64(1)<<2) != 0 {
-		codecstringDecode(d, &v.Kind)
+		codecuint8Decode(d, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<3) != 0 {
 		codecbytecodeTypeIDDecode(d, &v.Type)
@@ -937,7 +937,7 @@ func codec__bytecodeTypeNodeEncode(e *bytecodeDataEncoder, v *[]TypeNode) {
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 248) {
+	if !e.charge(uint64(len(*v)), 240) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -955,7 +955,7 @@ func codec__bytecodeTypeNodeDecode(d *bytecodeDataDecoder, v *[]TypeNode) {
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 248) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 240) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -969,7 +969,7 @@ func codec__bytecodeTypeNodeDecode(d *bytecodeDataDecoder, v *[]TypeNode) {
 }
 
 func codecbytecodeTypeNodeZero(v *TypeNode) bool {
-	return v.Kind == "" && v.Name == "" && v.Package == "" && v.Scope == 0 && v.Basic == 0 && v.Len == 0 && v.Dir == 0 && v.Elem == 0 && v.Key == 0 && v.Underlying == 0 && v.Fields == nil && v.Params == nil && v.Results == nil && v.Receiver == nil && v.Variadic == false && v.Methods == nil && v.Embeddeds == nil && v.Implicit == false
+	return v.Kind == TypeInvalid && v.Name == "" && v.Package == "" && v.Scope == 0 && v.Basic == 0 && v.Len == 0 && v.Dir == 0 && v.Elem == 0 && v.Key == 0 && v.Underlying == 0 && v.Fields == nil && v.Params == nil && v.Results == nil && v.Receiver == nil && v.Variadic == false && v.Methods == nil && v.Embeddeds == nil && v.Implicit == false
 }
 
 func codecbytecodeTypeNodeEncode(e *bytecodeDataEncoder, v *TypeNode) {
@@ -978,7 +978,7 @@ func codecbytecodeTypeNodeEncode(e *bytecodeDataEncoder, v *TypeNode) {
 	}
 	defer func() { e.depth-- }()
 	var m0 uint64
-	if !(v.Kind == "") {
+	if !(v.Kind == TypeInvalid) {
 		m0 |= uint64(1) << 0
 	}
 	if !(v.Name == "") {
@@ -1034,7 +1034,7 @@ func codecbytecodeTypeNodeEncode(e *bytecodeDataEncoder, v *TypeNode) {
 	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringEncode(e, &v.Kind)
+		codecuint8Encode(e, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codecstringEncode(e, &v.Name)
@@ -1094,7 +1094,7 @@ func codecbytecodeTypeNodeDecode(d *bytecodeDataDecoder, v *TypeNode) {
 		return
 	}
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringDecode(d, &v.Kind)
+		codecuint8Decode(d, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codecstringDecode(d, &v.Name)
@@ -2333,7 +2333,7 @@ func codec__bytecodeValueEncode(e *bytecodeDataEncoder, v *[]Value) {
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 88) {
+	if !e.charge(uint64(len(*v)), 72) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -2351,7 +2351,7 @@ func codec__bytecodeValueDecode(d *bytecodeDataDecoder, v *[]Value) {
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 88) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 72) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -2365,7 +2365,7 @@ func codec__bytecodeValueDecode(d *bytecodeDataDecoder, v *[]Value) {
 }
 
 func codecbytecodeValueZero(v *Value) bool {
-	return v.Kind == "" && v.Type == 0 && v.Bits == 0 && v.Imag == 0 && v.Text == "" && v.Body == 0 && v.Env == nil
+	return v.Kind == ValueInvalid && v.Type == 0 && v.Bits == 0 && v.Imag == 0 && v.Text == "" && v.Body == 0 && v.Env == nil
 }
 
 func codecbytecodeValueEncode(e *bytecodeDataEncoder, v *Value) {
@@ -2374,7 +2374,7 @@ func codecbytecodeValueEncode(e *bytecodeDataEncoder, v *Value) {
 	}
 	defer func() { e.depth-- }()
 	var m0 uint64
-	if !(v.Kind == "") {
+	if !(v.Kind == ValueInvalid) {
 		m0 |= uint64(1) << 0
 	}
 	if !(v.Type == 0) {
@@ -2397,7 +2397,7 @@ func codecbytecodeValueEncode(e *bytecodeDataEncoder, v *Value) {
 	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringEncode(e, &v.Kind)
+		codecuint8Encode(e, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codecbytecodeTypeIDEncode(e, &v.Type)
@@ -2430,7 +2430,7 @@ func codecbytecodeValueDecode(d *bytecodeDataDecoder, v *Value) {
 		return
 	}
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringDecode(d, &v.Kind)
+		codecuint8Decode(d, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codecbytecodeTypeIDDecode(d, &v.Type)
@@ -2471,7 +2471,7 @@ func codec__bytecodeInstructionEncode(e *bytecodeDataEncoder, v *[]Instruction) 
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 1248) {
+	if !e.charge(uint64(len(*v)), 1064) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -2489,7 +2489,7 @@ func codec__bytecodeInstructionDecode(d *bytecodeDataDecoder, v *[]Instruction) 
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 184) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 176) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -2761,7 +2761,7 @@ func codecoperandKindDecode(d *bytecodeDataDecoder, v *obj.OperandKind) {
 }
 
 func codecbytecodeAuxZero(v *Aux) bool {
-	return v.Kind == "" && v.Op == 0 && v.Type == 0 && v.RightType == 0 && v.Source == 0 && v.Target == 0 && v.Key == 0 && v.Element == 0 && v.Field == 0 && v.Chan == 0 && v.Address == 0 && v.Map == 0 && v.Signature == 0 && v.GoType == 0 && (v.Constant[0] == false && v.Constant[1] == false) && (codecbytecodeValueZero(&v.Values[0]) && codecbytecodeValueZero(&v.Values[1])) && v.CommaOk == false && v.Global == false && v.Cached == false && v.Condition == false && v.BasicBool == false && v.IsString == false && v.Low == false && v.High == false && v.Max == false && v.MakeSliceCheck == false && v.Heap == false && v.Blocking == false && v.IsAddr == false && v.Preds == nil && v.Results == 0 && v.Index == 0 && (v.Targets[0] == 0 && v.Targets[1] == 0) && v.JumpTarget == 0 && v.Registers == nil && v.RuntimeResults == nil && v.Edges == nil && v.RuntimeEdges == nil && v.ReceiverCache == 0 && v.RuntimeSource == 0 && v.RuntimeKey == 0 && v.RuntimeIndex == 0 && v.RuntimeLow == 0 && v.RuntimeHigh == 0 && v.RuntimeMax == 0 && v.RuntimeChan == 0 && v.RuntimeValue == 0 && v.RuntimeAddress == 0 && v.Offset == 0 && v.States == nil && v.Body == 0 && codecbytecodeCallAuxZero(&v.Call) && v.Symbol == "" && v.Method == "" && v.Error == "" && v.InterfaceArgs == nil && v.BuiltinConstant == 0 && codecbuiltinRuntimeRegistersZero(&v.BuiltinRuntime) && v.Pos == 0 && codecbytecodeDebugObjectZero(&v.Object) && v.Expr == ""
+	return v.Kind == AuxNone && v.Op == 0 && v.Type == 0 && v.RightType == 0 && v.Source == 0 && v.Target == 0 && v.Key == 0 && v.Element == 0 && v.Field == 0 && v.Chan == 0 && v.Address == 0 && v.Map == 0 && v.Signature == 0 && v.GoType == 0 && (v.Constant[0] == false && v.Constant[1] == false) && (codecbytecodeValueZero(&v.Values[0]) && codecbytecodeValueZero(&v.Values[1])) && v.CommaOk == false && v.Global == false && v.Cached == false && v.Condition == false && v.BasicBool == false && v.IsString == false && v.Low == false && v.High == false && v.Max == false && v.MakeSliceCheck == false && v.Heap == false && v.Blocking == false && v.IsAddr == false && v.Preds == nil && v.Results == 0 && v.Index == 0 && (v.Targets[0] == 0 && v.Targets[1] == 0) && v.JumpTarget == 0 && v.Registers == nil && v.RuntimeResults == nil && v.Edges == nil && v.RuntimeEdges == nil && v.ReceiverCache == 0 && v.RuntimeSource == 0 && v.RuntimeKey == 0 && v.RuntimeIndex == 0 && v.RuntimeLow == 0 && v.RuntimeHigh == 0 && v.RuntimeMax == 0 && v.RuntimeChan == 0 && v.RuntimeValue == 0 && v.RuntimeAddress == 0 && v.Offset == 0 && v.States == nil && v.Body == 0 && codecbytecodeCallAuxZero(&v.Call) && v.Symbol == "" && v.Method == "" && v.Error == "" && v.InterfaceArgs == nil && v.BuiltinConstant == 0 && codecbuiltinRuntimeRegistersZero(&v.BuiltinRuntime) && v.Pos == 0 && codecbytecodeDebugObjectZero(&v.Object) && v.Expr == ""
 }
 
 func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
@@ -2770,7 +2770,7 @@ func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
 	}
 	defer func() { e.depth-- }()
 	var m0 uint64
-	if !(v.Kind == "") {
+	if !(v.Kind == AuxNone) {
 		m0 |= uint64(1) << 0
 	}
 	if !(v.Op == 0) {
@@ -2955,7 +2955,7 @@ func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
 	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringEncode(e, &v.Kind)
+		codecuint8Encode(e, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codectoken_TokenEncode(e, &v.Op)
@@ -3111,7 +3111,7 @@ func codecbytecodeAuxDecode(d *bytecodeDataDecoder, v *Aux) {
 		return
 	}
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringDecode(d, &v.Kind)
+		codecuint8Decode(d, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codectoken_TokenDecode(d, &v.Op)
@@ -3759,7 +3759,7 @@ func codecbuiltinRuntimeRegistersDecode(d *bytecodeDataDecoder, v *BuiltinRegist
 }
 
 func codecbytecodeDebugObjectZero(v *DebugObject) bool {
-	return v.Kind == "" && v.Name == "" && v.PackagePath == "" && v.PackageName == "" && v.Constant == "" && v.Pos == 0 && v.Type == 0
+	return v.Kind == DebugObjectNone && v.Name == "" && v.PackagePath == "" && v.PackageName == "" && v.Constant == "" && v.Pos == 0 && v.Type == 0
 }
 
 func codecbytecodeDebugObjectEncode(e *bytecodeDataEncoder, v *DebugObject) {
@@ -3768,7 +3768,7 @@ func codecbytecodeDebugObjectEncode(e *bytecodeDataEncoder, v *DebugObject) {
 	}
 	defer func() { e.depth-- }()
 	var m0 uint64
-	if !(v.Kind == "") {
+	if !(v.Kind == DebugObjectNone) {
 		m0 |= uint64(1) << 0
 	}
 	if !(v.Name == "") {
@@ -3791,7 +3791,7 @@ func codecbytecodeDebugObjectEncode(e *bytecodeDataEncoder, v *DebugObject) {
 	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringEncode(e, &v.Kind)
+		codecuint8Encode(e, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codecstringEncode(e, &v.Name)
@@ -3824,7 +3824,7 @@ func codecbytecodeDebugObjectDecode(d *bytecodeDataDecoder, v *DebugObject) {
 		return
 	}
 	if m0&(uint64(1)<<0) != 0 {
-		codecstringDecode(d, &v.Kind)
+		codecuint8Decode(d, (*uint8)(&v.Kind))
 	}
 	if m0&(uint64(1)<<1) != 0 {
 		codecstringDecode(d, &v.Name)
@@ -4397,19 +4397,19 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		d.fail("unknown field")
 		return
 	}
-	var kind string
+	var kind AuxKind
 	if m0&1 != 0 {
-		codecstringDecode(d, &kind)
+		codecuint8Decode(d, (*uint8)(&kind))
 	}
 	if d.err != nil {
 		return
 	}
 	switch kind {
-	case "binaryOpAux":
+	case AuxBinaryOp:
 		if m0 & ^uint64(49167) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedBinary)
@@ -4430,11 +4430,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "unaryOpAux":
+	case AuxUnaryOp:
 		if m0 & ^uint64(245767) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedUnary)
@@ -4458,11 +4458,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "phiAux":
+	case AuxPhi:
 		if m0 & ^uint64(258234908673) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedPhi)
@@ -4483,11 +4483,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "jumpAux":
+	case AuxJump:
 		if m0 & ^uint64(8589934593) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedJump)
@@ -4496,11 +4496,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "ifAux":
+	case AuxIf:
 		if m0 & ^uint64(4296556545) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedIf)
@@ -4518,11 +4518,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "returnAux":
+	case AuxReturn:
 		if m0 & ^uint64(35433480193) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedReturn)
@@ -4534,11 +4534,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "extractAux":
+	case AuxExtract:
 		if m0 & ^uint64(2147483649) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedExtract)
@@ -4547,11 +4547,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "nextAux":
+	case AuxNext:
 		if m0 & ^uint64(2097153) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedNext)
@@ -4560,11 +4560,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "fieldAux":
+	case AuxField:
 		if m0 & ^uint64(282301758177553) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedField)
@@ -4591,11 +4591,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "lookupAux":
+	case AuxLookup:
 		if m0 & ^uint64(1649267507409) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedLookup)
@@ -4619,11 +4619,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "indexAux":
+	case AuxIndex:
 		if m0 & ^uint64(2748779069489) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedIndex)
@@ -4641,11 +4641,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "sliceAux":
+	case AuxSlice:
 		if m0 & ^uint64(31336144306225) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedSlice)
@@ -4681,11 +4681,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "rangeAux":
+	case AuxRange:
 		if m0 & ^uint64(209) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedRange)
@@ -4700,11 +4700,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "typeAssertAux":
+	case AuxTypeAssert:
 		if m0 & ^uint64(549755887665) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedAssert)
@@ -4725,11 +4725,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "conversionAux":
+	case AuxConversion:
 		if m0 & ^uint64(549755813937) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedConversion)
@@ -4744,11 +4744,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "creationAux":
+	case AuxCreation:
 		if m0 & ^uint64(67108897) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedCreation)
@@ -4760,11 +4760,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "sendAux":
+	case AuxSend:
 		if m0 & ^uint64(105553116267013) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedSend)
@@ -4782,11 +4782,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "storeAux":
+	case AuxStore:
 		if m0 & ^uint64(211106232534021) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedStore)
@@ -4804,11 +4804,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "mapUpdateAux":
+	case AuxMapUpdate:
 		if m0 & ^uint64(2117) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedMap)
@@ -4823,11 +4823,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "panicAux":
+	case AuxPanic:
 		if m0 & ^uint64(70368744177669) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedPanic)
@@ -4839,11 +4839,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "closureAux":
+	case AuxClosure:
 		if m0 & ^uint64(1125917086715905) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedClosure)
@@ -4858,11 +4858,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "callSiteAux", "callAux", "directCallAux", "externalCallAux", "dynamicCallAux", "closureCallAux", "invokeCallAux", "builtinCallAux", "bodyCallAux":
+	case AuxCallSite, AuxCall, AuxDirectCall, AuxExternalCall, AuxDynamicCall, AuxClosureCall, AuxInvokeCall, AuxBuiltinCall, AuxBodyCall:
 		if m0 & ^uint64(287104493424738305) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedCall)
@@ -4895,11 +4895,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "selectAux":
+	case AuxSelect:
 		if m0 & ^uint64(562950087639041) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedSelect)
@@ -4911,11 +4911,11 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		*p = PackedAux{kind, v}
 		return
-	case "instructionDebugRefAux":
+	case AuxInstructionDebugRef:
 		if m0 & ^uint64(2017612633330417665) != 0 {
 			break
 		}
-		if !d.charge(1, 1064) {
+		if !d.charge(1, 888) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedDebug)
@@ -4934,14 +4934,14 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		*p = PackedAux{kind, v}
 		return
 	}
-	// Replay the legacy path with exactly its original resource accounting.
+	// Replay the full descriptor path with matching resource accounting.
 	d.off, d.budget = start, budget
 	d.depth--
 	d.nodes--
 	var a Aux
 	codecbytecodeAuxDecode(d, &a)
 	d.depth++
-	if d.err == nil && d.charge(1, 1064) {
+	if d.err == nil && d.charge(1, 888) {
 		*p = PackAux(a)
 	}
 }

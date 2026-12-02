@@ -136,12 +136,12 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		for name, m := range pkg.Members {
 			switch m := m.(type) {
 			case *ssa.Global:
-				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: "global", Type: e.types.Add(deref(m.Type()))})
+				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberGlobal, Type: e.types.Add(deref(m.Type()))})
 			case *ssa.NamedConst:
-				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: "constant", Type: e.types.Add(m.Type()), Value: m.Value.Value.ExactString()})
+				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberConstant, Type: e.types.Add(m.Type()), Value: m.Value.Value.ExactString()})
 			case *ssa.Type:
 				if !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
-					p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: "type", Type: e.types.Add(m.Type())})
+					p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberType, Type: e.types.Add(m.Type())})
 				}
 			}
 		}

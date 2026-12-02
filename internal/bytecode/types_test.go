@@ -1,6 +1,7 @@
 package bytecode
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -42,19 +43,19 @@ func TestBytecodeTypesUnsupported(t *testing.T) {
 
 func TestBytecodeTypesCorrupt(t *testing.T) {
 	cases := []TypeTable{
-		{Types: []TypeNode{{Kind: "unknown"}}},
-		{Types: []TypeNode{{Kind: "pointer", Elem: 99}}},
-		{Types: []TypeNode{{Kind: "pointer", Elem: 1}}},
-		{Types: []TypeNode{{Kind: "basic", Basic: 999}}},
-		{Types: []TypeNode{{Kind: "signature", Variadic: true}}},
-		{Types: []TypeNode{{Kind: "named", Name: "N", Underlying: 2}, {Kind: "struct", Fields: []TypeVar{{Name: "N", Type: 1}}}}},
-		{Types: []TypeNode{{Kind: "named", Name: "I", Underlying: 2}, {Kind: "interface", Embeddeds: []TypeID{1}}}},
-		{Types: []TypeNode{{Kind: "interface", Methods: []TypeMethod{{Name: "M", Signature: 1}}}}},
-		{Types: []TypeNode{{Kind: "slice", Elem: 2}, {Kind: "array", Elem: 1, Len: -1}}},
+		{Types: []TypeNode{{Kind: TypeKind(255)}}},
+		{Types: []TypeNode{{Kind: TypePointer, Elem: 99}}},
+		{Types: []TypeNode{{Kind: TypePointer, Elem: 1}}},
+		{Types: []TypeNode{{Kind: TypeBasic, Basic: 999}}},
+		{Types: []TypeNode{{Kind: TypeSignature, Variadic: true}}},
+		{Types: []TypeNode{{Kind: TypeNamed, Name: "N", Underlying: 2}, {Kind: TypeStruct, Fields: []TypeVar{{Name: "N", Type: 1}}}}},
+		{Types: []TypeNode{{Kind: TypeNamed, Name: "I", Underlying: 2}, {Kind: TypeInterface, Embeddeds: []TypeID{1}}}},
+		{Types: []TypeNode{{Kind: TypeInterface, Methods: []TypeMethod{{Name: "M", Signature: 1}}}}},
+		{Types: []TypeNode{{Kind: TypeSlice, Elem: 2}, {Kind: TypeArray, Elem: 1, Len: -1}}},
 		{Packages: []TypePackage{{"p", "p"}, {"p", "p"}}},
-		{Types: []TypeNode{{Kind: "basic", Basic: int(types.Int), Scope: 1}}},
-		{Types: []TypeNode{{Kind: "named", Name: "T", Scope: 1, Underlying: 3}, {Kind: "named", Name: "T", Scope: 1, Underlying: 3}, {Kind: "basic", Basic: int(types.Int)}}},
-		{Packages: []TypePackage{{"p", "p"}}, Types: []TypeNode{{Kind: "named", Name: "T", Package: "p", Underlying: 3}, {Kind: "named", Name: "T", Package: "p", Underlying: 3}, {Kind: "basic", Basic: int(types.Int)}}},
+		{Types: []TypeNode{{Kind: TypeBasic, Basic: int(types.Int), Scope: 1}}},
+		{Types: []TypeNode{{Kind: TypeNamed, Name: "T", Scope: 1, Underlying: 3}, {Kind: TypeNamed, Name: "T", Scope: 1, Underlying: 3}, {Kind: TypeBasic, Basic: int(types.Int)}}},
+		{Packages: []TypePackage{{"p", "p"}}, Types: []TypeNode{{Kind: TypeNamed, Name: "T", Package: "p", Underlying: 3}, {Kind: TypeNamed, Name: "T", Package: "p", Underlying: 3}, {Kind: TypeBasic, Basic: int(types.Int)}}},
 	}
 	for i, table := range cases {
 		if _, err := NewTypeDecoder(table); err == nil {
@@ -65,7 +66,7 @@ func TestBytecodeTypesCorrupt(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 1000; i++ {
 		ns := make([]TypeNode, 8)
-		kinds := []string{"named", "pointer", "struct", "signature", "interface", "array", "basic", "map", "chan"}
+		kinds := []TypeKind{TypeNamed, TypePointer, TypeStruct, TypeSignature, TypeInterface, TypeArray, TypeBasic, TypeMap, TypeChan}
 		for j := range ns {
 			ns[j] = TypeNode{Kind: kinds[rng.Intn(len(kinds))], Name: "T", Underlying: TypeID(rng.Intn(10)), Elem: TypeID(rng.Intn(10)), Key: TypeID(rng.Intn(10)), Basic: rng.Intn(30), Len: int64(rng.Intn(3) - 1)}
 		}
@@ -106,5 +107,44 @@ func TestTypeGraphIdentity(t *testing.T) {
 	}
 	if d.EnsurePackage("fresh", "fresh") != d.EnsurePackage("fresh", "fresh") {
 		t.Fatal("package duplicated")
+	}
+}
+
+func TestTypeKindTags(t *testing.T) {
+	names := []string{"invalid", "basic", "error", "pointer", "slice", "array", "map", "chan", "struct", "tuple", "signature", "named", "interface"}
+	for tag, name := range names {
+		k := TypeKind(tag)
+		if k.String() != name {
+			t.Fatalf("tag %d: %s", tag, k)
+		}
+		e := bytecodeDataEncoder{budget: bytecodeCodecBudget}
+		codecbytecodeTypeNodeEncode(&e, &TypeNode{Kind: k})
+		want := []byte{1, byte(tag)}
+		if tag == 0 {
+			want = []byte{0}
+		}
+		if !bytes.Equal(e.data, want) || e.err != nil {
+			t.Fatalf("tag %d: %x, %v", tag, e.data, e.err)
+		}
+		d := bytecodeDataDecoder{data: e.data, budget: bytecodeCodecBudget}
+		var n TypeNode
+		codecbytecodeTypeNodeDecode(&d, &n)
+		if d.err != nil || n.Kind != k {
+			t.Fatalf("tag %d: %v, %v", tag, n.Kind, d.err)
+		}
+	}
+	if TypeKind(255).String() != "unknown" {
+		t.Fatal("invalid kind diagnostic")
+	}
+	for _, k := range []TypeKind{TypeInvalid, TypeInterface + 1, 255} {
+		if _, err := NewTypeDecoder(TypeTable{Types: []TypeNode{{Kind: k}}}); err == nil {
+			t.Fatalf("accepted kind %d", k)
+		}
+	}
+	d := bytecodeDataDecoder{data: []byte{1, 0x80, 2}, budget: bytecodeCodecBudget}
+	var n TypeNode
+	codecbytecodeTypeNodeDecode(&d, &n)
+	if d.err == nil {
+		t.Fatal("accepted overflowing type kind")
 	}
 }

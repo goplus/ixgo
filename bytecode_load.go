@@ -101,11 +101,11 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			continue
 		}
 		switch m.Kind {
-		case "global":
+		case bc.MemberGlobal:
 			pkg.Scope().Insert(types.NewVar(0, pkg, m.Name, t))
-		case "type":
+		case bc.MemberType:
 			pkg.Scope().Insert(types.NewTypeName(0, pkg, m.Name, t))
-		case "constant":
+		case bc.MemberConstant:
 			v, parseErr := bc.ParseConstant(m.Value)
 			if parseErr != nil {
 				return nil, fmt.Errorf("ixgo bytecode: invalid constant %s", m.Name)
@@ -143,7 +143,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			return nil, e
 		}
 		var rt reflect.Type
-		if node.Kind == "pointer" {
+		if node.Kind == bc.TypePointer {
 			if ptr, ok := t.(*types.Pointer); ok {
 				if ptr.Elem() == types.Typ[types.Invalid] {
 					rt = reflect.TypeFor[*_defer]()
