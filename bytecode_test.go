@@ -623,11 +623,8 @@ func TestBytecodeRegisterConversionIsolation(t *testing.T) {
 
 func BenchmarkBytecodePersistenceExecution(b *testing.B) {
 	for _, name := range []string{"arithmetic", "pairLoop", "pair2Loop", "fibish"} {
-		for _, loaded := range []bool{false, true} {
-			label := "source"
-			if loaded {
-				label = "file"
-			}
+		for _, label := range []string{"source", "file", "file-unchecked"} {
+			loaded := label != "source"
 			b.Run(name+"/"+label, func(b *testing.B) {
 				mode := DisableMemo | EnableBytecodeDispatch
 				i, err := NewContext(mode).LoadInterp("persist_bench.go", frameCallsSource)
@@ -644,7 +641,7 @@ func BenchmarkBytecodePersistenceExecution(b *testing.B) {
 					if err != nil {
 						b.Fatal(err)
 					}
-					i, err = NewContext(mode).LoadBytecode(bytes.NewReader(data), true)
+					i, err = NewContext(mode).LoadBytecode(bytes.NewReader(data), label == "file")
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -704,7 +701,11 @@ func BenchmarkBytecodeLoading(b *testing.B) {
 			b.Fatal(err)
 		}
 		i.UnsafeRelease()
-		for _, kind := range []string{"stack", "source", "bytecode", "link"} {
+		unchecked, err := ReadBytecode(bytes.NewReader(data), false)
+		if err != nil {
+			b.Fatal(err)
+		}
+		for _, kind := range []string{"stack", "source", "bytecode", "bytecode-unchecked", "link", "link-unchecked"} {
 			b.Run(fmt.Sprintf("funcs%d/%s", size, kind), func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
@@ -718,8 +719,10 @@ func BenchmarkBytecodeLoading(b *testing.B) {
 					switch kind {
 					case "stack", "source":
 						j, err = ctx.LoadInterp("load_bench.go", source)
-					case "bytecode":
-						j, err = ctx.LoadBytecode(bytes.NewReader(data), true)
+					case "bytecode", "bytecode-unchecked":
+						j, err = ctx.LoadBytecode(bytes.NewReader(data), kind == "bytecode")
+					case "link-unchecked":
+						j, err = unchecked.Load(ctx)
 					case "link":
 						j, err = program.Load(ctx)
 					}
@@ -750,12 +753,12 @@ func BenchmarkBytecodeStartup(b *testing.B) {
 		b.Fatal(err)
 	}
 	programInterp.UnsafeRelease()
-	for _, kind := range []string{"stack", "bytecode"} {
+	for _, kind := range []string{"stack", "bytecode", "bytecode-unchecked"} {
 		b.Run(kind, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				mode := Mode(0)
-				if kind == "bytecode" {
+				if kind != "stack" {
 					mode = EnableBytecodeDispatch
 				}
 				ctx := NewContext(mode)
@@ -764,7 +767,7 @@ func BenchmarkBytecodeStartup(b *testing.B) {
 				if kind == "stack" {
 					i, err = ctx.LoadInterp("startup.go", frameCallsSource)
 				} else {
-					i, err = ctx.LoadBytecode(bytes.NewReader(data), true)
+					i, err = ctx.LoadBytecode(bytes.NewReader(data), kind == "bytecode")
 				}
 				if err != nil {
 					b.Fatal(err)
@@ -2682,8 +2685,8 @@ func TestBytecodeDecoderReflectTypeCoverage(t *testing.T) {
 func BenchmarkBytecodeFieldReceiver(b *testing.B) {
 	const source = `package main; type T struct{X int};func Run(n int)int{p:=new(T);for i:=0;i<n;i++{p.X+=i};return p.X}`
 	for _, cached := range []bool{false, true} {
-		for _, file := range []bool{false, true} {
-			b.Run(fmt.Sprint("cached=", cached, "/file=", file), func(b *testing.B) {
+		for _, kind := range []string{"source", "checked", "unchecked"} {
+			b.Run(fmt.Sprint("cached=", cached, "/", kind), func(b *testing.B) {
 				mode := DisableMemo | EnableBytecodeDispatch
 				if cached {
 					mode |= EnableCachedReg
@@ -2693,7 +2696,7 @@ func BenchmarkBytecodeFieldReceiver(b *testing.B) {
 					b.Fatal(err)
 				}
 				b.Cleanup(i.UnsafeRelease)
-				if file {
+				if kind != "source" {
 					artifact, err := i.ExportBytecode()
 					if err != nil {
 						b.Fatal(err)
@@ -2702,7 +2705,7 @@ func BenchmarkBytecodeFieldReceiver(b *testing.B) {
 					if err != nil {
 						b.Fatal(err)
 					}
-					i, err = NewContext(mode).LoadBytecode(bytes.NewReader(data), true)
+					i, err = NewContext(mode).LoadBytecode(bytes.NewReader(data), kind == "checked")
 					if err != nil {
 						b.Fatal(err)
 					}
