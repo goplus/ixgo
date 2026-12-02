@@ -8,6 +8,7 @@ import (
 
 	"fmt"
 	"go/types"
+	"go/version"
 	"io"
 	"reflect"
 	"runtime"
@@ -25,7 +26,7 @@ const maxBytecodeSize = bc.MaxSize
 var bytecodeMagic = bc.Magic
 
 // Bytecode is a compiled program with process-independent references. Its file
-// format is versioned and requires the same Go runtime version, GOOS, GOARCH,
+// format is versioned and requires the same Go release series, GOOS, GOARCH,
 // compiler and compatible execution mode flags.
 // It stores executable code, not a snapshot of an interpreter's mutable state.
 // Load files only from trusted sources: their code has the privileges of the host.
@@ -408,8 +409,28 @@ func (d *bytecodeDecoder) directAdapter(name string) DirectCallAdapter {
 	return nil
 }
 
+// Stable releases share a cache within a major.minor series. Development and
+// prerelease toolchains retain exact matching because their internals can move.
+func bytecodeGoVersionCompatible(file, current string) bool {
+	if file == current {
+		return true
+	}
+	stable := func(v string) bool {
+		if !version.IsValid(v) {
+			return false
+		}
+		for _, c := range strings.TrimPrefix(v, "go") {
+			if (c < '0' || c > '9') && c != '.' {
+				return false
+			}
+		}
+		return true
+	}
+	return stable(file) && stable(current) && version.Lang(file) == version.Lang(current)
+}
+
 func bytecodeCompatibility(p *bc.Program) error {
-	if p.Version != bytecodeVersion || p.GoVersion != runtime.Version() || p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != Compiler {
+	if p.Version != bytecodeVersion || !bytecodeGoVersionCompatible(p.GoVersion, runtime.Version()) || p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != Compiler {
 		return fmt.Errorf("ixgo bytecode: incompatible format or runtime (file %s/%s %s %s)", p.GOOS, p.GOARCH, p.Compiler, p.GoVersion)
 	}
 	return nil

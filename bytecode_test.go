@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"unsafe"
@@ -1982,5 +1983,36 @@ func TestBytecodeValueMalformedRecipes(t *testing.T) {
 		if d.err == nil {
 			t.Fatal("decode budget bypassed")
 		}
+	}
+}
+
+func TestBytecodeGoVersionCompatibility(t *testing.T) {
+	tests := []struct {
+		file, current string
+		want          bool
+	}{
+		{"go1.17", "go1.17.13", true},
+		{"go1.16.1", "go1.16.15", true},
+		{"go1.26.0", "go1.26.1", true},
+		{"go1.17.13", "go1.17", true},
+		{"go1.16.15", "go1.17", false},
+		{"go1.26rc1", "go1.26.0", false},
+		{"go1.26beta1", "go1.26beta2", false},
+		{"go1.26rc1", "go1.26rc1", true},
+		{"devel go1.27-abc", "devel go1.27-def", false},
+		{"devel go1.27-abc", "devel go1.27-abc", true},
+		{"invalid", "go1.26.0", false},
+		{"go1.26.1-custom", "go1.26.0", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file+"/"+tt.current, func(t *testing.T) {
+			if got := bytecodeGoVersionCompatible(tt.file, tt.current); got != tt.want {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+			p := bc.Program{Version: bytecodeVersion, GoVersion: tt.file, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler}
+			if tt.current == runtime.Version() && (bytecodeCompatibility(&p) == nil) != tt.want {
+				t.Fatal("runtime compatibility mismatch")
+			}
+		})
 	}
 }
