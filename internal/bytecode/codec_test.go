@@ -225,7 +225,7 @@ func TestBytecodeV1Golden(t *testing.T) {
 		length int
 		hash   string
 	}{
-		{false, 12560, "1a6d891542754d77734e5773e548855e334c81a6e6b9e8fcc21f58cdc81b0dfd"},
+		{false, 12552, "eaf57058d507cfbd92b5d0a6572dcd7903ea565b0d91d413e668cd26d35dc111"},
 		{true, 82, "4c5b344ae977e484e93836747cfa779dea5aeea349d4f842b8deeb6ffe8c8f0e"},
 	} {
 		var p Program

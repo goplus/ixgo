@@ -47,7 +47,12 @@ func TestBytecodeCompactDirectDecode(t *testing.T) {
 			dst := reflect.ValueOf(p.Data).Elem()
 			src := reflect.ValueOf(full)
 			for j := range dst.NumField() {
-				dst.Field(j).Set(src.FieldByName(dst.Type().Field(j).Name))
+				name := dst.Type().Field(j).Name
+				value := src.FieldByName(name)
+				if !value.IsValid() {
+					value = src.MethodByName(name).Call(nil)[0]
+				}
+				dst.Field(j).Set(value)
 			}
 			want := p.Expand()
 			e := bytecodeDataEncoder{budget: bytecodeCodecBudget}

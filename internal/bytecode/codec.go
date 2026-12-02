@@ -2470,7 +2470,7 @@ func codec__bytecodeInstructionEncode(e *bytecodeDataEncoder, v *[]Instruction) 
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 1064) {
+	if !e.charge(uint64(len(*v)), 1048) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -2760,10 +2760,14 @@ func codecoperandKindDecode(d *bytecodeDataDecoder, v *obj.OperandKind) {
 }
 
 func codecbytecodeAuxZero(v *Aux) bool {
-	return v.Kind == AuxNone && v.Op == 0 && v.Type == 0 && v.RightType == 0 && v.Source == 0 && v.Target == 0 && v.Key == 0 && v.Element == 0 && v.Field == 0 && v.Chan == 0 && v.Address == 0 && v.Map == 0 && v.Signature == 0 && v.GoType == 0 && (v.Constant[0] == false && v.Constant[1] == false) && (codecbytecodeValueZero(&v.Values[0]) && codecbytecodeValueZero(&v.Values[1])) && v.CommaOk == false && v.Global == false && v.Cached == false && v.Condition == false && v.BasicBool == false && v.IsString == false && v.Low == false && v.High == false && v.Max == false && v.MakeSliceCheck == false && v.Heap == false && v.Blocking == false && v.IsAddr == false && v.Preds == nil && v.Results == 0 && v.Index == 0 && (v.Targets[0] == 0 && v.Targets[1] == 0) && v.JumpTarget == 0 && v.Registers == nil && v.RuntimeResults == nil && v.Edges == nil && v.RuntimeEdges == nil && v.ReceiverCache == 0 && v.RuntimeSource == 0 && v.RuntimeKey == 0 && v.RuntimeIndex == 0 && v.RuntimeLow == 0 && v.RuntimeHigh == 0 && v.RuntimeMax == 0 && v.RuntimeChan == 0 && v.RuntimeValue == 0 && v.RuntimeAddress == 0 && v.Offset == 0 && v.States == nil && v.Body == 0 && codecbytecodeCallAuxZero(&v.Call) && v.Symbol == "" && v.Method == "" && v.Error == "" && v.InterfaceArgs == nil && v.BuiltinConstant == 0 && codecbuiltinRuntimeRegistersZero(&v.BuiltinRuntime) && v.Pos == 0 && codecbytecodeDebugObjectZero(&v.Object) && v.Expr == ""
+	return v.Kind == AuxNone && v.Op == 0 && v.Type == 0 && v.RightType == 0 && v.Source == 0 && v.Target == 0 && v.Key == 0 && v.Element == 0 && v.Field == 0 && v.Chan == 0 && v.Address == 0 && v.Map == 0 && v.Signature == 0 && v.GoType == 0 && v.Flags == 0 && (codecbytecodeValueZero(&v.Values[0]) && codecbytecodeValueZero(&v.Values[1])) && v.Preds == nil && v.Results == 0 && v.Index == 0 && (v.Targets[0] == 0 && v.Targets[1] == 0) && v.JumpTarget == 0 && v.Registers == nil && v.RuntimeResults == nil && v.Edges == nil && v.RuntimeEdges == nil && v.ReceiverCache == 0 && v.RuntimeSource == 0 && v.RuntimeKey == 0 && v.RuntimeIndex == 0 && v.RuntimeLow == 0 && v.RuntimeHigh == 0 && v.RuntimeMax == 0 && v.RuntimeChan == 0 && v.RuntimeValue == 0 && v.RuntimeAddress == 0 && v.Offset == 0 && v.States == nil && v.Body == 0 && codecbytecodeCallAuxZero(&v.Call) && v.Symbol == "" && v.Method == "" && v.Error == "" && v.InterfaceArgs == nil && v.BuiltinConstant == 0 && codecbuiltinRuntimeRegistersZero(&v.BuiltinRuntime) && v.Pos == 0 && codecbytecodeDebugObjectZero(&v.Object) && v.Expr == ""
 }
 
 func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
+	if v.Flags&^(AuxConstant1*2-1) != 0 {
+		e.fail("unknown auxiliary flags")
+		return
+	}
 	if !e.enter() {
 		return
 	}
@@ -2811,49 +2815,49 @@ func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
 	if !(v.GoType == 0) {
 		m0 |= uint64(1) << 13
 	}
-	if !(v.Constant[0] == false && v.Constant[1] == false) {
+	if !(v.Constant()[0] == false && v.Constant()[1] == false) {
 		m0 |= uint64(1) << 14
 	}
 	if !(codecbytecodeValueZero(&v.Values[0]) && codecbytecodeValueZero(&v.Values[1])) {
 		m0 |= uint64(1) << 15
 	}
-	if !(v.CommaOk == false) {
+	if !(v.CommaOk() == false) {
 		m0 |= uint64(1) << 16
 	}
-	if !(v.Global == false) {
+	if !(v.Global() == false) {
 		m0 |= uint64(1) << 17
 	}
-	if !(v.Cached == false) {
+	if !(v.Cached() == false) {
 		m0 |= uint64(1) << 18
 	}
-	if !(v.Condition == false) {
+	if !(v.Condition() == false) {
 		m0 |= uint64(1) << 19
 	}
-	if !(v.BasicBool == false) {
+	if !(v.BasicBool() == false) {
 		m0 |= uint64(1) << 20
 	}
-	if !(v.IsString == false) {
+	if !(v.IsString() == false) {
 		m0 |= uint64(1) << 21
 	}
-	if !(v.Low == false) {
+	if !(v.Low() == false) {
 		m0 |= uint64(1) << 22
 	}
-	if !(v.High == false) {
+	if !(v.High() == false) {
 		m0 |= uint64(1) << 23
 	}
-	if !(v.Max == false) {
+	if !(v.Max() == false) {
 		m0 |= uint64(1) << 24
 	}
-	if !(v.MakeSliceCheck == false) {
+	if !(v.MakeSliceCheck() == false) {
 		m0 |= uint64(1) << 25
 	}
-	if !(v.Heap == false) {
+	if !(v.Heap() == false) {
 		m0 |= uint64(1) << 26
 	}
-	if !(v.Blocking == false) {
+	if !(v.Blocking() == false) {
 		m0 |= uint64(1) << 27
 	}
-	if !(v.IsAddr == false) {
+	if !(v.IsAddr() == false) {
 		m0 |= uint64(1) << 28
 	}
 	if !(v.Preds == nil) {
@@ -2996,7 +3000,8 @@ func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
 		codecbytecodeTypeIDEncode(e, &v.GoType)
 	}
 	if m0&(uint64(1)<<14) != 0 {
-		codec_2_boolEncode(e, &v.Constant)
+		constant := v.Constant()
+		codec_2_boolEncode(e, &constant)
 	}
 	if m0&(uint64(1)<<15) != 0 {
 		codec_2_bytecodeValueEncode(e, &v.Values)
@@ -3152,49 +3157,51 @@ func codecbytecodeAuxDecode(d *bytecodeDataDecoder, v *Aux) {
 		codecbytecodeTypeIDDecode(d, &v.GoType)
 	}
 	if m0&(uint64(1)<<14) != 0 {
-		codec_2_boolDecode(d, &v.Constant)
+		var constant [2]bool
+		codec_2_boolDecode(d, &constant)
+		v.SetConstant(constant)
 	}
 	if m0&(uint64(1)<<15) != 0 {
 		codec_2_bytecodeValueDecode(d, &v.Values)
 	}
 	if m0&(uint64(1)<<16) != 0 {
-		v.CommaOk = true
+		v.Flags |= AuxCommaOk
 	}
 	if m0&(uint64(1)<<17) != 0 {
-		v.Global = true
+		v.Flags |= AuxGlobal
 	}
 	if m0&(uint64(1)<<18) != 0 {
-		v.Cached = true
+		v.Flags |= AuxCached
 	}
 	if m0&(uint64(1)<<19) != 0 {
-		v.Condition = true
+		v.Flags |= AuxCondition
 	}
 	if m0&(uint64(1)<<20) != 0 {
-		v.BasicBool = true
+		v.Flags |= AuxBasicBool
 	}
 	if m0&(uint64(1)<<21) != 0 {
-		v.IsString = true
+		v.Flags |= AuxIsString
 	}
 	if m0&(uint64(1)<<22) != 0 {
-		v.Low = true
+		v.Flags |= AuxLow
 	}
 	if m0&(uint64(1)<<23) != 0 {
-		v.High = true
+		v.Flags |= AuxHigh
 	}
 	if m0&(uint64(1)<<24) != 0 {
-		v.Max = true
+		v.Flags |= AuxMax
 	}
 	if m0&(uint64(1)<<25) != 0 {
-		v.MakeSliceCheck = true
+		v.Flags |= AuxMakeSliceCheck
 	}
 	if m0&(uint64(1)<<26) != 0 {
-		v.Heap = true
+		v.Flags |= AuxHeap
 	}
 	if m0&(uint64(1)<<27) != 0 {
-		v.Blocking = true
+		v.Flags |= AuxBlocking
 	}
 	if m0&(uint64(1)<<28) != 0 {
-		v.IsAddr = true
+		v.Flags |= AuxIsAddr
 	}
 	if m0&(uint64(1)<<29) != 0 {
 		codec__int32Decode(d, &v.Preds)
@@ -4408,7 +4415,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(49167) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedBinary)
@@ -4433,7 +4440,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(245767) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedUnary)
@@ -4461,7 +4468,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(258234908673) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedPhi)
@@ -4486,7 +4493,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(8589934593) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedJump)
@@ -4499,7 +4506,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(4296556545) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedIf)
@@ -4521,7 +4528,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(35433480193) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedReturn)
@@ -4537,7 +4544,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(2147483649) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedExtract)
@@ -4550,7 +4557,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(2097153) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedNext)
@@ -4563,7 +4570,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(282301758177553) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedField)
@@ -4594,7 +4601,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(1649267507409) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedLookup)
@@ -4622,7 +4629,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(2748779069489) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedIndex)
@@ -4644,7 +4651,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(31336144306225) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedSlice)
@@ -4684,7 +4691,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(209) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedRange)
@@ -4703,7 +4710,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(549755887665) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedAssert)
@@ -4728,7 +4735,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(549755813937) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedConversion)
@@ -4747,7 +4754,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(67108897) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedCreation)
@@ -4763,7 +4770,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(105553116267013) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedSend)
@@ -4785,7 +4792,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(211106232534021) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedStore)
@@ -4807,7 +4814,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(2117) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedMap)
@@ -4826,7 +4833,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(70368744177669) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedPanic)
@@ -4842,7 +4849,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(1125917086715905) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedClosure)
@@ -4861,7 +4868,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(287104493424738305) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedCall)
@@ -4898,7 +4905,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(562950087639041) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedSelect)
@@ -4914,7 +4921,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		if m0 & ^uint64(2017612633330417665) != 0 {
 			break
 		}
-		if !d.charge(1, 888) {
+		if !d.charge(1, 872) {
 			return
 		}
 		v := bytecodeAuxSlot(&d.PackedDebug)
@@ -4940,7 +4947,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 	var a Aux
 	codecbytecodeAuxDecode(d, &a)
 	d.depth++
-	if d.err == nil && d.charge(1, 888) {
+	if d.err == nil && d.charge(1, 872) {
 		*p = PackAux(a)
 	}
 }

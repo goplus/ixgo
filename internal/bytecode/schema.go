@@ -112,21 +112,8 @@ type Aux struct {
 	Map             TypeID
 	Signature       TypeID
 	GoType          TypeID
-	Constant        [2]bool
+	Flags           AuxFlags
 	Values          [2]Value
-	CommaOk         bool
-	Global          bool
-	Cached          bool
-	Condition       bool
-	BasicBool       bool
-	IsString        bool
-	Low             bool
-	High            bool
-	Max             bool
-	MakeSliceCheck  bool
-	Heap            bool
-	Blocking        bool
-	IsAddr          bool
 	Preds           []int32
 	Results         int
 	Index           int
@@ -470,30 +457,26 @@ func PackAux(a Aux) PackedAux {
 	switch a.Kind {
 	case AuxNone:
 	case AuxBinaryOp:
-		v := PackedBinary{Op: a.Op, Type: a.Type, RightType: a.RightType, Constant: a.Constant, Values: a.Values}
+		v := PackedBinary{Op: a.Op, Type: a.Type, RightType: a.RightType, Constant: a.Constant(), Values: a.Values}
 		var zeroOp token.Token
 		rest.Op = zeroOp
 		var zeroType TypeID
 		rest.Type = zeroType
 		var zeroRightType TypeID
 		rest.RightType = zeroRightType
-		var zeroConstant [2]bool
-		rest.Constant = zeroConstant
+		rest.Flags &^= AuxConstant0 | AuxConstant1
 		var zeroValues [2]Value
 		rest.Values = zeroValues
 		data = &v
 	case AuxUnaryOp:
-		v := PackedUnary{Op: a.Op, Type: a.Type, CommaOk: a.CommaOk, Global: a.Global, Constant: a.Constant, Values: a.Values}
+		v := PackedUnary{Op: a.Op, Type: a.Type, CommaOk: a.CommaOk(), Global: a.Global(), Constant: a.Constant(), Values: a.Values}
 		var zeroOp token.Token
 		rest.Op = zeroOp
 		var zeroType TypeID
 		rest.Type = zeroType
-		var zeroCommaOk bool
-		rest.CommaOk = zeroCommaOk
-		var zeroGlobal bool
-		rest.Global = zeroGlobal
-		var zeroConstant [2]bool
-		rest.Constant = zeroConstant
+		rest.Flags &^= AuxCommaOk
+		rest.Flags &^= AuxGlobal
+		rest.Flags &^= AuxConstant0 | AuxConstant1
 		var zeroValues [2]Value
 		rest.Values = zeroValues
 		data = &v
@@ -516,15 +499,12 @@ func PackAux(a Aux) PackedAux {
 		rest.JumpTarget = zeroJumpTarget
 		data = &v
 	case AuxIf:
-		v := PackedIf{Targets: a.Targets, Condition: a.Condition, BasicBool: a.BasicBool, Constant: a.Constant}
+		v := PackedIf{Targets: a.Targets, Condition: a.Condition(), BasicBool: a.BasicBool(), Constant: a.Constant()}
 		var zeroTargets [2]int32
 		rest.Targets = zeroTargets
-		var zeroCondition bool
-		rest.Condition = zeroCondition
-		var zeroBasicBool bool
-		rest.BasicBool = zeroBasicBool
-		var zeroConstant [2]bool
-		rest.Constant = zeroConstant
+		rest.Flags &^= AuxCondition
+		rest.Flags &^= AuxBasicBool
+		rest.Flags &^= AuxConstant0 | AuxConstant1
 		data = &v
 	case AuxReturn:
 		v := PackedReturn{Results: a.Results, RuntimeResults: a.RuntimeResults}
@@ -539,18 +519,16 @@ func PackAux(a Aux) PackedAux {
 		rest.Index = zeroIndex
 		data = &v
 	case AuxNext:
-		v := PackedNext{IsString: a.IsString}
-		var zeroIsString bool
-		rest.IsString = zeroIsString
+		v := PackedNext{IsString: a.IsString()}
+		rest.Flags &^= AuxIsString
 		data = &v
 	case AuxField:
-		v := PackedField{Source: a.Source, Field: a.Field, Cached: a.Cached, ReceiverCache: a.ReceiverCache, Index: a.Index, Offset: a.Offset, RuntimeSource: a.RuntimeSource}
+		v := PackedField{Source: a.Source, Field: a.Field, Cached: a.Cached(), ReceiverCache: a.ReceiverCache, Index: a.Index, Offset: a.Offset, RuntimeSource: a.RuntimeSource}
 		var zeroSource TypeID
 		rest.Source = zeroSource
 		var zeroField TypeID
 		rest.Field = zeroField
-		var zeroCached bool
-		rest.Cached = zeroCached
+		rest.Flags &^= AuxCached
 		var zeroReceiverCache obj.Register
 		rest.ReceiverCache = zeroReceiverCache
 		var zeroIndex int
@@ -561,15 +539,14 @@ func PackAux(a Aux) PackedAux {
 		rest.RuntimeSource = zeroRuntimeSource
 		data = &v
 	case AuxLookup:
-		v := PackedLookup{Source: a.Source, Key: a.Key, Element: a.Element, CommaOk: a.CommaOk, RuntimeSource: a.RuntimeSource, RuntimeKey: a.RuntimeKey}
+		v := PackedLookup{Source: a.Source, Key: a.Key, Element: a.Element, CommaOk: a.CommaOk(), RuntimeSource: a.RuntimeSource, RuntimeKey: a.RuntimeKey}
 		var zeroSource TypeID
 		rest.Source = zeroSource
 		var zeroKey TypeID
 		rest.Key = zeroKey
 		var zeroElement TypeID
 		rest.Element = zeroElement
-		var zeroCommaOk bool
-		rest.CommaOk = zeroCommaOk
+		rest.Flags &^= AuxCommaOk
 		var zeroRuntimeSource obj.Register
 		rest.RuntimeSource = zeroRuntimeSource
 		var zeroRuntimeKey obj.Register
@@ -587,19 +564,15 @@ func PackAux(a Aux) PackedAux {
 		rest.RuntimeIndex = zeroRuntimeIndex
 		data = &v
 	case AuxSlice:
-		v := PackedSlice{Source: a.Source, Target: a.Target, Low: a.Low, High: a.High, Max: a.Max, MakeSliceCheck: a.MakeSliceCheck, RuntimeSource: a.RuntimeSource, RuntimeLow: a.RuntimeLow, RuntimeHigh: a.RuntimeHigh, RuntimeMax: a.RuntimeMax}
+		v := PackedSlice{Source: a.Source, Target: a.Target, Low: a.Low(), High: a.High(), Max: a.Max(), MakeSliceCheck: a.MakeSliceCheck(), RuntimeSource: a.RuntimeSource, RuntimeLow: a.RuntimeLow, RuntimeHigh: a.RuntimeHigh, RuntimeMax: a.RuntimeMax}
 		var zeroSource TypeID
 		rest.Source = zeroSource
 		var zeroTarget TypeID
 		rest.Target = zeroTarget
-		var zeroLow bool
-		rest.Low = zeroLow
-		var zeroHigh bool
-		rest.High = zeroHigh
-		var zeroMax bool
-		rest.Max = zeroMax
-		var zeroMakeSliceCheck bool
-		rest.MakeSliceCheck = zeroMakeSliceCheck
+		rest.Flags &^= AuxLow
+		rest.Flags &^= AuxHigh
+		rest.Flags &^= AuxMax
+		rest.Flags &^= AuxMakeSliceCheck
 		var zeroRuntimeSource obj.Register
 		rest.RuntimeSource = zeroRuntimeSource
 		var zeroRuntimeLow obj.Register
@@ -619,13 +592,12 @@ func PackAux(a Aux) PackedAux {
 		rest.Element = zeroElement
 		data = &v
 	case AuxTypeAssert:
-		v := PackedAssert{Source: a.Source, Target: a.Target, CommaOk: a.CommaOk, RuntimeSource: a.RuntimeSource, GoType: a.GoType}
+		v := PackedAssert{Source: a.Source, Target: a.Target, CommaOk: a.CommaOk(), RuntimeSource: a.RuntimeSource, GoType: a.GoType}
 		var zeroSource TypeID
 		rest.Source = zeroSource
 		var zeroTarget TypeID
 		rest.Target = zeroTarget
-		var zeroCommaOk bool
-		rest.CommaOk = zeroCommaOk
+		rest.Flags &^= AuxCommaOk
 		var zeroRuntimeSource obj.Register
 		rest.RuntimeSource = zeroRuntimeSource
 		var zeroGoType TypeID
@@ -641,11 +613,10 @@ func PackAux(a Aux) PackedAux {
 		rest.RuntimeSource = zeroRuntimeSource
 		data = &v
 	case AuxCreation:
-		v := PackedCreation{Target: a.Target, Heap: a.Heap}
+		v := PackedCreation{Target: a.Target, Heap: a.Heap()}
 		var zeroTarget TypeID
 		rest.Target = zeroTarget
-		var zeroHeap bool
-		rest.Heap = zeroHeap
+		rest.Flags &^= AuxHeap
 		data = &v
 	case AuxSend:
 		v := PackedSend{Chan: a.Chan, Type: a.Type, RuntimeChan: a.RuntimeChan, RuntimeValue: a.RuntimeValue}
@@ -716,18 +687,16 @@ func PackAux(a Aux) PackedAux {
 		rest.BuiltinRuntime = zeroBuiltinRuntime
 		data = &v
 	case AuxSelect:
-		v := PackedSelect{Blocking: a.Blocking, States: a.States}
-		var zeroBlocking bool
-		rest.Blocking = zeroBlocking
+		v := PackedSelect{Blocking: a.Blocking(), States: a.States}
+		rest.Flags &^= AuxBlocking
 		var zeroStates []SelectState
 		rest.States = zeroStates
 		data = &v
 	case AuxInstructionDebugRef:
-		v := PackedDebug{Pos: a.Pos, IsAddr: a.IsAddr, Expr: a.Expr, Object: a.Object}
+		v := PackedDebug{Pos: a.Pos, IsAddr: a.IsAddr(), Expr: a.Expr, Object: a.Object}
 		var zeroPos token.Pos
 		rest.Pos = zeroPos
-		var zeroIsAddr bool
-		rest.IsAddr = zeroIsAddr
+		rest.Flags &^= AuxIsAddr
 		var zeroExpr string
 		rest.Expr = zeroExpr
 		var zeroObject DebugObject
@@ -749,14 +718,14 @@ func (p PackedAux) Expand() Aux {
 		a.Op = v.Op
 		a.Type = v.Type
 		a.RightType = v.RightType
-		a.Constant = v.Constant
+		a.SetConstant(v.Constant)
 		a.Values = v.Values
 	case *PackedUnary:
 		a.Op = v.Op
 		a.Type = v.Type
-		a.CommaOk = v.CommaOk
-		a.Global = v.Global
-		a.Constant = v.Constant
+		a.SetCommaOk(v.CommaOk)
+		a.SetGlobal(v.Global)
+		a.SetConstant(v.Constant)
 		a.Values = v.Values
 	case *PackedPhi:
 		a.Preds = v.Preds
@@ -768,20 +737,20 @@ func (p PackedAux) Expand() Aux {
 		a.JumpTarget = v.JumpTarget
 	case *PackedIf:
 		a.Targets = v.Targets
-		a.Condition = v.Condition
-		a.BasicBool = v.BasicBool
-		a.Constant = v.Constant
+		a.SetCondition(v.Condition)
+		a.SetBasicBool(v.BasicBool)
+		a.SetConstant(v.Constant)
 	case *PackedReturn:
 		a.Results = v.Results
 		a.RuntimeResults = v.RuntimeResults
 	case *PackedExtract:
 		a.Index = v.Index
 	case *PackedNext:
-		a.IsString = v.IsString
+		a.SetIsString(v.IsString)
 	case *PackedField:
 		a.Source = v.Source
 		a.Field = v.Field
-		a.Cached = v.Cached
+		a.SetCached(v.Cached)
 		a.ReceiverCache = v.ReceiverCache
 		a.Index = v.Index
 		a.Offset = v.Offset
@@ -790,7 +759,7 @@ func (p PackedAux) Expand() Aux {
 		a.Source = v.Source
 		a.Key = v.Key
 		a.Element = v.Element
-		a.CommaOk = v.CommaOk
+		a.SetCommaOk(v.CommaOk)
 		a.RuntimeSource = v.RuntimeSource
 		a.RuntimeKey = v.RuntimeKey
 	case *PackedIndex:
@@ -801,10 +770,10 @@ func (p PackedAux) Expand() Aux {
 	case *PackedSlice:
 		a.Source = v.Source
 		a.Target = v.Target
-		a.Low = v.Low
-		a.High = v.High
-		a.Max = v.Max
-		a.MakeSliceCheck = v.MakeSliceCheck
+		a.SetLow(v.Low)
+		a.SetHigh(v.High)
+		a.SetMax(v.Max)
+		a.SetMakeSliceCheck(v.MakeSliceCheck)
 		a.RuntimeSource = v.RuntimeSource
 		a.RuntimeLow = v.RuntimeLow
 		a.RuntimeHigh = v.RuntimeHigh
@@ -816,7 +785,7 @@ func (p PackedAux) Expand() Aux {
 	case *PackedAssert:
 		a.Source = v.Source
 		a.Target = v.Target
-		a.CommaOk = v.CommaOk
+		a.SetCommaOk(v.CommaOk)
 		a.RuntimeSource = v.RuntimeSource
 		a.GoType = v.GoType
 	case *PackedConversion:
@@ -825,7 +794,7 @@ func (p PackedAux) Expand() Aux {
 		a.RuntimeSource = v.RuntimeSource
 	case *PackedCreation:
 		a.Target = v.Target
-		a.Heap = v.Heap
+		a.SetHeap(v.Heap)
 	case *PackedSend:
 		a.Chan = v.Chan
 		a.Type = v.Type
@@ -858,11 +827,11 @@ func (p PackedAux) Expand() Aux {
 		a.Error = v.Error
 		a.BuiltinRuntime = v.BuiltinRuntime
 	case *PackedSelect:
-		a.Blocking = v.Blocking
+		a.SetBlocking(v.Blocking)
 		a.States = v.States
 	case *PackedDebug:
 		a.Pos = v.Pos
-		a.IsAddr = v.IsAddr
+		a.SetIsAddr(v.IsAddr)
 		a.Expr = v.Expr
 		a.Object = v.Object
 	case *Aux:
