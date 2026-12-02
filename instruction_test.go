@@ -354,7 +354,7 @@ func TestDescriptionRegisterLookup(t *testing.T) {
 			t.Fatal("description allocated a register")
 		}
 		for j, r := range d.Args {
-			if r != -1 || d.ArgKinds[j] != operandUnallocated {
+			if r != -1 || d.ArgKinds[j] != obj.OperandUnallocated {
 				t.Fatal("unallocated operand metadata")
 			}
 		}
@@ -542,33 +542,33 @@ func closure(n int) int { f := func() int { return n }; return f() }
 			}
 			for j, kind := range d.ArgKinds {
 				operand := *operands[j]
-				wantKind := operandRegister
+				wantKind := obj.OperandRegister
 				switch operand.(type) {
 				case nil:
-					wantKind = operandAbsent
+					wantKind = obj.OperandAbsent
 				case *ssa.Function:
-					wantKind = operandFunction
+					wantKind = obj.OperandFunction
 				case *ssa.Builtin:
-					wantKind = operandBuiltin
+					wantKind = obj.OperandBuiltin
 				default:
 					if _, allocated := p.index[operand]; !allocated {
-						wantKind = operandUnallocated
+						wantKind = obj.OperandUnallocated
 					}
 				}
 				if kind != wantKind || d.Args[j] != descriptionRegister(p, operand) {
 					t.Fatalf("%s pc %d operand %d (%T): got kind/register %v/%v, want %v/%v", p.Fn, pc, j, operand, kind, d.Args[j], wantKind, descriptionRegister(p, operand))
 				}
 				switch kind {
-				case operandAbsent:
+				case obj.OperandAbsent:
 					absent++
 					if d.Args[j] != -1 {
 						t.Fatal("absent operand has register")
 					}
-				case operandFunction:
+				case obj.OperandFunction:
 					static++
-				case operandBuiltin:
+				case obj.OperandBuiltin:
 					builtin++
-				case operandRegister:
+				case obj.OperandRegister:
 					registers++
 					if d.Args[j] < 0 {
 						t.Fatal("register operand missing register")
@@ -635,10 +635,10 @@ func closure(n int) int { f := func() int { return n }; return f() }
 				}
 			}
 			if name == "dynamic" {
-				if _, ok := call.Call.Value.(*ssa.Parameter); !ok || d.ArgKinds[0] != operandRegister {
+				if _, ok := call.Call.Value.(*ssa.Parameter); !ok || d.ArgKinds[0] != obj.OperandRegister {
 					t.Fatal("dynamic call target must use a register")
 				}
-			} else if d.ArgKinds[0] != operandFunction {
+			} else if d.ArgKinds[0] != obj.OperandFunction {
 				t.Fatalf("%s: expected static function target", name)
 			}
 		}
@@ -671,7 +671,7 @@ func TestDescriptionUnallocatedAndUnelidedOperands(t *testing.T) {
 	p := &function{}
 	operand := ssa.Value(&ssa.Parameter{})
 	d := describeInstruction(p, &ssa.DebugRef{}, []*ssa.Value{&operand}, nil)
-	if len(d.ArgKinds) != 1 || d.ArgKinds[0] != operandUnallocated || d.Args[0] != -1 {
+	if len(d.ArgKinds) != 1 || d.ArgKinds[0] != obj.OperandUnallocated || d.Args[0] != -1 {
 		t.Fatalf("unallocated operand = %#v", d)
 	}
 	i, err := NewContext(DisableMemo|EnableInstructionDescriptions).LoadInterp("unelided.go", `package main
@@ -1176,7 +1176,7 @@ func TestDescriptionBoundsMetadata(t *testing.T) {
 							t.Fatal("slice operand positions changed")
 						}
 						for j, present := range []bool{aux.Low, aux.High, aux.Max} {
-							if present != (d.ArgKinds[j+1] != operandAbsent) {
+							if present != (d.ArgKinds[j+1] != obj.OperandAbsent) {
 								t.Fatal("slice omitted boundary mismatch")
 							}
 						}

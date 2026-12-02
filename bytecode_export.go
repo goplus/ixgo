@@ -38,6 +38,9 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.ctx.Mode&EnableTracing != 0 || i.ctx.evalMode || i.ctx.evalCallFn != nil || i.ctx.entryFunc != nil || i.ctx.leaveFunc != nil || i.execution != nil {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
+	if i.loadedBytecode != nil {
+		return &Bytecode{program: i.loadedBytecode.program}, nil
+	}
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[uintptr]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[externalFunctionKey]string), hostGlobals: make(map[string]reflect.Type), usedGlobals: make(map[string]bool)}
 	p := bc.Program{Version: bytecodeVersion, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler, Mode: bc.Mode(i.ctx.Mode), Main: i.mainpkg.Pkg.Path(), GC: i.gcEnabled}
 	var functions []*function

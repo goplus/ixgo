@@ -355,17 +355,17 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 	for _, operand := range operands {
 		if operand != nil {
 			r := descriptionRegister(pfn, *operand)
-			kind := operandRegister
+			kind := obj.OperandRegister
 			switch (*operand).(type) {
 			case nil:
-				kind = operandAbsent
+				kind = obj.OperandAbsent
 			case *ssa.Function:
-				kind = operandFunction
+				kind = obj.OperandFunction
 			case *ssa.Builtin:
-				kind = operandBuiltin
+				kind = obj.OperandBuiltin
 			default:
 				if r < 0 {
-					kind = operandUnallocated
+					kind = obj.OperandUnallocated
 				}
 			}
 			d.Args = append(d.Args, r)

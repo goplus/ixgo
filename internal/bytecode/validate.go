@@ -157,7 +157,7 @@ func validateBytecodeWireFunction(p *Program, fi int) error {
 			return fmt.Errorf("%sinvalid instruction %d", prefix, pc)
 		}
 		for _, kind := range d.ArgKinds {
-			if kind > 4 {
+			if kind > obj.OperandUnallocated {
 				return fmt.Errorf("%sinvalid operand kind", prefix)
 			}
 		}

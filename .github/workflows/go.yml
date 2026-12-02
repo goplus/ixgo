@@ -22,10 +22,10 @@ jobs:
         go-version: ${{ matrix.go-version }}
 
     - name: Test ixgo
-      run: go test -race -v "-coverpkg=.,./memo" -coverprofile="coverage.txt" -covermode=atomic . ./memo
+      run: go test -race -v "-coverpkg=.,./memo,./internal/bytecode,./internal/obj" -coverprofile="coverage.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj
 
     - name: Test instruction backend
-      run: go test -race -v -tags instruction "-coverpkg=.,./memo" -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo
+      run: go test -race -v -tags instruction "-coverpkg=.,./memo,./internal/bytecode,./internal/obj" -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj
 
     - name: Check generated instruction code
       if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x'

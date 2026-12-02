@@ -83,3 +83,13 @@ func opcodeName(op uint16) string {
 }
 
 func (op Opcode) String() string { return opcodeName(uint16(op)) }
+
+// Operand kinds describe the origin of an instruction input. Absent and
+// unallocated operands use register -1.
+const (
+	OperandAbsent OperandKind = iota
+	OperandRegister
+	OperandFunction
+	OperandBuiltin
+	OperandUnallocated
+)

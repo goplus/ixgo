@@ -107,6 +107,7 @@ type Interp struct {
 	gcEnabled    bool                                    // program can invoke runtime.GC
 	execution    *ExecutionTracker                       // optional execution tracking session
 	interpExt
+	bytecodeOrigin
 }
 
 func isRuntimeGCFunction(fn *ssa.Function) bool {

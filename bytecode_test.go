@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/obj"
@@ -137,16 +138,36 @@ func TestBytecodeRangeFunctionDefers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := b.Load(NewContext(mode))
-	if err != nil {
-		t.Fatal(err)
+	defer i.UnsafeRelease()
+	var injectReturns, namedResults bool
+	for _, f := range b.program.Functions {
+		injectReturns = injectReturns || len(f.InjectReturns) != 0
+		namedResults = namedResults || len(f.NamedResults) != 0
 	}
-	if err = j.RunInit(); err != nil {
-		t.Fatal(err)
+	if !injectReturns || !namedResults {
+		t.Fatal("missing injected return or named result metadata")
 	}
-	got, err := j.RunFunc("Run")
-	if err != nil || got != 42 {
-		t.Fatalf("got %v,%v", got, err)
+	for generation := 0; generation < 3; generation++ {
+		wire, err := b.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		j, err := NewContext(mode).LoadBytecode(bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = j.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := j.RunFunc("Run")
+		if err != nil || got != 42 {
+			t.Fatalf("generation %d: got %v,%v", generation, got, err)
+		}
+		b, err = j.ExportBytecode()
+		j.UnsafeRelease()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -1765,5 +1786,201 @@ func TestBytecodeCrossProcess(t *testing.T) {
 	command.Env = append(command.Env, key+"="+path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("child: %v\n%s", err, output)
+	}
+}
+
+func TestBytecodeReexport(t *testing.T) {
+	const source = `package main
+ var count=10
+ func init(){count++}
+ func Run(x int)int {s:=0;for j:=0;j<x;j++{s+=(j<<1)>>1};return s}
+ func Count()int{count++;return count}
+ func Closure()int{f:=func(x int)int{return x+2};return f(40)}`
+	for _, extra := range []Mode{0, DisableMemo, ExperimentalSupportGC | EnableGCExecutionPlan} {
+		mode := EnableBytecodeDispatch | SupportMultipleInterp | extra
+		i, err := NewContext(mode).LoadInterp("reexport.go", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original, err := i.ExportBytecode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := original.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for generation := 0; generation < 3; generation++ {
+			loaded, err := NewContext(mode).LoadBytecode(bytes.NewReader(wire))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := loaded.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := loaded.RunFunc("Count"); err != nil || got != 12 {
+				t.Fatalf("fresh global: %v %v", got, err)
+			}
+			exported, err := loaded.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(exported.program, original.program) {
+				t.Fatal("re-export lost executable metadata")
+			}
+			wire, err = exported.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				name string
+				args []any
+				want any
+			}{{"Run", []any{100}, 4950}, {"Closure", nil, 42}} {
+				got, err := loaded.RunFunc(tc.name, tc.args...)
+				if err != nil || got != tc.want {
+					t.Fatalf("%s: %v %v", tc.name, got, err)
+				}
+			}
+			loaded.UnsafeRelease()
+		}
+		i.UnsafeRelease()
+	}
+}
+
+func TestBytecodeReexportPreservesDescription(t *testing.T) {
+	mode := DisableMemo | EnableBytecodeDispatch
+	compile := func(result string) *Bytecode {
+		t.Helper()
+		i, err := NewContext(mode).LoadInterp("replace.go", "package main; func Run()int{return "+result+"}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer i.UnsafeRelease()
+		b, err := i.ExportBytecode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	original, replacement := compile("42"), compile("99")
+	loaded, err := original.Load(NewContext(mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+	// The caller owns the wrapper and may replace its entire value.
+	*original = Bytecode{program: replacement.program}
+	exported, err := loaded.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := exported.Load(NewContext(mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reloaded.UnsafeRelease()
+	if err := reloaded.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reloaded.RunFunc("Run"); err != nil || got != 42 {
+		t.Fatalf("re-exported program: %v %v", got, err)
+	}
+}
+
+func TestBytecodeValueRecipes(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("values.go", "package main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	values := []any{nil, true, int(-7), int8(-128), int16(-300), int32(-90000), int64(-1 << 60), uint(7), uint8(255), uint16(60000), uint32(1 << 31), uint64(1 << 63), uintptr(42), float32(1.25), float64(-2.5), complex64(1 + 2i), complex128(-3 + 4i), "hello", (*int)(nil), []int(nil), map[string]int(nil), (func())(nil), (chan int)(nil), struct{ X int }{}, [2]int{}, reflect.Value{}, reflect.ValueOf(42)}
+	for _, v := range values {
+		e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+		wire := e.value(v)
+		if e.err != nil {
+			t.Fatalf("encode %T: %v", v, e.err)
+		}
+		td, err := bc.NewTypeDecoder(e.types.Table())
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &bytecodeDecoder{interp: i, types: td}
+		got := d.value(wire)
+		if d.err != nil {
+			t.Fatalf("decode %T: %v", v, d.err)
+		}
+		if rv, ok := v.(reflect.Value); ok {
+			gv := got.(reflect.Value)
+			if rv.IsValid() != gv.IsValid() || rv.IsValid() && !reflect.DeepEqual(rv.Interface(), gv.Interface()) {
+				t.Fatalf("reflect value mismatch")
+			}
+		} else if !reflect.DeepEqual(got, v) {
+			t.Fatalf("%T: got %#v want %#v", v, got, v)
+		}
+	}
+	for _, v := range []any{new(int), []int{1}, map[int]int{1: 2}, make(chan int), struct{ X int }{1}, [1]int{1}, unsafe.Pointer(new(int)), reflect.ValueOf(struct{ x int }{1}).Field(0)} {
+		e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+		e.value(v)
+		if e.err == nil {
+			t.Fatalf("accepted live value %T", v)
+		}
+	}
+	for _, limit := range []struct{ depth, nodes int }{{bytecodeValueMaxDepth + 1, 0}, {0, bytecodeValueMaxNodes}} {
+		e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+		n := limit.nodes
+		e.encodeValue(nil, limit.depth, &n)
+		if e.err == nil {
+			t.Fatal("encode budget bypassed")
+		}
+	}
+}
+
+func TestBytecodeValueMalformedRecipes(t *testing.T) {
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("bad_values.go", "package main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	e := bc.NewTypeEncoder()
+	ids := map[string]bc.TypeID{}
+	for name, typ := range map[string]types.Type{"bool": types.Typ[types.Bool], "int8": types.Typ[types.Int8], "uint8": types.Typ[types.Uint8], "float32": types.Typ[types.Float32], "float64": types.Typ[types.Float64], "complex64": types.Typ[types.Complex64], "complex128": types.Typ[types.Complex128], "string": types.Typ[types.String], "pointer": types.NewPointer(types.Typ[types.Int]), "func": types.NewSignatureType(nil, nil, nil, types.NewTuple(), types.NewTuple(), false)} {
+		ids[name] = e.Add(typ)
+	}
+	td, err := bc.NewTypeDecoder(e.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := []bc.Value{
+		{Kind: "unknown"}, {Kind: "zero", Bits: 1}, {Kind: "int", Imag: 1}, {Kind: "zero", Text: "x"}, {Kind: "zero", Body: 1}, {Kind: "zero", Env: []bc.Value{{}}},
+		{Kind: "nil", Type: ids["bool"]}, {Kind: "invalid-reflect", Type: ids["bool"]}, {Kind: "reflect"}, {Kind: "reflect", Type: ids["bool"], Env: []bc.Value{{Kind: "nil"}}}, {Kind: "reflect", Type: ids["bool"], Env: []bc.Value{{Kind: "int", Type: ids["int8"]}}},
+		{Kind: "int"}, {Kind: "int", Type: 9999}, {Kind: "bool", Type: ids["bool"], Bits: 2}, {Kind: "bool", Type: ids["int8"]},
+		{Kind: "int", Type: ids["bool"]}, {Kind: "int", Type: ids["int8"], Bits: 128}, {Kind: "uint", Type: ids["bool"]}, {Kind: "uint", Type: ids["uint8"], Bits: 256},
+		{Kind: "float32", Type: ids["float32"], Bits: 1 << 32}, {Kind: "float32", Type: ids["bool"]}, {Kind: "float64", Type: ids["bool"]},
+		{Kind: "complex64", Type: ids["complex64"], Imag: 1 << 32}, {Kind: "complex64", Type: ids["bool"]}, {Kind: "complex128", Type: ids["bool"]}, {Kind: "string", Type: ids["bool"]},
+		{Kind: "global", Type: ids["bool"]}, {Kind: "global", Type: ids["pointer"], Text: "missing"},
+		{Kind: "external", Type: ids["bool"]}, {Kind: "external", Type: ids["func"], Text: "missing"},
+		{Kind: "function", Type: ids["bool"], Body: 1}, {Kind: "function", Type: ids["func"]}, {Kind: "function", Type: ids["func"], Body: 99},
+	}
+	for n, v := range bad {
+		d := &bytecodeDecoder{interp: i, types: td}
+		d.value(v)
+		if d.err == nil {
+			t.Fatalf("accepted bad recipe %d: %#v", n, v)
+		}
+	}
+	i.globals["wrong"] = new(bool)
+	d := &bytecodeDecoder{interp: i, types: td}
+	d.value(bc.Value{Kind: "global", Type: ids["pointer"], Text: "wrong"})
+	if d.err == nil {
+		t.Fatal("accepted global type mismatch")
+	}
+	for _, limit := range []struct{ depth, nodes int }{{bytecodeValueMaxDepth + 1, 0}, {0, bytecodeValueMaxNodes}} {
+		d := &bytecodeDecoder{interp: i, types: td}
+		n := limit.nodes
+		d.decodeValue(bc.Value{Kind: "nil"}, limit.depth, &n)
+		if d.err == nil {
+			t.Fatal("decode budget bypassed")
+		}
 	}
 }

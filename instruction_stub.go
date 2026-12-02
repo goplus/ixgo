@@ -42,3 +42,5 @@ func (*function) hasBytecodeDispatch() bool    { return false }
 func (*function) clearBytecodeExecution()      {}
 func (*function) setBytecodeRecover(int32)     {}
 func (*function) bytecodeRecoverOffset() int32 { return 0 }
+
+type bytecodeOrigin struct{}

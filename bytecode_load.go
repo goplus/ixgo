@@ -389,6 +389,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	if d.err != nil {
 		return nil, d.err
 	}
+	i.loadedBytecode = &Bytecode{program: b.program}
 	return i, nil
 }
 

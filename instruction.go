@@ -247,18 +247,6 @@ type closureAux struct {
 
 func (closureAux) instructionAux() {}
 
-// operandKind classifies the source of an input independently from its register.
-// operandFunction and operandBuiltin may still have a valid Args register; only
-// operandAbsent and operandUnallocated imply Args == -1.
-
-const (
-	operandAbsent obj.OperandKind = iota
-	operandRegister
-	operandFunction
-	operandBuiltin
-	operandUnallocated
-)
-
 // callKind distinguishes dynamic, static, builtin and interface invocation targets.
 
 const (
