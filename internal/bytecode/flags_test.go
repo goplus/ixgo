@@ -9,6 +9,9 @@ import (
 func TestAuxFlags(t *testing.T) {
 	var a Aux
 	for bit := AuxFlags(1); bit <= AuxConstant1; bit <<= 1 {
+		if bit&auxKnownFlags == 0 {
+			continue
+		}
 		a.Flags = bit
 		if codecbytecodeAuxZero(&a) {
 			t.Fatalf("flag %x classified as zero", bit)
@@ -22,7 +25,7 @@ func TestAuxFlags(t *testing.T) {
 			t.Fatalf("flag %x: %#v %v %v", bit, got, e.err, d.err)
 		}
 	}
-	for _, name := range []string{"CommaOk", "Global", "Cached", "Condition", "BasicBool", "IsString", "Low", "High", "Max", "MakeSliceCheck", "Heap", "Blocking", "IsAddr"} {
+	for _, name := range []string{"CommaOk", "Global", "Cached", "Condition", "BasicBool", "IsString", "MakeSliceCheck", "Heap", "Blocking", "IsAddr"} {
 		a = Aux{}
 		for _, value := range []bool{true, false} {
 			reflect.ValueOf(&a).MethodByName("Set" + name).Call([]reflect.Value{reflect.ValueOf(value)})
@@ -58,5 +61,24 @@ func TestCodecLayoutBudgets(t *testing.T) {
 	}
 	if size := unsafe.Sizeof(Instruction{}); size > bytecodeInstructionBudget || (unsafe.Sizeof(uintptr(0)) == 8 && size != bytecodeInstructionBudget) {
 		t.Fatalf("Instruction budget %d, layout %d", bytecodeInstructionBudget, size)
+	}
+}
+
+func TestRemovedSliceFlagsRejected(t *testing.T) {
+	for _, bit := range []uint{22, 23, 24} {
+		e := bytecodeDataEncoder{budget: bytecodeCodecBudget}
+		e.u(1 << bit)
+		d := bytecodeDataDecoder{data: e.data, budget: bytecodeCodecBudget}
+		var a Aux
+		codecbytecodeAuxDecode(&d, &a)
+		if d.err == nil {
+			t.Fatalf("accepted removed wire flag %d", bit)
+		}
+		d = bytecodeDataDecoder{data: e.data, budget: bytecodeCodecBudget}
+		var p PackedAux
+		codecPackedAuxDecode(&d, &p)
+		if d.err == nil {
+			t.Fatalf("compact decoder accepted removed flag %d", bit)
+		}
 	}
 }

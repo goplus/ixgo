@@ -200,7 +200,7 @@ func validateBytecodeInstruction(p *Program, f *Function, d Instruction, pc int)
 	if a.Call.Kind > 3 {
 		return fmt.Errorf("ixgo bytecode: invalid call kind %d", a.Call.Kind)
 	}
-	if a.Flags&^(AuxConstant1*2-1) != 0 {
+	if a.Flags&^auxKnownFlags != 0 {
 		return fmt.Errorf("ixgo bytecode: unknown auxiliary flags")
 	}
 

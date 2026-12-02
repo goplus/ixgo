@@ -105,7 +105,7 @@ func (e *bytecodeEncoder) aux(in instructionAux) bc.Aux {
 	case indexAux:
 		return bc.Aux{Kind: bc.AuxIndex, Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), RuntimeSource: obj.Register(a.RuntimeSource), RuntimeIndex: obj.Register(a.RuntimeIndex)}
 	case sliceAux:
-		return bc.Aux{Flags: bc.AuxFlag(a.Low, bc.AuxLow) | bc.AuxFlag(a.High, bc.AuxHigh) | bc.AuxFlag(a.Max, bc.AuxMax) | bc.AuxFlag(a.MakeSliceCheck, bc.AuxMakeSliceCheck), Kind: bc.AuxSlice, Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), RuntimeSource: obj.Register(a.RuntimeSource), RuntimeLow: obj.Register(a.RuntimeLow), RuntimeHigh: obj.Register(a.RuntimeHigh), RuntimeMax: obj.Register(a.RuntimeMax)}
+		return bc.Aux{Flags: bc.AuxFlag(a.MakeSliceCheck, bc.AuxMakeSliceCheck), Kind: bc.AuxSlice, Source: e.reflectType(a.Source), Target: e.reflectType(a.Target), RuntimeSource: obj.Register(a.RuntimeSource), RuntimeLow: obj.Register(a.RuntimeLow), RuntimeHigh: obj.Register(a.RuntimeHigh), RuntimeMax: obj.Register(a.RuntimeMax)}
 	case rangeAux:
 		return bc.Aux{Kind: bc.AuxRange, Source: e.reflectType(a.Source), Key: e.reflectType(a.Key), Element: e.reflectType(a.Element)}
 	case typeAssertAux:
@@ -188,7 +188,7 @@ func (d *bytecodeDecoder) aux(in bc.Aux) instructionAux {
 	case bc.AuxIndex:
 		return indexAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: obj.Register(in.RuntimeSource), RuntimeIndex: obj.Register(in.RuntimeIndex)}
 	case bc.AuxSlice:
-		return sliceAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), Low: in.Low(), High: in.High(), Max: in.Max(), MakeSliceCheck: in.MakeSliceCheck(), RuntimeSource: obj.Register(in.RuntimeSource), RuntimeLow: obj.Register(in.RuntimeLow), RuntimeHigh: obj.Register(in.RuntimeHigh), RuntimeMax: obj.Register(in.RuntimeMax)}
+		return sliceAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), Low: in.RuntimeLow >= 0, High: in.RuntimeHigh >= 0, Max: in.RuntimeMax >= 0, MakeSliceCheck: in.MakeSliceCheck(), RuntimeSource: obj.Register(in.RuntimeSource), RuntimeLow: obj.Register(in.RuntimeLow), RuntimeHigh: obj.Register(in.RuntimeHigh), RuntimeMax: obj.Register(in.RuntimeMax)}
 	case bc.AuxRange:
 		return rangeAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element)}
 	case bc.AuxTypeAssert:

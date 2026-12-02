@@ -2766,7 +2766,7 @@ func codecbytecodeAuxZero(v *Aux) bool {
 }
 
 func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
-	if v.Flags&^(AuxConstant1*2-1) != 0 {
+	if v.Flags&^auxKnownFlags != 0 {
 		e.fail("unknown auxiliary flags")
 		return
 	}
@@ -2840,15 +2840,6 @@ func codecbytecodeAuxEncode(e *bytecodeDataEncoder, v *Aux) {
 	}
 	if !(v.IsString() == false) {
 		m0 |= uint64(1) << 21
-	}
-	if !(v.Low() == false) {
-		m0 |= uint64(1) << 22
-	}
-	if !(v.High() == false) {
-		m0 |= uint64(1) << 23
-	}
-	if !(v.Max() == false) {
-		m0 |= uint64(1) << 24
 	}
 	if !(v.MakeSliceCheck() == false) {
 		m0 |= uint64(1) << 25
@@ -3112,7 +3103,7 @@ func codecbytecodeAuxDecode(d *bytecodeDataDecoder, v *Aux) {
 	}
 	defer func() { d.depth-- }()
 	m0 := d.u()
-	if m0>>61 != 0 {
+	if m0>>61 != 0 || m0&(7<<22) != 0 {
 		d.fail("unknown field")
 		return
 	}
@@ -3183,15 +3174,6 @@ func codecbytecodeAuxDecode(d *bytecodeDataDecoder, v *Aux) {
 	}
 	if m0&(uint64(1)<<21) != 0 {
 		v.Flags |= AuxIsString
-	}
-	if m0&(uint64(1)<<22) != 0 {
-		v.Flags |= AuxLow
-	}
-	if m0&(uint64(1)<<23) != 0 {
-		v.Flags |= AuxHigh
-	}
-	if m0&(uint64(1)<<24) != 0 {
-		v.Flags |= AuxMax
 	}
 	if m0&(uint64(1)<<25) != 0 {
 		v.Flags |= AuxMakeSliceCheck
@@ -4401,7 +4383,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 	defer func() { d.depth-- }()
 	start, budget := d.off, d.budget
 	m0 := d.u()
-	if m0>>61 != 0 {
+	if m0>>61 != 0 || m0&(7<<22) != 0 {
 		d.fail("unknown field")
 		return
 	}
@@ -4650,7 +4632,7 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		*p = PackedAux{kind, v}
 		return
 	case AuxSlice:
-		if m0 & ^uint64(31336144306225) != 0 {
+		if m0 & ^uint64(31336114946097) != 0 {
 			break
 		}
 		if !d.charge(1, bytecodeAuxBudget) {
@@ -4662,15 +4644,6 @@ func codecPackedAuxDecode(d *bytecodeDataDecoder, p *PackedAux) {
 		}
 		if m0&(uint64(1)<<5) != 0 {
 			codecbytecodeTypeIDDecode(d, &v.Target)
-		}
-		if m0&(uint64(1)<<22) != 0 {
-			v.Low = true
-		}
-		if m0&(uint64(1)<<23) != 0 {
-			v.High = true
-		}
-		if m0&(uint64(1)<<24) != 0 {
-			v.Max = true
 		}
 		if m0&(uint64(1)<<25) != 0 {
 			v.MakeSliceCheck = true

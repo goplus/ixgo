@@ -372,9 +372,6 @@ type PackedIndex struct {
 type PackedSlice struct {
 	Source         TypeID
 	Target         TypeID
-	Low            bool
-	High           bool
-	Max            bool
 	MakeSliceCheck bool
 	RuntimeSource  obj.Register
 	RuntimeLow     obj.Register
@@ -564,14 +561,11 @@ func PackAux(a Aux) PackedAux {
 		rest.RuntimeIndex = zeroRuntimeIndex
 		data = &v
 	case AuxSlice:
-		v := PackedSlice{Source: a.Source, Target: a.Target, Low: a.Low(), High: a.High(), Max: a.Max(), MakeSliceCheck: a.MakeSliceCheck(), RuntimeSource: a.RuntimeSource, RuntimeLow: a.RuntimeLow, RuntimeHigh: a.RuntimeHigh, RuntimeMax: a.RuntimeMax}
+		v := PackedSlice{Source: a.Source, Target: a.Target, MakeSliceCheck: a.MakeSliceCheck(), RuntimeSource: a.RuntimeSource, RuntimeLow: a.RuntimeLow, RuntimeHigh: a.RuntimeHigh, RuntimeMax: a.RuntimeMax}
 		var zeroSource TypeID
 		rest.Source = zeroSource
 		var zeroTarget TypeID
 		rest.Target = zeroTarget
-		rest.Flags &^= AuxLow
-		rest.Flags &^= AuxHigh
-		rest.Flags &^= AuxMax
 		rest.Flags &^= AuxMakeSliceCheck
 		var zeroRuntimeSource obj.Register
 		rest.RuntimeSource = zeroRuntimeSource
@@ -770,9 +764,6 @@ func (p PackedAux) Expand() Aux {
 	case *PackedSlice:
 		a.Source = v.Source
 		a.Target = v.Target
-		a.SetLow(v.Low)
-		a.SetHigh(v.High)
-		a.SetMax(v.Max)
 		a.SetMakeSliceCheck(v.MakeSliceCheck)
 		a.RuntimeSource = v.RuntimeSource
 		a.RuntimeLow = v.RuntimeLow

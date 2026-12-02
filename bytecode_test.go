@@ -2102,3 +2102,53 @@ func TestBytecodeFieldLayoutBinding(t *testing.T) {
 		}
 	}
 }
+
+func TestBytecodeSliceBoundaryRegisters(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		for _, registers := range [][3]obj.Register{{-1, -1, -1}, {0, -1, -1}, {-1, 0, -1}, {0, 1, 2}} {
+			t.Run(fmt.Sprint(fallback, registers), func(t *testing.T) {
+				a := bc.Aux{Kind: bc.AuxSlice, RuntimeLow: registers[0], RuntimeHigh: registers[1], RuntimeMax: registers[2]}
+				packed := bc.PackAux(a)
+				if fallback {
+					packed = bc.PackedAux{Kind: a.Kind, Data: &a}
+				}
+				d := bytecodeDecoder{}
+				got := d.packedAux(packed).(sliceAux)
+				if d.err != nil {
+					t.Fatal(d.err)
+				}
+				if got.Low != (registers[0] >= 0) || got.High != (registers[1] >= 0) || got.Max != (registers[2] >= 0) {
+					t.Fatalf("incorrect boundaries: %+v", got)
+				}
+			})
+		}
+	}
+	const source = `package main
+ func Run()[6]string{s:="abcd";z:=0;return [6]string{s[:],s[z:],s[:z],s[z:z],s[1:3],s[2:]}}
+ `
+	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("slice.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := NewContext(DisableMemo | EnableBytecodeDispatch).LoadBytecode(bytes.NewReader(wire))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+	if err = loaded.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loaded.RunFunc("Run")
+	if err != nil || !reflect.DeepEqual(got, [6]string{"abcd", "abcd", "", "", "bc", "cd"}) {
+		t.Fatalf("got %v %v", got, err)
+	}
+}

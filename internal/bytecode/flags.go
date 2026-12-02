@@ -10,9 +10,9 @@ const (
 	AuxCondition
 	AuxBasicBool
 	AuxIsString
-	AuxLow
-	AuxHigh
-	AuxMax
+	_
+	_
+	_
 	AuxMakeSliceCheck
 	AuxHeap
 	AuxBlocking
@@ -60,15 +60,6 @@ func (a *Aux) SetBasicBool(value bool) {
 func (a Aux) IsString() bool          { return a.Flags&AuxIsString != 0 }
 func (a *Aux) SetIsString(value bool) { a.Flags = a.Flags&^AuxIsString | AuxFlag(value, AuxIsString) }
 
-func (a Aux) Low() bool          { return a.Flags&AuxLow != 0 }
-func (a *Aux) SetLow(value bool) { a.Flags = a.Flags&^AuxLow | AuxFlag(value, AuxLow) }
-
-func (a Aux) High() bool          { return a.Flags&AuxHigh != 0 }
-func (a *Aux) SetHigh(value bool) { a.Flags = a.Flags&^AuxHigh | AuxFlag(value, AuxHigh) }
-
-func (a Aux) Max() bool          { return a.Flags&AuxMax != 0 }
-func (a *Aux) SetMax(value bool) { a.Flags = a.Flags&^AuxMax | AuxFlag(value, AuxMax) }
-
 func (a Aux) MakeSliceCheck() bool { return a.Flags&AuxMakeSliceCheck != 0 }
 func (a *Aux) SetMakeSliceCheck(value bool) {
 	a.Flags = a.Flags&^AuxMakeSliceCheck | AuxFlag(value, AuxMakeSliceCheck)
@@ -82,3 +73,5 @@ func (a *Aux) SetBlocking(value bool) { a.Flags = a.Flags&^AuxBlocking | AuxFlag
 
 func (a Aux) IsAddr() bool          { return a.Flags&AuxIsAddr != 0 }
 func (a *Aux) SetIsAddr(value bool) { a.Flags = a.Flags&^AuxIsAddr | AuxFlag(value, AuxIsAddr) }
+
+const auxKnownFlags = (AuxConstant1*2 - 1) &^ (1<<6 | 1<<7 | 1<<8)

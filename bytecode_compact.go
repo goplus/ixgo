@@ -31,7 +31,7 @@ func (d *bytecodeDecoder) packedAux(p bc.PackedAux) instructionAux {
 	case *bc.PackedIndex:
 		return indexAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: obj.Register(in.RuntimeSource), RuntimeIndex: obj.Register(in.RuntimeIndex)}
 	case *bc.PackedSlice:
-		return sliceAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), Low: in.Low, High: in.High, Max: in.Max, MakeSliceCheck: in.MakeSliceCheck, RuntimeSource: obj.Register(in.RuntimeSource), RuntimeLow: obj.Register(in.RuntimeLow), RuntimeHigh: obj.Register(in.RuntimeHigh), RuntimeMax: obj.Register(in.RuntimeMax)}
+		return sliceAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), Low: in.RuntimeLow >= 0, High: in.RuntimeHigh >= 0, Max: in.RuntimeMax >= 0, MakeSliceCheck: in.MakeSliceCheck, RuntimeSource: obj.Register(in.RuntimeSource), RuntimeLow: obj.Register(in.RuntimeLow), RuntimeHigh: obj.Register(in.RuntimeHigh), RuntimeMax: obj.Register(in.RuntimeMax)}
 	case *bc.PackedRange:
 		return rangeAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element)}
 	case *bc.PackedAssert:
