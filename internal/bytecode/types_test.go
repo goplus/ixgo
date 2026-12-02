@@ -148,3 +148,39 @@ func TestTypeKindTags(t *testing.T) {
 		t.Fatal("accepted overflowing type kind")
 	}
 }
+
+func TestTypeValidationAPIs(t *testing.T) {
+	pkg := bytecodeTypesPackage(t, `package wire;type I interface{M(int)string};type N struct{X int};func F(v int)string{return ""}`)
+	e := NewTypeEncoder()
+	for _, name := range []string{"I", "N", "F"} {
+		e.Add(pkg.Scope().Lookup(name).Type())
+	}
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	p := Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}, Types: e.Table()}
+	d, err := ValidateTypes(&p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Packages()[pkg.Path()] == nil {
+		t.Fatal("missing package")
+	}
+	if err = ValidateProgram(&p); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateProgram(nil); err == nil {
+		t.Fatal("accepted nil program")
+	}
+	p.Types = TypeTable{Types: []TypeNode{{Kind: TypeKind(255)}}}
+	if err = ValidateProgram(&p); err == nil {
+		t.Fatal("accepted invalid type graph")
+	}
+	if !RuntimeType(types.Typ[types.Int]) || !RuntimeType(pkg.Scope().Lookup("I").Type()) {
+		t.Fatal("rejected runtime type")
+	}
+	constraint := types.NewInterfaceType(nil, []types.Type{types.NewUnion([]*types.Term{types.NewTerm(true, types.Typ[types.Int])})}).Complete()
+	if RuntimeType(constraint) {
+		t.Fatal("accepted constraint as runtime type")
+	}
+}

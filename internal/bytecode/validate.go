@@ -3,6 +3,7 @@ package bytecode
 import (
 	"fmt"
 	"github.com/goplus/ixgo/internal/obj"
+	"reflect"
 	"strings"
 )
 
@@ -196,6 +197,13 @@ func validateBytecodeWireFunction(p *Program, fi int) error {
 func validateBytecodeInstruction(p *Program, f *Function, d Instruction, pc int) error {
 	a := d.Aux.Expand()
 	k := a.Kind
+	if a.Call.Kind > 3 {
+		return fmt.Errorf("ixgo bytecode: invalid call kind %d", a.Call.Kind)
+	}
+	if a.Flags&^(AuxConstant1*2-1) != 0 {
+		return fmt.Errorf("ixgo bytecode: unknown auxiliary flags")
+	}
+
 	allowed := bytecodeInstructionTags[d.Op]
 	if d.Op != obj.OpRunDefers && !allowed[k] {
 		return fmt.Errorf("ixgo bytecode: function %q: instruction %d has auxiliary kind %q", f.Name, pc, k)
@@ -214,6 +222,9 @@ func validateBytecodeInstruction(p *Program, f *Function, d Instruction, pc int)
 		return err
 	}
 	for _, state := range a.States {
+		if state.Dir != reflect.SelectSend && state.Dir != reflect.SelectRecv && state.Dir != reflect.SelectDefault {
+			return fmt.Errorf("ixgo bytecode: invalid select direction %d", state.Dir)
+		}
 		if err := checkTypes(state.Chan, state.Send); err != nil {
 			return err
 		}

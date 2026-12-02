@@ -70,6 +70,105 @@ jobs:
     - name: Test pkg patch
       run: go test -v ./test/patch/...
 
+  Test-Bytecode-Cross-Patch:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Set up Go 1.26.0
+      uses: actions/setup-go@v6
+      with:
+        go-version: '1.26.0'
+
+    - name: Build Go 1.26.0 bytecode runner
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/bytecode-cross-patch"
+        echo "BYTECODE_BASE_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-base" ./cmd/ixgo
+
+    - name: Set up latest Go 1.26 patch
+      uses: actions/setup-go@v6
+      with:
+        go-version: '1.26.x'
+        check-latest: true
+
+    - name: Build latest Go 1.26 bytecode runner
+      shell: bash
+      run: |
+        go version
+        test "$(go env GOVERSION)" != go1.26.0
+        echo "BYTECODE_LATEST_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-latest" ./cmd/ixgo
+
+    - name: Export and load bytecode in both patch directions
+      shell: bash
+      run: |
+        set -euo pipefail
+        work="$RUNNER_TEMP/bytecode-cross-patch"
+        run_base() {
+          GOROOT="$BYTECODE_BASE_GOROOT" PATH="$BYTECODE_BASE_GOROOT/bin:$PATH" "$@"
+        }
+        run_latest() {
+          GOROOT="$BYTECODE_LATEST_GOROOT" PATH="$BYTECODE_LATEST_GOROOT/bin:$PATH" "$@"
+        }
+        "$work/ixgo-base" bytecode build -h
+        "$work/ixgo-latest" bytecode run -h
+        cat > "$work/main.go" <<'EOF'
+        package main
+
+        import "fmt"
+
+        type counter struct {
+          Value int
+        }
+
+        func (c *counter) Add(n int) int {
+          c.Value += n
+          return c.Value
+        }
+
+        type adder interface {
+          Add(int) int
+        }
+
+        var seed int
+
+        func init() { seed = 7 }
+
+        func main() {
+          c := &counter{Value: seed}
+          var a adder = c
+          value := a.Add(8)
+          n := seed
+          next := func(delta int) int {
+            n += delta
+            return n
+          }
+          first, second := next(5), next(3)
+          values := []int{value}
+          table := map[string]int{"value": c.Value}
+          fmt.Printf("seed=%d value=%d closure=%d/%d interface=%d slice=%d map=%d\n",
+            seed, c.Value, first, second, a.(*counter).Value, values[0], table["value"])
+        }
+        EOF
+        printf 'seed=7 value=15 closure=12/15 interface=15 slice=15 map=15\n' > "$work/expected.txt"
+        run_base go run "$work/main.go" > "$work/native-base.txt"
+        run_latest go run "$work/main.go" > "$work/native-latest.txt"
+        diff -u "$work/expected.txt" "$work/native-base.txt"
+        diff -u "$work/expected.txt" "$work/native-latest.txt"
+        run_base "$work/ixgo-base" bytecode build -o "$work/base.ixbc" "$work/main.go"
+        run_latest "$work/ixgo-latest" bytecode build -o "$work/latest.ixbc" "$work/main.go"
+        rm "$work/main.go"
+        for producer in base latest; do
+          for consumer in base latest; do
+            "run_$consumer" "$work/ixgo-$consumer" bytecode run "$work/$producer.ixbc" > "$work/$producer-to-$consumer.txt"
+            diff -u "$work/expected.txt" "$work/$producer-to-$consumer.txt"
+          done
+        done
+
   Test-Wasm:
     strategy:
       matrix:

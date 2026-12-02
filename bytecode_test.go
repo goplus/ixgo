@@ -439,7 +439,7 @@ func TestBytecodeAuxRoundTrip(t *testing.T) {
 		ifAux{Targets: [2]int32{2, 9}, Constant: true, Condition: true, BasicBool: true},
 		returnAux{Results: 2, RuntimeResults: []obj.Register{15, 16}},
 		extractAux{Index: 2}, nextAux{IsString: true},
-		fieldAux{Cached: true, ReceiverCache: 7, Index: 2, Offset: 16, RuntimeSource: -1},
+		fieldAux{Source: reflect.TypeFor[struct{ A, B, C int64 }](), Field: reflect.TypeFor[int64](), Cached: true, ReceiverCache: 7, Index: 2, Offset: 16, RuntimeSource: -1},
 		lookupAux{CommaOk: true, RuntimeSource: 8, RuntimeKey: 9},
 		indexAux{RuntimeSource: 7, RuntimeIndex: 9},
 		sliceAux{Low: true, High: true, Max: true, MakeSliceCheck: true, RuntimeSource: 8, RuntimeLow: 9, RuntimeHigh: 10, RuntimeMax: 11},
@@ -2003,6 +2003,7 @@ func TestBytecodeGoVersionCompatibility(t *testing.T) {
 		{"devel go1.27-abc", "devel go1.27-abc", true},
 		{"invalid", "go1.26.0", false},
 		{"go1.26.1-custom", "go1.26.0", false},
+		{"go1.26.0-X:nodwarf5", "go1.26.1", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file+"/"+tt.current, func(t *testing.T) {
@@ -2014,5 +2015,90 @@ func TestBytecodeGoVersionCompatibility(t *testing.T) {
 				t.Fatal("runtime compatibility mismatch")
 			}
 		})
+	}
+}
+
+func TestBytecodeFieldLayoutBinding(t *testing.T) {
+	const source = `package main
+ type T struct { A,B int64 }
+ type W struct { T T; C int64 }
+ func set(p *T){p.B=7}
+ func Run()[2]int64{var w W;set(&w.T);return [2]int64{w.T.B,w.C}}
+ `
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("fields.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, fallback := range []bool{false, true} {
+		for _, mutation := range []string{"offset", "index", "source", "type"} {
+			t.Run(fmt.Sprint(fallback, "/", mutation), func(t *testing.T) {
+				b, err := i.ExportBytecode()
+				if err != nil {
+					t.Fatal(err)
+				}
+				changed := false
+				for fi := range b.program.Functions {
+					for pc := range b.program.Functions[fi].Code {
+						ins := &b.program.Functions[fi].Code[pc]
+						a := ins.Aux.Expand()
+						if a.Kind != bc.AuxField {
+							continue
+						}
+						switch mutation {
+						case "offset":
+							a.Offset = ^uintptr(0)
+						case "index":
+							a.Index = -1
+						case "source":
+							a.Source = a.Field
+						case "type":
+							a.Field = a.Source
+						}
+						if fallback {
+							ins.Aux = bc.PackedAux{Kind: a.Kind, Data: &a}
+						} else {
+							ins.Aux = bc.PackAux(a)
+						}
+						changed = true
+					}
+				}
+				if !changed {
+					t.Fatal("no field instructions")
+				}
+				// Marshal/decode exercises classified decoding; direct Load exercises
+				// the full fallback description without repacking.
+				if !fallback {
+					wire, err := b.MarshalBinary()
+					if err != nil {
+						t.Fatal(err)
+					}
+					b, err = ReadBytecode(bytes.NewReader(wire))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				loaded, err := b.Load(NewContext(mode))
+				if mutation != "offset" {
+					if err == nil {
+						loaded.UnsafeRelease()
+						t.Fatal("accepted invalid field layout")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer loaded.UnsafeRelease()
+				if err = loaded.RunInit(); err != nil {
+					t.Fatal(err)
+				}
+				got, err := loaded.RunFunc("Run")
+				if err != nil || !reflect.DeepEqual(got, [2]int64{7, 0}) {
+					t.Fatalf("got %v, %v", got, err)
+				}
+			})
+		}
 	}
 }

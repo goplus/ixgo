@@ -25,7 +25,7 @@ func (d *bytecodeDecoder) packedAux(p bc.PackedAux) instructionAux {
 	case *bc.PackedNext:
 		return nextAux{IsString: in.IsString}
 	case *bc.PackedField:
-		return fieldAux{Source: d.reflectType(in.Source), Field: d.reflectType(in.Field), Cached: in.Cached, ReceiverCache: obj.Register(in.ReceiverCache), Index: in.Index, Offset: in.Offset, RuntimeSource: obj.Register(in.RuntimeSource)}
+		return d.bindField(in.Source, in.Field, in.Index, in.Cached, in.ReceiverCache, in.RuntimeSource)
 	case *bc.PackedLookup:
 		return lookupAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element), CommaOk: in.CommaOk, RuntimeSource: obj.Register(in.RuntimeSource), RuntimeKey: obj.Register(in.RuntimeKey)}
 	case *bc.PackedIndex:

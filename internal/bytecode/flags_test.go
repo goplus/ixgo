@@ -49,3 +49,14 @@ func TestAuxFlags(t *testing.T) {
 	}
 	t.Logf("Aux size: %d", unsafe.Sizeof(Aux{}))
 }
+
+func TestCodecLayoutBudgets(t *testing.T) {
+	// Budgets use conservative 64-bit sizes on every target. A 32-bit build may
+	// use less memory, while additions must never exceed the wire budget.
+	if size := unsafe.Sizeof(Aux{}); size > bytecodeAuxBudget || (unsafe.Sizeof(uintptr(0)) == 8 && size != bytecodeAuxBudget) {
+		t.Fatalf("Aux budget %d, layout %d", bytecodeAuxBudget, size)
+	}
+	if size := unsafe.Sizeof(Instruction{}); size > bytecodeInstructionBudget || (unsafe.Sizeof(uintptr(0)) == 8 && size != bytecodeInstructionBudget) {
+		t.Fatalf("Instruction budget %d, layout %d", bytecodeInstructionBudget, size)
+	}
+}

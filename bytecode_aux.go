@@ -11,6 +11,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"reflect"
 )
 
 func bytecodeAuxClone[T any](in []T) []T {
@@ -181,7 +182,7 @@ func (d *bytecodeDecoder) aux(in bc.Aux) instructionAux {
 	case bc.AuxNext:
 		return nextAux{IsString: in.IsString()}
 	case bc.AuxField:
-		return fieldAux{Source: d.reflectType(in.Source), Field: d.reflectType(in.Field), Cached: in.Cached(), ReceiverCache: obj.Register(in.ReceiverCache), Index: in.Index, Offset: in.Offset, RuntimeSource: obj.Register(in.RuntimeSource)}
+		return d.bindField(in.Source, in.Field, in.Index, in.Cached(), in.ReceiverCache, in.RuntimeSource)
 	case bc.AuxLookup:
 		return lookupAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element), CommaOk: in.CommaOk(), RuntimeSource: obj.Register(in.RuntimeSource), RuntimeKey: obj.Register(in.RuntimeKey)}
 	case bc.AuxIndex:
@@ -333,5 +334,29 @@ func (d *bytecodeDecoder) registersFromWire(in []obj.Register) []obj.Register {
 	for j, r := range in {
 		out[j] = obj.Register(r)
 	}
+	return out
+}
+
+// Recompute layout-dependent offsets with the loading toolchain. Wire offsets
+// are advisory and must never reach unsafe field access directly.
+func (d *bytecodeDecoder) bindField(source, field bc.TypeID, index int, cached bool, receiver, runtimeSource obj.Register) fieldAux {
+	out := fieldAux{Source: d.reflectType(source), Field: d.reflectType(field), Index: index, Cached: cached, ReceiverCache: receiver, RuntimeSource: runtimeSource}
+	if d.err != nil {
+		return out
+	}
+	record := out.Source
+	if record != nil && record.Kind() == reflect.Pointer {
+		record = record.Elem()
+	}
+	if record == nil || record.Kind() != reflect.Struct || index < 0 || index >= record.NumField() {
+		d.err = fmt.Errorf("ixgo bytecode: invalid field source or index %d", index)
+		return out
+	}
+	actual := record.Field(index)
+	if actual.Type != out.Field {
+		d.err = fmt.Errorf("ixgo bytecode: field %d type mismatch", index)
+		return out
+	}
+	out.Offset = actual.Offset
 	return out
 }
