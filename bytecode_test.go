@@ -4078,7 +4078,7 @@ func Run(n int, host func()) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := NewContext(tc.mode)
 			type diagnostic struct {
-				fn   PanicFunction
+				fn   FunctionInfo
 				name string
 				pos  token.Position
 			}

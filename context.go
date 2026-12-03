@@ -342,8 +342,8 @@ func (i *PanicInfo) Position() token.Position {
 	return i.fset.Position(i.Pos())
 }
 
-// PanicFunction describes the function associated with a panic diagnostic.
-type PanicFunction interface {
+// FunctionInfo describes a function for diagnostics.
+type FunctionInfo interface {
 	Name() string
 	String() string
 	Type() types.Type
@@ -362,7 +362,7 @@ func (f functionInfo) Type() types.Type { return f.fn.Fn.Type() }
 func (f functionInfo) Pos() token.Pos   { return f.fn.metadata.entryPos }
 
 // Parent returns the function associated with the diagnostic, or nil if unknown.
-func (i *PanicInfo) Parent() PanicFunction {
+func (i *PanicInfo) Parent() FunctionInfo {
 	if i == nil {
 		return nil
 	}
