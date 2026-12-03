@@ -3,6 +3,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
 	"sync/atomic"
@@ -135,10 +136,10 @@ func lowerValueDispatch(d *typedInstruction, op dispatchOpcode) dispatchInstruct
 	return dispatchInstruction{op: op, aux: d}
 }
 
-func canDispatch(d typedInstruction) bool { return d.Op > opInvalid && d.Op <= opDebugRef }
+func canDispatch(d typedInstruction) bool { return d.Op > obj.OpInvalid && d.Op <= obj.OpDebugRef }
 
 func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction, bool) {
-	if d == nil || (d.Aux == nil && d.Op != opRunDefers) {
+	if d == nil || (d.Aux == nil && d.Op != obj.OpRunDefers) {
 		return dispatchInstruction{}, false
 	}
 	result, args := d.Result, d.Args
@@ -147,19 +148,19 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 	}
 	out := dispatchInstruction{result: result}
 	switch d.Op {
-	case opConvert, opChangeType:
+	case obj.OpConvert, obj.OpChangeType:
 		plan, ok := bindDispatchConversion(d)
 		if !ok {
 			return out, false
 		}
 		out.op, out.aux = dispatchConversion, plan
-	case opAlloc, opMakeChan, opMakeMap, opMakeSlice, opRange, opNext, opMapUpdate, opField, opFieldAddr, opIndex, opIndexAddr, opLookup, opSlice, opSliceToArrayPointer, opSend, opStore:
+	case obj.OpAlloc, obj.OpMakeChan, obj.OpMakeMap, obj.OpMakeSlice, obj.OpRange, obj.OpNext, obj.OpMapUpdate, obj.OpField, obj.OpFieldAddr, obj.OpIndex, obj.OpIndexAddr, obj.OpLookup, obj.OpSlice, obj.OpSliceToArrayPointer, obj.OpSend, obj.OpStore:
 		plan, ok := bindDispatchObject(d)
 		if !ok {
 			return out, false
 		}
 		out.op, out.aux = dispatchObject, plan
-	case opCall, opGo, opDefer, opMakeClosure, opPanic, opSelect, opTypeAssert, opDebugRef:
+	case obj.OpCall, obj.OpGo, obj.OpDefer, obj.OpMakeClosure, obj.OpPanic, obj.OpSelect, obj.OpTypeAssert, obj.OpDebugRef:
 		var interp *Interp
 		if len(context) > 0 {
 			interp = context[0]
@@ -169,7 +170,7 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 			return out, false
 		}
 		out.op, out.aux = dispatchRuntime, plan
-	case opBinOp:
+	case obj.OpBinOp:
 		aux := d.Aux.(binaryOpAux)
 		if aux.Type != reflect.TypeFor[int]() {
 			return lowerValueDispatch(d, dispatchBinaryValue), true
@@ -213,12 +214,12 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 			out.op += 2
 			out.right = aux.Values[1].(int)
 		}
-	case opUnOp:
+	case obj.OpUnOp:
 		out = lowerValueDispatch(d, dispatchUnaryValue)
-	case opJump:
+	case obj.OpJump:
 		out.op = dispatchJump
 		out.left = int(d.Aux.(jumpAux).Target)
-	case opIf:
+	case obj.OpIf:
 		aux := d.Aux.(ifAux)
 		out.left, out.right = int(aux.Targets[0]), int(aux.Targets[1])
 		if aux.Constant {
@@ -233,7 +234,7 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 				out.op = dispatchNamedIf
 			}
 		}
-	case opReturn:
+	case obj.OpReturn:
 		aux := d.Aux.(returnAux)
 		if d.RuntimeBound && aux.RuntimeResults != nil {
 			args = aux.RuntimeResults
@@ -249,16 +250,16 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 		default:
 			out.op, out.aux = dispatchReturn, args
 		}
-	case opExtract:
+	case obj.OpExtract:
 		out.op = dispatchNop
 		if result >= 0 {
 			out.op = dispatchExtract
 			out.x = args[0]
 			out.left = d.Aux.(extractAux).Index
 		}
-	case opRunDefers:
+	case obj.OpRunDefers:
 		out.op = dispatchRunDefers
-	case opChangeInterface, opMakeInterface:
+	case obj.OpChangeInterface, obj.OpMakeInterface:
 		out.op = dispatchMove
 		out.x = -1
 		if d.RuntimeBound {
@@ -270,7 +271,7 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 		if out.x < 0 {
 			return out, false
 		}
-	case opPhi:
+	case obj.OpPhi:
 		aux := d.Aux.(phiAux)
 		if d.RuntimeBound && aux.RuntimeResults != nil {
 			aux.Results, aux.Edges = aux.RuntimeResults, aux.RuntimeEdges
@@ -289,11 +290,16 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 	return out, true
 }
 
-func finishDispatch(p *function) {
+// bindDispatch builds runtime dispatch entries from resolved descriptions.
+func bindDispatch(p *function) {
 	if p.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
 		return
 	}
-	p.dispatch = make([]dispatchInstruction, len(p.Code))
+	if cap(p.dispatch) < len(p.Code) {
+		p.dispatch = make([]dispatchInstruction, len(p.Code))
+	} else {
+		p.dispatch = p.dispatch[:len(p.Code)]
+	}
 	marker := reflect.ValueOf(executeDispatchedInstruction).Pointer()
 	for pc := range p.Code {
 		entry, ok := lowerDispatch(&p.Code[pc], p.Interp)
@@ -310,13 +316,12 @@ func finishDispatch(p *function) {
 		p.dispatch[pc] = entry
 	}
 	fuseDispatchBranches(p.dispatch)
-	finishNumericPlan(p)
 }
 
 // Inline only total integer operations: they cannot panic or expose a child frame.
 func inlineDispatchLeaf(caller *function, d *typedInstruction) (dispatchInstruction, bool) {
 	ctx := caller.Interp.ctx
-	if ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || caller.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 || d.Op != opCall {
+	if ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || caller.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 || d.Op != obj.OpCall {
 		return dispatchInstruction{}, false
 	}
 	call, ok := d.Aux.(bodyCallAux)

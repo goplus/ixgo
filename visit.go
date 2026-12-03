@@ -294,7 +294,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 
 	instructionExecution := instructionSupported && visit.intp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
 	if instructionExecution {
-		planInstructionLayout(pfn)
+		planInstructionLayout(pfn, visit)
 	}
 	var buf [32]*ssa.Value // avoid alloc in common case
 	for _, b := range fn.Blocks {

@@ -3,6 +3,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -10,54 +11,6 @@ import (
 )
 
 const instructionSupported = true
-
-// instructionOpcode identifies an execution instruction independently of its
-// SSA representation. The closure backend remains the executor while this
-// description is introduced as the migration boundary toward bytecode.
-type instructionOpcode uint16
-
-const (
-	opInvalid instructionOpcode = iota
-	opAlloc
-	opPhi
-	opCall
-	opBinOp
-	opUnOp
-	opChangeInterface
-	opChangeType
-	opConvert
-	opMakeInterface
-	opMakeClosure
-	opMakeChan
-	opMakeMap
-	opMakeSlice
-	opSlice
-	opFieldAddr
-	opField
-	opIndexAddr
-	opIndex
-	opLookup
-	opSelect
-	opSliceToArrayPointer
-	opRange
-	opNext
-	opTypeAssert
-	opExtract
-	opJump
-	opIf
-	opReturn
-	opRunDefers
-	opPanic
-	opGo
-	opDefer
-	opSend
-	opStore
-	opMapUpdate
-	opDebugRef
-)
-
-// String returns the stable diagnostic name of an opcode.
-func (op instructionOpcode) String() string { return bytecodeOpcodeName(uint16(op)) }
 
 // instructionAux stores metadata whose shape depends on the opcode. Keeping
 // it typed makes each instruction's execution inputs explicit before encoding.
@@ -137,6 +90,8 @@ func (nextAux) instructionAux() {}
 // Offset describe the field within the struct, after dereferencing Source;
 // Offset is relative to the start of that struct.
 type fieldAux struct {
+	// Checked is set only by bytecode binding; source-compiled offsets are trusted.
+	Checked       bool
 	Cached        bool
 	ReceiverCache register
 	Index         int
@@ -294,24 +249,10 @@ type closureAux struct {
 
 func (closureAux) instructionAux() {}
 
-// operandKind classifies the source of an input independently from its register.
-// operandFunction and operandBuiltin may still have a valid Args register; only
-// operandAbsent and operandUnallocated imply Args == -1.
-type operandKind uint8
-
-const (
-	operandAbsent operandKind = iota
-	operandRegister
-	operandFunction
-	operandBuiltin
-	operandUnallocated
-)
-
 // callKind distinguishes dynamic, static, builtin and interface invocation targets.
-type callKind uint8
 
 const (
-	callDynamic callKind = iota
+	callDynamic obj.CallKind = iota
 	callStatic
 	callBuiltin
 	callInvoke
@@ -327,7 +268,7 @@ type callSiteAux struct {
 	// DeferStack is the enclosing defer-stack register, or -1 for the current
 	// frame or an unavailable token. Execution rejects unavailable tokens.
 	DeferStack register
-	Kind       callKind
+	Kind       obj.CallKind
 	Signature  reflect.Type
 	Target     register
 	Arguments  []register
@@ -348,15 +289,6 @@ type callAux struct {
 	callSiteAux
 	ExtractResults []register
 	runtime        callRuntimeRegisters
-}
-
-// callRuntimeRegisters maps logical call registers to the frame slots used by
-// the current runtime. It is filled when runtime metadata is bound.
-type callRuntimeRegisters struct {
-	DeferStack     register
-	Target         register
-	Arguments      []register
-	ExtractResults []register
 }
 
 // directCallAux records the independently resolved, type-compatible adapter.
@@ -397,13 +329,6 @@ type invokeCallAux struct {
 
 func (invokeCallAux) instructionAux() {}
 
-// builtinRuntimeRegisters preserves builtin-specific argument positions.
-type builtinRuntimeRegisters struct {
-	Arguments []register
-	Result    register
-	Bound     bool
-}
-
 // builtinCallAux records interface argument layout and a stable builtin name.
 // Constant and Error apply only to unsafe layout builtins.
 type builtinCallAux struct {
@@ -433,11 +358,11 @@ func (bodyCallAux) instructionAux() {}
 // the source class independently from whether Args has a valid register.
 // Execution compilation rejects descriptions without an executor.
 type typedInstruction struct {
-	Source   bytecodeSource
-	Op       instructionOpcode
+	Source   obj.Source
+	Op       obj.Opcode
 	Result   register
 	Args     []register
-	ArgKinds []operandKind
+	ArgKinds []obj.OperandKind
 	Aux      instructionAux
 
 	// RuntimeResult is the frame slot used by the selected executor. Result
@@ -456,3 +381,15 @@ type instructionDebugRefAux struct {
 }
 
 func (instructionDebugRefAux) instructionAux() {}
+
+type callRuntimeRegisters struct {
+	DeferStack     register
+	Target         register
+	Arguments      []register
+	ExtractResults []register
+}
+type builtinRuntimeRegisters struct {
+	Arguments []register
+	Result    register
+	Bound     bool
+}

@@ -19,7 +19,7 @@ func describeInstruction(*function, ssa.Instruction, []*ssa.Value, []register) t
 
 func makeInstruction(*Interp, typedInstruction) func(*frame) { return nil }
 
-func planInstructionLayout(*function) {}
+func planInstructionLayout(*function, *visitor) {}
 
 func compileInstruction(*function, ssa.Instruction) (typedInstruction, func(*frame)) {
 	panic("instruction backend requires the instruction build tag")
@@ -40,3 +40,7 @@ func (*function) hasBytecodeDispatch() bool    { return false }
 func (*function) clearBytecodeExecution()      {}
 func (*function) setBytecodeRecover(int32)     {}
 func (*function) bytecodeRecoverOffset() int32 { return 0 }
+
+type bytecodeOrigin struct{}
+
+func (o *bytecodeOrigin) hasLoadedBytecode() bool { return false }

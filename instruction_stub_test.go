@@ -5,7 +5,7 @@ package ixgo
 import "testing"
 
 func TestInstructionStub(t *testing.T) {
-	planInstructionLayout(nil)
+	planInstructionLayout(nil, nil)
 	func() {
 		defer func() {
 			if recover() != "instruction backend requires the instruction build tag" {

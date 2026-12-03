@@ -94,8 +94,47 @@ type interpreterMemo struct {
 	values map[uint64][]value
 }
 
+// memoDescription records installation inputs, not invocation-local cache contents.
+type memoDescription struct {
+	Kind     uint8
+	Returns  []int
+	Output   int
+	State    bool
+	Receiver *memoReceiverPlan
+	Updates  []memoReceiverUpdate
+}
+
+type memoReceiverPlan struct {
+	Receiver  *MemoReceiverState
+	Functions map[*function]bool
+}
+
+type memoReceiverUpdate struct {
+	PC         int
+	Field      int
+	Op         token.Token
+	Operand    register
+	HasOperand bool
+}
+
+func memoReturnPCs(p *function) []int {
+	var pcs []int
+	for pc, instr := range p.ssaInstrs {
+		if _, ok := instr.(*ssa.Return); ok {
+			pcs = append(pcs, pc)
+		}
+	}
+	return pcs
+}
+
 // Wrap entry and Return handlers. Direct dispatch preserves these wrappers.
 func installInterpreterMemo(p *function) {
+	d := &memoDescription{Kind: interpreterMemoScalar, Returns: memoReturnPCs(p)}
+	p.memoDescription = d
+	installInterpreterMemoPCs(p, d.Returns)
+}
+
+func installInterpreterMemoPCs(p *function, returns []int) {
 	p.memoFlags |= interpreterMemoScalar
 	first := p.Instrs[0]
 	p.Instrs[0] = func(fr *frame) {
@@ -119,10 +158,7 @@ func installInterpreterMemo(p *function) {
 		}
 		first(fr)
 	}
-	for i, instr := range p.ssaInstrs {
-		if _, ok := instr.(*ssa.Return); !ok {
-			continue
-		}
+	for _, i := range returns {
 		ret := p.Instrs[i]
 		p.Instrs[i] = func(fr *frame) {
 			ret(fr)
@@ -148,6 +184,12 @@ type interpreterAccumulatorMemo struct {
 }
 
 func installInterpreterAccumulator(p *function, output int, state bool) {
+	d := &memoDescription{Kind: interpreterMemoAccumulator, Returns: memoReturnPCs(p), Output: output, State: state}
+	p.memoDescription = d
+	installInterpreterAccumulatorPCs(p, output, state, d.Returns)
+}
+
+func installInterpreterAccumulatorPCs(p *function, output int, state bool, returns []int) {
 	p.memoFlags |= interpreterMemoAccumulator
 	first := p.Instrs[0]
 	p.Instrs[0] = func(fr *frame) {
@@ -204,10 +246,7 @@ func installInterpreterAccumulator(p *function, output int, state bool) {
 		}
 		first(fr)
 	}
-	for i, instr := range p.ssaInstrs {
-		if _, ok := instr.(*ssa.Return); !ok {
-			continue
-		}
+	for _, i := range returns {
 		ret := p.Instrs[i]
 		p.Instrs[i] = func(fr *frame) {
 			ret(fr)
@@ -239,7 +278,7 @@ type interpreterReceiverResult struct {
 	values []value
 }
 type interpreterReceiverMemo struct {
-	plan     *MemoReceiverPlan
+	plan     *memoReceiverPlan
 	receiver any
 	values   map[interpreterAccumulatorKey]interpreterReceiverResult
 	hits     uint64
@@ -278,27 +317,58 @@ func composeReceiverParent(fr *frame, transforms []receiverTransform) {
 }
 
 func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
-	p.memoFlags |= interpreterMemoReceiver
-	updates := make(map[ssa.Instruction]MemoReceiverUpdate)
+	runtimePlan := &memoReceiverPlan{Receiver: cloneMemoReceiverState(plan.Receiver), Functions: make(map[*function]bool, len(plan.Functions))}
+	for fn := range plan.Functions {
+		bound := p.Interp.funcs[fn]
+		if bound == nil {
+			return
+		}
+		runtimePlan.Functions[bound] = true
+	}
+	d := &memoDescription{Kind: interpreterMemoReceiver, Returns: memoReturnPCs(p), Receiver: runtimePlan}
+	updates := make(map[ssa.Instruction]MemoReceiverUpdate, len(plan.Updates))
 	for store, update := range plan.Updates {
 		updates[store.Val.(ssa.Instruction)] = update
 	}
-	for i, instruction := range p.ssaInstrs {
+	for pc, instruction := range p.ssaInstrs {
 		update, ok := updates[instruction]
 		if !ok || plan.Receiver.Additive[update.Field] {
 			continue
 		}
-		var operand register
-		if update.Operand != nil {
-			operand = p.regIndex(update.Operand)
+		u := memoReceiverUpdate{PC: pc, Field: update.Field, Op: update.Op, HasOperand: update.Operand != nil}
+		if u.HasOperand {
+			u.Operand = p.regIndex(update.Operand)
 		}
+		d.Updates = append(d.Updates, u)
+	}
+	p.memoDescription = d
+	installInterpreterReceiverPCs(p, runtimePlan, d.Updates, d.Returns)
+}
+
+func cloneMemoReceiverState(src *MemoReceiverState) *MemoReceiverState {
+	dst := &MemoReceiverState{
+		Additive: append([]bool(nil), src.Additive...),
+		Affine:   append([]bool(nil), src.Affine...),
+		Bitwise:  append([]bool(nil), src.Bitwise...),
+	}
+	for _, path := range src.Fields {
+		dst.Fields = append(dst.Fields, append([]int(nil), path...))
+	}
+	return dst
+}
+
+// installInterpreterReceiverPCs binds only runtime functions, PCs and registers.
+func installInterpreterReceiverPCs(p *function, plan *memoReceiverPlan, updates []memoReceiverUpdate, returns []int) {
+	p.memoFlags |= interpreterMemoReceiver
+	for _, update := range updates {
+		i, operand := update.PC, update.Operand
 		execute := p.Instrs[i]
 		p.Instrs[i] = func(fr *frame) {
 			// Execute first so invalid shift counts retain the original panic.
 			execute(fr)
 			if fr.extension != nil && fr.extension.receiver.memo != nil && !fr.extension.receiver.memo.disabled {
 				var bits uint64
-				if update.Operand != nil {
+				if update.HasOperand {
 					bits = memo.IntegerBits(reflect.ValueOf(fr.reg(operand)))
 				}
 				t := &fr.extension.receiver.affine[update.Field]
@@ -306,7 +376,7 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 				case token.ADD:
 					t.b += bits
 				case token.SUB:
-					if update.Operand == nil {
+					if !update.HasOperand {
 						t.a, t.b = -t.a, -t.b
 					} else {
 						t.b -= bits
@@ -326,7 +396,7 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 					t.a &^= bits
 					t.b |= bits
 				case token.XOR:
-					if update.Operand == nil {
+					if !update.HasOperand {
 						bits = ^uint64(0)
 					}
 					t.b ^= bits
@@ -431,10 +501,7 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 		}
 		first(fr)
 	}
-	for i, instr := range p.ssaInstrs {
-		if _, ok := instr.(*ssa.Return); !ok {
-			continue
-		}
+	for _, i := range returns {
 		ret := p.Instrs[i]
 		p.Instrs[i] = func(fr *frame) {
 			ret(fr)
@@ -497,7 +564,7 @@ type MemoReceiverUpdate struct {
 	Operand ssa.Value
 }
 
-func compatibleReceiverPlan(p, q *MemoReceiverPlan) bool {
+func compatibleReceiverPlan(p, q *memoReceiverPlan) bool {
 	if p == nil || q == nil || len(p.Functions) != len(q.Functions) || len(p.Receiver.Fields) != len(q.Receiver.Fields) {
 		return false
 	}
@@ -544,6 +611,7 @@ func (p *function) InstallScalarMemo() {
 }
 
 // InstallReceiverMemo installs receiver-state memoization for an analyzed plan.
+// Plans with unresolved functions are skipped, leaving ordinary execution active.
 func (p *function) InstallReceiverMemo(plan *MemoReceiverPlan) {
 	installInterpreterReceiver(p, plan)
 }

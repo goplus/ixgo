@@ -22,10 +22,10 @@ jobs:
         go-version: ${{ matrix.go-version }}
 
     - name: Test ixgo
-      run: go test -race -v "-coverpkg=.,./memo" -coverprofile="coverage.txt" -covermode=atomic . ./memo
+      run: go test -race -v "-coverpkg=.,./memo,./internal/bytecode,./internal/obj" -coverprofile="coverage.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj
 
     - name: Test instruction backend
-      run: go test -race -v -tags instruction "-coverpkg=.,./memo" -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo
+      run: go test -race -v -tags instruction "-coverpkg=.,./memo,./internal/bytecode,./internal/obj" -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj
 
     - name: Check generated instruction code
       if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x'
@@ -70,6 +70,152 @@ jobs:
     - name: Test pkg patch
       run: go test -v ./test/patch/...
 
+  Test-Bytecode-Cross-Patch:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Set up Go 1.26.0
+      uses: actions/setup-go@v6
+      with:
+        go-version: '1.26.0'
+
+    - name: Build Go 1.26.0 runner
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/bytecode-cross-patch"
+        echo "BYTECODE_BASE_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+        cat > "$RUNNER_TEMP/bytecode-cross-patch/runner.go" <<'EOF'
+        package main
+
+        import (
+          "fmt"
+          "os"
+          "github.com/goplus/ixgo"
+          _ "github.com/goplus/ixgo/pkg/fmt"
+        )
+
+        func run() error {
+          ctx := ixgo.NewContext(ixgo.EnableBytecodeDispatch)
+          switch os.Args[1] {
+          case "build":
+            interp, err := ctx.LoadInterp(os.Args[3], nil)
+            if err != nil { return err }
+            defer interp.UnsafeRelease()
+            artifact, err := interp.ExportBytecode()
+            if err != nil { return err }
+            data, err := artifact.MarshalBinary()
+            if err != nil { return err }
+            return os.WriteFile(os.Args[2], data, 0600)
+          case "run":
+            file, err := os.Open(os.Args[2])
+            if err != nil { return err }
+            defer file.Close()
+            interp, err := ctx.LoadBytecode(file, true)
+            if err != nil { return err }
+            defer interp.UnsafeRelease()
+            code, err := ctx.RunInterp(interp, os.Args[2], nil)
+            if err != nil { return err }
+            if code != 0 { return fmt.Errorf("exit code %d", code) }
+            return nil
+          }
+          return fmt.Errorf("unknown operation")
+        }
+        func main() {
+          if err := run(); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+        }
+        EOF
+        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-base" "$RUNNER_TEMP/bytecode-cross-patch/runner.go"
+
+    - name: Set up latest Go 1.26 patch
+      uses: actions/setup-go@v6
+      with:
+        go-version: '1.26.x'
+        check-latest: true
+
+    - name: Build latest Go 1.26 runner
+      shell: bash
+      run: |
+        go version
+        test "$(go env GOVERSION)" != go1.26.0
+        echo "BYTECODE_LATEST_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+        go build -tags instruction -o "$RUNNER_TEMP/bytecode-cross-patch/ixgo-latest" "$RUNNER_TEMP/bytecode-cross-patch/runner.go"
+
+    - name: Export and load bytecode in both patch directions
+      shell: bash
+      run: |
+        set -euo pipefail
+        work="$RUNNER_TEMP/bytecode-cross-patch"
+        run_base() {
+          GOROOT="$BYTECODE_BASE_GOROOT" PATH="$BYTECODE_BASE_GOROOT/bin:$PATH" "$@"
+        }
+        run_latest() {
+          GOROOT="$BYTECODE_LATEST_GOROOT" PATH="$BYTECODE_LATEST_GOROOT/bin:$PATH" "$@"
+        }
+        cat > "$work/main.go" <<'EOF'
+        package main
+
+        import "fmt"
+
+        type payload struct {
+          Marker byte
+          Value int64
+        }
+
+        type counter struct {
+          Prefix byte
+          payload
+          Tail int64
+        }
+
+        func (c *counter) Add(n int) int {
+          c.Value += int64(n)
+          return int(c.Value)
+        }
+
+        type adder interface {
+          Add(int) int
+        }
+
+        var seed int
+
+        func init() { seed = 7 }
+
+        func main() {
+          c := &counter{payload: payload{Marker: 1, Value: int64(seed)}, Tail: 11}
+          nested := &c.payload.Value
+          *nested += 0
+          var a adder = c
+          value := a.Add(8)
+          n := seed
+          next := func(delta int) int {
+            n += delta
+            return n
+          }
+          first, second := next(5), next(3)
+          values := []int{value}
+          table := map[string]int64{"value": c.Value}
+          fmt.Printf("seed=%d value=%d closure=%d/%d interface=%d slice=%d map=%d\n",
+            seed, c.Value, first, second, a.(*counter).Value, values[0], table["value"])
+        }
+        EOF
+        printf 'seed=7 value=15 closure=12/15 interface=15 slice=15 map=15\n' > "$work/expected.txt"
+        run_base go run "$work/main.go" > "$work/native-base.txt"
+        run_latest go run "$work/main.go" > "$work/native-latest.txt"
+        diff -u "$work/expected.txt" "$work/native-base.txt"
+        diff -u "$work/expected.txt" "$work/native-latest.txt"
+        run_base "$work/ixgo-base" build "$work/base.ixbc" "$work/main.go"
+        run_latest "$work/ixgo-latest" build "$work/latest.ixbc" "$work/main.go"
+        rm "$work/main.go"
+        for producer in base latest; do
+          for consumer in base latest; do
+            "run_$consumer" "$work/ixgo-$consumer" run "$work/$producer.ixbc" > "$work/$producer-to-$consumer.txt"
+            diff -u "$work/expected.txt" "$work/$producer-to-$consumer.txt"
+          done
+        done
+
   Test-Wasm:
     strategy:
       matrix:
@@ -95,6 +241,16 @@ jobs:
         go test -v -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
         -run '^(TestLargeVariadicInitializer|TestGCLiveness|TestIssue30116uBoundsMessages|TestPromotedMethod)' .
 
+    - name: Test bytecode and interface GC on Wasm
+      env:
+        GOOS: js
+        GOARCH: wasm
+      run: |
+        wasm_exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
+        go test -exec="$wasm_exec" -run '^TestWasmInterfaceEntryGC$' github.com/goplus/reflectx
+        go test -tags instruction -exec="$wasm_exec" \
+          -run '^TestBytecode(HostBindingProvenance|HostLinkname|ZeroSizeGlobals|GCMetadataIsolation|GetConstFloatKind|SharedContextPositions)$' .
+
   Test-IfaceFuncval:
     strategy:
       matrix:
@@ -110,7 +266,7 @@ jobs:
         go-version: '1.27.x'
 
     - name: Install iface_patch
-      run: go install github.com/goplus/reflectx/cmd/iface_patch@v1.8.3
+      run: go install github.com/goplus/reflectx/cmd/iface_patch@v1.8.5
 
     - name: Clone Go ${{ matrix.go-tag }}
       run: git clone --depth 1 --branch ${{ matrix.go-tag }} https://github.com/golang/go.git "$HOME/${{ matrix.go-tag }}"

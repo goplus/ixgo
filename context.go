@@ -338,8 +338,65 @@ type PanicInfo struct {
 	Error error // PanicError / FatalError / PlainError / RuntimeError
 }
 
+// FileSet returns the source file set for this diagnostic. Use it to resolve
+// Pos and Parent().Pos(). A loaded bytecode program has its own file set.
+// The returned file set should be treated as read-only. FileSet returns nil
+// if no file set is available.
+func (i *PanicInfo) FileSet() *token.FileSet {
+	if i == nil {
+		return nil
+	}
+	return i.fset
+}
+
 func (i *PanicInfo) Position() token.Position {
 	return i.fset.Position(i.Pos())
+}
+
+// FunctionInfo describes a function for diagnostics.
+type FunctionInfo interface {
+	Name() string
+	String() string
+	Type() types.Type
+	// Pos returns the function declaration position, or token.NoPos if it is
+	// unavailable. For functions returned by PanicInfo.Parent, use PanicInfo.FileSet
+	// to resolve the position.
+	Pos() token.Pos
+}
+
+// functionInfo uses the artifact metadata for fields that the SSA
+// declaration shell does not preserve.
+type functionInfo struct{ fn *function }
+
+func (f functionInfo) Name() string     { return f.fn.Fn.Name() }
+func (f functionInfo) String() string   { return f.fn.metadata.name }
+func (f functionInfo) Type() types.Type { return f.fn.Fn.Type() }
+func (f functionInfo) Pos() token.Pos   { return f.fn.metadata.entryPos }
+
+// Parent returns the function associated with the diagnostic, or nil if unknown.
+func (i *PanicInfo) Parent() FunctionInfo {
+	if i == nil {
+		return nil
+	}
+	if fn, ok := i.funcInstr.(functionInfo); ok {
+		return fn
+	}
+	if fn, ok := i.funcInstr.(*ssa.Function); ok && fn != nil {
+		return fn
+	}
+	if source, ok := i.funcInstr.(interface{ Parent() *ssa.Function }); ok {
+		if fn := source.Parent(); fn != nil {
+			return fn
+		}
+	}
+	if i.Frame != nil && i.Frame.pfn != nil && i.Frame.pfn.Fn != nil {
+		p := i.Frame.pfn
+		if p.Interp != nil && p.Interp.hasLoadedBytecode() {
+			return functionInfo{p}
+		}
+		return p.Fn
+	}
+	return nil
 }
 
 // FunctionName identifies the executing function without exposing compiler objects.
@@ -347,17 +404,13 @@ func (i *PanicInfo) FunctionName() string {
 	if i == nil {
 		return ""
 	}
-	if fn, ok := i.funcInstr.(*ssa.Function); ok {
-		return fn.String()
-	}
 	if source, ok := i.funcInstr.(interface{ FunctionName() string }); ok {
-		return source.FunctionName()
+		if name := source.FunctionName(); name != "" {
+			return name
+		}
 	}
-	if source, ok := i.funcInstr.(interface{ Parent() *ssa.Function }); ok && source.Parent() != nil {
-		return source.Parent().String()
-	}
-	if i.Frame != nil && i.Frame.pfn != nil && i.Frame.pfn.Fn != nil {
-		return i.Frame.pfn.Fn.String()
+	if fn := i.Parent(); fn != nil {
+		return fn.String()
 	}
 	return ""
 }
@@ -368,7 +421,15 @@ type funcInstr interface {
 }
 
 func (ctx *Context) handlePanic(fr *frame, fn funcInstr, err error) error {
-	info := &PanicInfo{funcInstr: fn, Frame: fr, fset: ctx.FileSet, Error: err}
+	fset := ctx.FileSet
+	if fr != nil && fr.pfn != nil && fr.pfn.metadata.fileSet != nil {
+		fset = fr.pfn.metadata.fileSet
+	} else if bf, ok := fn.(functionInfo); ok {
+		fset = bf.fn.metadata.fileSet
+	} else if sf, ok := fn.(*ssa.Function); ok && sf != nil && sf.Prog != nil {
+		fset = sf.Prog.Fset
+	}
+	info := &PanicInfo{funcInstr: fn, Frame: fr, fset: fset, Error: err}
 	ctx.panicFunc(info)
 	if info.Error != nil {
 		return info.Error

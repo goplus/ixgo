@@ -303,23 +303,6 @@ func asUint64(x value) uint64 {
 	panic(RuntimeError("negative shift amount"))
 }
 
-// bytecodeSource owns diagnostic metadata without retaining compiler objects.
-type bytecodeSource struct {
-	Position token.Pos
-	Text     string
-	Function string
-	Opcode   uint16
-}
-
-func (s bytecodeSource) Pos() token.Pos { return s.Position }
-func (s bytecodeSource) String() string {
-	if s.Text != "" {
-		return s.Text
-	}
-	return "bytecode " + bytecodeOpcodeName(s.Opcode)
-}
-func (s bytecodeSource) FunctionName() string { return s.Function }
-
 // sliceOperands records optional bounds without retaining the SSA slice node.
 type sliceOperands struct {
 	low, high, max bool
@@ -1593,22 +1576,4 @@ func convert(x interface{}, typ reflect.Type) interface{} {
 		}
 	}
 	return v.Convert(typ).Interface()
-}
-
-var bytecodeOpcodeNames = [...]string{
-	"invalid", "alloc", "phi", "call", "binop", "unop",
-	"changeinterface", "changetype", "convert", "makeinterface",
-	"makeclosure", "makechan", "makemap", "makeslice", "slice",
-	"fieldaddr", "field", "indexaddr", "index", "lookup", "select",
-	"slicetoarraypointer", "range", "next", "typeassert", "extract",
-	"jump", "if", "return", "rundefers", "panic", "go", "defer",
-	"send", "store", "mapupdate", "debugref",
-}
-
-// bytecodeOpcodeName is shared by diagnostics in tagged and default builds.
-func bytecodeOpcodeName(op uint16) string {
-	if int(op) >= len(bytecodeOpcodeNames) {
-		return "unknown"
-	}
-	return bytecodeOpcodeNames[op]
 }

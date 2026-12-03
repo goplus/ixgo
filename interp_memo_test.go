@@ -710,10 +710,10 @@ func TestComposeReceiverParentRejectsIncompatiblePlans(t *testing.T) {
 	type state struct{ Value int }
 	receiver := &state{}
 	field := reflect.ValueOf(receiver).Elem().Field(0)
-	parentPlan := &MemoReceiverPlan{Receiver: &MemoReceiverState{
+	parentPlan := &memoReceiverPlan{Receiver: &MemoReceiverState{
 		Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{false}, Bitwise: []bool{true},
 	}}
-	childPlan := &MemoReceiverPlan{Receiver: &MemoReceiverState{
+	childPlan := &memoReceiverPlan{Receiver: &MemoReceiverState{
 		Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{true}, Bitwise: []bool{false},
 	}}
 	parent := &frame{extension: &frameExtension{receiver: &interpreterReceiverState{
@@ -1904,5 +1904,14 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 	}
 	if EnableCachedReg != 1<<14 || LastMode != EnableBytecodeDispatch || EnableBytecodeDispatch != EnableInstructionExecution<<1 || EnableInstructionExecution != EnableInstructionDescriptions<<1 || EnableInstructionDescriptions != EnableGCExecutionPlan<<1 || EnableGCExecutionPlan != DisableMemo<<1 || DisableMemo != EnableCachedReg<<1 {
 		t.Fatal("unexpected mode bit allocation")
+	}
+}
+
+func TestReceiverMemoRejectsUnresolvedFunction(t *testing.T) {
+	p := &function{Interp: &Interp{funcs: make(map[*ssa.Function]*function)}}
+	plan := &MemoReceiverPlan{Receiver: &MemoReceiverState{}, Functions: map[*ssa.Function]bool{new(ssa.Function): true}}
+	p.InstallReceiverMemo(plan)
+	if p.memoDescription != nil || p.memoFlags != 0 {
+		t.Fatal("unresolved receiver plan was installed")
 	}
 }

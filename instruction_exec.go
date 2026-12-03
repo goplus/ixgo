@@ -5,6 +5,7 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"math"
@@ -26,7 +27,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		result, args = d.RuntimeResult, d.RuntimeArgs
 	}
 	switch d.Op {
-	case opAlloc:
+	case obj.OpAlloc:
 		aux := d.Aux.(creationAux)
 		typ := aux.Target
 		t, pt := xtype.TypeOfType(typ.Elem()), xtype.TypeOfType(typ)
@@ -41,7 +42,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				fr.setReg(result, xtype.New(t, pt))
 			}
 		}
-	case opMakeChan:
+	case obj.OpMakeChan:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
 		typ, size := d.Aux.(creationAux).Target, args[0]
@@ -60,7 +61,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.setReg(result, ch.Interface())
 		}
-	case opMakeMap:
+	case obj.OpMakeMap:
 		typ := d.Aux.(creationAux).Target
 		if len(args) == 0 || args[0] < 0 {
 			return func(fr *frame) { fr.setReg(result, reflect.MakeMap(typ).Interface()) }
@@ -69,7 +70,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			fr.setReg(result, reflect.MakeMapWithSize(typ, asInt(fr.reg(reserve))).Interface())
 		}
-	case opMakeSlice:
+	case obj.OpMakeSlice:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
 		typ, length, capacity := d.Aux.(creationAux).Target, args[0], args[1]
@@ -84,7 +85,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.setReg(result, reflect.MakeSlice(typ, n, c).Interface())
 		}
-	case opSelect:
+	case obj.OpSelect:
 		aux := d.Aux.(selectAux)
 		states := make([]selectOperands, len(aux.States))
 		// zeros and states have matching lengths and share each case's index.
@@ -140,7 +141,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.setReg(result, values)
 		}
-	case opRange:
+	case obj.OpRange:
 		source := args[0]
 		switch d.Aux.(rangeAux).Source.Kind() {
 		case reflect.String:
@@ -149,25 +150,25 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			return func(fr *frame) { fr.setReg(result, &mapIter{iter: reflect.ValueOf(fr.reg(source)).MapRange()}) }
 		}
 		return nil
-	case opNext:
+	case obj.OpNext:
 		source := args[0]
 		if d.Aux.(nextAux).IsString {
 			return func(fr *frame) { fr.setReg(result, fr.reg(source).(*stringIter).next()) }
 		}
 		return func(fr *frame) { fr.setReg(result, fr.reg(source).(*mapIter).next()) }
-	case opExtract:
+	case obj.OpExtract:
 		index := d.Aux.(extractAux).Index
 		if result < 0 {
 			return func(*frame) {}
 		}
 		source := args[0]
 		return func(fr *frame) { fr.setReg(result, fr.reg(source).(tuple)[index]) }
-	case opMapUpdate:
+	case obj.OpMapUpdate:
 		container, key, elem := args[0], args[1], args[2]
 		return func(fr *frame) { setMapIndex(reflect.ValueOf(fr.reg(container)), fr.reg(key), fr.reg(elem)) }
-	case opRunDefers:
+	case obj.OpRunDefers:
 		return func(fr *frame) { fr.runDefers() }
-	case opDebugRef:
+	case obj.OpDebugRef:
 		functionName := d.Source.Function
 		aux, ok := d.Aux.(instructionDebugRefAux)
 		if !ok {
@@ -176,7 +177,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		if aux.Pos == token.NoPos {
 			return func(*frame) {}
 		}
-		fset := interp.ctx.FileSet
+		fset := interp.sourceFileSet()
 		pos := fset.Position(aux.Pos)
 		tracker := interp.execution
 		if tracker != nil && !tracker.accepts(pos) {
@@ -199,7 +200,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 		}
 
-	case opMakeClosure:
+	case obj.OpMakeClosure:
 		aux := d.Aux.(closureAux)
 		if aux.Body == nil {
 			return nil
@@ -215,7 +216,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.setReg(result, body.makeFunction(signature, env).Interface())
 		}
-	case opGo, opDefer:
+	case obj.OpGo, obj.OpDefer:
 		var desc callDescription
 		var interfaceArgs []bool
 		var stack register
@@ -295,11 +296,11 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		default:
 			return nil
 		}
-		if d.Op == opGo {
+		if d.Op == obj.OpGo {
 			return instructionGoCall(interp, desc, interfaceArgs)
 		}
 		return instructionDeferCall(interp, desc, stack, interfaceArgs)
-	case opCall:
+	case obj.OpCall:
 		switch aux := d.Aux.(type) {
 		case invokeCallAux:
 			if aux.Target < 0 || aux.Method == "" {
@@ -371,10 +372,10 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			return makeBodyCallInstruction(interp, aux.Body, result, args, dests)
 		}
 		return nil
-	case opJump:
+	case obj.OpJump:
 		target := d.Aux.(jumpAux).Target
 		return func(fr *frame) { fr.jump(target) }
-	case opIf:
+	case obj.OpIf:
 		aux := d.Aux.(ifAux)
 		if aux.Constant {
 			if aux.Condition {
@@ -402,7 +403,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				fr.jump(aux.Targets[1])
 			}
 		}
-	case opField, opFieldAddr:
+	case obj.OpField, obj.OpFieldAddr:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
 		aux := d.Aux.(fieldAux)
@@ -414,7 +415,33 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		if d.RuntimeBound {
 			result = d.RuntimeResult
 		}
-		if d.Op == opFieldAddr {
+		if d.Op == obj.OpFieldAddr && aux.Checked {
+			if aux.Field == nil {
+				return nil
+			}
+			if aux.Cached {
+				return func(fr *frame) {
+					receiver := fr.reg(source)
+					if fr.reg(result) != nil && fr.reg(aux.ReceiverCache) == receiver {
+						return
+					}
+					v, err := checkedFieldAddrAt(receiver, aux.Offset, aux.Field, aux.Source)
+					if err != nil {
+						panic(fr.runtimeError(sourceInfo, err.Error()))
+					}
+					fr.setReg(aux.ReceiverCache, receiver)
+					fr.setReg(result, v)
+				}
+			}
+			return func(fr *frame) {
+				v, err := checkedFieldAddrAt(fr.reg(source), aux.Offset, aux.Field, aux.Source)
+				if err != nil {
+					panic(fr.runtimeError(sourceInfo, err.Error()))
+				}
+				fr.setReg(result, v)
+			}
+		}
+		if d.Op == obj.OpFieldAddr {
 			if aux.Field == nil {
 				return nil
 			}
@@ -447,10 +474,10 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.setReg(result, v)
 		}
-	case opIndex, opIndexAddr:
+	case obj.OpIndex, obj.OpIndexAddr:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
-		isAddr := d.Op == opIndexAddr
+		isAddr := d.Op == obj.OpIndexAddr
 		aux := d.Aux.(indexAux)
 		source, index := aux.RuntimeSource, aux.RuntimeIndex
 		if !d.RuntimeBound && len(d.Args) >= 2 {
@@ -478,7 +505,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				fr.setReg(result, v.Index(idx.n).Interface())
 			}
 		}
-	case opLookup:
+	case obj.OpLookup:
 		aux := d.Aux.(lookupAux)
 		source, key := aux.RuntimeSource, aux.RuntimeKey
 		if !d.RuntimeBound && len(d.Args) >= 2 {
@@ -509,7 +536,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				fr.setReg(result, value)
 			}
 		}
-	case opSlice:
+	case obj.OpSlice:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
 		aux := d.Aux.(sliceAux)
@@ -549,7 +576,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.setReg(result, v.Interface())
 		}
-	case opChangeType:
+	case obj.OpChangeType:
 		aux := d.Aux.(conversionAux)
 		source := aux.RuntimeSource
 		if !d.RuntimeBound {
@@ -587,7 +614,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				fr.setReg(result, reflect.ValueOf(v).Convert(aux.Target).Interface())
 			}
 		}
-	case opConvert:
+	case obj.OpConvert:
 		aux := d.Aux.(conversionAux)
 		source := aux.RuntimeSource
 		if !d.RuntimeBound {
@@ -620,7 +647,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				fr.setReg(result, convert(v, aux.Target))
 			}
 		}
-	case opSliceToArrayPointer:
+	case obj.OpSliceToArrayPointer:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
 		aux := d.Aux.(conversionAux)
@@ -642,7 +669,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.setReg(result, rv.Convert(aux.Target).Interface())
 		}
-	case opChangeInterface, opMakeInterface:
+	case obj.OpChangeInterface, obj.OpMakeInterface:
 		aux := d.Aux.(conversionAux)
 		source := aux.RuntimeSource
 		if !d.RuntimeBound && len(d.Args) > 0 {
@@ -656,7 +683,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			result = d.RuntimeResult
 		}
 		return func(fr *frame) { fr.setReg(result, fr.reg(source)) }
-	case opTypeAssert:
+	case obj.OpTypeAssert:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
 		aux := d.Aux.(typeAssertAux)
@@ -675,7 +702,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		return func(fr *frame) {
 			fr.setReg(result, typeAssert(fr, sourceInfo, operands, fr.reg(source)))
 		}
-	case opReturn:
+	case obj.OpReturn:
 		aux := d.Aux.(returnAux)
 		args := d.Args
 		if d.RuntimeBound && aux.RuntimeResults != nil {
@@ -690,7 +717,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			fr.ipc = -1
 		}
-	case opPanic:
+	case obj.OpPanic:
 		diagnostic := d.Source
 		sourceInfo := &diagnostic
 		aux := d.Aux.(panicAux)
@@ -705,7 +732,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			panic(err)
 		}
-	case opSend:
+	case obj.OpSend:
 		aux := d.Aux.(sendAux)
 		ic, iv := aux.RuntimeChan, aux.RuntimeValue
 		if !d.RuntimeBound && len(d.Args) >= 2 {
@@ -723,7 +750,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				ch.Send(reflect.ValueOf(x))
 			}
 		}
-	case opStore:
+	case obj.OpStore:
 		aux := d.Aux.(storeAux)
 		ia, iv := aux.RuntimeAddress, aux.RuntimeValue
 		if !d.RuntimeBound && len(d.Args) >= 2 {
@@ -742,7 +769,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				SetValue(x.Elem(), reflect.Zero(x.Elem().Type()))
 			}
 		}
-	case opPhi:
+	case obj.OpPhi:
 		aux := d.Aux.(phiAux)
 		ir, ie, preds := aux.Results, aux.Edges, aux.Preds
 		if d.RuntimeBound && aux.RuntimeResults != nil {
@@ -807,9 +834,9 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 				fr.setReg(ir[i], values[i])
 			}
 		}
-	case opBinOp:
+	case obj.OpBinOp:
 		return makeBinaryInstruction(d)
-	case opUnOp:
+	case obj.OpUnOp:
 		return makeUnaryInstruction(d)
 	}
 	return nil

@@ -5,6 +5,7 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"math"
@@ -30,7 +31,7 @@ type dispatchRuntimeCall struct {
 type dispatchRuntimeInvoke struct {
 	last           atomic.Pointer[dispatchRuntimeCall]
 	interp         *Interp
-	source         bytecodeSource
+	source         obj.Source
 	method         string
 	result, target register
 	args, dests    []register
@@ -38,7 +39,7 @@ type dispatchRuntimeInvoke struct {
 }
 type dispatchRuntimeBuiltin struct {
 	interp *Interp
-	source bytecodeSource
+	source obj.Source
 	result register
 	args   []register
 	aux    builtinCallAux
@@ -58,11 +59,11 @@ type dispatchRuntimeClosure struct {
 }
 type dispatchRuntimePanic struct {
 	interp  *Interp
-	source  bytecodeSource
+	source  obj.Source
 	operand register
 }
 type dispatchRuntimeAssert struct {
-	source          bytecodeSource
+	source          obj.Source
 	result, operand register
 	operands        typeAssertOperands
 }
@@ -369,7 +370,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		result, args = d.RuntimeResult, d.RuntimeArgs
 	}
 	switch d.Op {
-	case opCall:
+	case obj.OpCall:
 		p := &dispatchRuntimeCall{interp: interp, result: result}
 		switch aux := d.Aux.(type) {
 		case builtinCallAux:
@@ -444,8 +445,8 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		}
 		bindDispatchRuntimeBody(p)
 		return p, true
-	case opGo, opDefer:
-		p := &dispatchRuntimeAsync{interp: interp, goCall: d.Op == opGo}
+	case obj.OpGo, obj.OpDefer:
+		p := &dispatchRuntimeAsync{interp: interp, goCall: d.Op == obj.OpGo}
 		switch aux := d.Aux.(type) {
 		case closureCallAux:
 			if aux.Body == nil {
@@ -517,19 +518,19 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			return nil, false
 		}
 		return p, true
-	case opMakeClosure:
+	case obj.OpMakeClosure:
 		aux := d.Aux.(closureAux)
 		if aux.Body == nil {
 			return nil, false
 		}
 		return &dispatchRuntimeClosure{result: result, body: aux.Body, signature: aux.Signature, bindings: aux.Bindings}, true
-	case opPanic:
+	case obj.OpPanic:
 		operand := d.Aux.(panicAux).RuntimeValue
 		if !d.RuntimeBound && len(d.Args) > 0 {
 			operand = d.Args[0]
 		}
 		return &dispatchRuntimePanic{interp: interp, source: d.Source, operand: operand}, true
-	case opTypeAssert:
+	case obj.OpTypeAssert:
 		aux := d.Aux.(typeAssertAux)
 		operand := aux.RuntimeSource
 		if !d.RuntimeBound && len(d.Args) > 0 {
@@ -539,7 +540,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			return nil, false
 		}
 		return &dispatchRuntimeAssert{source: d.Source, result: result, operand: operand, operands: typeAssertOperands{typ: aux.Target, sourceType: aux.Source, assertedType: aux.AssertedType, commaOk: aux.CommaOk}}, true
-	case opSelect:
+	case obj.OpSelect:
 		aux := d.Aux.(selectAux)
 		p := &dispatchRuntimeSelect{interp: interp, result: result, blocking: aux.Blocking, states: make([]selectOperands, len(aux.States)), zeros: make([]reflect.Value, len(aux.States)), recvZeros: make([]value, 0, len(aux.States))}
 		pos := 0
@@ -556,7 +557,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			pos++
 		}
 		return p, true
-	case opDebugRef:
+	case obj.OpDebugRef:
 		aux, ok := d.Aux.(instructionDebugRefAux)
 		if !ok {
 			return nil, false
@@ -565,7 +566,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		if aux.Pos == token.NoPos {
 			return p, true
 		}
-		p.fset = interp.ctx.FileSet
+		p.fset = interp.sourceFileSet()
 		p.position, p.tracker = p.fset.Position(aux.Pos), interp.execution
 		if p.tracker != nil && !p.tracker.accepts(p.position) {
 			p.tracker = nil

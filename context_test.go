@@ -190,15 +190,6 @@ func main() {}
 	fn := pkg.Func("Add")
 	if fn != nil && len(fn.Blocks) > 0 {
 		dumpBlock(fn.Blocks[0], 0, fn.Blocks[0].Instrs[0])
-		jumps := map[*ssa.BasicBlock]bool{}
-		succs := map[*ssa.BasicBlock]*ssa.BasicBlock{}
-		checkJumps(fn.Blocks[0], jumps, succs)
-		checkRuns(fn.Blocks[0], map[*ssa.BasicBlock]bool{}, succs)
-		if succs[fn.Blocks[0]] == nil && len(fn.Blocks[0].Succs) > 0 {
-			succs[fn.Blocks[0]] = fn.Blocks[0].Succs[0]
-			checkJumps(fn.Blocks[0], map[*ssa.BasicBlock]bool{}, succs)
-			checkRuns(fn.Blocks[0], map[*ssa.BasicBlock]bool{}, succs)
-		}
 	}
 	_ = deref(types.NewPointer(types.Typ[types.Int]))
 	_ = deref(types.Typ[types.Int])
@@ -1626,5 +1617,32 @@ func main() {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestPanicInfoFileSet(t *testing.T) {
+	if (*PanicInfo)(nil).FileSet() != nil || (&PanicInfo{}).FileSet() != nil {
+		t.Fatal("expected no file set for empty panic metadata")
+	}
+	ctx := NewContext(DisableMemo)
+	var decl token.Position
+	ctx.SetPanic(func(info *PanicInfo) {
+		fn, fs := info.Parent(), info.FileSet()
+		if fn == nil || fs == nil || fs != ctx.FileSet {
+			t.Error("expected function metadata and the context file set")
+			return
+		}
+		decl = fs.Position(fn.Pos())
+	})
+	i, err := ctx.LoadInterp("panic_fileset.go", "package main\nfunc Run() { panic(\"boom\") }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if _, err := i.RunFunc("Run"); err == nil {
+		t.Fatal("expected panic")
+	}
+	if decl.Filename != "panic_fileset.go" || decl.Line != 2 {
+		t.Fatalf("function declaration = %v, want panic_fileset.go:2", decl)
 	}
 }

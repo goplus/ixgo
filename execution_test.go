@@ -18,6 +18,7 @@ package ixgo
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/obj"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -2365,7 +2366,7 @@ func Run(items []struct{}) {
 			seen, seenBytecode := false, false
 			ctx.SetPanic(func(info *PanicInfo) {
 				seen = true
-				if _, ok := info.funcInstr.(*bytecodeSource); ok {
+				if _, ok := info.funcInstr.(*obj.Source); ok {
 					seenBytecode = true
 					pos := info.Position()
 					if !info.Pos().IsValid() || pos.Filename != "append_overflow.go" || pos.Line != 3 {

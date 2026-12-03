@@ -3,6 +3,7 @@
 package ixgo
 
 import (
+	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"math"
 	"reflect"
@@ -29,7 +30,7 @@ type numericFrameStorage struct {
 }
 
 type numericInstruction struct {
-	op            instructionOpcode
+	op            obj.Opcode
 	result, x, y  register
 	left, right   [2]uint64
 	run           func([]uint64, *numericInstruction)
@@ -152,20 +153,14 @@ func numericValue(t reflect.Type, bits []uint64) value {
 	return r.Interface()
 }
 
-func finishNumericPlan(p *function) {
-	ctx := p.Interp.ctx
-	if p.nenv != 0 || p.Recover != nil || ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || p.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 {
+// bindNumericPlan rebuilds optimized executors from resolved, SSA-free inputs.
+// Bind before publishing the function or creating numeric call layouts.
+func bindNumericPlan(p *function, input numericBindingInput) {
+	p.numeric = nil
+	if !numericBindingEnabled(p) || len(input.boundaries) != len(p.Code) || len(input.results) != p.nres {
 		return
 	}
-	// Wrapped instructions may run injected defers or reload named results.
-	// The dispatch loop preserves their single-step execution protocol.
-	for _, d := range p.dispatch {
-		if d.execute != nil {
-			return
-		}
-	}
-	plan := &numericPlan{types: numericRegisterTypes(p)}
-	plan.resultTypes = numericResultTypes(p)
+	plan := &numericPlan{types: input.types, resultTypes: input.results, registers: make([]register, 0, len(input.types))}
 
 	plan.offsets = make([]register, len(p.stack))
 	plan.widths = make([]uint8, len(p.stack))
@@ -186,6 +181,7 @@ func finishNumericPlan(p *function) {
 		size += width
 	}
 	plan.code = make([]numericInstruction, len(p.Code))
+	var boundaryRegisters []register
 	for pc := range p.Code {
 		d := &p.Code[pc]
 		result, args := d.Result, d.Args
@@ -203,7 +199,7 @@ func finishNumericPlan(p *function) {
 			n.y = plan.offsets[args[1]]
 		}
 		switch d.Op {
-		case opBinOp:
+		case obj.OpBinOp:
 			aux := d.Aux.(binaryOpAux)
 			if !numericType(aux.Type) {
 				n.host = &p.dispatch[pc]
@@ -219,22 +215,22 @@ func finishNumericPlan(p *function) {
 			if n.run == nil {
 				n.host = &p.dispatch[pc]
 			}
-		case opIndex, opIndexAddr:
+		case obj.OpIndex, obj.OpIndexAddr:
 			a := d.Aux.(indexAux)
 			source, index := a.RuntimeSource, a.RuntimeIndex
 			if !d.RuntimeBound && len(args) >= 2 {
 				source, index = args[0], args[1]
 			}
 			if source >= 0 && index >= 0 && numericType(plan.types[index]) {
-				n.index = &numericIndexPlan{source: source, index: plan.offsets[index], indexType: plan.types[index], result: result, slot: n.result, address: d.Op == opIndexAddr, sourceInfo: d.Source}
-				if d.Op == opIndex && !numericType(a.Target) {
+				n.index = &numericIndexPlan{source: source, index: plan.offsets[index], indexType: plan.types[index], result: result, slot: n.result, address: d.Op == obj.OpIndexAddr, sourceInfo: d.Source}
+				if d.Op == obj.OpIndex && !numericType(a.Target) {
 					n.index = nil
 				}
 			}
 			if n.index == nil {
 				n.host = &p.dispatch[pc]
 			}
-		case opStore:
+		case obj.OpStore:
 			a := d.Aux.(storeAux)
 			source, address := a.RuntimeValue, a.RuntimeAddress
 			if !d.RuntimeBound && len(args) >= 2 {
@@ -245,7 +241,7 @@ func finishNumericPlan(p *function) {
 			} else {
 				n.host = &p.dispatch[pc]
 			}
-		case opUnOp:
+		case obj.OpUnOp:
 			aux := d.Aux.(unaryOpAux)
 			if aux.Op == token.MUL && aux.Type != nil && aux.Type.Kind() == reflect.Ptr && numericType(aux.Type.Elem()) {
 				address := args[0]
@@ -263,7 +259,7 @@ func finishNumericPlan(p *function) {
 			if n.run == nil {
 				n.host = &p.dispatch[pc]
 			}
-		case opConvert, opChangeType:
+		case obj.OpConvert, obj.OpChangeType:
 			aux := d.Aux.(conversionAux)
 			source := aux.RuntimeSource
 			if !d.RuntimeBound && len(args) > 0 {
@@ -280,7 +276,7 @@ func finishNumericPlan(p *function) {
 			if n.run == nil {
 				n.host = &p.dispatch[pc]
 			}
-		case opPhi:
+		case obj.OpPhi:
 			aux := d.Aux.(phiAux)
 			if d.RuntimeBound {
 				aux.Results, aux.Edges = aux.RuntimeResults, aux.RuntimeEdges
@@ -297,13 +293,15 @@ func finishNumericPlan(p *function) {
 			}
 			phi := numericPhiPlan{preds: aux.Preds, results: aux.Results, direct: phiDirectAssignment(aux.Results, aux.Edges)}
 			phi.moves = make([][]numericMove, len(aux.Preds))
+			moves := make([]numericMove, len(aux.Preds)*len(aux.Results))
 			for j := range aux.Preds {
+				phi.moves[j] = moves[j*len(aux.Results) : (j+1)*len(aux.Results) : (j+1)*len(aux.Results)]
 				for k, r := range aux.Results {
-					phi.moves[j] = append(phi.moves[j], numericMove{plan.offsets[r], plan.offsets[aux.Edges[k][j]], int(plan.widths[r])})
+					phi.moves[j][k] = numericMove{plan.offsets[r], plan.offsets[aux.Edges[k][j]], int(plan.widths[r])}
 				}
 			}
 			n.aux = &phi
-		case opCall:
+		case obj.OpCall:
 			if a, ok := d.Aux.(builtinCallAux); ok && (a.Name == "len" || a.Name == "cap") {
 				arguments := a.Arguments
 				if d.RuntimeBound {
@@ -325,11 +323,11 @@ func finishNumericPlan(p *function) {
 				n.call = call
 			}
 			n.host = &p.dispatch[pc]
-		case opIf:
+		case obj.OpIf:
 			n.aux = d.Aux.(ifAux)
-		case opJump:
+		case obj.OpJump:
 			n.aux = d.Aux.(jumpAux)
-		case opReturn:
+		case obj.OpReturn:
 			aux := d.Aux.(returnAux)
 			if d.RuntimeBound && aux.RuntimeResults != nil {
 				args = aux.RuntimeResults
@@ -342,17 +340,24 @@ func finishNumericPlan(p *function) {
 			n.host = &p.dispatch[pc]
 		}
 		if n.host != nil {
-			reads, writes := numericHostRegisters(p, pc, d)
+			reads, writes := input.boundaries[pc].reads, input.boundaries[pc].writes
+			if cap(boundaryRegisters)-len(boundaryRegisters) < len(reads)+len(writes) {
+				boundaryRegisters = make([]register, 0, max(64, len(reads)+len(writes)))
+			}
+			start := len(boundaryRegisters)
 			for _, r := range reads {
 				if r >= 0 && int(r) < len(plan.widths) && plan.widths[r] != 0 {
-					n.reads = append(n.reads, r)
+					boundaryRegisters = append(boundaryRegisters, r)
 				}
 			}
+			n.reads = boundaryRegisters[start:len(boundaryRegisters):len(boundaryRegisters)]
+			start = len(boundaryRegisters)
 			for _, r := range writes {
 				if r >= 0 && int(r) < len(plan.widths) && plan.widths[r] != 0 {
-					n.writes = append(n.writes, r)
+					boundaryRegisters = append(boundaryRegisters, r)
 				}
 			}
+			n.writes = boundaryRegisters[start:len(boundaryRegisters):len(boundaryRegisters)]
 		}
 		plan.code[pc] = n
 	}
@@ -365,7 +370,7 @@ func finishNumericPlan(p *function) {
 		copy(plan.initial[plan.offsets[r]:], b[:plan.widths[r]])
 	}
 	// Bounded acyclic, non-panicking arithmetic can execute without a frame.
-	plan.leaf = len(plan.code) > 0 && len(plan.code) <= 32 && plan.code[len(plan.code)-1].op == opReturn
+	plan.leaf = len(plan.code) > 0 && len(plan.code) <= 32 && plan.code[len(plan.code)-1].op == obj.OpReturn
 	for pc := range plan.code {
 		n := &plan.code[pc]
 		if n.host != nil || n.memory != nil || n.index != nil || n.length != nil {
@@ -373,20 +378,20 @@ func finishNumericPlan(p *function) {
 			break
 		}
 		switch n.op {
-		case opBinOp:
+		case obj.OpBinOp:
 			switch p.Code[pc].Aux.(binaryOpAux).Op {
 			case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 			default:
 				plan.leaf = false
 			}
-		case opUnOp:
+		case obj.OpUnOp:
 			switch p.Code[pc].Aux.(unaryOpAux).Op {
 			case token.ADD, token.SUB, token.NOT, token.XOR:
 			default:
 				plan.leaf = false
 			}
-		case opConvert, opChangeType:
-		case opIf:
+		case obj.OpConvert, obj.OpChangeType:
+		case obj.OpIf:
 			plan.leafBranches = true
 			a := n.aux.(ifAux)
 			for _, b := range a.Targets {
@@ -394,12 +399,12 @@ func finishNumericPlan(p *function) {
 					plan.leaf = false
 				}
 			}
-		case opJump:
+		case obj.OpJump:
 			plan.leafBranches = true
 			if p.Blocks[n.aux.(jumpAux).Target] <= pc {
 				plan.leaf = false
 			}
-		case opReturn:
+		case obj.OpReturn:
 		default:
 			plan.leaf = false
 		}
@@ -508,13 +513,13 @@ func executeNumeric(fr *frame, rawReturn bool) {
 		}
 		switch n.op {
 
-		case opBinOp, opUnOp, opConvert, opChangeType:
+		case obj.OpBinOp, obj.OpUnOp, obj.OpConvert, obj.OpChangeType:
 			n.run(slots, n)
 			dirty[n.logicalResult] = true
-		case opJump:
+		case obj.OpJump:
 			fr.pred, fr.block = fr.block, n.aux.(jumpAux).Target
 			pc = int32(p.Blocks[fr.block])
-		case opIf:
+		case obj.OpIf:
 			a := n.aux.(ifAux)
 			condition := a.Condition
 			if !a.Constant {
@@ -526,7 +531,7 @@ func executeNumeric(fr *frame, rawReturn bool) {
 			}
 			fr.pred, fr.block = fr.block, target
 			pc = int32(p.Blocks[target])
-		case opPhi:
+		case obj.OpPhi:
 			phi := n.aux.(*numericPhiPlan)
 			for _, r := range phi.results {
 				dirty[r] = true
@@ -562,7 +567,7 @@ func executeNumeric(fr *frame, rawReturn bool) {
 				}
 				break
 			}
-		case opReturn:
+		case obj.OpReturn:
 			if rawReturn {
 				// The caller copies directly from the selected return operands.
 				fr.extension.returnPC = pc - 1
@@ -759,7 +764,7 @@ func executeNumericBoundary(fr *frame, d *dispatchInstruction) {
 }
 
 type numericMemoryPlan struct {
-	source        bytecodeSource
+	source        obj.Source
 	address, slot register
 	typ           reflect.Type
 	store, global bool
@@ -837,7 +842,7 @@ type numericIndexPlan struct {
 	source, index, result, slot register
 	indexType                   reflect.Type
 	address                     bool
-	sourceInfo                  bytecodeSource
+	sourceInfo                  obj.Source
 }
 
 func executeNumericIndex(fr *frame, slots []uint64, p *numericIndexPlan) {
@@ -977,7 +982,7 @@ func executeNumericLeafBranches(slots []uint64, body *function) []register {
 		n := &code[pc]
 		pc++
 		switch n.op {
-		case opIf:
+		case obj.OpIf:
 			a := n.aux.(ifAux)
 			condition := a.Condition
 			if !a.Constant {
@@ -988,9 +993,9 @@ func executeNumericLeafBranches(slots []uint64, body *function) []register {
 				block = a.Targets[0]
 			}
 			pc = body.Blocks[block]
-		case opJump:
+		case obj.OpJump:
 			pc = body.Blocks[n.aux.(jumpAux).Target]
-		case opReturn:
+		case obj.OpReturn:
 			return n.aux.([]register)
 		default:
 			n.run(slots, n)

@@ -29,16 +29,18 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/gcexportdata"
 	"golang.org/x/tools/go/loader"
 )
 
 type Program struct {
-	prog *loader.Program
-	ctx  *build.Context
-	fset *token.FileSet
-	imps map[*loader.PackageInfo][]*ast.ImportSpec
+	prog   *loader.Program
+	ctx    *build.Context
+	fset   *token.FileSet
+	imps   map[*loader.PackageInfo][]*ast.ImportSpec
+	impsMu sync.Mutex
 }
 
 func NewProgram(ctx *build.Context) *Program {
@@ -69,15 +71,22 @@ func (p *Program) Load(pkgs []string) error {
 	return nil
 }
 
+// loader invokes type-check callbacks concurrently across packages.
+func (p *Program) recordImports(info *loader.PackageInfo, imports []*ast.ImportSpec) {
+	p.impsMu.Lock()
+	p.imps[info] = append(p.imps[info], imports...)
+	p.impsMu.Unlock()
+}
+
 func (p *Program) typeCheckCode(info *loader.PackageInfo, files []*ast.File) {
 	for _, file := range files {
-		p.imps[info] = append(p.imps[info], file.Imports...)
+		p.recordImports(info, file.Imports)
 	}
 }
 
 func (p *Program) typeCheck(info *loader.PackageInfo, files []*ast.File) {
 	for _, file := range files {
-		p.imps[info] = append(p.imps[info], file.Imports...)
+		p.recordImports(info, file.Imports)
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok {
 				if funcHasTypeParams(fn) {
@@ -287,7 +296,9 @@ func (p *Program) ExportSource(e *Package, info *loader.PackageInfo) error {
 	outf.Name = ast.NewIdent(pkgName)
 
 	var specs []ast.Spec
-	impls := p.imps[info]
+	p.impsMu.Lock()
+	impls := append([]*ast.ImportSpec(nil), p.imps[info]...)
+	p.impsMu.Unlock()
 	for _, im := range pkg.Imports() {
 		spec := &ast.ImportSpec{
 			Path: &ast.BasicLit{
