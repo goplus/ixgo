@@ -4,16 +4,18 @@ package ixgo
 
 import (
 	"fmt"
-	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
 )
@@ -78,7 +80,6 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	if fset, err = bc.DecodeFileSet(p.FileSet); err != nil {
 		return nil, fmt.Errorf("ixgo bytecode: source positions: %w", err)
 	}
-	ctx.FileSet = fset
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
 	for _, pkg := range p.Packages {
@@ -115,7 +116,10 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			if parseErr != nil {
 				return nil, fmt.Errorf("ixgo bytecode: invalid constant %s", m.Name)
 			}
-
+			// ExactString uses integer syntax for integral rational floats.
+			if basic, ok := t.Underlying().(*types.Basic); ok && basic.Info()&types.IsFloat != 0 && v.Kind() == constant.Int {
+				v = constant.ToFloat(v)
+			}
 			pkg.Scope().Insert(types.NewConst(0, pkg, m.Name, t, v))
 		default:
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
@@ -260,15 +264,20 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		var v reflect.Value
 		if g.External {
 			var ok bool
-			v, ok = findExternValue(i, g.Name)
+			binding := g.Name
+			if g.Binding != "" {
+				binding = g.Binding
+			}
+			if !g.Host {
+				v, ok = findExternValue(i, binding)
+			}
 			if !ok {
-				if index := strings.LastIndexByte(g.Name, '.'); index > 0 {
-					if pkg, found := i.installed(g.Name[:index]); found {
-						v, ok = pkg.Vars[g.Name[index+1:]]
+				if path, name, found := splitBytecodeGlobal(binding); found {
+					if pkg, found := i.installed(path); found {
+						v, ok = pkg.Vars[name]
 					}
 				}
 			}
-
 			if !ok || v.Kind() != reflect.Ptr || v.Type().Elem() != t {
 				return nil, fmt.Errorf("ixgo bytecode: unresolved global %s", g.Name)
 			}
@@ -334,21 +343,20 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			fn.Recover = fn.Instrs[f.RecoverPC:]
 		}
 		if f.HasGC && p.GC {
-			if len(f.GCRegs) != len(f.Code) {
-				return nil, fmt.Errorf("ixgo bytecode: missing GC data")
-			}
-			fn.gcRegs = make([][]obj.Register, len(f.GCRegs))
-			for pc, regs := range f.GCRegs {
-				fn.gcRegs[pc] = d.registersFromWire(regs)
-			}
-			fn.gcReady = make([]atomic.Bool, len(f.Code))
-			for pc, regs := range fn.gcRegs {
-				for _, r := range regs {
-					if r < 0 || int(r) >= len(fn.stack) {
-						return nil, fmt.Errorf("ixgo bytecode: invalid GC register")
-					}
+			if b.skipRuntimeChecks {
+				if err := f.ValidateGC(p.GC); err != nil {
+					return nil, err
 				}
-				fn.gcReady[pc].Store(true)
+			}
+			fn.gcRegs = make([][]obj.Register, len(f.Code))
+			fn.gcReady = make([]atomic.Bool, len(f.Code))
+			if f.GCPlan != nil {
+				fn.gcPlan = d.gcPlanFromWire(f.GCPlan)
+			} else {
+				for pc, regs := range f.GCRegs {
+					fn.gcRegs[pc] = d.registersFromWire(regs)
+					fn.gcReady[pc].Store(true)
+				}
 			}
 		}
 		fn.pool = &sync.Pool{New: func() any { return &frame{pfn: fn, stack: append([]value(nil), fn.stack...)} }}
@@ -401,6 +409,35 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
 	return i, nil
+}
+
+func (d *bytecodeDecoder) gcPlanFromWire(plan *bc.GCPlan) *gcLivenessPlan {
+	out := &gcLivenessPlan{
+		registers: d.registersFromWire(plan.Registers),
+		uses:      d.registersFromWire(plan.Uses),
+		recover:   d.registersFromWire(plan.Recover),
+		blocks:    make([]gcLivenessBlock, len(plan.Blocks)),
+		points:    make([]gcLivenessPoint, len(plan.Points)),
+		captures:  make([]closureCapture, len(plan.Captures)),
+		byResult:  make(map[int]int, len(plan.Captures)),
+	}
+	for i, b := range plan.Blocks {
+		block := &out.blocks[i]
+		block.liveOut = d.registersFromWire(b.LiveOut)
+		block.isRecover = b.IsRecover
+		block.transfers = make([]gcLivenessTransfer, len(b.Transfers))
+		for j, tr := range b.Transfers {
+			block.transfers[j] = gcLivenessTransfer{def: tr.Def, useStart: tr.UseStart, useEnd: tr.UseEnd}
+		}
+	}
+	for i, pt := range plan.Points {
+		out.points[i] = gcLivenessPoint{block: pt.Block, instr: pt.Instr}
+	}
+	for i, c := range plan.Captures {
+		out.captures[i] = closureCapture{result: c.Result, binds: slices.Clone(c.Binds)}
+		out.byResult[c.Result] = i
+	}
+	return out
 }
 
 type bytecodeMethodFinder struct {
@@ -783,4 +820,11 @@ func bytecodeUnusedSignature(t types.Type) bool {
 	}
 	n, ok := sig.Params().At(0).Type().(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == reflect.TypeFor[_unused]().PkgPath() && n.Obj().Name() == "_unused"
+}
+
+func splitBytecodeGlobal(symbol string) (path, name string, ok bool) {
+	if n := strings.LastIndexByte(symbol, '.'); n > 0 {
+		return symbol[:n], symbol[n+1:], true
+	}
+	return "", "", false
 }

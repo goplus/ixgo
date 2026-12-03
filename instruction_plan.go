@@ -15,7 +15,7 @@ import (
 
 // planInstructionLayout reserves frame slots directly from SSA. It does not
 // build stack instructions or depend on their elision decisions.
-func planInstructionLayout(pfn *function) {
+func planInstructionLayout(pfn *function, visit *visitor) {
 	var buf [32]*ssa.Value
 	for _, block := range pfn.Fn.Blocks {
 		for _, instr := range block.Instrs {
@@ -36,6 +36,10 @@ func planInstructionLayout(pfn *function) {
 							pfn.regIndex(binding)
 						}
 						continue
+					}
+					if fn, ok := (*operand).(*ssa.Function); ok && fn.Blocks == nil {
+						// Resolve declarations before their static slots read the binding.
+						visit.function(fn)
 					}
 					pfn.regIndex(*operand)
 				}

@@ -253,6 +253,90 @@ func Run(){panic("line")}
 	}
 }
 
+func TestBytecodeSharedContextPositions(t *testing.T) {
+	const source = `package main
+func Run() {
+	panic("boom")
+}`
+	mode := DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+	ctx := NewContext(mode)
+	fset := ctx.FileSet
+	var positions []token.Position
+	ctx.SetPanic(func(info *PanicInfo) {
+		positions = append(positions, info.Position())
+	})
+	files := []string{"first.go", "second.go"}
+	var loaded []*Interp
+	for _, filename := range files {
+		original, err := NewContext(mode).LoadInterp(filename, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer original.UnsafeRelease()
+		b, err := original.ExportBytecode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		i, err := b.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer i.UnsafeRelease()
+		loaded = append(loaded, i)
+	}
+	if ctx.FileSet != fset {
+		t.Error("bytecode load replaced the context file set")
+	}
+	for n, i := range loaded {
+		positions = nil
+		if _, err := i.RunFunc("Run"); err == nil || err.Error() != "boom" {
+			t.Fatalf("%s: got panic error %v, want boom", files[n], err)
+		}
+		if len(positions) != 1 || positions[0].Filename != files[n] || positions[0].Line != 3 {
+			t.Errorf("%s: got panic positions %v, want one at line 3", files[n], positions)
+		}
+	}
+}
+
+func TestBytecodeGetConstFloatKind(t *testing.T) {
+	const source = `package main
+const Integer = 2
+const Float = 2.0
+const Typed float64 = -2
+const Fraction = 1.0 / 3
+`
+	mode := DisableMemo | EnableBytecodeDispatch
+	original, err := NewContext(mode).LoadInterp("constant_kinds.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.UnsafeRelease()
+	b, err := original.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := NewContext(mode).LoadBytecode(bytes.NewReader(wire), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, name := range []string{"Integer", "Float", "Typed", "Fraction"} {
+		want, _ := original.GetConst(name)
+		got, ok := i.GetConst(name)
+		if !ok {
+			t.Errorf("GetConst(%q): missing constant", name)
+			continue
+		}
+		if got.Kind() != want.Kind() || got.ExactString() != want.ExactString() {
+			t.Errorf("GetConst(%q) = %s (%s), want %s (%s)", name, got.ExactString(), got.Kind(), want.ExactString(), want.Kind())
+		}
+	}
+}
+
 func TestBytecodeRepeatedLoad(t *testing.T) {
 	mode := DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
 	i, err := NewContext(mode).LoadInterp("independent.go", `package main;var n int;func Run()int{n++;return n}`)
@@ -319,44 +403,137 @@ func TestBytecodeGenericLocalIdentity(t *testing.T) {
 }
 
 func TestBytecodeGCMetadataIsolation(t *testing.T) {
-	mode := DisableMemo | EnableBytecodeDispatch | ExperimentalSupportGC | SupportMultipleInterp
-	i, err := NewContext(mode).LoadInterp("gc_metadata.go", `package main;func Run()int{p:=new(int);*p=42;return *p}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := i.ExportBytecode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	j, err := b.Load(NewContext(mode))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer j.UnsafeRelease()
-	checked := false
-	for _, f := range j.funcs {
-		for pc := range f.gcRegs {
-			for _, wire := range b.program.Functions {
-				if wire.NameMetadata != f.metadata.name || pc >= len(wire.GCRegs) {
-					continue
-				}
-				if len(f.gcRegs[pc]) > 0 && len(wire.GCRegs[pc]) > 0 {
-					before := wire.GCRegs[pc][0]
-					f.gcRegs[pc][0] = obj.Register(before + 1)
-					if wire.GCRegs[pc][0] != before {
-						t.Fatal("shared GC registers")
-					}
-					f.gcRegs[pc][0] = obj.Register(before)
-					checked = true
-				}
-				if len(wire.GCRegs) > pc && reflect.ValueOf(f.gcRegs).Pointer() == reflect.ValueOf(wire.GCRegs).Pointer() {
-					t.Fatal("shared GC rows")
+	const mode = DisableMemo | EnableBytecodeDispatch | ExperimentalSupportGC | SupportMultipleInterp
+	for _, tc := range []struct {
+		name  string
+		steps int
+		lazy  bool
+	}{{"eager", 1, false}, {"lazy", maxEagerGCLivenessPCs, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := `package main
+import "runtime"
+func box(n int) *int { return &n }
+func Run(n int) int {
+	p := box(n)
+	read := func() int { return *p }
+	s := 0
+` + strings.Repeat("s += *box(n)\n", tc.steps) + `
+	runtime.GC()
+	return s + read()
+}`
+			i, err := NewContext(mode).LoadInterp("gc_metadata.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			b, err := i.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := b.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err = ReadBytecode(bytes.NewReader(data), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire *bc.Function
+			for n := range b.program.Functions {
+				if b.program.Functions[n].Member == "Run" {
+					wire = &b.program.Functions[n]
+					break
 				}
 			}
-		}
-	}
-	if !checked {
-		t.Log("program has no nonempty GC register rows; outer slice isolation checked")
+			if wire == nil || !b.program.GC || !wire.HasGC {
+				t.Fatal("Run has no GC metadata")
+			}
+			if tc.lazy {
+				if wire.GCPlan == nil || wire.GCRegs != nil || len(wire.GCPlan.Registers) < tc.steps {
+					t.Fatal("large function did not export a compact GC plan")
+				}
+			} else if wire.GCPlan != nil || len(wire.GCRegs) != len(wire.Code) {
+				t.Fatal("small function did not export eager GC rows")
+			}
+			load := func() *Interp {
+				j, err := b.Load(NewContext(mode))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(j.UnsafeRelease)
+				return j
+			}
+			a, c := load(), load()
+			unchecked, err := ReadBytecode(bytes.NewReader(data), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, err := unchecked.Load(NewContext(mode))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer u.UnsafeRelease()
+			find := func(j *Interp) *function {
+				for _, f := range j.funcs {
+					if f.metadata.name == wire.NameMetadata {
+						return f
+					}
+				}
+				t.Fatal("Run function not found")
+				return nil
+			}
+			original, first, second := find(i), find(a), find(c)
+			pc := -1
+			for n, ins := range original.ssaInstrs {
+				if call, ok := ins.(*ssa.Call); ok {
+					if callee := call.Call.StaticCallee(); callee != nil && callee.String() == "runtime.GC" {
+						pc = n
+						break
+					}
+				}
+			}
+			if pc < 0 || len(first.gcRegs) != len(wire.Code) || len(second.gcRegs) != len(wire.Code) {
+				t.Fatal("missing runtime GC PC or rows")
+			}
+			if tc.lazy {
+				if first.gcPlan == nil || second.gcPlan == nil || first.gcReady[pc].Load() || second.gcReady[pc].Load() {
+					t.Fatal("large function did not load lazily")
+				}
+				before := wire.GCPlan.Registers[0]
+				first.gcPlan.registers[0] = -1
+				if wire.GCPlan.Registers[0] != before || second.gcPlan.registers[0] != before {
+					t.Fatal("shared GC plan registers")
+				}
+				first.gcPlan.registers[0] = before
+			}
+			want := original.gcRegsForPC(pc)
+			regs, other := first.gcRegsForPC(pc), second.gcRegsForPC(pc)
+			if len(want) == 0 || !reflect.DeepEqual(regs, want) || !reflect.DeepEqual(other, want) {
+				t.Fatal("loaded cleanup rows differ from the nonempty source row")
+			}
+			before := regs[0]
+			regs[0] = -1
+			if want[0] != before || other[0] != before || (!tc.lazy && wire.GCRegs[pc][0] != before) {
+				t.Fatal("shared GC row registers")
+			}
+			regs[0] = before
+			first.gcRegs[pc] = nil
+			if len(second.gcRegs[pc]) == 0 || (!tc.lazy && len(wire.GCRegs[pc]) == 0) {
+				t.Fatal("shared GC rows")
+			}
+			first.gcRegs[pc] = regs
+			for _, j := range []*Interp{a, c, u} {
+				if err := j.RunInit(); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := j.RunFunc("Run", 42); err != nil || got != 42*(tc.steps+1) {
+					t.Fatalf("Run = %v, %v; want %d", got, err, 42*(tc.steps+1))
+				}
+			}
+			if f := find(u); !f.gcReady[pc].Load() || !reflect.DeepEqual(f.gcRegs[pc], want) {
+				t.Fatal("executing runtime.GC did not materialize the expected cleanup row")
+			}
+		})
 	}
 }
 
@@ -3619,5 +3796,232 @@ func TestBytecodeRuntimeConstraintCache(t *testing.T) {
 	}
 	if !types.Identical(typ, types.NewInterfaceType(nil, nil).Complete()) {
 		t.Fatalf("got %v", typ)
+	}
+}
+
+//go:noinline
+func bytecodeCapturedHostFunc(n int) func() int {
+	return func() int { return n }
+}
+
+//go:noinline
+func bytecodeCapturedDirectAdapter(n int) DirectCallAdapter {
+	return func(ctx DirectCallContext) { ctx.SetResult(n) }
+}
+
+func TestBytecodeHostBindingProvenance(t *testing.T) {
+	const path = "ixgo.test/bytecode.binding"
+	const source = `package main
+import "ixgo.test/bytecode.binding"
+func viaValue(f func() int) int { return f() }
+func Run() int { return 10*binding.A() + viaValue(binding.B) + binding.B() }
+func Global() int { p := &binding.G; return binding.G + viaGlobal(p) }
+func viaGlobal(p *int) int { return *p }
+`
+	a, b := bytecodeCapturedHostFunc(1), bytecodeCapturedHostFunc(2)
+	if reflect.ValueOf(a).Pointer() != reflect.ValueOf(b).Pointer() {
+		t.Fatal("test requires a shared closure entry point")
+	}
+	register := func(a, b func() int, g *int) {
+		RegisterPackage(&Package{Path: path, Name: "binding", Funcs: map[string]reflect.Value{
+			"A": reflect.ValueOf(a), "B": reflect.ValueOf(b),
+		}, Vars: map[string]reflect.Value{"G": reflect.ValueOf(g)}})
+	}
+	t.Cleanup(func() {
+		delete(registerPkgs, path)
+		directCallPackages.Delete(path)
+		directCallBindings.Delete(path + ".A")
+		directCallBindings.Delete(path + ".B")
+	})
+	for _, direct := range []bool{false, true} {
+		name := "reflected"
+		if direct {
+			name = "direct"
+		}
+		t.Run(name, func(t *testing.T) {
+			host, override := 10, 42
+			register(a, b, &host)
+			if direct {
+				RegisterDirectCalls(path, map[string]DirectCallAdapter{"A": bytecodeCapturedDirectAdapter(1), "B": bytecodeCapturedDirectAdapter(2)})
+			}
+			newContext := func() *Context {
+				ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+				ctx.RegisterExternal(path+".G", &override)
+				return ctx
+			}
+			check := func(i *Interp, wantCall, wantGlobal int) {
+				t.Helper()
+				if err := i.RunInit(); err != nil {
+					t.Fatal(err)
+				}
+				for _, check := range []struct {
+					name string
+					want int
+				}{{"Run", wantCall}, {"Global", wantGlobal}} {
+					if got, err := i.RunFunc(check.name); err != nil || got != check.want {
+						t.Fatalf("%s() = %v, %v; want %d", check.name, got, err, check.want)
+					}
+				}
+			}
+			i, err := newContext().LoadInterp("binding.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			check(i, 14, 20)
+			artifact, err := i.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := artifact.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			host = 31
+			register(bytecodeCapturedHostFunc(3), bytecodeCapturedHostFunc(5), &host)
+			if direct {
+				RegisterDirectCalls(path, map[string]DirectCallAdapter{"A": bytecodeCapturedDirectAdapter(3), "B": bytecodeCapturedDirectAdapter(5)})
+			}
+			for _, validate := range []bool{true, false} {
+				j, err := newContext().LoadBytecode(bytes.NewReader(wire), validate)
+				if err != nil {
+					t.Fatalf("validate=%v: %v", validate, err)
+				}
+				defer j.UnsafeRelease()
+				check(j, 40, 62)
+			}
+		})
+	}
+}
+
+func TestBytecodeZeroSizeGlobals(t *testing.T) {
+	const source = `package main
+ type Empty struct{}
+ var A Empty
+ var B [0]int
+ var C Empty
+ func Run() (*Empty, *[0]int, *Empty) { return &A, &B, &C }
+`
+	mode := DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("zero_globals.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	artifact, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range artifact.program.Globals {
+		if (g.Name == "main.A" || g.Name == "main.B" || g.Name == "main.C") && g.Alias != "" {
+			t.Fatalf("independent global %s aliases %s", g.Name, g.Alias)
+		}
+	}
+	wire, err := artifact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, validate := range []bool{true, false} {
+		j, err := NewContext(mode).LoadBytecode(bytes.NewReader(wire), validate)
+		if err != nil {
+			t.Fatalf("validate=%v: %v", validate, err)
+		}
+		defer j.UnsafeRelease()
+		if err := j.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := j.RunFunc("Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, name := range []string{"A", "B", "C"} {
+			want, ok := j.GetVarAddr(name)
+			if !ok || got.(Tuple)[n] != want {
+				t.Fatalf("Run result %d = %T, want %s (%T)", n, got.(Tuple)[n], name, want)
+			}
+		}
+	}
+}
+
+func TestBytecodeHostLinkname(t *testing.T) {
+	const path = "ixgo.test/linkhost"
+	const source = `package main
+import (
+ _ "unsafe"
+ "ixgo.test/linkhost"
+)
+//go:linkname g ixgo.test/linkhost.G
+var g int
+//go:linkname a ixgo.test/linkhost.A
+func a() int
+func Run() (int, int, int) { return g, linkhost.G, a() }
+`
+	host := 10
+	RegisterPackage(&Package{Path: path, Name: "linkhost", Funcs: map[string]reflect.Value{
+		"A": reflect.ValueOf(bytecodeCapturedHostFunc(1)),
+	}, Vars: map[string]reflect.Value{"G": reflect.ValueOf(&host)}})
+	t.Cleanup(func() { delete(registerPkgs, path) })
+	mode := DisableMemo | EnableBytecodeDispatch
+	newContext := func(global *int, capture int) *Context {
+		ctx := NewContext(mode)
+		ctx.RegisterExternal(path+".G", global)
+		ctx.RegisterExternal(path+".A", bytecodeCapturedHostFunc(capture))
+		return ctx
+	}
+	check := func(i *Interp, want Tuple) {
+		t.Helper()
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := i.RunFunc("Run"); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("Run = %v, %v; want %v", got, err, want)
+		}
+	}
+	first, second := 20, 40
+	i, err := newContext(&first, 2).LoadInterp("link.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	check(i, Tuple{20, 10, 2})
+	artifact, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := artifact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := newContext(&second, 4).LoadBytecode(bytes.NewReader(wire), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.UnsafeRelease()
+	check(j, Tuple{40, 10, 4})
+}
+
+func TestBytecodeExternalValueFallback(t *testing.T) {
+	const override, registered = "ixgo.test/override.F", "ixgo.test/registered.F"
+	a, b, missing := bytecodeCapturedHostFunc(1), bytecodeCapturedHostFunc(2), bytecodeCapturedHostFunc(3)
+	ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+	ctx.RegisterExternal(override, a)
+	RegisterExternal(registered, b)
+	t.Cleanup(func() { RegisterExternal(registered, nil) })
+	i, err := ctx.LoadInterp("external_value.go", "package main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), externalIndex: make(map[bytecodeFunctionKey]string)}
+	for _, tc := range []struct {
+		f    func() int
+		name string
+	}{{a, override}, {b, registered}, {a, override}} {
+		if got := e.value(tc.f); got.Kind != bc.ValueExternal || got.Text != tc.name || e.err != nil {
+			t.Fatalf("got %#v (%v), want %s", got, e.err, tc.name)
+		}
+	}
+	if e.value(missing).Text != "" || e.err == nil {
+		t.Fatal("accepted an unregistered closure with a shared entry point")
 	}
 }

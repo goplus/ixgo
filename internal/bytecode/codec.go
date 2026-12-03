@@ -551,7 +551,7 @@ func codec__bytecodeExternalEncode(e *bytecodeDataEncoder, v *[]External) {
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 64) {
+	if !e.charge(uint64(len(*v)), 80) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -569,7 +569,7 @@ func codec__bytecodeExternalDecode(d *bytecodeDataDecoder, v *[]External) {
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 64) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 80) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -583,7 +583,7 @@ func codec__bytecodeExternalDecode(d *bytecodeDataDecoder, v *[]External) {
 }
 
 func codecbytecodeExternalZero(v *External) bool {
-	return v.Symbol == "" && v.Package == "" && v.Name == "" && v.Receiver == 0 && v.Signature == 0
+	return v.Symbol == "" && v.Package == "" && v.Name == "" && v.Receiver == 0 && v.Signature == 0 && !v.Link
 }
 
 func codecbytecodeExternalEncode(e *bytecodeDataEncoder, v *External) {
@@ -606,6 +606,9 @@ func codecbytecodeExternalEncode(e *bytecodeDataEncoder, v *External) {
 	}
 	if !(v.Signature == 0) {
 		m0 |= uint64(1) << 4
+	}
+	if v.Link {
+		m0 |= uint64(1) << 5
 	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
@@ -631,7 +634,7 @@ func codecbytecodeExternalDecode(d *bytecodeDataDecoder, v *External) {
 	}
 	defer func() { d.depth-- }()
 	m0 := d.u()
-	if m0>>5 != 0 {
+	if m0>>6 != 0 {
 		d.fail("unknown field")
 		return
 	}
@@ -649,6 +652,9 @@ func codecbytecodeExternalDecode(d *bytecodeDataDecoder, v *External) {
 	}
 	if m0&(uint64(1)<<4) != 0 {
 		codecbytecodeTypeIDDecode(d, &v.Signature)
+	}
+	if m0&(uint64(1)<<5) != 0 {
+		v.Link = true
 	}
 }
 
@@ -1503,7 +1509,7 @@ func codec__bytecodeFunctionEncode(e *bytecodeDataEncoder, v *[]Function) {
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 432) {
+	if !e.charge(uint64(len(*v)), 440) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -1521,7 +1527,7 @@ func codec__bytecodeFunctionDecode(d *bytecodeDataDecoder, v *[]Function) {
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 432) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 440) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -1535,7 +1541,7 @@ func codec__bytecodeFunctionDecode(d *bytecodeDataDecoder, v *[]Function) {
 }
 
 func codecbytecodeFunctionZero(v *Function) bool {
-	return v.Memo == nil && v.InjectReturns == nil && v.NamedResults == nil && v.Name == "" && v.Package == "" && v.Member == "" && v.Signature == 0 && v.Args == 0 && v.Results == 0 && v.Env == 0 && v.Stack == nil && v.Blocks == nil && v.Code == nil && v.Recover == false && v.RecoverPC == 0 && v.CacheRegs == nil && v.ClearRanges == nil && v.LocalRefs == nil && v.ChildFrame == 0 && v.HasGC == false && v.GCRegs == nil && v.NameMetadata == "" && codectoken_PositionZero(&v.Entry) && v.Positions == nil && v.InterfaceThunk == false && v.Numeric == nil
+	return v.Memo == nil && v.InjectReturns == nil && v.NamedResults == nil && v.Name == "" && v.Package == "" && v.Member == "" && v.Signature == 0 && v.Args == 0 && v.Results == 0 && v.Env == 0 && v.Stack == nil && v.Blocks == nil && v.Code == nil && v.Recover == false && v.RecoverPC == 0 && v.CacheRegs == nil && v.ClearRanges == nil && v.LocalRefs == nil && v.ChildFrame == 0 && v.HasGC == false && v.GCRegs == nil && v.NameMetadata == "" && codectoken_PositionZero(&v.Entry) && v.Positions == nil && v.InterfaceThunk == false && v.Numeric == nil && v.GCPlan == nil
 }
 
 func codecbytecodeFunctionEncode(e *bytecodeDataEncoder, v *Function) {
@@ -1622,6 +1628,9 @@ func codecbytecodeFunctionEncode(e *bytecodeDataEncoder, v *Function) {
 	if !(v.Numeric == nil) {
 		m0 |= uint64(1) << 25
 	}
+	if v.GCPlan != nil {
+		m0 |= uint64(1) << 26
+	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
 		codec_bytecodeMemoDescriptionEncode(e, &v.Memo)
@@ -1692,6 +1701,9 @@ func codecbytecodeFunctionEncode(e *bytecodeDataEncoder, v *Function) {
 	if m0&(uint64(1)<<25) != 0 {
 		codec_bytecodeNumericInputEncode(e, &v.Numeric)
 	}
+	if m0&(uint64(1)<<26) != 0 {
+		encodeGCPlan(e, v.GCPlan)
+	}
 }
 
 func codecbytecodeFunctionDecode(d *bytecodeDataDecoder, v *Function) {
@@ -1700,7 +1712,7 @@ func codecbytecodeFunctionDecode(d *bytecodeDataDecoder, v *Function) {
 	}
 	defer func() { d.depth-- }()
 	m0 := d.u()
-	if m0>>26 != 0 {
+	if m0>>27 != 0 {
 		d.fail("unknown field")
 		return
 	}
@@ -1782,6 +1794,109 @@ func codecbytecodeFunctionDecode(d *bytecodeDataDecoder, v *Function) {
 	if m0&(uint64(1)<<25) != 0 {
 		codec_bytecodeNumericInputDecode(d, &v.Numeric)
 	}
+	if m0&(uint64(1)<<26) != 0 {
+		v.GCPlan = decodeGCPlan(d)
+	}
+}
+
+// The enclosing field bit represents the plan pointer; plan fields are positional.
+func encodeGCPlan(e *bytecodeDataEncoder, v *GCPlan) {
+	if !e.charge(1, 144) {
+		return
+	}
+	codec__registerEncode(e, &v.Registers)
+	codec__registerEncode(e, &v.Uses)
+	codec__registerEncode(e, &v.Recover)
+	encodeGCSlice(e, v.Blocks, 56, func(e *bytecodeDataEncoder, b *GCBlock) {
+		codec__registerEncode(e, &b.LiveOut)
+		encodeGCSlice(e, b.Transfers, 24, func(e *bytecodeDataEncoder, tr *GCTransfer) {
+			codecregisterEncode(e, &tr.Def)
+			codecintEncode(e, &tr.UseStart)
+			codecintEncode(e, &tr.UseEnd)
+		})
+		if b.IsRecover {
+			e.u(1)
+		} else {
+			e.u(0)
+		}
+	})
+	encodeGCSlice(e, v.Points, 16, func(e *bytecodeDataEncoder, pt *GCPoint) {
+		codecintEncode(e, &pt.Block)
+		codecintEncode(e, &pt.Instr)
+	})
+	encodeGCSlice(e, v.Captures, 32, func(e *bytecodeDataEncoder, c *GCCapture) {
+		codecintEncode(e, &c.Result)
+		codec__intEncode(e, &c.Binds)
+	})
+}
+
+func decodeGCPlan(d *bytecodeDataDecoder) *GCPlan {
+	if !d.charge(1, 144) {
+		return nil
+	}
+	var v GCPlan
+	codec__registerDecode(d, &v.Registers)
+	codec__registerDecode(d, &v.Uses)
+	codec__registerDecode(d, &v.Recover)
+	v.Blocks = decodeGCSlice(d, 56, func(d *bytecodeDataDecoder, b *GCBlock) {
+		codec__registerDecode(d, &b.LiveOut)
+		b.Transfers = decodeGCSlice(d, 24, func(d *bytecodeDataDecoder, tr *GCTransfer) {
+			codecregisterDecode(d, &tr.Def)
+			codecintDecode(d, &tr.UseStart)
+			codecintDecode(d, &tr.UseEnd)
+		})
+		if n := d.u(); n > 1 {
+			d.fail("invalid GC recovery flag")
+		} else {
+			b.IsRecover = n == 1
+		}
+	})
+	v.Points = decodeGCSlice(d, 16, func(d *bytecodeDataDecoder, pt *GCPoint) {
+		codecintDecode(d, &pt.Block)
+		codecintDecode(d, &pt.Instr)
+	})
+	v.Captures = decodeGCSlice(d, 32, func(d *bytecodeDataDecoder, c *GCCapture) {
+		codecintDecode(d, &c.Result)
+		codec__intDecode(d, &c.Binds)
+	})
+	return &v
+}
+
+func encodeGCSlice[T any](e *bytecodeDataEncoder, v []T, size uint64, encode func(*bytecodeDataEncoder, *T)) {
+	if v == nil {
+		e.u(0)
+		return
+	}
+	if !e.charge(uint64(len(v)), size) {
+		return
+	}
+	e.u(uint64(len(v)) + 1)
+	for i := range v {
+		if e.err != nil {
+			return
+		}
+		encode(e, &v[i])
+	}
+}
+
+func decodeGCSlice[T any](d *bytecodeDataDecoder, size uint64, decode func(*bytecodeDataDecoder, *T)) []T {
+	n := d.u()
+	if d.err != nil || n == 0 {
+		return nil
+	}
+	n--
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, size) {
+		d.fail("invalid slice length")
+		return nil
+	}
+	v := make([]T, int(n))
+	for i := range v {
+		decode(d, &v[i])
+		if d.err != nil {
+			return nil
+		}
+	}
+	return v
 }
 
 func codec_bytecodeMemoDescriptionEncode(e *bytecodeDataEncoder, v **MemoDescription) {
@@ -4194,7 +4309,7 @@ func codec__bytecodeGlobalEncode(e *bytecodeDataEncoder, v *[]Global) {
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 48) {
+	if !e.charge(uint64(len(*v)), 64) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -4212,7 +4327,7 @@ func codec__bytecodeGlobalDecode(d *bytecodeDataDecoder, v *[]Global) {
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 48) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 64) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -4226,7 +4341,7 @@ func codec__bytecodeGlobalDecode(d *bytecodeDataDecoder, v *[]Global) {
 }
 
 func codecbytecodeGlobalZero(v *Global) bool {
-	return v.Name == "" && v.Type == 0 && v.Alias == "" && v.External == false
+	return v.Name == "" && v.Type == 0 && v.Alias == "" && v.External == false && v.Host == false && v.Binding == ""
 }
 
 func codecbytecodeGlobalEncode(e *bytecodeDataEncoder, v *Global) {
@@ -4247,6 +4362,12 @@ func codecbytecodeGlobalEncode(e *bytecodeDataEncoder, v *Global) {
 	if !(v.External == false) {
 		m0 |= uint64(1) << 3
 	}
+	if v.Host {
+		m0 |= uint64(1) << 4
+	}
+	if v.Binding != "" {
+		m0 |= uint64(1) << 5
+	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
 		codecstringEncode(e, &v.Name)
@@ -4257,6 +4378,9 @@ func codecbytecodeGlobalEncode(e *bytecodeDataEncoder, v *Global) {
 	if m0&(uint64(1)<<2) != 0 {
 		codecstringEncode(e, &v.Alias)
 	}
+	if m0&(uint64(1)<<5) != 0 {
+		codecstringEncode(e, &v.Binding)
+	}
 }
 
 func codecbytecodeGlobalDecode(d *bytecodeDataDecoder, v *Global) {
@@ -4265,7 +4389,7 @@ func codecbytecodeGlobalDecode(d *bytecodeDataDecoder, v *Global) {
 	}
 	defer func() { d.depth-- }()
 	m0 := d.u()
-	if m0>>4 != 0 {
+	if m0>>6 != 0 {
 		d.fail("unknown field")
 		return
 	}
@@ -4280,6 +4404,12 @@ func codecbytecodeGlobalDecode(d *bytecodeDataDecoder, v *Global) {
 	}
 	if m0&(uint64(1)<<3) != 0 {
 		v.External = true
+	}
+	if m0&(uint64(1)<<4) != 0 {
+		v.Host = true
+	}
+	if m0&(uint64(1)<<5) != 0 {
+		codecstringDecode(d, &v.Binding)
 	}
 }
 

@@ -3,9 +3,6 @@
 package ixgo
 
 import (
-	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
-
 	"fmt"
 	"go/types"
 	"go/version"
@@ -15,7 +12,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unsafe"
 
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/xtype"
 )
@@ -44,8 +45,17 @@ func (b *Bytecode) validate() error {
 	return b.validationErr
 }
 
-type externalFunctionKey struct {
+type bytecodeGlobalKey struct {
 	pointer uintptr
+	typ     reflect.Type
+}
+
+func bytecodeGlobalStorage(v reflect.Value) bytecodeGlobalKey {
+	return bytecodeGlobalKey{v.Pointer(), v.Type()}
+}
+
+type bytecodeFunctionKey struct {
+	pointer unsafe.Pointer
 	typ     reflect.Type
 }
 
@@ -53,14 +63,15 @@ type bytecodeEncoder struct {
 	specialTypes   map[reflect.Type]bc.TypeID
 	runtimeNames   map[bc.TypeID]bc.RuntimeName
 	hostGlobals    map[string]reflect.Type
+	links          map[string]*load.LinkSym
 	usedGlobals    map[string]bool
 	externals      map[string]bc.External
 	externalValues map[string]reflect.Value
-	externalIndex  map[externalFunctionKey]string
+	externalIndex  map[bytecodeFunctionKey]string
 	interp         *Interp
 	types          *bc.TypeEncoder
 	functions      map[*function]uint32
-	globals        map[uintptr]string
+	globals        map[bytecodeGlobalKey]string
 	err            error
 }
 type bytecodeDecoder struct {
@@ -310,13 +321,13 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 	if !v.IsValid() {
 		return ""
 	}
-	key := externalFunctionKey{v.Pointer(), v.Type()}
+	key := bytecodeFuncKey(v)
 	if name, ok := e.externalIndex[key]; ok {
 		return name
 	}
 	var names []string
 	test := func(name string, x reflect.Value) {
-		if x.IsValid() && x.Kind() == reflect.Func && v.Kind() == reflect.Func && x.Pointer() == v.Pointer() && x.Type() == v.Type() {
+		if x.IsValid() && x.Kind() == reflect.Func && x.CanInterface() && bytecodeFuncKey(x) == key {
 			names = append(names, name)
 		}
 	}
@@ -350,10 +361,19 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 	e.externalIndex[key] = names[0]
 	return names[0]
 }
+
+// Function code pointers are shared by closures from the same factory.
+// Use the boxed function value for fallback lookups without SSA provenance.
+func bytecodeFuncKey(v reflect.Value) bytecodeFunctionKey {
+	fn := v.Interface()
+	return bytecodeFunctionKey{(*emptyInterface)(unsafe.Pointer(&fn)).word, v.Type()}
+}
+
 func (e *bytecodeEncoder) directAdapter(a DirectCallAdapter) string {
+	key := bytecodeFuncKey(reflect.ValueOf(a))
 	var names []string
 	directCallBindings.Range(func(k, v any) bool {
-		if reflect.ValueOf(v).Pointer() == reflect.ValueOf(a).Pointer() {
+		if bytecodeFuncKey(reflect.ValueOf(v)) == key {
 			names = append(names, k.(string))
 		}
 		return true
@@ -378,7 +398,13 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 	}
 	symbol, described := d.externals[name]
 	if !resolved.IsValid() && described {
-		if symbol.Receiver != 0 {
+		if symbol.Link {
+			link := load.Linkname{PkgPath: symbol.Package, Name: symbol.Name}
+			if recv, method, ok := strings.Cut(symbol.Name, "."); ok {
+				link.Recv, link.Method = strings.TrimSuffix(strings.TrimPrefix(recv, "("), ")"), method
+			}
+			resolved, _ = findExternLinkFunc(d.interp, &link)
+		} else if symbol.Receiver != 0 {
 			rt := d.reflectType(symbol.Receiver)
 			if rt != nil {
 				if m, ok := reflectx.MethodByName(rt, symbol.Name); ok {

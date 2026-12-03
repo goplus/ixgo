@@ -1743,6 +1743,13 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 	return
 }
 
+func (i *Interp) sourceFileSet() *token.FileSet {
+	if i.mainpkg != nil && i.mainpkg.Prog != nil {
+		return i.mainpkg.Prog.Fset
+	}
+	return i.ctx.FileSet
+}
+
 func (i *Interp) ExitCode() int {
 	return i.exitCode
 }

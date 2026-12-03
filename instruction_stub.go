@@ -21,7 +21,7 @@ func describeInstruction(*function, ssa.Instruction, []*ssa.Value, []obj.Registe
 
 func makeInstruction(*Interp, typedInstruction) func(*frame) { return nil }
 
-func planInstructionLayout(*function) {}
+func planInstructionLayout(*function, *visitor) {}
 
 func compileInstruction(*function, ssa.Instruction) (typedInstruction, func(*frame)) {
 	panic("instruction backend requires the instruction build tag")

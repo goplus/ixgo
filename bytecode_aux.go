@@ -80,13 +80,24 @@ func (d *bytecodeDecoder) auxCall(in bc.CallAux) callAux {
 }
 
 func (e *bytecodeEncoder) aux(in instructionAux) bc.Aux {
+	return e.instructionAux(in, nil, nil)
+}
+
+func (e *bytecodeEncoder) instructionAux(in instructionAux, args []obj.Register, symbols map[obj.Register]bc.Value) bc.Aux {
 	switch a := in.(type) {
 	case nil:
 		return bc.Aux{}
 	case binaryOpAux:
 		return bc.Aux{Flags: bc.AuxConstantFlags(a.Constant), Kind: bc.AuxBinaryOp, Type: e.reflectType(a.Type), RightType: e.reflectType(a.RightType), Op: a.Op, Values: [2]bc.Value{e.value(a.Values[0]), e.value(a.Values[1])}}
 	case unaryOpAux:
-		return bc.Aux{Flags: bc.AuxFlag(a.CommaOk, bc.AuxCommaOk) | bc.AuxFlag(a.Global, bc.AuxGlobal) | bc.AuxConstantFlags([2]bool{a.Constant}), Kind: bc.AuxUnaryOp, Type: e.reflectType(a.Type), Op: a.Op, Values: [2]bc.Value{e.value(a.Value)}}
+		var v bc.Value
+		if a.Global && len(args) > 0 {
+			v = symbols[args[0]]
+		}
+		if v.Kind != bc.ValueGlobal {
+			v = e.value(a.Value)
+		}
+		return bc.Aux{Flags: bc.AuxFlag(a.CommaOk, bc.AuxCommaOk) | bc.AuxFlag(a.Global, bc.AuxGlobal) | bc.AuxConstantFlags([2]bool{a.Constant}), Kind: bc.AuxUnaryOp, Type: e.reflectType(a.Type), Op: a.Op, Values: [2]bc.Value{v}}
 	case phiAux:
 		return bc.Aux{Kind: bc.AuxPhi, Preds: bytecodeAuxClone(a.Preds), Registers: bytecodeCloneRegisters(a.Results), RuntimeResults: bytecodeCloneRegisters(a.RuntimeResults), Edges: bytecodeCloneEdges(a.Edges), RuntimeEdges: bytecodeCloneEdges(a.RuntimeEdges)}
 	case jumpAux:
@@ -130,9 +141,17 @@ func (e *bytecodeEncoder) aux(in instructionAux) bc.Aux {
 	case callAux:
 		return bc.Aux{Kind: bc.AuxCall, Call: e.auxCall(a)}
 	case directCallAux:
-		return bc.Aux{Kind: bc.AuxDirectCall, Call: e.auxCall(a.callAux), Symbol: e.auxAdapter(a.Adapter)}
+		symbol := symbols[a.Target].Text
+		if symbol == "" {
+			symbol = e.auxAdapter(a.Adapter)
+		}
+		return bc.Aux{Kind: bc.AuxDirectCall, Call: e.auxCall(a.callAux), Symbol: symbol}
 	case externalCallAux:
-		return bc.Aux{Kind: bc.AuxExternalCall, Call: e.auxCall(a.callAux), Symbol: e.externalFunction(a.External)}
+		symbol := symbols[a.Target].Text
+		if symbol == "" {
+			symbol = e.externalFunction(a.External)
+		}
+		return bc.Aux{Kind: bc.AuxExternalCall, Call: e.auxCall(a.callAux), Symbol: symbol}
 	case dynamicCallAux:
 		return bc.Aux{Kind: bc.AuxDynamicCall, Call: e.auxCall(a.callAux)}
 	case closureCallAux:

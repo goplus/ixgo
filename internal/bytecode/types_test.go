@@ -238,3 +238,144 @@ func TestBytecodeLocalGenericInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTypeHasLocalScope(t *testing.T) {
+	pkg := types.NewPackage("wire", "wire")
+	local := types.NewNamed(types.NewTypeName(0, pkg, "Local", nil), types.Typ[types.Int], nil)
+	globalObj := types.NewTypeName(0, pkg, "Global", nil)
+	global := types.NewNamed(globalObj, types.Typ[types.Int], nil)
+	pkg.Scope().Insert(globalObj)
+	origin := bytecodeTypesPackage(t, `package wire;type Box[T any] struct{Value T}`).Scope().Lookup("Box").Type()
+	instance := func(arg types.Type) types.Type {
+		t.Helper()
+		v, err := types.Instantiate(types.NewContext(), origin, []types.Type{arg}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	tuple := func(ts ...types.Type) *types.Tuple {
+		vars := make([]*types.Var, len(ts))
+		for n, typ := range ts {
+			vars[n] = types.NewVar(0, nil, "", typ)
+		}
+		return types.NewTuple(vars...)
+	}
+	signature := func(in, out *types.Tuple) *types.Signature {
+		return types.NewSignatureType(nil, nil, nil, in, out, false)
+	}
+	iface := func(arg types.Type) types.Type {
+		return types.NewInterfaceType([]*types.Func{types.NewFunc(0, pkg, "M", signature(tuple(arg), nil))}, nil).Complete()
+	}
+	for _, tc := range []struct {
+		name string
+		typ  types.Type
+		want bool
+	}{
+		{"local", local, true}, {"global", global, false}, {"basic", types.Typ[types.Int], false},
+		{"pointer", types.NewPointer(local), true}, {"array", types.NewArray(local, 2), true}, {"slice", types.NewSlice(local), true}, {"channel", types.NewChan(types.SendRecv, local), true},
+		{"map key", types.NewMap(local, global), true}, {"map value", types.NewMap(global, local), true},
+		{"struct", types.NewStruct([]*types.Var{types.NewField(0, pkg, "X", global, false), types.NewField(0, pkg, "Y", local, false)}, nil), true},
+		{"tuple", tuple(global, local), true}, {"repeated", tuple(global, global), false},
+		{"parameters", signature(tuple(local), nil), true}, {"results", signature(tuple(global), tuple(local)), true}, {"empty signature", signature(nil, nil), false},
+		{"interface", iface(local), true}, {"global interface", iface(global), false},
+		{"nested local", instance(instance(local)), true}, {"nested global", instance(instance(global)), false},
+		{"alias", types.NewAlias(types.NewTypeName(0, pkg, "Alias", nil), local), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := typeHasLocalScope(tc.typ); got != tc.want {
+				t.Fatalf("got %v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBytecodeAdditionalTypeRoundTrips(t *testing.T) {
+	pkg := bytecodeTypesPackage(t, `package wire
+ type N int
+ func (N) M(int) string{return ""}
+ type I interface{M(int) string}
+ type J interface{I}
+ `)
+	implicit := types.NewInterfaceType(nil, []types.Type{pkg.Scope().Lookup("I").Type()})
+	implicit.MarkImplicit()
+	implicit.Complete()
+	e := NewTypeEncoder()
+	inputs := []types.Type{types.Universe.Lookup("error").Type(), types.NewArray(types.Typ[types.Int], 4), types.NewChan(types.RecvOnly, types.Typ[types.String]), types.NewTuple(types.NewVar(0, nil, "", types.Typ[types.Int])), pkg.Scope().Lookup("N").Type(), pkg.Scope().Lookup("J").Type(), implicit}
+	for _, typ := range inputs {
+		e.Add(typ)
+	}
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	d, err := NewTypeDecoder(e.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range inputs {
+		got, err := d.Type(e.Add(typ))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if types.TypeString(got, nil) != types.TypeString(typ, nil) {
+			t.Fatalf("got %v want %v", got, typ)
+		}
+	}
+}
+
+func TestBytecodeEncoderResourceFailures(t *testing.T) {
+	t.Run("nil", func(t *testing.T) {
+		e := NewTypeEncoder()
+		if e.Add(nil) != 0 || e.pkg(nil) != "" {
+			t.Fatal("nil type or package")
+		}
+	})
+	t.Run("package conflict", func(t *testing.T) {
+		e := NewTypeEncoder()
+		e.pkg(types.NewPackage("same", "a"))
+		e.pkg(types.NewPackage("same", "b"))
+		if e.Err() == nil {
+			t.Fatal("accepted conflicting package")
+		}
+	})
+	t.Run("depth", func(t *testing.T) {
+		e := NewTypeEncoder()
+		e.depth = 513
+		if e.Add(types.Typ[types.Int]) != 0 || e.Err() == nil {
+			t.Fatal("accepted deep type")
+		}
+	})
+	t.Run("invalid ID", func(t *testing.T) {
+		d, err := NewTypeDecoder(TypeTable{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = d.Type(1); err == nil {
+			t.Fatal("accepted invalid ID")
+		}
+		if _, err = d.build(0, 513); err == nil {
+			t.Fatal("accepted deep graph")
+		}
+	})
+}
+
+func TestBytecodeAdditionalMalformedTypes(t *testing.T) {
+	basic := TypeNode{Kind: TypeBasic, Basic: int(types.Int)}
+	for _, tc := range []struct {
+		name  string
+		nodes []TypeNode
+	}{
+		{"unknown package", []TypeNode{{Kind: TypeBasic, Basic: int(types.Int), Package: "absent"}}},
+		{"channel direction", []TypeNode{basic, {Kind: TypeChan, Elem: 1, Dir: 99}}},
+		{"field reference", []TypeNode{{Kind: TypeStruct, Fields: []TypeVar{{Name: "X", Type: 99}}}}},
+		{"variadic scalar", []TypeNode{basic, {Kind: TypeSignature, Variadic: true, Params: []TypeVar{{Type: 1}}}}},
+		{"embedded reference", []TypeNode{{Kind: TypeInterface, Embeddeds: []TypeID{99}}}},
+		{"noninterface embedding", []TypeNode{basic, {Kind: TypeInterface, Embeddeds: []TypeID{1}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := NewTypeDecoder(TypeTable{Types: tc.nodes}); err == nil {
+				t.Fatal("accepted malformed type table")
+			}
+		})
+	}
+}

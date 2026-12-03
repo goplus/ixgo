@@ -177,7 +177,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		if aux.Pos == token.NoPos {
 			return func(*frame) {}
 		}
-		fset := interp.ctx.FileSet
+		fset := interp.sourceFileSet()
 		pos := fset.Position(aux.Pos)
 		tracker := interp.execution
 		if tracker != nil && !tracker.accepts(pos) {

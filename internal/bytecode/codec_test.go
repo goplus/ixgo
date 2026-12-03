@@ -235,6 +235,17 @@ func TestBytecodeV1Golden(t *testing.T) {
 	} {
 		var p Program
 		codecPopulate(reflect.ValueOf(&p).Elem(), 0, tc.empty)
+		// Keep the original layout pinned when newer optional fields are absent.
+		for i := range p.Functions {
+			p.Functions[i].GCPlan = nil
+		}
+		for i := range p.Globals {
+			p.Globals[i].Host = false
+			p.Globals[i].Binding = ""
+		}
+		for i := range p.Externals {
+			p.Externals[i].Link = false
+		}
 		data, err := Encode(&p)
 		if err != nil {
 			t.Fatal(err)
@@ -483,5 +494,39 @@ func TestCodecZeroPredicates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestGCPlanCodecLimits(t *testing.T) {
+	plan := &GCPlan{Blocks: []GCBlock{{Transfers: []GCTransfer{{Def: -1}}}}}
+	e := bytecodeDataEncoder{budget: bytecodeCodecBudget}
+	encodeGCPlan(&e, plan)
+	if e.err != nil {
+		t.Fatal(e.err)
+	}
+	data := e.data
+	for n := range data {
+		d := bytecodeDataDecoder{data: data[:n], budget: bytecodeCodecBudget}
+		decodeGCPlan(&d)
+		if d.err == nil {
+			t.Fatalf("accepted GC plan truncated at byte %d", n)
+		}
+	}
+	invalid := bytes.Clone(data)
+	// The final bytes are the recovery flag and the two absent slices.
+	invalid[len(invalid)-3] = 2
+	d := bytecodeDataDecoder{data: invalid, budget: bytecodeCodecBudget}
+	decodeGCPlan(&d)
+	if d.err == nil {
+		t.Fatal("accepted invalid GC recovery flag")
+	}
+	d = bytecodeDataDecoder{data: data}
+	if decodeGCPlan(&d) != nil || d.err == nil {
+		t.Fatal("decoded GC plan without an allocation budget")
+	}
+	e = bytecodeDataEncoder{}
+	encodeGCPlan(&e, plan)
+	if e.err == nil {
+		t.Fatal("encoded GC plan without an allocation budget")
 	}
 }

@@ -64,6 +64,9 @@ func Validate(p *Program) error {
 		if err := validTypeID(p.Types, g.Type); err != nil {
 			return err
 		}
+		if (g.Host || g.Binding != "") && (!g.External || g.Alias != "" || (g.Host && g.Binding != "")) {
+			return fmt.Errorf("ixgo bytecode: invalid global binding")
+		}
 		if g.Alias != "" && g.Alias == g.Name {
 			return fmt.Errorf("ixgo bytecode: invalid global alias")
 		}
@@ -145,13 +148,8 @@ func validateBytecodeWireFunction(p *Program, fi int) error {
 			return fmt.Errorf("%sinvalid cleanup range", prefix)
 		}
 	}
-	if f.HasGC && p.GC && len(f.GCRegs) != len(f.Code) {
-		return fmt.Errorf("%sinvalid GC metadata", prefix)
-	}
-	for _, rs := range f.GCRegs {
-		if !validRegs(rs, len(f.Stack)) {
-			return fmt.Errorf("%sinvalid GC Register", prefix)
-		}
+	if err := f.ValidateGC(p.GC); err != nil {
+		return err
 	}
 	for pc, d := range f.Code {
 		if !d.RuntimeBound {
@@ -191,6 +189,70 @@ func validateBytecodeWireFunction(p *Program, fi int) error {
 		for _, b := range f.Numeric.Boundaries {
 			if !validRegs(b.Reads, len(f.Stack)) || !validRegs(b.Writes, len(f.Stack)) {
 				return fmt.Errorf("%sinvalid numeric boundary", prefix)
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateGC also protects the lazy runtime binder when other checks are disabled.
+func (f *Function) ValidateGC(gc bool) error {
+	enabled := gc && f.HasGC
+	valid := func(r obj.Register) bool { return r >= 0 && int(r) < len(f.Stack) }
+	validList := func(regs []obj.Register) bool {
+		for _, r := range regs {
+			if !valid(r) {
+				return false
+			}
+		}
+		return true
+	}
+	invalid := func(part string) error {
+		return fmt.Errorf("ixgo bytecode: function %q: invalid GC %s", f.Name, part)
+	}
+	p := f.GCPlan
+	if p == nil {
+		if enabled && len(f.GCRegs) != len(f.Code) {
+			return invalid("metadata")
+		}
+		for _, rs := range f.GCRegs {
+			if !validList(rs) {
+				return invalid("register")
+			}
+		}
+		return nil
+	}
+	if !enabled || f.GCRegs != nil || len(p.Points) != len(f.Code) || len(p.Blocks) != len(f.Blocks) {
+		return invalid("plan layout")
+	}
+	if !validList(p.Registers) || !validList(p.Uses) || !validList(p.Recover) {
+		return invalid("plan register")
+	}
+	for _, b := range p.Blocks {
+		if !validList(b.LiveOut) {
+			return invalid("live-out register")
+		}
+		for _, tr := range b.Transfers {
+			if (tr.Def != -1 && !valid(tr.Def)) || tr.UseStart < 0 || tr.UseEnd < tr.UseStart || tr.UseEnd > len(p.Uses) {
+				return invalid("transfer")
+			}
+		}
+	}
+	for _, pt := range p.Points {
+		if pt.Block == -1 {
+			continue
+		}
+		if pt.Block < 0 || pt.Block >= len(p.Blocks) || pt.Instr < 0 || pt.Instr >= len(p.Blocks[pt.Block].Transfers) {
+			return invalid("point")
+		}
+	}
+	for _, c := range p.Captures {
+		if !valid(obj.Register(c.Result)) {
+			return invalid("capture result")
+		}
+		for _, r := range c.Binds {
+			if !valid(obj.Register(r)) {
+				return invalid("capture binding")
 			}
 		}
 	}

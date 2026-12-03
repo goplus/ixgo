@@ -241,6 +241,16 @@ jobs:
         go test -v -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
         -run '^(TestLargeVariadicInitializer|TestGCLiveness|TestIssue30116uBoundsMessages|TestPromotedMethod)' .
 
+    - name: Test bytecode and interface GC on Wasm
+      env:
+        GOOS: js
+        GOARCH: wasm
+      run: |
+        wasm_exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
+        go test -exec="$wasm_exec" -run '^TestWasmInterfaceEntryGC$' github.com/goplus/reflectx
+        go test -tags instruction -exec="$wasm_exec" \
+          -run '^TestBytecode(HostBindingProvenance|HostLinkname|ZeroSizeGlobals|GCMetadataIsolation|GetConstFloatKind|SharedContextPositions)$' .
+
   Test-IfaceFuncval:
     strategy:
       matrix:
@@ -256,7 +266,7 @@ jobs:
         go-version: '1.27.x'
 
     - name: Install iface_patch
-      run: go install github.com/goplus/reflectx/cmd/iface_patch@v1.8.3
+      run: go install github.com/goplus/reflectx/cmd/iface_patch@v1.8.5
 
     - name: Clone Go ${{ matrix.go-tag }}
       run: git clone --depth 1 --branch ${{ matrix.go-tag }} https://github.com/golang/go.git "$HOME/${{ matrix.go-tag }}"

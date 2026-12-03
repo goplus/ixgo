@@ -386,7 +386,13 @@ type funcInstr interface {
 }
 
 func (ctx *Context) handlePanic(fr *frame, fn funcInstr, err error) error {
-	info := &PanicInfo{funcInstr: fn, Frame: fr, fset: ctx.FileSet, Error: err}
+	fset := ctx.FileSet
+	if fr != nil && fr.pfn != nil && fr.pfn.metadata.fileSet != nil {
+		fset = fr.pfn.metadata.fileSet
+	} else if sf, ok := fn.(*ssa.Function); ok && sf != nil && sf.Prog != nil {
+		fset = sf.Prog.Fset
+	}
+	info := &PanicInfo{funcInstr: fn, Frame: fr, fset: fset, Error: err}
 	ctx.panicFunc(info)
 	if info.Error != nil {
 		return info.Error

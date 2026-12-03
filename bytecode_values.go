@@ -4,9 +4,10 @@ package ixgo
 
 import (
 	"fmt"
-	bc "github.com/goplus/ixgo/internal/bytecode"
 	"math"
 	"reflect"
+
+	bc "github.com/goplus/ixgo/internal/bytecode"
 )
 
 const (
@@ -73,11 +74,8 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 			b.Kind = bc.ValueZero
 			break
 		}
-		if symbol := e.globals[rv.Pointer()]; symbol != "" {
-			b.Kind, b.Text = bc.ValueGlobal, symbol
-			if e.usedGlobals != nil {
-				e.usedGlobals[symbol] = true
-			}
+		if symbol := e.globals[bytecodeGlobalStorage(rv)]; symbol != "" {
+			return e.globalValue(b.Type, symbol)
 		} else {
 			e.err = fmt.Errorf("bytecode values: cannot snapshot live pointer of type %v", rv.Type())
 		}
@@ -117,6 +115,13 @@ func (e *bytecodeEncoder) encodeValue(v value, depth int, nodes *int) bc.Value {
 		}
 	}
 	return b
+}
+
+func (e *bytecodeEncoder) globalValue(t bc.TypeID, symbol string) bc.Value {
+	if e.usedGlobals != nil {
+		e.usedGlobals[symbol] = true
+	}
+	return bc.Value{Kind: bc.ValueGlobal, Type: t, Text: symbol}
 }
 
 func (d *bytecodeDecoder) value(b bc.Value) value {

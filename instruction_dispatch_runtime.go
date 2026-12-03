@@ -566,7 +566,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		if aux.Pos == token.NoPos {
 			return p, true
 		}
-		p.fset = interp.ctx.FileSet
+		p.fset = interp.sourceFileSet()
 		p.position, p.tracker = p.fset.Position(aux.Pos), interp.execution
 		if p.tracker != nil && !p.tracker.accepts(p.position) {
 			p.tracker = nil

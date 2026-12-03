@@ -4,13 +4,16 @@ package ixgo
 
 import (
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
+	"go/ast"
 	"go/types"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/load"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -72,7 +75,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			break
 		}
 	}
-	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[uintptr]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[externalFunctionKey]string), hostGlobals: make(map[string]reflect.Type), usedGlobals: make(map[string]bool)}
+	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[bytecodeGlobalKey]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[bytecodeFunctionKey]string), hostGlobals: make(map[string]reflect.Type), links: make(map[string]*load.LinkSym), usedGlobals: make(map[string]bool)}
 	p := bc.Program{Version: bytecodeVersion, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler, Mode: bc.Mode(i.ctx.Mode), Main: i.mainpkg.Pkg.Path(), GC: i.gcEnabled}
 	var functions []*function
 	for _, f := range i.funcs {
@@ -101,21 +104,9 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			}
 		}
 	}
-	for _, f := range functions {
-		for v := range f.index {
-			if sf, ok := v.(*ssa.Function); ok && sf.Blocks == nil {
-				if ext, ok := findExternFunc(i, sf); ok {
-					symbol := bc.External{Symbol: sf.String(), Name: sf.Name(), Signature: e.reflectType(ext.Type())}
-					if sf.Pkg != nil {
-						symbol.Package = sf.Pkg.Pkg.Path()
-					}
-					if recv := sf.Signature.Recv(); recv != nil {
-						symbol.Receiver = e.types.Add(recv.Type())
-					}
-					e.externals[symbol.Symbol] = symbol
-					e.externalValues[symbol.Symbol] = ext
-				}
-			}
+	for _, pkg := range i.ctx.pkgs {
+		for _, link := range pkg.Links {
+			e.links[link.PkgPath+"."+link.Name] = link
 		}
 	}
 	var globals []string
@@ -128,10 +119,12 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		if host, ok := i.installed(pkg.Path()); ok {
 			for name, v := range host.Vars {
 				if v.IsValid() && v.Kind() == reflect.Ptr {
-					if _, ok := e.globals[v.Pointer()]; !ok {
-						e.globals[v.Pointer()] = pkg.Path() + "." + name
-						e.hostGlobals[pkg.Path()+"."+name] = v.Type().Elem()
+					symbol := pkg.Path() + "." + name
+					key := bytecodeGlobalStorage(v)
+					if _, ok := e.globals[key]; !ok {
+						e.globals[key] = symbol
 					}
+					e.hostGlobals[symbol] = v.Type().Elem()
 				}
 			}
 		}
@@ -141,18 +134,25 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		if v.Kind() != reflect.Ptr {
 			return nil, fmt.Errorf("ixgo bytecode: global %s has invalid storage", name)
 		}
-		if _, ok := e.globals[v.Pointer()]; !ok {
-			e.globals[v.Pointer()] = name
+		if _, ok := e.globals[bytecodeGlobalStorage(v)]; !ok {
+			e.globals[bytecodeGlobalStorage(v)] = name
 		}
 	}
 	for _, name := range globals {
 		v := reflect.ValueOf(i.globals[name])
 		g := bc.Global{Name: name, Type: e.reflectType(v.Type().Elem())}
-		if canonical := e.globals[v.Pointer()]; canonical != name {
-			g.Alias = canonical
+		if link := e.links[name]; link != nil && link.Kind == ast.Var {
+			target := link.Linkname.PkgPath + "." + link.Linkname.Name
+			if ext, ok := findExternVar(i, link.Linkname.PkgPath, link.Linkname.Name); ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(v) {
+				g.External, g.Binding = true, target
+			}
 		}
-		if ext, ok := findExternValue(i, name); ok && ext.Kind() == reflect.Ptr && ext.Pointer() == v.Pointer() {
+		if ext, ok := findExternValue(i, name); !g.External && ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(v) {
 			g.External = true
+		}
+		if canonical := e.globals[bytecodeGlobalStorage(v)]; !g.External && v.Type().Elem().Size() != 0 && canonical != name {
+			g.Alias = canonical
+			e.usedGlobals[canonical] = true
 		}
 		p.Globals = append(p.Globals, g)
 	}
@@ -201,17 +201,27 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		for _, r := range f.clearRanges {
 			desc.ClearRanges = append(desc.ClearRanges, [2]obj.Register{obj.Register(r.start), obj.Register(r.end)})
 		}
-		for _, v := range f.stack {
-			desc.Stack = append(desc.Stack, e.value(v))
+		symbols := e.staticSymbols(f)
+		desc.Stack = make([]bc.Value, len(f.stack))
+		for reg, v := range f.stack {
+			if ref, ok := symbols[obj.Register(reg)]; ok {
+				desc.Stack[reg] = ref
+			} else {
+				desc.Stack[reg] = e.value(v)
+			}
 		}
 		for _, d := range f.Code {
-			desc.Code = append(desc.Code, bc.Instruction{d.Source, d.Op, obj.Register(d.Result), bytecodeCloneRegisters(d.Args), d.ArgKinds, bc.PackAux(e.aux(d.Aux)), obj.Register(d.RuntimeResult), bytecodeCloneRegisters(d.RuntimeArgs), d.RuntimeBound})
+			desc.Code = append(desc.Code, bc.Instruction{d.Source, d.Op, obj.Register(d.Result), bytecodeCloneRegisters(d.Args), d.ArgKinds, bc.PackAux(e.instructionAux(d.Aux, d.Args, symbols)), obj.Register(d.RuntimeResult), bytecodeCloneRegisters(d.RuntimeArgs), d.RuntimeBound})
 		}
 		if f.hasGCRegs && i.gcEnabled {
-			desc.GCRegs = make([][]obj.Register, len(f.Code))
 			plan := f.compileGCLiveness()
-			for pc := range f.Code {
-				desc.GCRegs[pc] = bytecodeCloneRegisters(plan.regsAt(pc))
+			if len(f.Code) > maxEagerGCLivenessPCs {
+				desc.GCPlan = exportBytecodeGCPlan(plan)
+			} else {
+				desc.GCRegs = make([][]obj.Register, len(f.Code))
+				for pc := range f.Code {
+					desc.GCRegs[pc] = bytecodeCloneRegisters(plan.regsAt(pc))
+				}
 			}
 		}
 		if numericBindingEnabled(f) {
@@ -250,12 +260,14 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		}
 		return p.Methods[a].Type < p.Methods[b].Type
 	})
-	if p.FileSet, err = bc.EncodeFileSet(i.ctx.FileSet); err != nil {
+	if p.FileSet, err = bc.EncodeFileSet(i.sourceFileSet()); err != nil {
 		return nil, err
 	}
 	for name := range e.usedGlobals {
 		if t := e.hostGlobals[name]; t != nil {
-			p.Globals = append(p.Globals, bc.Global{Name: name, Type: e.reflectType(t), External: true})
+			if _, local := i.globals[name]; !local {
+				p.Globals = append(p.Globals, bc.Global{Name: name, Type: e.reflectType(t), External: true, Host: true})
+			}
 		}
 	}
 	sort.Slice(p.Globals, func(a, b int) bool { return p.Globals[a].Name < p.Globals[b].Name })
@@ -275,6 +287,88 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		return nil, e.types.Err()
 	}
 	return &Bytecode{program: p}, nil
+}
+
+// Static SSA registers retain the source symbol even when two registrations
+// share a function body or two global addresses compare equal.
+func (e *bytecodeEncoder) staticSymbols(f *function) map[obj.Register]bc.Value {
+	var refs map[obj.Register]bc.Value
+	for v, encoded := range f.index {
+		reg := obj.Register(encoded & 0xffffff)
+		switch kind(encoded >> 30) {
+		case kindFunction, kindGlobal:
+		default:
+			continue
+		}
+		if f.stack[reg] == nil {
+			continue
+		}
+		rt := reflect.TypeOf(f.stack[reg])
+		var ref bc.Value
+		switch v := v.(type) {
+		case *ssa.Function:
+			if v.Blocks != nil || e.interp.getMakeFuncVal(f.stack[reg]) != nil || rt.Kind() != reflect.Func || reflect.ValueOf(f.stack[reg]).IsNil() {
+				continue
+			}
+			name := v.String()
+			if ext, ok := e.externals[name]; ok {
+				ref = bc.Value{Kind: bc.ValueExternal, Type: ext.Signature, Text: name}
+				break
+			}
+			ext := bc.External{Symbol: name, Name: v.Name(), Signature: e.reflectType(rt)}
+			if v.Pkg != nil {
+				ext.Package = v.Pkg.Pkg.Path()
+			}
+			if recv := v.Signature.Recv(); recv != nil {
+				ext.Receiver = e.types.Add(recv.Type())
+			}
+			if link := e.links[name]; link != nil && link.Kind == ast.Fun {
+				target := &link.Linkname
+				if linked, ok := findExternLinkFunc(e.interp, target); ok && bytecodeFuncKey(linked).pointer == bytecodeFuncKey(reflect.ValueOf(f.stack[reg])).pointer {
+					ext.Package, ext.Name, ext.Link = target.PkgPath, target.Name, true
+				}
+			}
+			e.externals[name] = ext
+			e.externalValues[name] = reflect.ValueOf(f.stack[reg])
+			ref = bc.Value{Kind: bc.ValueExternal, Type: ext.Signature, Text: name}
+		case *ssa.Global:
+			ref = e.globalValue(e.reflectType(rt), v.String())
+		default:
+			continue
+		}
+		if refs == nil {
+			refs = make(map[obj.Register]bc.Value)
+		}
+		refs[reg] = ref
+	}
+	return refs
+}
+
+func exportBytecodeGCPlan(plan *gcLivenessPlan) *bc.GCPlan {
+	out := &bc.GCPlan{
+		Registers: bytecodeCloneRegisters(plan.registers),
+		Uses:      bytecodeCloneRegisters(plan.uses),
+		Recover:   bytecodeCloneRegisters(plan.recover),
+		Blocks:    make([]bc.GCBlock, len(plan.blocks)),
+		Points:    make([]bc.GCPoint, len(plan.points)),
+		Captures:  make([]bc.GCCapture, len(plan.captures)),
+	}
+	for i, b := range plan.blocks {
+		block := &out.Blocks[i]
+		block.LiveOut = bytecodeCloneRegisters(b.liveOut)
+		block.IsRecover = b.isRecover
+		block.Transfers = make([]bc.GCTransfer, len(b.transfers))
+		for j, tr := range b.transfers {
+			block.Transfers[j] = bc.GCTransfer{Def: tr.def, UseStart: tr.useStart, UseEnd: tr.useEnd}
+		}
+	}
+	for i, pt := range plan.points {
+		out.Points[i] = bc.GCPoint{Block: pt.block, Instr: pt.instr}
+	}
+	for i, c := range plan.captures {
+		out.Captures[i] = bc.GCCapture{Result: c.result, Binds: slices.Clone(c.binds)}
+	}
+	return out
 }
 
 func bytecodeRuntimeType(t types.Type) bool { return bc.RuntimeType(t) }

@@ -65,6 +65,7 @@ func TestProgramValidationErrors(t *testing.T) {
 		{"runtime name shape", func(p *Program) { p.RuntimeTypeNames = []RuntimeName{{Type: 1, Name: "X"}} }},
 		{"global duplicate", func(p *Program) { p.Globals = []Global{{Name: "g"}, {Name: "g"}} }},
 		{"global type", func(p *Program) { p.Globals = []Global{{Name: "g", Type: 99}} }},
+		{"global binding", func(p *Program) { p.Globals = []Global{{Name: "g", Host: true}} }},
 		{"global alias", func(p *Program) { p.Globals = []Global{{Name: "g", Alias: "g"}} }},
 		{"member package", func(p *Program) { p.Members = []Member{{Package: "absent", Name: "X"}} }},
 		{"member type", func(p *Program) { p.Members = []Member{{Package: "main", Name: "X", Type: 99}} }},
@@ -117,6 +118,49 @@ func TestFunctionMetadataValidationFailures(t *testing.T) {
 			tc.mutate(&p, &p.Functions[0])
 			if err := Validate(&p); err == nil {
 				t.Fatal("accepted invalid metadata")
+			}
+		})
+	}
+}
+
+func TestValidateGCPlan(t *testing.T) {
+	fixture := func() Function {
+		return Function{HasGC: true, Stack: make([]Value, 2), Code: make([]Instruction, 2), Blocks: []int{0}, GCPlan: &GCPlan{
+			Registers: []obj.Register{0, 1}, Uses: []obj.Register{0}, Recover: []obj.Register{1},
+			Blocks:   []GCBlock{{LiveOut: []obj.Register{1}, Transfers: []GCTransfer{{Def: 1, UseEnd: 1}}}},
+			Points:   []GCPoint{{Block: 0, Instr: 0}, {Block: -1}},
+			Captures: []GCCapture{{Result: 1, Binds: []int{0}}},
+		}}
+	}
+	f := fixture()
+	if err := f.ValidateGC(true); err != nil {
+		t.Fatalf("valid fixture: %v", err)
+	}
+	if err := f.ValidateGC(false); err == nil {
+		t.Fatal("accepted plan with GC disabled")
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Function)
+	}{
+		{"both formats", func(f *Function) { f.GCRegs = make([][]obj.Register, len(f.Code)) }},
+		{"missing point", func(f *Function) { f.GCPlan.Points = nil }},
+		{"register", func(f *Function) { f.GCPlan.Registers[0] = -1 }},
+		{"live out", func(f *Function) { f.GCPlan.Blocks[0].LiveOut[0] = 2 }},
+		{"transfer register", func(f *Function) { f.GCPlan.Blocks[0].Transfers[0].Def = 2 }},
+		{"transfer range", func(f *Function) { f.GCPlan.Blocks[0].Transfers[0].UseEnd = 2 }},
+		{"point block", func(f *Function) { f.GCPlan.Points[0].Block = 1 }},
+		{"point instruction", func(f *Function) { f.GCPlan.Points[0].Instr = 1 }},
+		{"capture result", func(f *Function) { f.GCPlan.Captures[0].Result = 2 }},
+		{"capture binding", func(f *Function) { f.GCPlan.Captures[0].Binds[0] = -1 }},
+		{"missing eager rows", func(f *Function) { f.GCPlan = nil }},
+		{"eager register", func(f *Function) { f.GCPlan = nil; f.GCRegs = [][]obj.Register{{-1}, nil} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fixture()
+			tc.mutate(&f)
+			if err := f.ValidateGC(true); err == nil {
+				t.Fatal("accepted invalid GC data")
 			}
 		})
 	}

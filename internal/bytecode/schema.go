@@ -30,6 +30,7 @@ type RuntimeName struct {
 type External struct {
 	Symbol, Package, Name string
 	Receiver, Signature   TypeID
+	Link                  bool // package/name describe the go:linkname target
 }
 type Member struct {
 	Kind          MemberKind
@@ -65,6 +66,31 @@ type Function struct {
 	Positions             []token.Pos
 	InterfaceThunk        bool
 	Numeric               *NumericInput
+	GCPlan                *GCPlan // Large functions materialize GCRegs on demand.
+}
+
+// GCPlan describes SSA-free liveness transfers and their mapping to execution PCs.
+type GCPlan struct {
+	Registers, Uses, Recover []obj.Register
+	Blocks                   []GCBlock
+	Points                   []GCPoint
+	Captures                 []GCCapture
+}
+type GCBlock struct {
+	LiveOut   []obj.Register
+	Transfers []GCTransfer
+	IsRecover bool
+}
+type GCTransfer struct {
+	Def              obj.Register
+	UseStart, UseEnd int
+}
+type GCPoint struct {
+	Block, Instr int // Block -1 denotes an unmapped PC.
+}
+type GCCapture struct {
+	Result int
+	Binds  []int
 }
 type NumericInput struct {
 	Types      map[obj.Register]TypeID
@@ -88,6 +114,8 @@ type Global struct {
 	Type     TypeID
 	Alias    string
 	External bool
+	Host     bool   // resolve registered package storage
+	Binding  string // external go:linkname target
 }
 type Method struct {
 	Type     TypeID
