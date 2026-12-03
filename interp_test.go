@@ -33,7 +33,9 @@ import (
 	"time"
 
 	_ "github.com/goplus/ixgo/memo"
+	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/loader"
+	"golang.org/x/tools/go/ssa"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/testdata/info"
@@ -4007,6 +4009,104 @@ func callPromotedString(t *testing.T, label string, obj any, want string) {
 	out := reflect.ValueOf(obj).MethodByName("String").Call(nil)
 	if g := out[0].Interface().(string); g != want {
 		t.Fatalf("%s: reflect String() = %q, want %q", label, g, want)
+	}
+}
+
+func TestInterpretedPromotedMethodSharing(t *testing.T) {
+	const src = `package main
+type Game struct{ name string }
+func (g *Game) String() string { return %q + g.name }
+type RoleA struct{ Game; tail int }
+type RoleB struct{ Game; tail string }
+type Leaf struct{ *Game }
+type Value struct{ Leaf }
+type Pointer struct{ *Leaf }
+type RoleC struct{ *Value; tail int }
+type RoleD struct{ Pointer; tail int }
+func New() []any { return []any{
+	&RoleA{Game: Game{"A"}}, &RoleB{Game: Game{"B"}},
+	&RoleC{Value: &Value{Leaf{&Game{"C"}}}}, &RoleD{Pointer: Pointer{&Leaf{&Game{"D"}}}},
+} }
+func main() {}
+`
+	ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+	// Isolate the four outer methods in the slot count.
+	ctx.MethodChecker = func(*ixgo.Context, *ssa.Program) func(reflect.Type, reflectx.Method) bool {
+		return func(typ reflect.Type, m reflectx.Method) bool {
+			return strings.HasPrefix(typ.Name(), "Role") && m.Name == "String"
+		}
+	}
+	capacity, before, _ := ixgo.IcallStat()
+	cached := ixgo.IcallCached()
+	t.Cleanup(func() {
+		_, used, _ := ixgo.IcallStat()
+		if got := ixgo.IcallCached(); used != before || got != cached {
+			t.Errorf("after release: used %d, cached %d; want %d, %d", used, got, before, cached)
+		}
+	})
+	// A and B share an entry with the new reflectx API. C and D have
+	// identical offsets but dereference pointers at different levels.
+	wantSlots := 4
+	if _, ok := any((*reflectx.Context)(nil)).(interface {
+		SetRawMethodsWithIcallKeys(reflect.Type, []reflectx.Method, map[int]any) error
+	}); ok {
+		wantSlots = 3
+	}
+	load := func(prefix string) *ixgo.Interp {
+		t.Helper()
+		interp, err := ctx.LoadInterp("main.go", fmt.Sprintf(src, prefix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := interp.IcallAlloc(); capacity != 0 && got != wantSlots {
+			interp.UnsafeRelease()
+			t.Fatalf("live slots for %s = %d, want %d", prefix, got, wantSlots)
+		}
+		return interp
+	}
+	check := func(interp *ixgo.Interp, prefix string) {
+		t.Helper()
+		objects, err := interp.RunFunc("New")
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles := objects.([]any)
+		for i, name := range []string{"A", "B", "C", "D"} {
+			want := prefix + name
+			callPromotedString(t, want, roles[i], want)
+		}
+	}
+	survivor := load("first")
+	defer survivor.UnsafeRelease()
+	func() {
+		other := load("second")
+		defer other.UnsafeRelease()
+		check(survivor, "first")
+		check(other, "second")
+	}()
+	check(survivor, "first")
+}
+
+func TestPromotedBuiltinErrorSharesIcall(t *testing.T) {
+	const src = `package main
+import "errors"
+type Wrapper struct{ error }
+func New() any { return &Wrapper{errors.New("wrapped")} }
+func main() {}
+`
+	a, first := loadPromotedWrapper(t, src)
+	defer a.UnsafeRelease()
+	_, usedA, _ := ixgo.IcallStat()
+	b, second := loadPromotedWrapper(t, src)
+	defer b.UnsafeRelease()
+	_, usedBoth, _ := ixgo.IcallStat()
+	if usedBoth != usedA {
+		t.Fatalf("second interpreter increased icall usage from %d to %d", usedA, usedBoth)
+	}
+	for _, obj := range []any{first, second} {
+		if got := obj.(error).Error(); got != "wrapped" {
+			t.Fatalf("Error() = %q, want wrapped", got)
+		}
 	}
 }
 

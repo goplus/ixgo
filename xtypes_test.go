@@ -23,6 +23,42 @@ import (
 	"testing"
 )
 
+// Pointer types are synthesized by TypesRecord.ToType. A custom loader may
+// register just the named element types.
+type namedReceiverLoader struct{ Loader }
+
+func (l namedReceiverLoader) LookupReflect(t types.Type) (reflect.Type, bool) {
+	if _, named := t.(*types.Named); !named {
+		return nil, false
+	}
+	return l.Loader.LookupReflect(t)
+}
+
+func TestPromotedPointerMethodWithNamedReceiverLoader(t *testing.T) {
+	const src = `package main
+import "bytes"
+type Wrapper struct{ bytes.Buffer }
+func New() any { return &Wrapper{*bytes.NewBufferString("native")} }
+func main() {}`
+	ctx := NewContext(SupportMultipleInterp)
+	ctx.Loader = namedReceiverLoader{ctx.Loader}
+	interp, err := ctx.LoadInterp("main.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.UnsafeRelease()
+	v, err := interp.RunFunc("New")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(fmt.Stringer).String(); got != "native" {
+		t.Fatalf("String() = %q, want native", got)
+	}
+	if got := interp.IcallAlloc(); got != 0 {
+		t.Fatalf("native methods occupied %d interpreter-local slots", got)
+	}
+}
+
 // Unexported methods with the same spelling from different packages are
 // distinct. extractMethodSet must keep both test/a.m and test/b.m
 // (Go issue24693 / ixgo#515).

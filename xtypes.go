@@ -654,14 +654,25 @@ func embedFunc(typ reflect.Type, name string, idx []int, pointer bool, indirect 
 	}
 }
 
-// mfnMap and mfnId are process-global: they cache embed-func closures and
-// FuncIds across all Context instances. Entries are never evicted. Closures
-// stored here must not capture any per-Context state.
-// IDs become reflectx.Method.FuncId keys in reflectx's global method cache.
+// mfnMap and mfnId cache promoted methods of native receivers across all
+// interpreters. Entries are never evicted.
 var (
 	mfnId  int64
 	mfnMap sync.Map
 )
+
+// Native wrappers can safely outlive the interpreter that requested them.
+func (key mfnKey) nativeWrapper(index []int, variadic bool) *mfnValue {
+	if v, ok := mfnMap.Load(key); ok {
+		return v.(*mfnValue)
+	}
+	v := &mfnValue{
+		fn: embedFunc(key.typ, key.name, index, key.pointer, key.indirect, variadic),
+		id: int(atomic.AddInt64(&mfnId, 1)),
+	}
+	actual, _ := mfnMap.LoadOrStore(key, v)
+	return actual.(*mfnValue)
+}
 
 var (
 	rctxMethodMu      sync.Mutex // reflectx set method mutex
@@ -669,70 +680,107 @@ var (
 	rctxStructOfMu    sync.Mutex // reflectx structof mutex
 )
 
-func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
-	pathPrefixes := methodPathPrefixes{typ: typ}
-	numMethods := len(methods)
-	ms := make([]reflectx.Method, numMethods)
+// Earlier reflectx versions allocate individual FuncId-zero slots and
+// release them with the interpreter.
+type localIcallRegistrar interface {
+	SetRawMethodsWithIcallKeys(reflect.Type, []reflectx.Method, map[int]any) error
+}
+
+// The first field's type fixes the types and pointer indirections along the
+// rest of the path; compatible outer types may still have different tails.
+type localPromotedMethodKey struct {
+	mfnKey
+	firstFieldType reflect.Type
+}
+
+func (r *TypesRecord) setMethods(typ reflect.Type, selections []*types.Selection) {
+	paths := methodPathPrefixes{typ: typ}
+	registrar, _ := any(r.rctx).(localIcallRegistrar)
+	var localKeys map[int]any
+	methods := make([]reflectx.Method, len(selections))
 	checkXGo := r.ctx.Mode&CheckGopOverloadFunc != 0
-	// Only the struct case of reflectx.setupMethodTables applies to promoted
-	// methods: a struct containing just one pointer needs a distinct wrapper.
+	// A struct containing just one pointer is stored directly in an interface.
 	onePtr := typ.Kind() == reflect.Struct && typ.NumField() == 1 && typ.Field(0).Type.Kind() == reflect.Ptr
-	for i := 0; i < numMethods; i++ {
-		fn := methods[i].Obj().(*types.Func)
-		// Previously:
-		// sig := methods[i].Type().(*types.Signature)
-		// pointer := isPointer(sig.Recv().Type())
-		// ToType uses only parameters, results, and variadic status. Reuse the
-		// declaration signature to avoid copying the signature and receiver;
-		// Selection.Recv preserves the selected receiver's pointer semantics.
+	for i, sel := range selections {
+		fn := sel.Obj().(*types.Func)
+		// ToType only needs the declared parameters and results. Use the
+		// selection for the outer receiver's pointer semantics.
 		sig := fn.Type().(*types.Signature)
-		pointer := isPointer(methods[i].Recv())
 		mtyp, _ := r.ToType(sig)
-		var mfn func(args []reflect.Value) []reflect.Value
-		idx := methods[i].Index()
-		var mid int
-		if checkXGo && isXGoOverloadFunc(sig) {
-			mid = -1
-		} else if len(idx) > 1 {
-			indirect := methods[i].Indirect()
-			rtyp := sig.Recv().Type()
-			rt, _ := r.ToType(rtyp)
-			key := mfnKey{
-				typ:      rt,
-				name:     fn.Name(),
-				indexs:   pathPrefixes.encode(idx),
-				pointer:  pointer,
-				indirect: indirect,
-				onePtr:   onePtr,
-			}
-			actual, ok := mfnMap.Load(key)
-			if !ok {
-				variadic := mtyp.IsVariadic()
-				v := &mfnValue{
-					fn: embedFunc(rt, fn.Name(), idx, pointer, indirect, variadic),
-					id: int(atomic.AddInt64(&mfnId, 1)),
-				}
-				actual, _ = mfnMap.LoadOrStore(key, v)
-			}
-			v := actual.(*mfnValue)
-			mfn = v.fn
-			mid = v.id
-		} else {
-			mfn = r.finder.FindMethod(mtyp, fn)
-		}
-		var pkgpath string
+		var pkgPath string
 		if pkg := fn.Pkg(); pkg != nil {
-			pkgpath = pkg.Path()
+			pkgPath = pkg.Path()
 		}
-		ms[i] = reflectx.MakeMethod(fn.Name(), pkgpath, pointer, mtyp, mfn)
-		ms[i].FuncId = mid
+		m := &methods[i]
+		*m = reflectx.MakeMethod(fn.Name(), pkgPath, isPointer(sel.Recv()), mtyp, nil)
+		switch {
+		case checkXGo && isXGoOverloadFunc(sig):
+			m.FuncId = -1
+		case len(sel.Index()) == 1:
+			m.Func = r.finder.FindMethod(mtyp, fn)
+		default:
+			key := r.bindPromotedMethod(m, sel, sig.Recv().Type(), &paths, onePtr, registrar != nil)
+			if key != nil {
+				if localKeys == nil {
+					localKeys = make(map[int]any)
+				}
+				localKeys[i] = key
+			}
+		}
 	}
 	rctxMethodMu.Lock()
-	err := r.rctx.SetRawMethods(typ, ms)
-	rctxMethodMu.Unlock()
+	defer rctxMethodMu.Unlock()
+	var err error
+	if localKeys != nil {
+		err = registrar.SetRawMethodsWithIcallKeys(typ, methods, localKeys)
+	} else {
+		err = r.rctx.SetRawMethods(typ, methods)
+	}
 	if err != nil {
 		log.Fatalf("SetRawMethods %v err, %v\n", typ, err)
 	}
+}
+
+// bindPromotedMethod returns a key when the registrar can share an interpreter-owned wrapper.
+func (r *TypesRecord) bindPromotedMethod(m *reflectx.Method, sel *types.Selection, declared types.Type, paths *methodPathPrefixes, onePtr, shareLocal bool) any {
+	index := sel.Index()
+	receiver, _ := r.ToType(declared)
+	native := r.isNativeMethodReceiver(declared, receiver)
+	if !native {
+		m.Func = embedFunc(receiver, m.Name, index, m.Pointer, sel.Indirect(), m.Type.IsVariadic())
+		if !shareLocal {
+			return nil
+		}
+	}
+	key := mfnKey{
+		typ:      receiver,
+		name:     m.Name,
+		indexs:   paths.encode(index),
+		pointer:  m.Pointer,
+		indirect: sel.Indirect(),
+		onePtr:   onePtr,
+	}
+	if native {
+		wrapper := key.nativeWrapper(index, m.Type.IsVariadic())
+		m.Func, m.FuncId = wrapper.fn, wrapper.id
+		return nil
+	}
+	return localPromotedMethodKey{mfnKey: key, firstFieldType: paths.typ.Field(index[0]).Type}
+}
+
+func (r *TypesRecord) isNativeMethodReceiver(declared types.Type, receiver reflect.Type) bool {
+	// ToType resolves aliases and builds *T from T. The loader only needs
+	// an entry for the named receiver type itself.
+	declared = types.Unalias(declared)
+	if ptr, ok := declared.(*types.Pointer); ok {
+		declared = types.Unalias(ptr.Elem())
+		receiver = receiver.Elem()
+	}
+	if receiver == tyErrorInterface {
+		return true
+	}
+	native, ok := r.loader.LookupReflect(declared)
+	return ok && native == receiver
 }
 
 func toReflectChanDir(d types.ChanDir) reflect.ChanDir {
