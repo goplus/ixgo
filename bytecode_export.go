@@ -24,6 +24,10 @@ func (e *bytecodeEncoder) runtimeSourceType(id bc.TypeID) types.Type {
 // ExportBytecode captures executable descriptions and relocation recipes. Global
 // values are initialized anew by RunInit after loading. Compile with
 // EnableBytecodeDispatch; tracing and REPL evaluation require source compilation.
+// Export may compile pending methods and update interpreter and context metadata.
+// The caller must ensure the interpreter and its context are idle throughout
+// export, including interpreted goroutines and callbacks. Artifact bytes are not
+// guaranteed to be deterministic across exports.
 func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	defer func() {
 		if v := recover(); v != nil {

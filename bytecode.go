@@ -135,7 +135,12 @@ func (e *bytecodeEncoder) reflectType(rt reflect.Type) bc.TypeID {
 		e.specialTypes[rt] = id
 		return id
 	}
+
 	if t, ok := e.interp.record.LookupLocalTypes(rt); ok {
+		// Constraints can share an erased runtime interface with ordinary values.
+		if rt.Kind() == reflect.Interface && types.IsInterface(t) && !t.Underlying().(*types.Interface).IsMethodSet() {
+			return e.types.Add(e.runtimeType(rt))
+		}
 		id := e.types.Add(t)
 		if _, ok := t.(*types.Named); ok && rt.Name() != "" && rt.PkgPath() != "" {
 			if e.runtimeNames == nil {

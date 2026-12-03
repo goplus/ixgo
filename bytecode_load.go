@@ -537,8 +537,15 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 				visit(t.Out(n))
 			}
 		}
-		for n := 0; n < t.NumMethod(); n++ {
-			visit(t.Method(n).Type)
+		if t.Kind() == reflect.Interface {
+			for n := 0; n < t.NumMethod(); n++ {
+				visit(t.Method(n).Type)
+			}
+		} else {
+			// Match ToType, including private signatures, without allocating a method slice.
+			for n, count := 0, reflectx.NumMethodX(t); n < count; n++ {
+				visit(reflectx.MethodX(t, n).Type)
+			}
 		}
 		if t.Name() != "" && t.Kind() != reflect.Pointer {
 			visit(reflect.PointerTo(t))
@@ -570,6 +577,8 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 	if missing {
 		// Follow types referenced by this artifact before considering registration
 		// roots. No cached graph survives changes to the loader's registrations.
+		// Ambiguity is checked among visited roots; unrelated registrations are
+		// deliberately excluded when the targeted walk resolves every name.
 		for _, rt := range named {
 			visit(rt)
 		}

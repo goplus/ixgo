@@ -3562,3 +3562,62 @@ func eq(a, b interface{}) string {
 		})
 	}
 }
+
+type bytecodePrivateMethodResult struct{}
+
+func (*bytecodePrivateMethodResult) hidden() *bytecodePrivateHost { return nil }
+
+func TestBytecodeHostPrivateMethodSignature(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch)
+	loader := ctx.Loader.(*TypesLoader)
+	root, target := reflect.TypeFor[bytecodePrivateMethodResult](), reflect.TypeFor[bytecodePrivateHost]()
+	// A real interface call retains the private method signature at link time.
+	if got := bytecodeCallPrivateMethod(new(bytecodePrivateMethodResult)); got != nil {
+		t.Fatal(got)
+	}
+
+	loader.installed["host.test"] = &Package{NamedTypes: map[string]reflect.Type{"Root": root}}
+	e := bc.NewTypeEncoder()
+	id := e.Add(loader.ToType(target))
+	td, err := bc.NewTypeDecoder(e.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
+	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+		t.Fatal(err)
+	}
+	typ, _ := td.Type(id)
+	if i.record.tcache.At(typ) != target {
+		t.Fatal("private method result not bound")
+	}
+}
+
+//go:noinline
+func bytecodeCallPrivateMethod(v interface{ hidden() *bytecodePrivateHost }) *bytecodePrivateHost {
+	return v.hidden()
+}
+
+func TestBytecodeRuntimeConstraintCache(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch)
+	i := &Interp{ctx: ctx, record: &TypesRecord{rcache: make(map[reflect.Type]types.Type)}}
+	constraint := types.NewInterfaceType(nil, []types.Type{types.NewUnion([]*types.Term{types.NewTerm(true, types.Typ[types.Int])})}).Complete()
+	rt := reflect.TypeFor[any]()
+	i.record.rcache[rt] = constraint
+	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+	id := e.reflectType(rt)
+	if e.types.Err() != nil {
+		t.Fatal(e.types.Err())
+	}
+	td, err := bc.NewTypeDecoder(e.types.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, err := td.Type(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !types.Identical(typ, types.NewInterfaceType(nil, nil).Complete()) {
+		t.Fatalf("got %v", typ)
+	}
+}
