@@ -6,7 +6,6 @@ package ixgo
 
 import (
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -1578,5 +1577,3 @@ func convert(x interface{}, typ reflect.Type) interface{} {
 	}
 	return v.Convert(typ).Interface()
 }
-
-func bytecodeOpcodeName(op uint16) string { return obj.Opcode(op).String() }

@@ -342,20 +342,47 @@ func (i *PanicInfo) Position() token.Position {
 	return i.fset.Position(i.Pos())
 }
 
-// Parent returns the SSA function that owns the diagnostic when the source is
-// backed by an SSA function. It is retained for source compatibility; bytecode
-// diagnostics may not have an SSA parent.
-//
-// Deprecated: use FunctionName when only the function name is needed.
-func (i *PanicInfo) Parent() *ssa.Function {
+// PanicFunction describes the function associated with a panic diagnostic.
+type PanicFunction interface {
+	Name() string
+	String() string
+	Type() types.Type
+	// Pos returns the function declaration position in the interpreter's FileSet,
+	// or token.NoPos if it is unavailable.
+	Pos() token.Pos
+}
+
+// functionInfo uses the artifact metadata for fields that the SSA
+// declaration shell does not preserve.
+type functionInfo struct{ fn *function }
+
+func (f functionInfo) Name() string     { return f.fn.Fn.Name() }
+func (f functionInfo) String() string   { return f.fn.metadata.name }
+func (f functionInfo) Type() types.Type { return f.fn.Fn.Type() }
+func (f functionInfo) Pos() token.Pos   { return f.fn.metadata.entryPos }
+
+// Parent returns the function associated with the diagnostic, or nil if unknown.
+func (i *PanicInfo) Parent() PanicFunction {
 	if i == nil {
 		return nil
 	}
-	if fn, ok := i.funcInstr.(*ssa.Function); ok {
+	if fn, ok := i.funcInstr.(functionInfo); ok {
+		return fn
+	}
+	if fn, ok := i.funcInstr.(*ssa.Function); ok && fn != nil {
 		return fn
 	}
 	if source, ok := i.funcInstr.(interface{ Parent() *ssa.Function }); ok {
-		return source.Parent()
+		if fn := source.Parent(); fn != nil {
+			return fn
+		}
+	}
+	if i.Frame != nil && i.Frame.pfn != nil && i.Frame.pfn.Fn != nil {
+		p := i.Frame.pfn
+		if p.Interp != nil && p.Interp.hasLoadedBytecode() {
+			return functionInfo{p}
+		}
+		return p.Fn
 	}
 	return nil
 }
@@ -365,17 +392,13 @@ func (i *PanicInfo) FunctionName() string {
 	if i == nil {
 		return ""
 	}
-	if fn, ok := i.funcInstr.(*ssa.Function); ok {
-		return fn.String()
-	}
 	if source, ok := i.funcInstr.(interface{ FunctionName() string }); ok {
-		return source.FunctionName()
+		if name := source.FunctionName(); name != "" {
+			return name
+		}
 	}
-	if source, ok := i.funcInstr.(interface{ Parent() *ssa.Function }); ok && source.Parent() != nil {
-		return source.Parent().String()
-	}
-	if i.Frame != nil && i.Frame.pfn != nil && i.Frame.pfn.Fn != nil {
-		return i.Frame.pfn.Fn.String()
+	if fn := i.Parent(); fn != nil {
+		return fn.String()
 	}
 	return ""
 }
@@ -389,6 +412,8 @@ func (ctx *Context) handlePanic(fr *frame, fn funcInstr, err error) error {
 	fset := ctx.FileSet
 	if fr != nil && fr.pfn != nil && fr.pfn.metadata.fileSet != nil {
 		fset = fr.pfn.metadata.fileSet
+	} else if bf, ok := fn.(functionInfo); ok {
+		fset = bf.fn.metadata.fileSet
 	} else if sf, ok := fn.(*ssa.Function); ok && sf != nil && sf.Prog != nil {
 		fset = sf.Prog.Fset
 	}

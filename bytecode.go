@@ -20,11 +20,6 @@ import (
 	"github.com/visualfc/xtype"
 )
 
-const bytecodeVersion = bc.Version
-const maxBytecodeSize = bc.MaxSize
-
-var bytecodeMagic = bc.Magic
-
 // Bytecode is a compiled program with process-independent references. Its file
 // format is versioned and requires the same Go release series, GOOS, GOARCH,
 // compiler and compatible execution mode flags.
@@ -467,7 +462,7 @@ func bytecodeGoVersionCompatible(file, current string) bool {
 }
 
 func bytecodeCompatibility(p *bc.Program) error {
-	if p.Version != bytecodeVersion || !bytecodeGoVersionCompatible(p.GoVersion, runtime.Version()) || p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != Compiler {
+	if p.Version != bc.Version || !bytecodeGoVersionCompatible(p.GoVersion, runtime.Version()) || p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != Compiler {
 		return fmt.Errorf("ixgo bytecode: incompatible format or runtime (file %s/%s %s %s)", p.GOOS, p.GOARCH, p.Compiler, p.GoVersion)
 	}
 	return nil
@@ -476,3 +471,5 @@ func bytecodeCompatibility(p *bc.Program) error {
 // Loaded programs retain their immutable description for faithful re-export.
 // Execution state and initialized globals are deliberately excluded.
 type bytecodeOrigin struct{ loadedBytecode *Bytecode }
+
+func (o *bytecodeOrigin) hasLoadedBytecode() bool { return o.loadedBytecode != nil }

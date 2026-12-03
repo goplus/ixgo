@@ -1707,7 +1707,7 @@ func TestBytecodeInvalidProgram(t *testing.T) {
 		t.Fatal("truncated bytecode accepted")
 	}
 	oversize := append([]byte(nil), data[:44]...)
-	binary.LittleEndian.PutUint32(oversize[8:], maxBytecodeSize+1)
+	binary.LittleEndian.PutUint32(oversize[8:], bc.MaxSize+1)
 	if _, err := ReadBytecode(bytes.NewReader(oversize), true); err == nil {
 		t.Fatal("oversize bytecode accepted")
 	}
@@ -2192,7 +2192,7 @@ func TestBytecodeGoVersionCompatibility(t *testing.T) {
 			if got := bytecodeGoVersionCompatible(tt.file, tt.current); got != tt.want {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
-			p := bc.Program{Version: bytecodeVersion, GoVersion: tt.file, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler}
+			p := bc.Program{Version: bc.Version, GoVersion: tt.file, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler}
 			if tt.current == runtime.Version() && (bytecodeCompatibility(&p) == nil) != tt.want {
 				t.Fatal("runtime compatibility mismatch")
 			}
@@ -4023,5 +4023,106 @@ func TestBytecodeExternalValueFallback(t *testing.T) {
 	}
 	if e.value(missing).Text != "" || e.err == nil {
 		t.Fatal("accepted an unregistered closure with a shared entry point")
+	}
+}
+
+func TestBytecodePanicParent(t *testing.T) {
+	const src = `package main
+//line original.go:100
+func Run(n int, host func()) {
+	if n == 2 { host(); return }
+	func() {
+		if n == 0 { panic("boom") }
+		a := []int{1}
+		_ = a[n]
+	}()
+}
+`
+	const mode = DisableMemo | EnableBytecodeDispatch
+	source, err := NewContext(mode).LoadInterp("panic_parent.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.UnsafeRelease()
+	run := source.mainpkg.Func("Run")
+	closure := run.AnonFuncs[0]
+	artifact, err := source.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := artifact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := *artifact
+	legacy.program.Functions = append([]bc.Function(nil), artifact.program.Functions...)
+	for j := range legacy.program.Functions {
+		legacy.program.Functions[j].EntryPos = token.NoPos
+	}
+	legacyWire, err := legacy.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		mode   Mode
+		wire   []byte
+		legacy bool
+	}{
+		{"stack", DisableMemo, nil, false},
+		{"instruction", DisableMemo | EnableInstructionExecution, nil, false},
+		{"dispatch", mode, nil, false},
+		{"loaded", mode, wire, false},
+		{"legacy", mode, legacyWire, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(tc.mode)
+			type diagnostic struct {
+				fn   PanicFunction
+				name string
+				pos  token.Position
+			}
+			var reports []diagnostic
+			ctx.SetPanic(func(info *PanicInfo) {
+				reports = append(reports, diagnostic{info.Parent(), info.FunctionName(), info.Position()})
+			})
+			var i *Interp
+			var err error
+			if tc.wire != nil {
+				i, err = ctx.LoadBytecode(bytes.NewReader(tc.wire), true)
+			} else {
+				i, err = ctx.LoadInterp("panic_parent.go", src)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			for n, want := range []*ssa.Function{closure, closure, run} {
+				reports = nil
+				if _, err := i.RunFunc("Run", n, func() { panic("host failure") }); err == nil || len(reports) == 0 {
+					t.Fatalf("Run(%d): err=%v, reports=%v", n, err, reports)
+				}
+				got := reports[0]
+				if got.fn == nil || got.fn.Name() != want.Name() || got.fn.String() != want.String() || got.name != want.String() || !types.Identical(got.fn.Type(), want.Type()) {
+					t.Fatalf("Run(%d): parent=%v, name=%q, want %v", n, got.fn, got.name, want)
+				}
+				if tc.legacy {
+					if got.fn.Pos() != token.NoPos {
+						t.Fatalf("legacy parent position = %d, want NoPos", got.fn.Pos())
+					}
+				} else {
+					if got.fn.Pos() != want.Pos() {
+						t.Fatalf("Run(%d): parent position = %d, want %d", n, got.fn.Pos(), want.Pos())
+					}
+					decl := i.sourceFileSet().Position(got.fn.Pos())
+					if decl.Filename != "original.go" || decl != want.Prog.Fset.Position(want.Pos()) || n < 2 && decl.Line >= got.pos.Line {
+						t.Fatalf("Run(%d): declaration at %v, panic at %v", n, decl, got.pos)
+					}
+				}
+			}
+		})
+	}
+	if (*PanicInfo)(nil).Parent() != nil || (&PanicInfo{}).Parent() != nil {
+		t.Fatal("expected no parent without a diagnostic function")
 	}
 }

@@ -190,15 +190,6 @@ func main() {}
 	fn := pkg.Func("Add")
 	if fn != nil && len(fn.Blocks) > 0 {
 		dumpBlock(fn.Blocks[0], 0, fn.Blocks[0].Instrs[0])
-		jumps := map[*ssa.BasicBlock]bool{}
-		succs := map[*ssa.BasicBlock]*ssa.BasicBlock{}
-		checkJumps(fn.Blocks[0], jumps, succs)
-		checkRuns(fn.Blocks[0], map[*ssa.BasicBlock]bool{}, succs)
-		if succs[fn.Blocks[0]] == nil && len(fn.Blocks[0].Succs) > 0 {
-			succs[fn.Blocks[0]] = fn.Blocks[0].Succs[0]
-			checkJumps(fn.Blocks[0], map[*ssa.BasicBlock]bool{}, succs)
-			checkRuns(fn.Blocks[0], map[*ssa.BasicBlock]bool{}, succs)
-		}
 	}
 	_ = deref(types.NewPointer(types.Typ[types.Int]))
 	_ = deref(types.Typ[types.Int])

@@ -230,42 +230,6 @@ func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
 	}
 }
 
-type tasks struct {
-	jumps map[*ssa.BasicBlock]bool
-}
-
-func checkJumps(block *ssa.BasicBlock, jumps map[*ssa.BasicBlock]bool, succs map[*ssa.BasicBlock]*ssa.BasicBlock) {
-	if s, ok := succs[block]; ok {
-		if jumps[s] {
-			return
-		}
-		jumps[s] = true
-		checkJumps(s, jumps, succs)
-		return
-	}
-	for _, s := range block.Succs {
-		if jumps[s] {
-			continue
-		}
-		jumps[s] = true
-		checkJumps(s, jumps, succs)
-	}
-}
-
-func checkRuns(block *ssa.BasicBlock, jumps map[*ssa.BasicBlock]bool, succs map[*ssa.BasicBlock]*ssa.BasicBlock) {
-	if jumps[block] {
-		return
-	}
-	jumps[block] = true
-	if s, ok := succs[block]; ok {
-		checkRuns(s, jumps, succs)
-		return
-	}
-	for _, s := range block.Dominees() {
-		checkRuns(s, jumps, succs)
-	}
-}
-
 func (fr *frame) gc() {
 	if !fr.valid() {
 		return
@@ -1730,7 +1694,14 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 			}
 			err = FatalError{stack: debugStack(pfr), Value: p}
 			if i.ctx.panicFunc != nil {
-				i.ctx.handlePanic(fr, i.mainpkg.Func(name), err)
+				sf := i.mainpkg.Func(name)
+				var source funcInstr = sf
+				if i.hasLoadedBytecode() {
+					if fn := i.funcs[sf]; fn != nil {
+						source = functionInfo{fn}
+					}
+				}
+				i.ctx.handlePanic(fr, source, err)
 			}
 		}
 	}()

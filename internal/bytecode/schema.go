@@ -63,6 +63,7 @@ type Function struct {
 	GCRegs                [][]obj.Register
 	NameMetadata          string
 	Entry                 token.Position
+	EntryPos              token.Pos // Optional declaration position in FileSet.
 	Positions             []token.Pos
 	InterfaceThunk        bool
 	Numeric               *NumericInput

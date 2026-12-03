@@ -238,6 +238,7 @@ func TestBytecodeV1Golden(t *testing.T) {
 		// Keep the original layout pinned when newer optional fields are absent.
 		for i := range p.Functions {
 			p.Functions[i].GCPlan = nil
+			p.Functions[i].EntryPos = token.NoPos
 		}
 		for i := range p.Globals {
 			p.Globals[i].Host = false
