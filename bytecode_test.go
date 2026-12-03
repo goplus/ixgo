@@ -4126,3 +4126,20 @@ func Run(n int, host func()) {
 		t.Fatal("expected no parent without a diagnostic function")
 	}
 }
+
+func TestBytecodeFuncKeyCanInterface(t *testing.T) {
+	f := bytecodeCapturedHostFunc(1)
+	private := reflect.ValueOf(struct{ fn func() int }{f}).Field(0)
+	for _, v := range []reflect.Value{private, {}, reflect.ValueOf(1)} {
+		if key, ok := bytecodeFuncKey(v); ok || key != (bytecodeFunctionKey{}) {
+			t.Fatalf("unexpected function key for %v: %v", v.Kind(), key)
+		}
+	}
+	if key, ok := bytecodeFuncKey(reflect.ValueOf(f)); !ok || key.pointer == nil {
+		t.Fatal("expected a key for an interfaceable function")
+	}
+	var e bytecodeEncoder
+	if symbol := e.externalFunction(private); symbol != "" || e.err == nil {
+		t.Fatalf("externalFunction returned %q, %v; want an error", symbol, e.err)
+	}
+}

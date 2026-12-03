@@ -323,8 +323,12 @@ func (e *bytecodeEncoder) staticSymbols(f *function) map[register]bc.Value {
 			}
 			if link := e.links[name]; link != nil && link.Kind == ast.Fun {
 				target := &link.Linkname
-				if linked, ok := findExternLinkFunc(e.interp, target); ok && bytecodeFuncKey(linked).pointer == bytecodeFuncKey(reflect.ValueOf(f.stack[reg])).pointer {
-					ext.Package, ext.Name, ext.Link = target.PkgPath, target.Name, true
+				if linked, ok := findExternLinkFunc(e.interp, target); ok {
+					key, ok := bytecodeFuncKey(linked)
+					actual, _ := bytecodeFuncKey(reflect.ValueOf(f.stack[reg]))
+					if ok && key.pointer == actual.pointer {
+						ext.Package, ext.Name, ext.Link = target.PkgPath, target.Name, true
+					}
 				}
 			}
 			e.externals[name] = ext

@@ -315,13 +315,17 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 	if !v.IsValid() {
 		return ""
 	}
-	key := bytecodeFuncKey(v)
+	key, ok := bytecodeFuncKey(v)
+	if !ok {
+		e.err = fmt.Errorf("ixgo bytecode: cannot inspect external function %v", v.Type())
+		return ""
+	}
 	if name, ok := e.externalIndex[key]; ok {
 		return name
 	}
 	var names []string
 	test := func(name string, x reflect.Value) {
-		if x.IsValid() && x.Kind() == reflect.Func && x.CanInterface() && bytecodeFuncKey(x) == key {
+		if candidate, ok := bytecodeFuncKey(x); ok && candidate == key {
 			names = append(names, name)
 		}
 	}
@@ -358,16 +362,19 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 
 // Function code pointers are shared by closures from the same factory.
 // Use the boxed function value for fallback lookups without SSA provenance.
-func bytecodeFuncKey(v reflect.Value) bytecodeFunctionKey {
+func bytecodeFuncKey(v reflect.Value) (bytecodeFunctionKey, bool) {
+	if v.Kind() != reflect.Func || !v.CanInterface() {
+		return bytecodeFunctionKey{}, false
+	}
 	fn := v.Interface()
-	return bytecodeFunctionKey{(*emptyInterface)(unsafe.Pointer(&fn)).word, v.Type()}
+	return bytecodeFunctionKey{(*emptyInterface)(unsafe.Pointer(&fn)).word, v.Type()}, true
 }
 
 func (e *bytecodeEncoder) directAdapter(a DirectCallAdapter) string {
-	key := bytecodeFuncKey(reflect.ValueOf(a))
+	key, _ := bytecodeFuncKey(reflect.ValueOf(a)) // a is a boxed function value
 	var names []string
 	directCallBindings.Range(func(k, v any) bool {
-		if bytecodeFuncKey(reflect.ValueOf(v)) == key {
+		if candidate, ok := bytecodeFuncKey(reflect.ValueOf(v)); ok && candidate == key {
 			names = append(names, k.(string))
 		}
 		return true
