@@ -3990,6 +3990,36 @@ func loadPromotedWrapper(t *testing.T, src string) (*ixgo.Interp, any) {
 	return interp, obj
 }
 
+func TestInterpretedPromotedMethodUsesLocalSlots(t *testing.T) {
+	src := `package main
+
+type Game struct{ name string }
+func (g *Game) MainEntry() string { return g.name }
+type Role struct{ Game }
+func New() any { return &Role{Game: Game{name: "local"}} }
+func main() {}`
+	beforeCached := ixgo.IcallCached()
+	interp, err := ixgo.NewContext(ixgo.SupportMultipleInterp).LoadInterp("main.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := interp.RunFunc("New")
+	if err != nil {
+		interp.UnsafeRelease()
+		t.Fatal(err)
+	}
+	if got := obj.(interface{ MainEntry() string }).MainEntry(); got != "local" {
+		t.Fatalf("MainEntry() = %q, want local", got)
+	}
+	if interp.IcallAlloc() == 0 {
+		t.Fatal("interpreted promoted method did not use a context-owned slot")
+	}
+	if got := ixgo.IcallCached(); got != beforeCached {
+		t.Fatalf("interpreted promoted method changed global cache from %d to %d", beforeCached, got)
+	}
+	interp.UnsafeRelease()
+}
+
 func callPromotedString(t *testing.T, label string, obj any, want string) {
 	t.Helper()
 	s, ok := obj.(interface{ String() string })

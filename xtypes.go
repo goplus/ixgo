@@ -669,6 +669,19 @@ var (
 	rctxStructOfMu    sync.Mutex // reflectx structof mutex
 )
 
+func (r *TypesRecord) isNativeMethodReceiver(declared types.Type, receiver reflect.Type) bool {
+	declared = types.Unalias(declared)
+	if ptr, ok := declared.(*types.Pointer); ok {
+		declared = types.Unalias(ptr.Elem())
+		receiver = receiver.Elem()
+	}
+	if receiver == tyErrorInterface {
+		return true
+	}
+	native, ok := r.loader.LookupReflect(declared)
+	return ok && native == receiver
+}
+
 func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 	pathPrefixes := methodPathPrefixes{typ: typ}
 	numMethods := len(methods)
@@ -705,18 +718,24 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 				indirect: indirect,
 				onePtr:   onePtr,
 			}
-			actual, ok := mfnMap.Load(key)
-			if !ok {
-				variadic := mtyp.IsVariadic()
-				v := &mfnValue{
-					fn: embedFunc(rt, fn.Name(), idx, pointer, indirect, variadic),
-					id: int(atomic.AddInt64(&mfnId, 1)),
+			if r.isNativeMethodReceiver(rtyp, rt) {
+				actual, ok := mfnMap.Load(key)
+				if !ok {
+					variadic := mtyp.IsVariadic()
+					v := &mfnValue{
+						fn: embedFunc(rt, fn.Name(), idx, pointer, indirect, variadic),
+						id: int(atomic.AddInt64(&mfnId, 1)),
+					}
+					actual, _ = mfnMap.LoadOrStore(key, v)
 				}
-				actual, _ = mfnMap.LoadOrStore(key, v)
+				v := actual.(*mfnValue)
+				mfn = v.fn
+				mid = v.id
+			} else {
+				// Interpreted wrappers belong to this interpreter and must use
+				// context-owned icall slots instead of the process-wide cache.
+				mfn = embedFunc(rt, fn.Name(), idx, pointer, indirect, mtyp.IsVariadic())
 			}
-			v := actual.(*mfnValue)
-			mfn = v.fn
-			mid = v.id
 		} else {
 			mfn = r.finder.FindMethod(mtyp, fn)
 		}
