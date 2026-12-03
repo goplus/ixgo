@@ -17,13 +17,12 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/obj"
 	"reflect"
 
 	"github.com/visualfc/xtype"
 )
 
-func cvtInt(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtInt(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = int
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -103,7 +102,7 @@ func cvtInt(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ refl
 		}
 	}
 }
-func cvtInt8(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtInt8(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = int8
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -183,7 +182,7 @@ func cvtInt8(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ ref
 		}
 	}
 }
-func cvtInt16(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtInt16(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = int16
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -263,7 +262,7 @@ func cvtInt16(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ re
 		}
 	}
 }
-func cvtInt32(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtInt32(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = int32
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -343,7 +342,7 @@ func cvtInt32(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ re
 		}
 	}
 }
-func cvtInt64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtInt64(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = int64
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -423,7 +422,7 @@ func cvtInt64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ re
 		}
 	}
 }
-func cvtUint(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtUint(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = uint
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -503,7 +502,7 @@ func cvtUint(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ ref
 		}
 	}
 }
-func cvtUint8(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtUint8(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = uint8
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -583,7 +582,7 @@ func cvtUint8(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ re
 		}
 	}
 }
-func cvtUint16(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtUint16(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = uint16
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -663,7 +662,7 @@ func cvtUint16(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ r
 		}
 	}
 }
-func cvtUint32(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtUint32(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = uint32
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -743,7 +742,7 @@ func cvtUint32(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ r
 		}
 	}
 }
-func cvtUint64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtUint64(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = uint64
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -823,7 +822,7 @@ func cvtUint64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ r
 		}
 	}
 }
-func cvtUintptr(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtUintptr(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = uintptr
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -903,7 +902,7 @@ func cvtUintptr(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ 
 		}
 	}
 }
-func cvtFloat32(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtFloat32(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = float32
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -983,7 +982,7 @@ func cvtFloat32(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ 
 		}
 	}
 }
-func cvtFloat64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtFloat64(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = float64
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -1063,7 +1062,7 @@ func cvtFloat64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ 
 		}
 	}
 }
-func cvtComplex64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtComplex64(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = complex64
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""
@@ -1099,7 +1098,7 @@ func cvtComplex64(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, ty
 		}
 	}
 }
-func cvtComplex128(ir, ix obj.Register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
+func cvtComplex128(ir, ix register, xkind reflect.Kind, xtyp reflect.Type, typ reflect.Type) func(fr *frame) {
 	type T = complex128
 	t := xtype.TypeOfType(typ)
 	isBasic := typ.PkgPath() == ""

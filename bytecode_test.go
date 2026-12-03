@@ -605,18 +605,18 @@ func bytecodeAuxRoundTrip(t *testing.T, in instructionAux) instructionAux {
 
 func TestBytecodeAuxRoundTrip(t *testing.T) {
 	call := callAux{
-		callSiteAux:    callSiteAux{DeferStack: -1, Kind: callInvoke, Target: 2, Arguments: []obj.Register{3, -1}, Name: "pkg.method"},
-		ExtractResults: []obj.Register{4, -1},
-		runtime:        callRuntimeRegisters{DeferStack: 10, Target: 11, Arguments: []obj.Register{12, 13}, ExtractResults: []obj.Register{14, -1}},
+		callSiteAux:    callSiteAux{DeferStack: -1, Kind: callInvoke, Target: 2, Arguments: []register{3, -1}, Name: "pkg.method"},
+		ExtractResults: []register{4, -1},
+		runtime:        callRuntimeRegisters{DeferStack: 10, Target: 11, Arguments: []register{12, 13}, ExtractResults: []register{14, -1}},
 	}
 	cases := []instructionAux{
 		nil,
 		binaryOpAux{Op: token.ADD, Type: reflect.TypeFor[int](), RightType: reflect.TypeFor[int](), Constant: [2]bool{true, false}, Values: [2]value{int(42), nil}},
 		unaryOpAux{Op: token.ARROW, Type: reflect.TypeFor[int](), Constant: true, CommaOk: true, Global: true, Value: int(7)},
-		phiAux{Preds: []int32{2, 7}, Results: []obj.Register{1}, Edges: [][]obj.Register{nil, {}, {3, -1}}, RuntimeResults: []obj.Register{9}, RuntimeEdges: [][]obj.Register{{10, 11}}},
+		phiAux{Preds: []int32{2, 7}, Results: []register{1}, Edges: [][]register{nil, {}, {3, -1}}, RuntimeResults: []register{9}, RuntimeEdges: [][]register{{10, 11}}},
 		jumpAux{Target: 5},
 		ifAux{Targets: [2]int32{2, 9}, Constant: true, Condition: true, BasicBool: true},
-		returnAux{Results: 2, RuntimeResults: []obj.Register{15, 16}},
+		returnAux{Results: 2, RuntimeResults: []register{15, 16}},
 		extractAux{Index: 2}, nextAux{IsString: true},
 		fieldAux{Checked: true, Source: reflect.TypeFor[struct{ A, B, C int64 }](), Field: reflect.TypeFor[int64](), Cached: true, ReceiverCache: 7, Index: 2, Offset: 16, RuntimeSource: -1},
 		lookupAux{CommaOk: true, RuntimeSource: 8, RuntimeKey: 9},
@@ -628,14 +628,14 @@ func TestBytecodeAuxRoundTrip(t *testing.T) {
 		sendAux{RuntimeChan: 10, RuntimeValue: 11},
 		storeAux{RuntimeAddress: 12, RuntimeValue: 13},
 		mapUpdateAux{}, panicAux{RuntimeValue: 7},
-		closureAux{Bindings: []obj.Register{-1, 3}},
+		closureAux{Bindings: []register{-1, 3}},
 		call.callSiteAux, call,
 		directCallAux{callAux: call},
 		externalCallAux{callAux: call},
 		dynamicCallAux{callAux: call},
-		closureCallAux{callAux: call, Bindings: []obj.Register{17, -1}},
+		closureCallAux{callAux: call, Bindings: []register{17, -1}},
 		invokeCallAux{callAux: call, Method: "method"},
-		builtinCallAux{callAux: call, InterfaceArgs: []bool{true, false}, Constant: 32, Error: "layout", Runtime: builtinRuntimeRegisters{Arguments: []obj.Register{20, 21}, Result: 22, Bound: true}},
+		builtinCallAux{callAux: call, InterfaceArgs: []bool{true, false}, Constant: 32, Error: "layout", Runtime: builtinRuntimeRegisters{Arguments: []register{20, 21}, Result: 22, Bound: true}},
 		bodyCallAux{callAux: call},
 		instructionDebugRefAux{Pos: 123, IsAddr: true},
 	}
@@ -657,12 +657,12 @@ func auxTestName(in instructionAux) string {
 }
 
 func TestBytecodeAuxNilAndEmpty(t *testing.T) {
-	for _, regs := range [][]obj.Register{nil, {}} {
+	for _, regs := range [][]register{nil, {}} {
 		call := callAux{callSiteAux: callSiteAux{Arguments: regs}, ExtractResults: regs,
 			runtime: callRuntimeRegisters{Arguments: regs, ExtractResults: regs}}
 		cases := []instructionAux{
 			returnAux{RuntimeResults: regs},
-			phiAux{Results: regs, RuntimeResults: regs, Edges: [][]obj.Register{regs}, RuntimeEdges: [][]obj.Register{regs}},
+			phiAux{Results: regs, RuntimeResults: regs, Edges: [][]register{regs}, RuntimeEdges: [][]register{regs}},
 			closureAux{Bindings: regs}, call,
 			builtinCallAux{callAux: call, Runtime: builtinRuntimeRegisters{Arguments: regs}},
 		}
@@ -756,8 +756,8 @@ func TestBytecodeAuxFunctionReferences(t *testing.T) {
 	e := &bytecodeEncoder{types: bc.NewTypeEncoder(), functions: map[*function]uint32{body: 1}}
 	d := &bytecodeDecoder{functions: []*function{body}}
 	for _, in := range []instructionAux{
-		closureAux{Body: body, Bindings: []obj.Register{1, -1}},
-		closureCallAux{Body: body, Bindings: []obj.Register{2}},
+		closureAux{Body: body, Bindings: []register{1, -1}},
+		closureCallAux{Body: body, Bindings: []register{2}},
 		bodyCallAux{Body: body},
 	} {
 		wire := e.aux(in)
@@ -776,23 +776,23 @@ func TestBytecodeRegisterConversionIsolation(t *testing.T) {
 	if d.registersFromWire(nil) != nil {
 		t.Fatal("nil lost")
 	}
-	if d.registersFromWire([]obj.Register{}) == nil {
+	if d.registersFromWire([]register{}) == nil {
 		t.Fatal("empty lost")
 	}
-	first := d.registersFromWire([]obj.Register{1, -1, 3})
+	first := d.registersFromWire([]register{1, -1, 3})
 	for n := 0; n < 300; n++ {
-		d.registersFromWire([]obj.Register{obj.Register(n)})
+		d.registersFromWire([]register{register(n)})
 	}
-	if !reflect.DeepEqual(first, []obj.Register{1, -1, 3}) {
+	if !reflect.DeepEqual(first, []register{1, -1, 3}) {
 		t.Fatal("old block overwritten")
 	}
-	source := []obj.Register{9}
+	source := []register{9}
 	a := d.registersFromWire(source)
 	a[0] = 10
 	if source[0] != 9 {
 		t.Fatal("wire storage shared")
 	}
-	b := d.registersFromWire([]obj.Register{11})
+	b := d.registersFromWire([]register{11})
 	a = append(a, 12)
 	if b[0] != 11 {
 		t.Fatal("append overwrote adjacent range")
@@ -1684,7 +1684,7 @@ func TestBytecodeInvalidProgram(t *testing.T) {
 	bad := b.program
 	bad.Functions = append([]bc.Function(nil), b.program.Functions...)
 	bad.Functions[0].Code = append([]bc.Instruction(nil), b.program.Functions[0].Code...)
-	bad.Functions[0].Code[0].Result = obj.Register(len(bad.Functions[0].Stack) + 1)
+	bad.Functions[0].Code[0].Result = register(len(bad.Functions[0].Stack) + 1)
 	if err := bc.ValidateProgram(&bad); err == nil {
 		t.Fatal("invalid register accepted")
 	}
@@ -2287,7 +2287,7 @@ func TestBytecodeFieldLayoutBinding(t *testing.T) {
 
 func TestBytecodeSliceBoundaryRegisters(t *testing.T) {
 	for _, fallback := range []bool{false, true} {
-		for _, registers := range [][3]obj.Register{{-1, -1, -1}, {0, -1, -1}, {-1, 0, -1}, {0, 1, 2}} {
+		for _, registers := range [][3]register{{-1, -1, -1}, {0, -1, -1}, {-1, 0, -1}, {0, 1, 2}} {
 			t.Run(fmt.Sprint(fallback, registers), func(t *testing.T) {
 				a := bc.Aux{Kind: bc.AuxSlice, RuntimeLow: registers[0], RuntimeHigh: registers[1], RuntimeMax: registers[2]}
 				packed := bc.PackAux(a)
@@ -2565,8 +2565,8 @@ func TestBytecodeRuntimeInstructionValidation(t *testing.T) {
 		{"no block", func(f *function) { f.Blocks = nil }},
 		{"opcode", func(f *function) { f.Code[0].Op = obj.OpInvalid }},
 		{"result", func(f *function) { f.Code[0].Result = 2 }},
-		{"operand", func(f *function) { f.Code[0].Args = []obj.Register{2} }},
-		{"runtime operand", func(f *function) { f.Code[0].RuntimeArgs = []obj.Register{-2} }},
+		{"operand", func(f *function) { f.Code[0].Args = []register{2} }},
+		{"runtime operand", func(f *function) { f.Code[0].RuntimeArgs = []register{-2} }},
 		{"jump", func(f *function) { f.Code[0].Aux = jumpAux{Target: 2} }},
 		{"branch", func(f *function) { f.Code[0].Aux = ifAux{Targets: [2]int32{0, 2}} }},
 	} {
@@ -2712,7 +2712,7 @@ func TestBytecodeAuxiliaryErrorBranches(t *testing.T) {
 	if bytecodeCloneEdges(nil) != nil {
 		t.Fatal("nil edges")
 	}
-	if edges := bytecodeCloneEdges([][]obj.Register{}); edges == nil || len(edges) != 0 {
+	if edges := bytecodeCloneEdges([][]register{}); edges == nil || len(edges) != 0 {
 		t.Fatal("empty edges")
 	}
 }
@@ -3097,7 +3097,7 @@ func TestBytecodeUncheckedBindingRejectsInvalidLayout(t *testing.T) {
 		{"signature shape", func(p *bc.Program) { p.Functions[0].Signature = 0 }},
 		{"arity", func(p *bc.Program) { p.Functions[0].Args = -1 }},
 		{"member function package", func(p *bc.Program) { p.Functions[0].Package = "absent"; p.Functions[0].Member = "X" }},
-		{"cleanup", func(p *bc.Program) { p.Functions[0].ClearRanges = [][2]obj.Register{{1, 0}} }},
+		{"cleanup", func(p *bc.Program) { p.Functions[0].ClearRanges = [][2]register{{1, 0}} }},
 		{"recover", func(p *bc.Program) { p.Functions[0].Recover = true; p.Functions[0].RecoverPC = -1 }},
 		{"method type", func(p *bc.Program) { p.Methods = []bc.Method{{Type: 99999}} }},
 		{"method function", func(p *bc.Program) { p.Methods = []bc.Method{{Function: 99999}} }},

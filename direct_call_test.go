@@ -17,7 +17,6 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -101,7 +100,7 @@ func clearExternalCallOverride(t testing.TB, key string) {
 
 func TestDirectCallContext(t *testing.T) {
 	fr := &frame{stack: []value{nil, nil}}
-	ctx := DirectCallContext{frame: fr, result: 1, args: []obj.Register{0}}
+	ctx := DirectCallContext{frame: fr, result: 1, args: []register{0}}
 	if got := DirectCallArg[*int](ctx, 0); got != nil {
 		t.Fatalf("nil argument = %v; want nil", got)
 	}
@@ -510,7 +509,7 @@ func TestDirectCallPreservesDeferFrame(t *testing.T) {
 	})
 	interp := &Interp{}
 	fr := &frame{stack: []value{20, 22, nil}, deferid: 7}
-	interp.invokeDirectCall(fr, adapter, 2, []obj.Register{0, 1})
+	interp.invokeDirectCall(fr, adapter, 2, []register{0, 1})
 	if got := fr.reg(2); got != 42 {
 		t.Fatalf("result = %v; want 42", got)
 	}
@@ -632,7 +631,7 @@ func BenchmarkDirectCall(b *testing.B) {
 		types.Typ[types.Int]: reflect.TypeOf(int(0)),
 	}}
 	fr := &frame{stack: []value{20, 22, nil}}
-	ia := []obj.Register{0, 1}
+	ia := []register{0, 1}
 
 	b.Run("direct", func(b *testing.B) {
 		adapter := DirectCallAdapter(func(ctx DirectCallContext) {
@@ -663,7 +662,7 @@ func BenchmarkDirectCall(b *testing.B) {
 	methodCall := &ssa.CallCommon{Method: method}
 	var counter directcalltest.Counter
 	methodFrame := &frame{stack: []value{&counter, nil}}
-	methodArgs := []obj.Register{0}
+	methodArgs := []register{0}
 	uncachedMethodCall := func(fr *frame) {
 		rtype := reflect.TypeOf(fr.reg(0))
 		ext, ok := findExternMethod(rtype, "Value")

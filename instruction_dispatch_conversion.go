@@ -10,7 +10,7 @@ import (
 
 type dispatchConversionPlan struct {
 	op                 obj.Opcode
-	source, result     obj.Register
+	source, result     register
 	sourceType, target reflect.Type
 	targetType         xtype.Type
 	zero               value

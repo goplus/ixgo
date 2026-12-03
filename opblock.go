@@ -18,7 +18,6 @@ package ixgo
 
 import (
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"io"
@@ -27,6 +26,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/xtype"
@@ -95,6 +95,7 @@ const (
 type Value = value
 type Tuple = tuple
 
+type register = obj.Register
 type value = interface{}
 type tuple []value
 
@@ -123,16 +124,16 @@ type functionExecution struct {
 	base             int
 	nres, narg, nenv int
 	used, cached     int32
-	cacheRegs        []obj.Register
-	gcRegs           [][]obj.Register
+	cacheRegs        []register
+	gcRegs           [][]register
 	gcReady          []atomic.Bool
 	gcPlan           *gcLivenessPlan
 	gcMu             sync.Mutex
 	clearRanges      []stackRange
-	localRefs        []obj.Register
+	localRefs        []register
 	hasGCRegs        bool
 	frameCacheSafe   bool
-	childFrameReg    obj.Register
+	childFrameReg    register
 	memoFlags        uint8
 	metadata         functionMetadata
 
@@ -172,12 +173,12 @@ type functionCompilation struct {
 	hasRunDefers    bool
 	hasDeferStack   bool
 	needInject      bool
-	elidedTuples    []obj.Register
+	elidedTuples    []register
 	elidedExtract   map[*ssa.Extract]struct{}
 	// descriptionIndex caches registers when instruction metadata is enabled.
-	descriptionIndex map[ssa.Value]obj.Register
+	descriptionIndex map[ssa.Value]register
 	// fieldAddrCache reserves receiver cache slots during instruction planning.
-	fieldAddrCache map[*ssa.FieldAddr]obj.Register
+	fieldAddrCache map[*ssa.FieldAddr]register
 }
 
 const (
@@ -194,7 +195,7 @@ type closureCapture struct {
 }
 
 // stackRange is a half-open stack interval [start, end).
-type stackRange struct{ start, end obj.Register }
+type stackRange struct{ start, end register }
 
 func (p *function) UnsafeRelease() {
 	p.Interp = nil
@@ -243,8 +244,8 @@ func (p *function) initPool() {
 }
 
 // newCacheReg reserves a per-frame cache register invalidated by runtime.GC.
-func (p *function) newCacheReg() obj.Register {
-	reg := obj.Register(len(p.stack))
+func (p *function) newCacheReg() register {
+	reg := register(len(p.stack))
 	p.stack = append(p.stack, nil)
 	p.cacheRegs = append(p.cacheRegs, reg)
 	return reg
@@ -359,7 +360,7 @@ func (p *function) planCleanup() {
 		}
 	}
 	for v, encoded := range p.index {
-		reg := obj.Register(encoded & 0xffffff)
+		reg := register(encoded & 0xffffff)
 		if kind(encoded >> 30).isStatic() {
 			keep[reg] = true
 			continue
@@ -389,7 +390,7 @@ func (p *function) planCleanup() {
 		for i < len(keep) && !keep[i] {
 			i++
 		}
-		p.clearRanges = append(p.clearRanges, stackRange{obj.Register(start), obj.Register(i)})
+		p.clearRanges = append(p.clearRanges, stackRange{register(start), register(i)})
 	}
 }
 
@@ -465,20 +466,20 @@ func (p *function) PositionForPC(pc int) token.Position {
 }
 
 // regIndex3 requires a non-nil SSA operand; use regIndex for optional operands.
-func (p *function) regIndex3(v ssa.Value) (obj.Register, kind, value) {
+func (p *function) regIndex3(v ssa.Value) (register, kind, value) {
 	instr := p.regInstr(v)
 	index := int(instr & 0xffffff)
-	return obj.Register(index), kind(instr >> 30), p.stack[index]
+	return register(index), kind(instr >> 30), p.stack[index]
 }
 
-func (p *function) regIndex(v ssa.Value) obj.Register {
+func (p *function) regIndex(v ssa.Value) register {
 	if v == nil {
 		// Omitted slice bounds are never read and need no register. Keeping nil
 		// out of interface-keyed maps also avoids Go 1.26 wasm's hashing bug.
 		return -1
 	}
 	instr := p.regInstr(v)
-	return obj.Register(instr & 0xffffff)
+	return register(instr & 0xffffff)
 }
 
 func (p *function) regInstr(v ssa.Value) uint32 {
@@ -679,7 +680,7 @@ func makeCachedFieldAddrInstr(pfn *function, instr *ssa.FieldAddr) func(fr *fram
 
 // selectOperands contains everything needed to build a runtime select case.
 type selectOperands struct {
-	channel, send obj.Register
+	channel, send register
 	dir           reflect.SelectDir
 	hasSend       bool
 	elem          reflect.Type
@@ -726,11 +727,11 @@ func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *fr
 			}
 			phis = append(phis, phi)
 		}
-		ir := make([]obj.Register, len(phis))
-		ie := make([][]obj.Register, len(phis))
+		ir := make([]register, len(phis))
+		ie := make([][]register, len(phis))
 		for i, phi := range phis {
 			ir[i] = pfn.regIndex(phi)
-			ie[i] = make([]obj.Register, len(phi.Edges))
+			ie[i] = make([]register, len(phi.Edges))
 			for j, edge := range phi.Edges {
 				ie[i][j] = pfn.regIndex(edge)
 			}
@@ -891,7 +892,7 @@ func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *fr
 		fn := instr.Fn.(*ssa.Function)
 		typ := interp.preToType(fn.Type())
 		ir := pfn.regIndex(instr)
-		ib := make([]obj.Register, len(instr.Bindings))
+		ib := make([]register, len(instr.Bindings))
 		for i, v := range instr.Bindings {
 			ib[i] = pfn.regIndex(v)
 		}
@@ -1270,7 +1271,7 @@ func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *fr
 				fr.ipc = -1
 			}
 		default:
-			ir := make([]obj.Register, n)
+			ir := make([]register, n)
 			for i, v := range instr.Results {
 				ir[i] = pfn.regIndex(v)
 			}
@@ -1401,7 +1402,7 @@ func makeInstr(interp *Interp, pfn *function, instr ssa.Instruction) func(fr *fr
 
 func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*frame) {
 	v, _ := instr.Object().(*types.Var)
-	var ix obj.Register
+	var ix register
 	if v != nil {
 		// SetDebug can install or replace its callback after compilation.
 		ix = pfn.regIndex(instr.X)
@@ -1432,17 +1433,17 @@ func makeDebugRef(interp *Interp, pfn *function, instr *ssa.DebugRef) func(*fram
 	}
 }
 
-func getCallIndex(pfn *function, call *ssa.CallCommon) (iv obj.Register, ia []obj.Register, ib []obj.Register) {
+func getCallIndex(pfn *function, call *ssa.CallCommon) (iv register, ia []register, ib []register) {
 	iv = -1
 	if closure, ok := call.Value.(*ssa.MakeClosure); !ok || !skipCallOnlyClosure(closure) {
 		iv = pfn.regIndex(call.Value)
 	}
-	ia = make([]obj.Register, len(call.Args))
+	ia = make([]register, len(call.Args))
 	for i, v := range call.Args {
 		ia[i] = pfn.regIndex(v)
 	}
 	if f, ok := call.Value.(*ssa.MakeClosure); ok {
-		ib = make([]obj.Register, len(f.Bindings))
+		ib = make([]register, len(f.Bindings))
 		for i, binding := range f.Bindings {
 			ib[i] = pfn.regIndex(binding)
 		}
@@ -1469,12 +1470,12 @@ func callResultCount(call *ssa.CallCommon) int {
 // so the callee can write results without allocating a tuple. Returns nil when
 // there is nothing to elide: a zero/single-result call, a call whose results
 // are all discarded, or a call whose result is consumed as a whole tuple.
-func elideCallExtracts(pfn *function, instr ssa.Value, nres int) []obj.Register {
+func elideCallExtracts(pfn *function, instr ssa.Value, nres int) []register {
 	if nres <= 1 {
 		return nil
 	}
 	refs := instr.Referrers()
-	dests := make([]obj.Register, nres)
+	dests := make([]register, nres)
 	for i := range dests {
 		dests[i] = -1
 	}
@@ -1516,7 +1517,7 @@ func elideCallExtracts(pfn *function, instr ssa.Value, nres int) []obj.Register 
 	return dests
 }
 
-func makeCallSpecializerInstr(interp *Interp, ifn *function, ia, dests []obj.Register) func(*frame) {
+func makeCallSpecializerInstr(interp *Interp, ifn *function, ia, dests []register) func(*frame) {
 	if len(dests) != ifn.nres {
 		return nil
 	}
@@ -1691,9 +1692,9 @@ func (i *Interp) findMethod(typ reflect.Type, mname string) (fn *function, ok bo
 	return
 }
 
-func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, ir obj.Register, iv obj.Register, ia []obj.Register, dests []obj.Register) func(fr *frame) {
+func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, ir register, iv register, ia []register, dests []register) func(fr *frame) {
 	mname := call.Method.Name()
-	ia = append([]obj.Register{iv}, ia...)
+	ia = append([]register{iv}, ia...)
 	var methods sync.Map // map[reflect.Type]func(*frame)
 	return func(fr *frame) {
 		v := fr.reg(iv)
@@ -1935,13 +1936,13 @@ func makeDefer(interp *Interp, pfn *function, instr *ssa.Defer) func(fr *frame) 
 type callDescription struct {
 	target   value
 	closure  *function
-	bindings []obj.Register
-	receiver obj.Register
+	bindings []register
+	receiver register
 	method   string
-	args     []obj.Register
+	args     []register
 }
 
-func (i *Interp) describeCall(call *ssa.CallCommon, iv obj.Register, ia, ib []obj.Register) callDescription {
+func (i *Interp) describeCall(call *ssa.CallCommon, iv register, ia, ib []register) callDescription {
 	d := callDescription{receiver: iv, args: ia}
 	if call.Method != nil {
 		d.method = call.Method.Name()
@@ -2033,12 +2034,12 @@ func builtinInterfaceArgs(i *Interp, name string, args []ssa.Value) []bool {
 
 // phiDirectAssignment reports whether the existing Phi order is safe to run
 // as sequential register copies for every predecessor.
-func phiDirectAssignment(results []obj.Register, edges [][]obj.Register) bool {
+func phiDirectAssignment(results []register, edges [][]register) bool {
 	if len(results) == 0 || len(edges) == 0 {
 		return false
 	}
 	for pred := range edges[0] {
-		written := make(map[obj.Register]bool, len(results))
+		written := make(map[register]bool, len(results))
 		for i, result := range results {
 			source := edges[i][pred]
 			if written[source] {

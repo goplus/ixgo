@@ -9,7 +9,6 @@ import (
 	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
 )
 
 func (d *bytecodeDecoder) packedAux(p bc.PackedAux) instructionAux {
@@ -33,27 +32,27 @@ func (d *bytecodeDecoder) packedAux(p bc.PackedAux) instructionAux {
 	case *bc.PackedField:
 		return d.bindField(in.Source, in.Field, in.Index, in.Cached, in.ReceiverCache, in.RuntimeSource)
 	case *bc.PackedLookup:
-		return lookupAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element), CommaOk: in.CommaOk, RuntimeSource: obj.Register(in.RuntimeSource), RuntimeKey: obj.Register(in.RuntimeKey)}
+		return lookupAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element), CommaOk: in.CommaOk, RuntimeSource: in.RuntimeSource, RuntimeKey: in.RuntimeKey}
 	case *bc.PackedIndex:
-		return indexAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: obj.Register(in.RuntimeSource), RuntimeIndex: obj.Register(in.RuntimeIndex)}
+		return indexAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: in.RuntimeSource, RuntimeIndex: in.RuntimeIndex}
 	case *bc.PackedSlice:
-		return sliceAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), Low: in.RuntimeLow >= 0, High: in.RuntimeHigh >= 0, Max: in.RuntimeMax >= 0, MakeSliceCheck: in.MakeSliceCheck, RuntimeSource: obj.Register(in.RuntimeSource), RuntimeLow: obj.Register(in.RuntimeLow), RuntimeHigh: obj.Register(in.RuntimeHigh), RuntimeMax: obj.Register(in.RuntimeMax)}
+		return sliceAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), Low: in.RuntimeLow >= 0, High: in.RuntimeHigh >= 0, Max: in.RuntimeMax >= 0, MakeSliceCheck: in.MakeSliceCheck, RuntimeSource: in.RuntimeSource, RuntimeLow: in.RuntimeLow, RuntimeHigh: in.RuntimeHigh, RuntimeMax: in.RuntimeMax}
 	case *bc.PackedRange:
 		return rangeAux{Source: d.reflectType(in.Source), Key: d.reflectType(in.Key), Element: d.reflectType(in.Element)}
 	case *bc.PackedAssert:
-		return typeAssertAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), CommaOk: in.CommaOk, RuntimeSource: obj.Register(in.RuntimeSource), AssertedType: d.auxType(in.GoType)}
+		return typeAssertAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), CommaOk: in.CommaOk, RuntimeSource: in.RuntimeSource, AssertedType: d.auxType(in.GoType)}
 	case *bc.PackedConversion:
-		return conversionAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: obj.Register(in.RuntimeSource)}
+		return conversionAux{Source: d.reflectType(in.Source), Target: d.reflectType(in.Target), RuntimeSource: in.RuntimeSource}
 	case *bc.PackedCreation:
 		return creationAux{Target: d.reflectType(in.Target), Heap: in.Heap}
 	case *bc.PackedSend:
-		return sendAux{Chan: d.reflectType(in.Chan), Value: d.reflectType(in.Type), RuntimeChan: obj.Register(in.RuntimeChan), RuntimeValue: obj.Register(in.RuntimeValue)}
+		return sendAux{Chan: d.reflectType(in.Chan), Value: d.reflectType(in.Type), RuntimeChan: in.RuntimeChan, RuntimeValue: in.RuntimeValue}
 	case *bc.PackedStore:
-		return storeAux{Address: d.reflectType(in.Address), Value: d.reflectType(in.Type), RuntimeAddress: obj.Register(in.RuntimeAddress), RuntimeValue: obj.Register(in.RuntimeValue)}
+		return storeAux{Address: d.reflectType(in.Address), Value: d.reflectType(in.Type), RuntimeAddress: in.RuntimeAddress, RuntimeValue: in.RuntimeValue}
 	case *bc.PackedMap:
 		return mapUpdateAux{Map: d.reflectType(in.Map), Key: d.reflectType(in.Key), Value: d.reflectType(in.Type)}
 	case *bc.PackedPanic:
-		return panicAux{Value: d.reflectType(in.Type), RuntimeValue: obj.Register(in.RuntimeValue)}
+		return panicAux{Value: d.reflectType(in.Type), RuntimeValue: in.RuntimeValue}
 	case *bc.PackedClosure:
 		return closureAux{Signature: d.reflectType(in.Signature), Body: d.auxBody(in.Body), Bindings: d.registersFromWire(in.Registers)}
 	}

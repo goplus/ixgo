@@ -12,7 +12,6 @@ import (
 	"sort"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/load"
 	"golang.org/x/tools/go/ssa"
 )
@@ -185,7 +184,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	})
 	sort.Slice(p.Packages, func(a, b int) bool { return p.Packages[a].Path < p.Packages[b].Path })
 	for _, f := range functions {
-		desc := bc.Function{Name: f.Fn.Name(), Signature: e.types.Add(f.Fn.Signature), Args: f.narg, Results: f.nres, Env: f.nenv, Blocks: f.Blocks, Recover: f.Recover != nil, RecoverPC: f.bytecodeRecoverOffset(), CacheRegs: bytecodeCloneRegisters(f.cacheRegs), LocalRefs: bytecodeCloneRegisters(f.localRefs), ChildFrame: obj.Register(f.childFrameReg), HasGC: f.hasGCRegs, NameMetadata: f.metadata.name, Entry: f.metadata.entry, Positions: f.metadata.sourcePositions, InterfaceThunk: f.metadata.interfaceThunk}
+		desc := bc.Function{Name: f.Fn.Name(), Signature: e.types.Add(f.Fn.Signature), Args: f.narg, Results: f.nres, Env: f.nenv, Blocks: f.Blocks, Recover: f.Recover != nil, RecoverPC: f.bytecodeRecoverOffset(), CacheRegs: bytecodeCloneRegisters(f.cacheRegs), LocalRefs: bytecodeCloneRegisters(f.localRefs), ChildFrame: f.childFrameReg, HasGC: f.hasGCRegs, NameMetadata: f.metadata.name, Entry: f.metadata.entry, Positions: f.metadata.sourcePositions, InterfaceThunk: f.metadata.interfaceThunk}
 		if f.Fn.Pkg != nil {
 			desc.Package = f.Fn.Pkg.Pkg.Path()
 			desc.Member = memberNames[f.Fn]
@@ -199,26 +198,26 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			}
 		}
 		for _, r := range f.clearRanges {
-			desc.ClearRanges = append(desc.ClearRanges, [2]obj.Register{obj.Register(r.start), obj.Register(r.end)})
+			desc.ClearRanges = append(desc.ClearRanges, [2]register{r.start, r.end})
 		}
 		symbols := e.staticSymbols(f)
 		desc.Stack = make([]bc.Value, len(f.stack))
 		for reg, v := range f.stack {
-			if ref, ok := symbols[obj.Register(reg)]; ok {
+			if ref, ok := symbols[register(reg)]; ok {
 				desc.Stack[reg] = ref
 			} else {
 				desc.Stack[reg] = e.value(v)
 			}
 		}
 		for _, d := range f.Code {
-			desc.Code = append(desc.Code, bc.Instruction{d.Source, d.Op, obj.Register(d.Result), bytecodeCloneRegisters(d.Args), d.ArgKinds, bc.PackAux(e.instructionAux(d.Aux, d.Args, symbols)), obj.Register(d.RuntimeResult), bytecodeCloneRegisters(d.RuntimeArgs), d.RuntimeBound})
+			desc.Code = append(desc.Code, bc.Instruction{d.Source, d.Op, d.Result, bytecodeCloneRegisters(d.Args), d.ArgKinds, bc.PackAux(e.instructionAux(d.Aux, d.Args, symbols)), d.RuntimeResult, bytecodeCloneRegisters(d.RuntimeArgs), d.RuntimeBound})
 		}
 		if f.hasGCRegs && i.gcEnabled {
 			plan := f.compileGCLiveness()
 			if len(f.Code) > maxEagerGCLivenessPCs {
 				desc.GCPlan = exportBytecodeGCPlan(plan)
 			} else {
-				desc.GCRegs = make([][]obj.Register, len(f.Code))
+				desc.GCRegs = make([][]register, len(f.Code))
 				for pc := range f.Code {
 					desc.GCRegs[pc] = bytecodeCloneRegisters(plan.regsAt(pc))
 				}
@@ -226,9 +225,9 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		}
 		if numericBindingEnabled(f) {
 			input := describeNumericBinding(f)
-			n := &bc.NumericInput{Types: make(map[obj.Register]bc.TypeID), Results: make([]bc.TypeID, len(input.results)), Boundaries: make([]bc.Boundary, len(input.boundaries))}
+			n := &bc.NumericInput{Types: make(map[register]bc.TypeID), Results: make([]bc.TypeID, len(input.results)), Boundaries: make([]bc.Boundary, len(input.boundaries))}
 			for r, t := range input.types {
-				n.Types[obj.Register(r)] = e.reflectType(t)
+				n.Types[register(r)] = e.reflectType(t)
 			}
 			for j, t := range input.results {
 				n.Results[j] = e.reflectType(t)
@@ -291,10 +290,10 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 
 // Static SSA registers retain the source symbol even when two registrations
 // share a function body or two global addresses compare equal.
-func (e *bytecodeEncoder) staticSymbols(f *function) map[obj.Register]bc.Value {
-	var refs map[obj.Register]bc.Value
+func (e *bytecodeEncoder) staticSymbols(f *function) map[register]bc.Value {
+	var refs map[register]bc.Value
 	for v, encoded := range f.index {
-		reg := obj.Register(encoded & 0xffffff)
+		reg := register(encoded & 0xffffff)
 		switch kind(encoded >> 30) {
 		case kindFunction, kindGlobal:
 		default:
@@ -337,7 +336,7 @@ func (e *bytecodeEncoder) staticSymbols(f *function) map[obj.Register]bc.Value {
 			continue
 		}
 		if refs == nil {
-			refs = make(map[obj.Register]bc.Value)
+			refs = make(map[register]bc.Value)
 		}
 		refs[reg] = ref
 	}

@@ -118,7 +118,7 @@ func bindBytecodeMemo(p *function, src *bc.MemoDescription, functions map[uint32
 			if !u.HasOperand && u.Op != token.SUB && u.Op != token.XOR {
 				return fmt.Errorf("bytecode memo: missing update operand")
 			}
-			dst.Updates = append(dst.Updates, memoReceiverUpdate{PC: u.PC, Field: u.Field, Op: u.Op, Operand: obj.Register(u.Operand), HasOperand: u.HasOperand})
+			dst.Updates = append(dst.Updates, memoReceiverUpdate{PC: u.PC, Field: u.Field, Op: u.Op, Operand: register(u.Operand), HasOperand: u.HasOperand})
 		}
 	default:
 		return fmt.Errorf("bytecode memo: unknown kind %d", src.Kind)

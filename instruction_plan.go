@@ -54,7 +54,7 @@ func planInstructionLayout(pfn *function, visit *visitor) {
 			case *ssa.FieldAddr:
 				if pfn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
 					if pfn.fieldAddrCache == nil {
-						pfn.fieldAddrCache = make(map[*ssa.FieldAddr]obj.Register)
+						pfn.fieldAddrCache = make(map[*ssa.FieldAddr]register)
 					}
 					pfn.fieldAddrCache[v] = pfn.newCacheReg()
 				}
@@ -131,7 +131,7 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 		}
 		operands = compact
 	}
-	var dests []obj.Register
+	var dests []register
 	if call, ok := instr.(*ssa.Call); ok {
 		dests = describeCallResults(pfn, call)
 	}
@@ -144,7 +144,7 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 	return d, execute
 }
 
-func descriptionRegister(pfn *function, v ssa.Value) obj.Register {
+func descriptionRegister(pfn *function, v ssa.Value) register {
 	if v == nil {
 		return -1
 	}
@@ -152,13 +152,13 @@ func descriptionRegister(pfn *function, v ssa.Value) obj.Register {
 		return -1
 	}
 	if pfn.descriptionIndex == nil {
-		pfn.descriptionIndex = make(map[ssa.Value]obj.Register, len(pfn.index))
+		pfn.descriptionIndex = make(map[ssa.Value]register, len(pfn.index))
 	}
 	if encoded, ok := pfn.descriptionIndex[v]; ok {
 		return encoded
 	}
 	encoded := pfn.index[v]
-	reg := obj.Register(encoded & 0xffffff)
+	reg := register(encoded & 0xffffff)
 	pfn.descriptionIndex[v] = reg
 	return reg
 }
@@ -178,7 +178,7 @@ func descriptionOperand(pfn *function, v ssa.Value) (kind, value) {
 		}
 		return k, value
 	}
-	r := obj.Register(encoded & 0xffffff)
+	r := register(encoded & 0xffffff)
 	if int(r) >= len(pfn.stack) {
 		return kindInvalid, nil
 	}
@@ -187,7 +187,7 @@ func descriptionOperand(pfn *function, v ssa.Value) (kind, value) {
 
 // describeCallResults independently plans tuple-result destinations for bytecode.
 // It reads SSA referrers and the description register plan without changing stack lowering state.
-func describeCallResults(pfn *function, instr ssa.Value) []obj.Register {
+func describeCallResults(pfn *function, instr ssa.Value) []register {
 	call, ok := instr.(*ssa.Call)
 	if !ok {
 		return nil
@@ -204,7 +204,7 @@ func describeCallResults(pfn *function, instr ssa.Value) []obj.Register {
 		return nil
 	}
 	refs := instr.Referrers()
-	dests := make([]obj.Register, nres)
+	dests := make([]register, nres)
 	for i := range dests {
 		dests[i] = -1
 	}
@@ -234,18 +234,18 @@ func bindRuntimeRegisters(d *typedInstruction) {
 	// Keep runtime tables independent so logical register rewrites cannot
 	// change already-bound executors or diagnostic metadata.
 	d.RuntimeResult = d.Result
-	d.RuntimeArgs = append([]obj.Register(nil), d.Args...)
+	d.RuntimeArgs = append([]register(nil), d.Args...)
 	d.RuntimeBound = true
 	if phi, ok := d.Aux.(phiAux); ok {
-		phi.RuntimeResults = append([]obj.Register(nil), phi.Results...)
-		phi.RuntimeEdges = make([][]obj.Register, len(phi.Edges))
+		phi.RuntimeResults = append([]register(nil), phi.Results...)
+		phi.RuntimeEdges = make([][]register, len(phi.Edges))
 		for i := range phi.Edges {
-			phi.RuntimeEdges[i] = append([]obj.Register(nil), phi.Edges[i]...)
+			phi.RuntimeEdges[i] = append([]register(nil), phi.Edges[i]...)
 		}
 		d.Aux = phi
 	}
 	if ret, ok := d.Aux.(returnAux); ok {
-		ret.RuntimeResults = append([]obj.Register(nil), d.Args...)
+		ret.RuntimeResults = append([]register(nil), d.Args...)
 		d.Aux = ret
 	}
 	if panicAux, ok := d.Aux.(panicAux); ok && len(d.Args) > 0 {
@@ -304,8 +304,8 @@ func bindRuntimeRegisters(d *typedInstruction) {
 		aux.runtime = callRuntimeRegisters{
 			DeferStack:     aux.DeferStack,
 			Target:         aux.Target,
-			Arguments:      append([]obj.Register(nil), aux.Arguments...),
-			ExtractResults: append([]obj.Register(nil), aux.ExtractResults...),
+			Arguments:      append([]register(nil), aux.Arguments...),
+			ExtractResults: append([]register(nil), aux.ExtractResults...),
 		}
 		return aux
 	}
@@ -330,7 +330,7 @@ func bindRuntimeRegisters(d *typedInstruction) {
 		d.Aux = aux
 	case builtinCallAux:
 		aux.Runtime = builtinRuntimeRegisters{
-			Arguments: append([]obj.Register(nil), aux.Arguments...),
+			Arguments: append([]register(nil), aux.Arguments...),
 			Result:    d.Result,
 			Bound:     true,
 		}
@@ -341,7 +341,7 @@ func bindRuntimeRegisters(d *typedInstruction) {
 	}
 }
 
-func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []obj.Register) typedInstruction {
+func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) typedInstruction {
 	d := typedInstruction{Result: -1, RuntimeResult: -1}
 	if instr != nil && instr.Block() != nil && pfn.Fn != nil {
 		if pfn.funcName == "" {
@@ -415,7 +415,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 					break
 				}
 				aux.Results = append(aux.Results, descriptionRegister(pfn, phi))
-				edges := make([]obj.Register, len(phi.Edges))
+				edges := make([]register, len(phi.Edges))
 				for i, edge := range phi.Edges {
 					edges[i] = descriptionRegister(pfn, edge)
 				}
@@ -427,7 +427,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		d.Op = obj.OpMakeClosure
 		fn := v.Fn.(*ssa.Function)
 		signature := pfn.Interp.preToType(fn.Type())
-		bindings := make([]obj.Register, len(v.Bindings))
+		bindings := make([]register, len(v.Bindings))
 		for i, binding := range v.Bindings {
 			bindings[i] = descriptionRegister(pfn, binding)
 		}
@@ -589,7 +589,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 }
 
 func describeCallSite(pfn *function, call *ssa.CallCommon) callSiteAux {
-	aux := callSiteAux{DeferStack: -1, Kind: callDynamic, Target: descriptionRegister(pfn, call.Value), Arguments: make([]obj.Register, len(call.Args))}
+	aux := callSiteAux{DeferStack: -1, Kind: callDynamic, Target: descriptionRegister(pfn, call.Value), Arguments: make([]register, len(call.Args))}
 	for i, arg := range call.Args {
 		aux.Arguments[i] = descriptionRegister(pfn, arg)
 	}
@@ -612,7 +612,7 @@ func describeCallSite(pfn *function, call *ssa.CallCommon) callSiteAux {
 
 // describeCall records runtime targets and dynamic function-value registers.
 // Builtin argument layout and unsafe constants are computed independently here.
-func describeCall(pfn *function, call *ssa.CallCommon, dests []obj.Register, deferStack ssa.Value) instructionAux {
+func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferStack ssa.Value) instructionAux {
 	base := callAux{callSiteAux: describeCallSite(pfn, call), ExtractResults: dests}
 	if deferStack != nil {
 		base.DeferStack = descriptionRegister(pfn, deferStack)
@@ -623,7 +623,7 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []obj.Register, def
 	}
 	if closure, ok := call.Value.(*ssa.MakeClosure); ok {
 		body := pfn.Interp.funcs[closure.Fn.(*ssa.Function)]
-		bindings := make([]obj.Register, len(closure.Bindings))
+		bindings := make([]register, len(closure.Bindings))
 		for n, value := range closure.Bindings {
 			bindings[n] = descriptionRegister(pfn, value)
 			if bindings[n] < 0 {
@@ -739,8 +739,8 @@ func describeNumericBinding(p *function) numericBindingInput {
 }
 
 // numericRegisterTypes is the SSA boundary for the raw numeric layout.
-func numericRegisterTypes(p *function) map[obj.Register]reflect.Type {
-	out := make(map[obj.Register]reflect.Type)
+func numericRegisterTypes(p *function) map[register]reflect.Type {
+	out := make(map[register]reflect.Type)
 	for v, index := range p.index {
 		if v == nil {
 			continue
@@ -748,10 +748,10 @@ func numericRegisterTypes(p *function) map[obj.Register]reflect.Type {
 		if _, ok := v.Type().Underlying().(*types.Basic); !ok {
 			continue
 		}
-		out[obj.Register(index&0xffffff)] = p.Interp.preToType(v.Type())
+		out[register(index&0xffffff)] = p.Interp.preToType(v.Type())
 	}
 	for j := 0; j < p.nres; j++ {
-		out[obj.Register(j)] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
+		out[register(j)] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
 	}
 	return out
 }
@@ -780,8 +780,8 @@ func numericNeedsHostBoundary(d *typedInstruction) bool {
 }
 
 // numericHostRegisters resolves host boundaries while SSA operands are available.
-func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writes []obj.Register) {
-	seen := make(map[obj.Register]bool)
+func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writes []register) {
+	seen := make(map[register]bool)
 	var add func(ssa.Value)
 	add = func(v ssa.Value) {
 		if v == nil {
@@ -793,7 +793,7 @@ func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writ
 			}
 		}
 		if index, ok := p.index[v]; ok {
-			r := obj.Register(index & 0xffffff)
+			r := register(index & 0xffffff)
 			if !seen[r] {
 				reads = append(reads, r)
 				seen[r] = true

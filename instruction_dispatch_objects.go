@@ -13,8 +13,8 @@ import (
 
 type dispatchObjectPlan struct {
 	op         obj.Opcode
-	result     obj.Register
-	a, b, c, d obj.Register
+	result     register
+	a, b, c, d register
 	aux        interface{}
 	source     obj.Source
 }

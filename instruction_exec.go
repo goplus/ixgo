@@ -183,7 +183,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		if tracker != nil && !tracker.accepts(pos) {
 			tracker = nil
 		}
-		operand := obj.Register(-1)
+		operand := register(-1)
 		if _, ok := aux.Object.(*types.Var); ok && len(args) != 0 {
 			operand = args[0]
 		}
@@ -219,7 +219,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 	case obj.OpGo, obj.OpDefer:
 		var desc callDescription
 		var interfaceArgs []bool
-		var stack obj.Register
+		var stack register
 		switch aux := d.Aux.(type) {
 		case closureCallAux:
 			if aux.Body == nil {
@@ -359,7 +359,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 			return func(fr *frame) { interp.callExternalByStack(fr, ext, result, args, dests) }
 		case closureCallAux:
-			result, args, dests := d.Result, append(append([]obj.Register(nil), aux.Arguments...), aux.Bindings...), aux.ExtractResults
+			result, args, dests := d.Result, append(append([]register(nil), aux.Arguments...), aux.Bindings...), aux.ExtractResults
 			if d.RuntimeBound {
 				result, args, dests = d.RuntimeResult, aux.runtime.Arguments, aux.runtime.ExtractResults
 			}
@@ -790,7 +790,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			}
 		}
 		if phiDirectAssignment(ir, ie) {
-			type move struct{ dst, src obj.Register }
+			type move struct{ dst, src register }
 			// Snapshot direct assignments in predecessor-major order so execution
 			// reads a contiguous plan instead of indexing each edge slice.
 			moves := make([]move, len(preds)*len(ir))
@@ -866,7 +866,7 @@ func instructionGoCall(interp *Interp, desc callDescription, interfaceArgs []boo
 
 // instructionDeferCall builds the bytecode-only Defer executor. Lowering keeps
 // its own implementation in opblock.go.
-func instructionDeferCall(interp *Interp, desc callDescription, id obj.Register, interfaceArgs []bool) func(*frame) {
+func instructionDeferCall(interp *Interp, desc callDescription, id register, interfaceArgs []bool) func(*frame) {
 	if id < 0 {
 		return func(fr *frame) {
 			fn, args := desc.prepare(interp, fr)
@@ -1235,7 +1235,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 	if d.RuntimeBound {
 		ir, iv, ia, dests = d.RuntimeResult, aux.runtime.Target, aux.runtime.Arguments, aux.runtime.ExtractResults
 	}
-	ia = append([]obj.Register{iv}, ia...)
+	ia = append([]register{iv}, ia...)
 	var methods sync.Map // map[reflect.Type]func(*frame)
 	return func(fr *frame) {
 		v := fr.reg(iv)
@@ -1300,7 +1300,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 }
 
 // makeBodyCallInstruction constructs bytecode calls to known bodies.
-func makeBodyCallInstruction(interp *Interp, body *function, result obj.Register, args, dests []obj.Register) func(*frame) {
+func makeBodyCallInstruction(interp *Interp, body *function, result register, args, dests []register) func(*frame) {
 	if body == nil {
 		return nil
 	}
@@ -1329,7 +1329,7 @@ func makeBodyCallInstruction(interp *Interp, body *function, result obj.Register
 
 // makeInstructionBodyCallSpecializer binds common body-call shapes without
 // consulting the stack backend's specializer registry.
-func makeInstructionBodyCallSpecializer(body *function, args, dests []obj.Register) func(*frame) {
+func makeInstructionBodyCallSpecializer(body *function, args, dests []register) func(*frame) {
 	if body.Recover != nil || body.nres != 2 || len(dests) != 2 || dests[0] < 0 || dests[1] < 0 {
 		return nil
 	}
@@ -1337,7 +1337,7 @@ func makeInstructionBodyCallSpecializer(body *function, args, dests []obj.Regist
 		return nil
 	}
 	arg0, result0, result1 := args[0], dests[0], dests[1]
-	arg1 := obj.Register(-1)
+	arg1 := register(-1)
 	if len(args) == 2 {
 		arg1 = args[1]
 	}
@@ -1367,7 +1367,7 @@ func makeInstructionBodyCallSpecializer(body *function, args, dests []obj.Regist
 
 // makeScalarChangeInstruction selects representation-preserving conversions
 // during compilation. ChangeType keeps the scalar's underlying kind unchanged.
-func makeScalarChangeInstruction(source, result obj.Register, target reflect.Type) func(*frame) {
+func makeScalarChangeInstruction(source, result register, target reflect.Type) func(*frame) {
 	targetType := xtype.TypeOfType(target)
 	zero := reflect.Zero(target).Interface()
 	switch target.Kind() {

@@ -5,7 +5,6 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
 
@@ -103,7 +102,7 @@ func executeBinaryDispatch(fr *frame, d *typedInstruction) {
 
 }
 
-func executeBinaryDispatchADD(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchADD(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -659,7 +658,7 @@ func executeBinaryDispatchADD(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSUB(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSUB(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -1181,7 +1180,7 @@ func executeBinaryDispatchSUB(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchMUL(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchMUL(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -1703,7 +1702,7 @@ func executeBinaryDispatchMUL(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchQUO(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchQUO(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -2357,7 +2356,7 @@ func executeBinaryDispatchQUO(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchREM(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchREM(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -2743,7 +2742,7 @@ func executeBinaryDispatchREM(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchAND(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchAND(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -3129,7 +3128,7 @@ func executeBinaryDispatchAND(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchOR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchOR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -3515,7 +3514,7 @@ func executeBinaryDispatchOR(fr *frame, d *typedInstruction, aux binaryOpAux, ir
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchXOR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchXOR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -3901,7 +3900,7 @@ func executeBinaryDispatchXOR(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchAND_NOT(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchAND_NOT(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -4287,7 +4286,7 @@ func executeBinaryDispatchAND_NOT(fr *frame, d *typedInstruction, aux binaryOpAu
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchLSS(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchLSS(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -4774,7 +4773,7 @@ func executeBinaryDispatchLSS(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchLEQ(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchLEQ(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -5261,7 +5260,7 @@ func executeBinaryDispatchLEQ(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchGTR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchGTR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -5748,7 +5747,7 @@ func executeBinaryDispatchGTR(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchGEQ(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchGEQ(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	typ := aux.Type
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
@@ -6235,7 +6234,7 @@ func executeBinaryDispatchGEQ(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchEQL(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchEQL(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	if xtyp == nil && ytyp == nil {
@@ -6313,7 +6312,7 @@ func executeBinaryDispatchEQL(fr *frame, d *typedInstruction, aux binaryOpAux, i
 		panic("unreachable")
 	}
 }
-func executeBinaryDispatchNEQ(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchNEQ(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	if xtyp == nil && ytyp == nil {
@@ -6391,7 +6390,7 @@ func executeBinaryDispatchNEQ(fr *frame, d *typedInstruction, aux binaryOpAux, i
 		panic("unreachable")
 	}
 }
-func executeBinaryDispatchSHLInt(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLInt(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -6703,7 +6702,7 @@ func executeBinaryDispatchSHLInt(fr *frame, d *typedInstruction, aux binaryOpAux
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLInt8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLInt8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -7015,7 +7014,7 @@ func executeBinaryDispatchSHLInt8(fr *frame, d *typedInstruction, aux binaryOpAu
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLInt16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLInt16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -7327,7 +7326,7 @@ func executeBinaryDispatchSHLInt16(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLInt32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLInt32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -7639,7 +7638,7 @@ func executeBinaryDispatchSHLInt32(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLInt64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLInt64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -7951,7 +7950,7 @@ func executeBinaryDispatchSHLInt64(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLUint(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLUint(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -8263,7 +8262,7 @@ func executeBinaryDispatchSHLUint(fr *frame, d *typedInstruction, aux binaryOpAu
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLUint8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLUint8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -8575,7 +8574,7 @@ func executeBinaryDispatchSHLUint8(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLUint16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLUint16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -8887,7 +8886,7 @@ func executeBinaryDispatchSHLUint16(fr *frame, d *typedInstruction, aux binaryOp
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLUint32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLUint32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -9199,7 +9198,7 @@ func executeBinaryDispatchSHLUint32(fr *frame, d *typedInstruction, aux binaryOp
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLUint64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLUint64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -9511,7 +9510,7 @@ func executeBinaryDispatchSHLUint64(fr *frame, d *typedInstruction, aux binaryOp
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHLUintptr(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHLUintptr(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -9823,7 +9822,7 @@ func executeBinaryDispatchSHLUintptr(fr *frame, d *typedInstruction, aux binaryO
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHL(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHL(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	switch aux.Type.Kind() {
 	case reflect.Int:
 		executeBinaryDispatchSHLInt(fr, d, aux, ir, ix, iy, kx, ky, vx, vy)
@@ -9861,7 +9860,7 @@ func executeBinaryDispatchSHL(fr *frame, d *typedInstruction, aux binaryOpAux, i
 	}
 	panic("unsupported direct shift type")
 }
-func executeBinaryDispatchSHRInt(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRInt(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -10173,7 +10172,7 @@ func executeBinaryDispatchSHRInt(fr *frame, d *typedInstruction, aux binaryOpAux
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRInt8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRInt8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -10485,7 +10484,7 @@ func executeBinaryDispatchSHRInt8(fr *frame, d *typedInstruction, aux binaryOpAu
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRInt16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRInt16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -10797,7 +10796,7 @@ func executeBinaryDispatchSHRInt16(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRInt32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRInt32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -11109,7 +11108,7 @@ func executeBinaryDispatchSHRInt32(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRInt64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRInt64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -11421,7 +11420,7 @@ func executeBinaryDispatchSHRInt64(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRUint(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRUint(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -11733,7 +11732,7 @@ func executeBinaryDispatchSHRUint(fr *frame, d *typedInstruction, aux binaryOpAu
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRUint8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRUint8(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -12045,7 +12044,7 @@ func executeBinaryDispatchSHRUint8(fr *frame, d *typedInstruction, aux binaryOpA
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRUint16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRUint16(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -12357,7 +12356,7 @@ func executeBinaryDispatchSHRUint16(fr *frame, d *typedInstruction, aux binaryOp
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRUint32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRUint32(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -12669,7 +12668,7 @@ func executeBinaryDispatchSHRUint32(fr *frame, d *typedInstruction, aux binaryOp
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRUint64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRUint64(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -12981,7 +12980,7 @@ func executeBinaryDispatchSHRUint64(fr *frame, d *typedInstruction, aux binaryOp
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHRUintptr(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHRUintptr(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	xtyp := aux.Type
 	ytyp := aux.RightType
 	xkind := xtyp.Kind()
@@ -13293,7 +13292,7 @@ func executeBinaryDispatchSHRUintptr(fr *frame, d *typedInstruction, aux binaryO
 	}
 	panic("unreachable")
 }
-func executeBinaryDispatchSHR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy obj.Register, kx, ky kind, vx, vy value) {
+func executeBinaryDispatchSHR(fr *frame, d *typedInstruction, aux binaryOpAux, ir, ix, iy register, kx, ky kind, vx, vy value) {
 	switch aux.Type.Kind() {
 	case reflect.Int:
 		executeBinaryDispatchSHRInt(fr, d, aux, ir, ix, iy, kx, ky, vx, vy)

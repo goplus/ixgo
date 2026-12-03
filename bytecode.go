@@ -15,7 +15,6 @@ import (
 	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/xtype"
@@ -75,7 +74,7 @@ type bytecodeEncoder struct {
 	err            error
 }
 type bytecodeDecoder struct {
-	registers         []obj.Register
+	registers         []register
 	skipRuntimeChecks bool
 	externals         map[string]bc.External
 	interp            *Interp

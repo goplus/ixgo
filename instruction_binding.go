@@ -13,13 +13,13 @@ import (
 // resolve its type table to the same representation.
 // This input is transient and is never read by an instruction executor.
 type numericBindingInput struct {
-	types      map[obj.Register]reflect.Type
+	types      map[register]reflect.Type
 	results    []reflect.Type
 	boundaries []numericBoundary
 }
 
 type numericBoundary struct {
-	reads, writes []obj.Register
+	reads, writes []register
 }
 
 func numericBindingEnabled(p *function) bool {
@@ -92,7 +92,7 @@ func supportedDispatchDescription(d *typedInstruction) bool {
 		}
 		return false
 	case obj.OpChangeInterface, obj.OpMakeInterface:
-		r := obj.Register(-1)
+		r := register(-1)
 		if d.RuntimeBound {
 			r = d.Aux.(conversionAux).RuntimeSource
 		} else if len(d.Args) > 0 {

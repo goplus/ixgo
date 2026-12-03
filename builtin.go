@@ -19,7 +19,6 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -332,7 +331,7 @@ func (inter *Interp) callBuiltinDiscardsResult(fr *frame, fn builtinFunction, ar
 
 // makeBuiltinByStack interprets a call to builtin fn with arguments args,
 // returning its result.
-func (interp *Interp) makeBuiltinByStack(pfn *function, fn *ssa.Builtin, ssaArgs []ssa.Value, ir obj.Register, ia []obj.Register, pos token.Pos) func(fr *frame) {
+func (interp *Interp) makeBuiltinByStack(pfn *function, fn *ssa.Builtin, ssaArgs []ssa.Value, ir register, ia []register, pos token.Pos) func(fr *frame) {
 	switch fn.Name() {
 	case "append":
 		if len(ia) == 1 {

@@ -198,14 +198,14 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			}
 			sf.Pkg.Members[f.Member] = sf
 		}
-		fn := &function{Interp: i, functionCompilation: functionCompilation{Fn: sf}, functionExecution: functionExecution{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: obj.Register(f.ChildFrame), hasGCRegs: f.HasGC, base: base}}
+		fn := &function{Interp: i, functionCompilation: functionCompilation{Fn: sf}, functionExecution: functionExecution{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
 		base += len(f.Code) + 2
 		fn.metadata = functionMetadata{name: f.NameMetadata, entry: f.Entry, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
 		for _, r := range f.ClearRanges {
 			if r[0] < 0 || r[1] < r[0] || int(r[1]) > len(f.Stack) {
 				return nil, fmt.Errorf("ixgo bytecode: invalid cleanup range")
 			}
-			fn.clearRanges = append(fn.clearRanges, stackRange{obj.Register(r[0]), obj.Register(r[1])})
+			fn.clearRanges = append(fn.clearRanges, stackRange{r[0], r[1]})
 		}
 		fn.frameCacheSafe = len(fn.clearRanges) == 0 && len(fn.localRefs) == 0
 		if f.Recover {
@@ -302,7 +302,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		}
 		fn.Code = make([]typedInstruction, 0, len(f.Code))
 		for _, x := range f.Code {
-			fn.Code = append(fn.Code, typedInstruction{Source: x.Source, Op: x.Op, Result: obj.Register(x.Result), Args: d.registersFromWire(x.Args), ArgKinds: x.ArgKinds, Aux: d.packedAux(x.Aux), RuntimeResult: obj.Register(x.RuntimeResult), RuntimeArgs: d.registersFromWire(x.RuntimeArgs), RuntimeBound: x.RuntimeBound})
+			fn.Code = append(fn.Code, typedInstruction{Source: x.Source, Op: x.Op, Result: x.Result, Args: d.registersFromWire(x.Args), ArgKinds: x.ArgKinds, Aux: d.packedAux(x.Aux), RuntimeResult: x.RuntimeResult, RuntimeArgs: d.registersFromWire(x.RuntimeArgs), RuntimeBound: x.RuntimeBound})
 		}
 		if d.err != nil {
 			return nil, d.err
@@ -332,7 +332,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 				original(fr)
 				for n, r := range regs {
 					if r >= 0 {
-						if ptr := fr.reg(obj.Register(r)); ptr != nil {
+						if ptr := fr.reg(register(r)); ptr != nil {
 							fr.stack[n] = reflect.ValueOf(ptr).Elem().Interface()
 						}
 					}
@@ -348,7 +348,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 					return nil, err
 				}
 			}
-			fn.gcRegs = make([][]obj.Register, len(f.Code))
+			fn.gcRegs = make([][]register, len(f.Code))
 			fn.gcReady = make([]atomic.Bool, len(f.Code))
 			if f.GCPlan != nil {
 				fn.gcPlan = d.gcPlanFromWire(f.GCPlan)
@@ -391,9 +391,9 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	}
 	for j, f := range p.Functions {
 		if f.Numeric != nil {
-			input := numericBindingInput{types: make(map[obj.Register]reflect.Type, len(f.Numeric.Types)), results: make([]reflect.Type, len(f.Numeric.Results)), boundaries: make([]numericBoundary, len(f.Numeric.Boundaries))}
+			input := numericBindingInput{types: make(map[register]reflect.Type, len(f.Numeric.Types)), results: make([]reflect.Type, len(f.Numeric.Results)), boundaries: make([]numericBoundary, len(f.Numeric.Boundaries))}
 			for r, t := range f.Numeric.Types {
-				input.types[obj.Register(r)] = d.reflectType(t)
+				input.types[register(r)] = d.reflectType(t)
 			}
 			for n, t := range f.Numeric.Results {
 				input.results[n] = d.reflectType(t)
@@ -483,7 +483,7 @@ func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) f
 
 func validateBytecodeFunction(fn *function) error {
 	size := len(fn.stack)
-	reg := func(r obj.Register) bool { return r >= -1 && int(r) < size }
+	reg := func(r register) bool { return r >= -1 && int(r) < size }
 	for _, pc := range fn.Blocks {
 		if pc < 0 || pc >= len(fn.Code) {
 			return fmt.Errorf("ixgo bytecode: invalid block entry")
@@ -496,7 +496,7 @@ func validateBytecodeFunction(fn *function) error {
 		if d.Op <= obj.OpInvalid || d.Op > obj.OpDebugRef || !reg(d.Result) || !reg(d.RuntimeResult) {
 			return fmt.Errorf("ixgo bytecode: invalid opcode or result register")
 		}
-		for _, args := range [][]obj.Register{d.Args, d.RuntimeArgs} {
+		for _, args := range [][]register{d.Args, d.RuntimeArgs} {
 			for _, r := range args {
 				if !reg(r) {
 					return fmt.Errorf("ixgo bytecode: invalid operand register")

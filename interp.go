@@ -45,7 +45,6 @@
 
 package ixgo
 
-import "github.com/goplus/ixgo/internal/obj"
 import (
 	"bytes"
 	"fmt"
@@ -290,23 +289,23 @@ func (fr *frame) gc() {
 // gcLivenessPlan contains no SSA objects. Block live-out sets and backwards
 // register transfers defer per-PC dead-set materialization without retaining SSA.
 type gcLivenessPlan struct {
-	registers []obj.Register
+	registers []register
 	blocks    []gcLivenessBlock
 	points    []gcLivenessPoint
-	uses      []obj.Register
-	recover   []obj.Register
+	uses      []register
+	recover   []register
 	captures  []closureCapture
 	byResult  map[int]int
 }
 
 type gcLivenessBlock struct {
-	liveOut   []obj.Register
+	liveOut   []register
 	transfers []gcLivenessTransfer
 	isRecover bool
 }
 
 type gcLivenessTransfer struct {
-	def      obj.Register
+	def      register
 	useStart int
 	useEnd   int
 }
@@ -321,13 +320,13 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 	for _, encoded := range pfn.index {
 		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
 		if !vk.isStatic() && isGCRegisterKind(rk) {
-			plan.registers = append(plan.registers, obj.Register(encoded&0xffffff))
+			plan.registers = append(plan.registers, register(encoded&0xffffff))
 		}
 	}
 	slices.Sort(plan.registers)
 	plan.registers = slices.Compact(plan.registers)
-	liveIn := make(map[*ssa.BasicBlock]map[obj.Register]bool)
-	regFor := func(v ssa.Value) obj.Register {
+	liveIn := make(map[*ssa.BasicBlock]map[register]bool)
+	regFor := func(v ssa.Value) register {
 		encoded, ok := pfn.index[v]
 		if !ok {
 			return -1
@@ -336,15 +335,15 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 		if vk.isStatic() || !isGCRegisterKind(rk) {
 			return -1
 		}
-		return obj.Register(encoded & 0xffffff)
+		return register(encoded & 0xffffff)
 	}
-	add := func(dst, src map[obj.Register]bool) {
+	add := func(dst, src map[register]bool) {
 		for reg := range src {
 			dst[reg] = true
 		}
 	}
-	liveOut := func(b *ssa.BasicBlock) map[obj.Register]bool {
-		live := make(map[obj.Register]bool)
+	liveOut := func(b *ssa.BasicBlock) map[register]bool {
+		live := make(map[register]bool)
 		for _, succ := range b.Succs {
 			add(live, liveIn[succ])
 			for i, pred := range succ.Preds {
@@ -365,7 +364,7 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 		return live
 	}
 	var ops []*ssa.Value
-	transfer := func(live map[obj.Register]bool, instr ssa.Instruction) {
+	transfer := func(live map[register]bool, instr ssa.Instruction) {
 		if v, ok := instr.(ssa.Value); ok {
 			if reg := regFor(v); reg >= 0 {
 				delete(live, reg)
@@ -387,7 +386,7 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 		}
 	}
 	for _, b := range pfn.Fn.Blocks {
-		liveIn[b] = make(map[obj.Register]bool)
+		liveIn[b] = make(map[register]bool)
 	}
 	for changed := true; changed; {
 		changed = false
@@ -405,8 +404,8 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 			}
 		}
 	}
-	regsFor := func(live map[obj.Register]bool) []obj.Register {
-		var regs []obj.Register
+	regsFor := func(live map[register]bool) []register {
+		var regs []register
 		for reg := range live {
 			regs = append(regs, reg)
 		}
@@ -415,7 +414,7 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 	}
 	plan.recover = regsFor(liveIn[pfn.Fn.Recover])
 	plan.blocks = make([]gcLivenessBlock, 0, len(pfn.Fn.Blocks))
-	plan.uses = make([]obj.Register, 0, len(pfn.ssaInstrs))
+	plan.uses = make([]register, 0, len(pfn.ssaInstrs))
 	for _, b := range pfn.Fn.Blocks {
 		block := gcLivenessBlock{
 			liveOut:   regsFor(liveOut(b)),
@@ -466,7 +465,7 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 	return plan
 }
 
-func (plan *gcLivenessPlan) regsAt(pc int) []obj.Register {
+func (plan *gcLivenessPlan) regsAt(pc int) []register {
 	if plan == nil || pc < 0 || pc >= len(plan.points) {
 		return nil
 	}
@@ -497,7 +496,7 @@ func (plan *gcLivenessPlan) regsAt(pc int) []obj.Register {
 		}
 	}
 	keepLiveClosureBindings(dead, plan.captures, plan.byResult)
-	regs := make([]obj.Register, 0, len(plan.registers))
+	regs := make([]register, 0, len(plan.registers))
 	for _, reg := range plan.registers {
 		if dead[int(reg)] {
 			regs = append(regs, reg)
@@ -520,7 +519,7 @@ func (pfn *function) initGCLiveness() {
 	if pfn.Interp.ctx.Mode&EnableGCExecutionPlan != 0 {
 		pfn.gcPlan = pfn.compileGCLiveness()
 	}
-	pfn.gcRegs = make([][]obj.Register, len(pfn.ssaInstrs))
+	pfn.gcRegs = make([][]register, len(pfn.ssaInstrs))
 	pfn.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
 	if len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
 		return
@@ -534,7 +533,7 @@ func (pfn *function) initGCLiveness() {
 	}
 }
 
-func (pfn *function) gcRegsForPC(pc int) []obj.Register {
+func (pfn *function) gcRegsForPC(pc int) []register {
 	if pfn.gcReady == nil || pfn.gcReady[pc].Load() {
 		return pfn.gcRegs[pc]
 	}
@@ -556,7 +555,7 @@ func isGCRegisterKind(kind reflect.Kind) bool {
 	}
 }
 
-func (pfn *function) gcRegsAt(pc int) []obj.Register {
+func (pfn *function) gcRegsAt(pc int) []register {
 	if pfn.gcPlan == nil {
 		return pfn.gcRegsLazy(pc)
 	}
@@ -565,7 +564,7 @@ func (pfn *function) gcRegsAt(pc int) []obj.Register {
 
 // gcRegsLazy builds the same SSA-free plan used by EnableGCExecutionPlan on
 // the first query. The mode only changes when the plan is constructed.
-func (pfn *function) gcRegsLazy(pc int) []obj.Register {
+func (pfn *function) gcRegsLazy(pc int) []register {
 	pfn.gcLiveOnce.Do(func() { pfn.gcPlan = pfn.compileGCLiveness() })
 	return pfn.gcPlan.regsAt(pc)
 }
@@ -665,95 +664,95 @@ func (fr *frame) aborted() bool {
 	return fr != nil && fr.ipc != -1
 }
 
-func (fr *frame) setReg(ir obj.Register, v value) {
+func (fr *frame) setReg(ir register, v value) {
 	fr.stack[ir] = v
 }
 
-func (fr *frame) reg(ir obj.Register) value {
+func (fr *frame) reg(ir register) value {
 	return fr.stack[ir]
 }
 
-func (fr *frame) bytes(ir obj.Register) []byte {
+func (fr *frame) bytes(ir register) []byte {
 	return xtype.Bytes(fr.stack[ir])
 }
 
-func (fr *frame) runes(ir obj.Register) []rune {
+func (fr *frame) runes(ir register) []rune {
 	return xtype.Runes(fr.stack[ir])
 }
 
-func (fr *frame) bool(ir obj.Register) bool {
+func (fr *frame) bool(ir register) bool {
 	return xtype.Bool(fr.stack[ir])
 }
 
-func (fr *frame) int(ir obj.Register) int {
+func (fr *frame) int(ir register) int {
 	return xtype.Int(fr.stack[ir])
 }
 
-func (fr *frame) int8(ir obj.Register) int8 {
+func (fr *frame) int8(ir register) int8 {
 	return xtype.Int8(fr.stack[ir])
 }
 
-func (fr *frame) int16(ir obj.Register) int16 {
+func (fr *frame) int16(ir register) int16 {
 	return xtype.Int16(fr.stack[ir])
 }
 
-func (fr *frame) int32(ir obj.Register) int32 {
+func (fr *frame) int32(ir register) int32 {
 	return xtype.Int32(fr.stack[ir])
 }
 
-func (fr *frame) int64(ir obj.Register) int64 {
+func (fr *frame) int64(ir register) int64 {
 	return xtype.Int64(fr.stack[ir])
 }
 
-func (fr *frame) uint(ir obj.Register) uint {
+func (fr *frame) uint(ir register) uint {
 	return xtype.Uint(fr.stack[ir])
 }
 
-func (fr *frame) uint8(ir obj.Register) uint8 {
+func (fr *frame) uint8(ir register) uint8 {
 	return xtype.Uint8(fr.stack[ir])
 }
 
-func (fr *frame) uint16(ir obj.Register) uint16 {
+func (fr *frame) uint16(ir register) uint16 {
 	return xtype.Uint16(fr.stack[ir])
 }
 
-func (fr *frame) uint32(ir obj.Register) uint32 {
+func (fr *frame) uint32(ir register) uint32 {
 	return xtype.Uint32(fr.stack[ir])
 }
 
-func (fr *frame) uint64(ir obj.Register) uint64 {
+func (fr *frame) uint64(ir register) uint64 {
 	return xtype.Uint64(fr.stack[ir])
 }
 
-func (fr *frame) uintptr(ir obj.Register) uintptr {
+func (fr *frame) uintptr(ir register) uintptr {
 	return xtype.Uintptr(fr.stack[ir])
 }
 
-func (fr *frame) float32(ir obj.Register) float32 {
+func (fr *frame) float32(ir register) float32 {
 	return xtype.Float32(fr.stack[ir])
 }
 
-func (fr *frame) float64(ir obj.Register) float64 {
+func (fr *frame) float64(ir register) float64 {
 	return xtype.Float64(fr.stack[ir])
 }
 
-func (fr *frame) complex64(ir obj.Register) complex64 {
+func (fr *frame) complex64(ir register) complex64 {
 	return xtype.Complex64(fr.stack[ir])
 }
 
-func (fr *frame) complex128(ir obj.Register) complex128 {
+func (fr *frame) complex128(ir register) complex128 {
 	return xtype.Complex128(fr.stack[ir])
 }
 
-func (fr *frame) string(ir obj.Register) string {
+func (fr *frame) string(ir register) string {
 	return xtype.String(fr.stack[ir])
 }
 
-func (fr *frame) pointer(ir obj.Register) unsafe.Pointer {
+func (fr *frame) pointer(ir register) unsafe.Pointer {
 	return xtype.Pointer(fr.stack[ir])
 }
 
-func (fr *frame) copyReg(dst obj.Register, src obj.Register) {
+func (fr *frame) copyReg(dst register, src register) {
 	fr.stack[dst] = fr.stack[src]
 }
 
@@ -762,7 +761,7 @@ func (fr *frame) resultTuple() tuple {
 	return append(tuple(nil), fr.stack[:fr.pfn.nres]...)
 }
 
-func copyCallResults(caller, callee *frame, ir obj.Register, dests []obj.Register) {
+func copyCallResults(caller, callee *frame, ir register, dests []register) {
 	if dests != nil {
 		cs := callee.stack
 		for i, d := range dests {
@@ -781,7 +780,7 @@ func copyCallResults(caller, callee *frame, ir obj.Register, dests []obj.Registe
 	}
 }
 
-func copyExternalResults(caller *frame, ir obj.Register, dests []obj.Register, results []reflect.Value) {
+func copyExternalResults(caller *frame, ir register, dests []register, results []reflect.Value) {
 	n := len(results)
 	if dests != nil {
 		for i, d := range dests {
@@ -1169,7 +1168,7 @@ func (i *Interp) callFunctionDiscardsResult(caller *frame, pfn *function, args [
 }
 
 // Stack calls unwind through a callback entry or runDefers.
-func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir obj.Register, ia []obj.Register) {
+func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register, ia []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
@@ -1178,7 +1177,7 @@ func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir obj.Regis
 	pfn.deleteFrame(caller, fr)
 }
 
-func (i *Interp) callFunctionByStack1(caller *frame, pfn *function, ir obj.Register, ia []obj.Register) {
+func (i *Interp) callFunctionByStack1(caller *frame, pfn *function, ir register, ia []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+1] = caller.reg(ia[i])
@@ -1188,7 +1187,7 @@ func (i *Interp) callFunctionByStack1(caller *frame, pfn *function, ir obj.Regis
 	pfn.deleteFrame(caller, fr)
 }
 
-func (i *Interp) callFunctionByStackN(caller *frame, pfn *function, ir obj.Register, ia []obj.Register, dests []obj.Register) {
+func (i *Interp) callFunctionByStackN(caller *frame, pfn *function, ir register, ia []register, dests []register) {
 	fr := pfn.allocFrameFromCaller(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
@@ -1198,7 +1197,7 @@ func (i *Interp) callFunctionByStackN(caller *frame, pfn *function, ir obj.Regis
 	pfn.deleteFrameToCaller(caller, fr)
 }
 
-func (i *Interp) callFunctionByStack(caller *frame, pfn *function, ir obj.Register, ia []obj.Register, dests []obj.Register) {
+func (i *Interp) callFunctionByStack(caller *frame, pfn *function, ir register, ia []register, dests []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
@@ -1208,7 +1207,7 @@ func (i *Interp) callFunctionByStack(caller *frame, pfn *function, ir obj.Regist
 	pfn.deleteFrame(caller, fr)
 }
 
-func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir obj.Register, ia []obj.Register) {
+func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir register, ia []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
@@ -1225,7 +1224,7 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 	pfn.deleteFrame(caller, fr)
 }
 
-func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir obj.Register, ia []obj.Register) {
+func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir register, ia []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+1] = caller.reg(ia[i])
@@ -1243,7 +1242,7 @@ func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir 
 	pfn.deleteFrame(caller, fr)
 }
 
-func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir obj.Register, ia []obj.Register, dests []obj.Register) {
+func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir register, ia []register, dests []register) {
 	fr := pfn.allocFrameFromCaller(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
@@ -1261,7 +1260,7 @@ func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir 
 	pfn.deleteFrameToCaller(caller, fr)
 }
 
-func (i *Interp) callFunctionByStackWithEnv(caller *frame, pfn *function, ir obj.Register, ia []obj.Register, env []value, dests []obj.Register) {
+func (i *Interp) callFunctionByStackWithEnv(caller *frame, pfn *function, ir register, ia []register, env []value, dests []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < pfn.narg; i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
@@ -1274,7 +1273,7 @@ func (i *Interp) callFunctionByStackWithEnv(caller *frame, pfn *function, ir obj
 	pfn.deleteFrame(caller, fr)
 }
 
-func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *function, ir obj.Register, ia []obj.Register, env []value, dests []obj.Register) {
+func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *function, ir register, ia []register, env []value, dests []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < pfn.narg; i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
@@ -1366,7 +1365,7 @@ func (i *Interp) callExternalDiscardsResult(caller *frame, fn reflect.Value, arg
 	}
 }
 
-func (i *Interp) callExternalByStack(caller *frame, fn reflect.Value, ir obj.Register, ia []obj.Register, dests []obj.Register) {
+func (i *Interp) callExternalByStack(caller *frame, fn reflect.Value, ir register, ia []register, dests []register) {
 	i.trackDeferFrame(caller)
 	var ins []reflect.Value
 	typ := fn.Type()
@@ -1403,7 +1402,7 @@ func (i *Interp) callExternalByStack(caller *frame, fn reflect.Value, ir obj.Reg
 	copyExternalResults(caller, ir, dests, results)
 }
 
-func (i *Interp) callExternalWithFrameByStack(caller *frame, fn reflect.Value, ir obj.Register, ia []obj.Register, dests []obj.Register) {
+func (i *Interp) callExternalWithFrameByStack(caller *frame, fn reflect.Value, ir register, ia []register, dests []register) {
 	i.trackDeferFrame(caller)
 	var ins []reflect.Value
 	typ := fn.Type()

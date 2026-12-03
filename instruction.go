@@ -45,10 +45,10 @@ func (unaryOpAux) instructionAux() {}
 // Edges[i][j] supplies Results[i] when control arrives from Preds[j].
 type phiAux struct {
 	Preds          []int32
-	Results        []obj.Register
-	Edges          [][]obj.Register
-	RuntimeResults []obj.Register
-	RuntimeEdges   [][]obj.Register
+	Results        []register
+	Edges          [][]register
+	RuntimeResults []register
+	RuntimeEdges   [][]register
 }
 
 func (phiAux) instructionAux() {}
@@ -71,7 +71,7 @@ func (ifAux) instructionAux() {}
 // returnAux records the number of returned values, whose registers are in Args.
 type returnAux struct {
 	Results        int
-	RuntimeResults []obj.Register
+	RuntimeResults []register
 }
 
 func (returnAux) instructionAux() {}
@@ -93,12 +93,12 @@ type fieldAux struct {
 	// Checked is set only by bytecode binding; source-compiled offsets are trusted.
 	Checked       bool
 	Cached        bool
-	ReceiverCache obj.Register
+	ReceiverCache register
 	Index         int
 	Source        reflect.Type
 	Field         reflect.Type
 	Offset        uintptr
-	RuntimeSource obj.Register
+	RuntimeSource register
 }
 
 func (fieldAux) instructionAux() {}
@@ -110,8 +110,8 @@ type lookupAux struct {
 	Key           reflect.Type
 	Element       reflect.Type
 	CommaOk       bool
-	RuntimeSource obj.Register
-	RuntimeKey    obj.Register
+	RuntimeSource register
+	RuntimeKey    register
 }
 
 func (lookupAux) instructionAux() {}
@@ -121,8 +121,8 @@ func (lookupAux) instructionAux() {}
 type indexAux struct {
 	Source        reflect.Type
 	Target        reflect.Type
-	RuntimeSource obj.Register
-	RuntimeIndex  obj.Register
+	RuntimeSource register
+	RuntimeIndex  register
 }
 
 func (indexAux) instructionAux() {}
@@ -137,10 +137,10 @@ type sliceAux struct {
 	Target         reflect.Type
 	Low, High, Max bool
 	MakeSliceCheck bool
-	RuntimeSource  obj.Register
-	RuntimeLow     obj.Register
-	RuntimeHigh    obj.Register
-	RuntimeMax     obj.Register
+	RuntimeSource  register
+	RuntimeLow     register
+	RuntimeHigh    register
+	RuntimeMax     register
 }
 
 func (sliceAux) instructionAux() {}
@@ -163,7 +163,7 @@ type typeAssertAux struct {
 	Source        reflect.Type
 	Target        reflect.Type
 	CommaOk       bool
-	RuntimeSource obj.Register
+	RuntimeSource register
 }
 
 func (typeAssertAux) instructionAux() {}
@@ -173,7 +173,7 @@ func (typeAssertAux) instructionAux() {}
 type conversionAux struct {
 	Source        reflect.Type
 	Target        reflect.Type
-	RuntimeSource obj.Register
+	RuntimeSource register
 }
 
 func (conversionAux) instructionAux() {}
@@ -206,8 +206,8 @@ func (selectAux) instructionAux() {}
 type sendAux struct {
 	Chan         reflect.Type
 	Value        reflect.Type
-	RuntimeChan  obj.Register
-	RuntimeValue obj.Register
+	RuntimeChan  register
+	RuntimeValue register
 }
 
 func (sendAux) instructionAux() {}
@@ -216,8 +216,8 @@ func (sendAux) instructionAux() {}
 type storeAux struct {
 	Address        reflect.Type
 	Value          reflect.Type
-	RuntimeAddress obj.Register
-	RuntimeValue   obj.Register
+	RuntimeAddress register
+	RuntimeValue   register
 }
 
 func (storeAux) instructionAux() {}
@@ -234,7 +234,7 @@ func (mapUpdateAux) instructionAux() {}
 // panicAux records the type of the interface operand passed to Panic.
 type panicAux struct {
 	Value        reflect.Type
-	RuntimeValue obj.Register
+	RuntimeValue register
 }
 
 func (panicAux) instructionAux() {}
@@ -244,7 +244,7 @@ func (panicAux) instructionAux() {}
 type closureAux struct {
 	Body      *function
 	Signature reflect.Type
-	Bindings  []obj.Register
+	Bindings  []register
 }
 
 func (closureAux) instructionAux() {}
@@ -267,11 +267,11 @@ const (
 type callSiteAux struct {
 	// DeferStack is the enclosing defer-stack register, or -1 for the current
 	// frame or an unavailable token. Execution rejects unavailable tokens.
-	DeferStack obj.Register
+	DeferStack register
 	Kind       obj.CallKind
 	Signature  reflect.Type
-	Target     obj.Register
-	Arguments  []obj.Register
+	Target     register
+	Arguments  []register
 	// Name is the builtin name for callBuiltin or the method ID for callInvoke.
 	// Method IDs include package identity for unexported names; execution method
 	// sets currently dispatch on the plain method name. Empty for other kinds.
@@ -287,7 +287,7 @@ func (callSiteAux) instructionAux() {}
 // Dynamic calls with a target register use dynamicCallAux.
 type callAux struct {
 	callSiteAux
-	ExtractResults []obj.Register
+	ExtractResults []register
 	runtime        callRuntimeRegisters
 }
 
@@ -316,7 +316,7 @@ type dynamicCallAux struct {
 type closureCallAux struct {
 	callAux
 	Body     *function
-	Bindings []obj.Register
+	Bindings []register
 }
 
 func (closureCallAux) instructionAux() {}
@@ -360,15 +360,15 @@ func (bodyCallAux) instructionAux() {}
 type typedInstruction struct {
 	Source   obj.Source
 	Op       obj.Opcode
-	Result   obj.Register
-	Args     []obj.Register
+	Result   register
+	Args     []register
 	ArgKinds []obj.OperandKind
 	Aux      instructionAux
 
 	// RuntimeResult is the frame slot used by the selected executor. Result
 	// remains the logical bytecode register.
-	RuntimeResult obj.Register
-	RuntimeArgs   []obj.Register
+	RuntimeResult register
+	RuntimeArgs   []register
 	RuntimeBound  bool
 }
 
@@ -383,13 +383,13 @@ type instructionDebugRefAux struct {
 func (instructionDebugRefAux) instructionAux() {}
 
 type callRuntimeRegisters struct {
-	DeferStack     obj.Register
-	Target         obj.Register
-	Arguments      []obj.Register
-	ExtractResults []obj.Register
+	DeferStack     register
+	Target         register
+	Arguments      []register
+	ExtractResults []register
 }
 type builtinRuntimeRegisters struct {
-	Arguments []obj.Register
-	Result    obj.Register
+	Arguments []register
+	Result    register
 	Bound     bool
 }

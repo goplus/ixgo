@@ -4,7 +4,6 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/obj"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -81,7 +80,7 @@ func runtimeFuncFileLine(fr *frame, f *runtime.Func, pc uintptr) (file string, l
 
 const supportFuncVal = true
 
-func dynamicFunCall(interp *Interp, iv obj.Register, ir obj.Register, ia []obj.Register, dests []obj.Register) func(fr *frame) {
+func dynamicFunCall(interp *Interp, iv register, ir register, ia []register, dests []register) func(fr *frame) {
 	return func(fr *frame) {
 		fn := fr.reg(iv)
 		if c := interp.getMakeFuncVal(fn); c != nil && c.interp == interp {

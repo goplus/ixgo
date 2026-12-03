@@ -31,18 +31,18 @@ type numericFrameStorage struct {
 
 type numericInstruction struct {
 	op            obj.Opcode
-	result, x, y  obj.Register
+	result, x, y  register
 	left, right   [2]uint64
 	run           func([]uint64, *numericInstruction)
 	aux           interface{}
 	host          *dispatchInstruction
-	logicalResult obj.Register
+	logicalResult register
 	invoke        *dispatchRuntimeInvoke
 	index         *numericIndexPlan
 	length        *numericLengthPlan
 	memory        *numericMemoryPlan
 	call          *numericCallPlan
-	reads, writes []obj.Register
+	reads, writes []register
 }
 
 type numericPlan struct {
@@ -52,9 +52,9 @@ type numericPlan struct {
 	resultTypes   []reflect.Type
 	code          []numericInstruction
 	initial       []uint64
-	types         map[obj.Register]reflect.Type
-	registers     []obj.Register
-	offsets       []obj.Register
+	types         map[register]reflect.Type
+	registers     []register
+	offsets       []register
 	widths        []uint8
 }
 
@@ -160,28 +160,28 @@ func bindNumericPlan(p *function, input numericBindingInput) {
 	if !numericBindingEnabled(p) || len(input.boundaries) != len(p.Code) || len(input.results) != p.nres {
 		return
 	}
-	plan := &numericPlan{types: input.types, resultTypes: input.results, registers: make([]obj.Register, 0, len(input.types))}
+	plan := &numericPlan{types: input.types, resultTypes: input.results, registers: make([]register, 0, len(input.types))}
 
-	plan.offsets = make([]obj.Register, len(p.stack))
+	plan.offsets = make([]register, len(p.stack))
 	plan.widths = make([]uint8, len(p.stack))
 	plan.registerTypes = make([]reflect.Type, len(p.stack))
 	size := 0
 	for j := range p.stack {
-		plan.offsets[j] = obj.Register(size)
+		plan.offsets[j] = register(size)
 		width := 0
-		if t := plan.types[obj.Register(j)]; numericType(t) {
+		if t := plan.types[register(j)]; numericType(t) {
 			plan.registerTypes[j] = t
 			width = 1
 			if t.Kind() == reflect.Complex128 {
 				width = 2
 			}
-			plan.registers = append(plan.registers, obj.Register(j))
+			plan.registers = append(plan.registers, register(j))
 		}
 		plan.widths[j] = uint8(width)
 		size += width
 	}
 	plan.code = make([]numericInstruction, len(p.Code))
-	var boundaryRegisters []obj.Register
+	var boundaryRegisters []register
 	for pc := range p.Code {
 		d := &p.Code[pc]
 		result, args := d.Result, d.Args
@@ -335,14 +335,14 @@ func bindNumericPlan(p *function, input numericBindingInput) {
 			if len(args) > aux.Results {
 				args = args[:aux.Results]
 			}
-			n.aux = append([]obj.Register(nil), args...)
+			n.aux = append([]register(nil), args...)
 		default:
 			n.host = &p.dispatch[pc]
 		}
 		if n.host != nil {
 			reads, writes := input.boundaries[pc].reads, input.boundaries[pc].writes
 			if cap(boundaryRegisters)-len(boundaryRegisters) < len(reads)+len(writes) {
-				boundaryRegisters = make([]obj.Register, 0, max(64, len(reads)+len(writes)))
+				boundaryRegisters = make([]register, 0, max(64, len(reads)+len(writes)))
 			}
 			start := len(boundaryRegisters)
 			for _, r := range reads {
@@ -475,7 +475,7 @@ func executeNumeric(fr *frame, rawReturn bool) {
 		if n.invoke != nil {
 			fr.ipc = pc
 			if plan.widths[n.invoke.target] != 0 && dirty[n.invoke.target] {
-				flushNumeric(fr, plan, slots, dirty, []obj.Register{n.invoke.target})
+				flushNumeric(fr, plan, slots, dirty, []register{n.invoke.target})
 			}
 			method := resolveDispatchRuntimeInvoke(fr, n.invoke)
 			if method.body != nil {
@@ -543,7 +543,7 @@ func executeNumeric(fr *frame, rawReturn bool) {
 				moves := phi.moves[j]
 				if phi.direct {
 					for _, m := range moves {
-						copy(slots[m.dst:m.dst+obj.Register(m.width)], slots[m.src:m.src+obj.Register(m.width)])
+						copy(slots[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
 					}
 				} else {
 					count := 0
@@ -556,12 +556,12 @@ func executeNumeric(fr *frame, rawReturn bool) {
 					temp := fr.extension.phi[:count]
 					offset := 0
 					for _, m := range moves {
-						copy(temp[offset:], slots[m.src:m.src+obj.Register(m.width)])
+						copy(temp[offset:], slots[m.src:m.src+register(m.width)])
 						offset += m.width
 					}
 					offset = 0
 					for _, m := range moves {
-						copy(slots[m.dst:m.dst+obj.Register(m.width)], temp[offset:offset+m.width])
+						copy(slots[m.dst:m.dst+register(m.width)], temp[offset:offset+m.width])
 						offset += m.width
 					}
 				}
@@ -574,9 +574,9 @@ func executeNumeric(fr *frame, rawReturn bool) {
 				pc = -1
 				continue
 			}
-			for j, r := range n.aux.([]obj.Register) {
+			for j, r := range n.aux.([]register) {
 				if plan.widths[r] != 0 {
-					fr.stack[j] = numericValue(plan.resultTypes[j], slots[plan.offsets[r]:plan.offsets[r]+obj.Register(plan.widths[r])])
+					fr.stack[j] = numericValue(plan.resultTypes[j], slots[plan.offsets[r]:plan.offsets[r]+register(plan.widths[r])])
 				} else {
 					fr.stack[j] = fr.stack[r]
 				}
@@ -587,29 +587,29 @@ func executeNumeric(fr *frame, rawReturn bool) {
 }
 
 type numericMove struct {
-	dst, src obj.Register
+	dst, src register
 	width    int
 }
 type numericPhiPlan struct {
 	preds   []int32
-	results []obj.Register
+	results []register
 	moves   [][]numericMove
 	direct  bool
 }
 
 // Host executors observe ordinary Go values; raw arithmetic remains unboxed between boundaries.
-func flushNumeric(fr *frame, plan *numericPlan, slots []uint64, dirty []bool, registers []obj.Register) {
+func flushNumeric(fr *frame, plan *numericPlan, slots []uint64, dirty []bool, registers []register) {
 	for _, r := range registers {
 		if !dirty[r] {
 			continue
 		}
 		offset := plan.offsets[r]
-		fr.stack[r] = numericValue(plan.registerTypes[r], slots[offset:offset+obj.Register(plan.widths[r])])
+		fr.stack[r] = numericValue(plan.registerTypes[r], slots[offset:offset+register(plan.widths[r])])
 		dirty[r] = false
 	}
 }
 func importNumeric(fr *frame, plan *numericPlan, slots []uint64) {
-	for r := obj.Register(fr.pfn.nres); r < obj.Register(fr.pfn.nres+fr.pfn.narg); r++ {
+	for r := register(fr.pfn.nres); r < register(fr.pfn.nres+fr.pfn.narg); r++ {
 		if plan.widths[r] == 0 {
 			continue
 		}
@@ -627,15 +627,15 @@ var rejectedNumericCallLayout = &numericCallLayout{}
 type numericCallLayout struct {
 	args, results           []numericMove
 	objects                 []numericObjectArgument
-	dirtyArgs, dirtyResults []obj.Register
+	dirtyArgs, dirtyResults []register
 }
-type numericObjectArgument struct{ dst, src obj.Register }
+type numericObjectArgument struct{ dst, src register }
 
 type numericCallPlan struct {
 	layout      atomic.Pointer[numericCallLayout]
 	body        *function
-	args, dests []obj.Register
-	result      obj.Register
+	args, dests []register
+	result      register
 }
 
 // Numeric bodies keep their arguments and results unboxed across the call.
@@ -666,16 +666,16 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 			if m.width == 1 {
 				raw[m.dst] = slots[m.src]
 			} else {
-				copy(raw[m.dst:m.dst+obj.Register(m.width)], slots[m.src:m.src+obj.Register(m.width)])
+				copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
 			}
 		}
-		var results []obj.Register
+		var results []register
 		if !target.leafBranches {
 			for j := 0; j < len(target.code)-1; j++ {
 				n := &target.code[j]
 				n.run(raw, n)
 			}
-			results = target.code[len(target.code)-1].aux.([]obj.Register)
+			results = target.code[len(target.code)-1].aux.([]register)
 		} else {
 			results = executeNumericLeafBranches(raw, body)
 		}
@@ -687,7 +687,7 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 			if dst < 0 {
 				continue
 			}
-			w := obj.Register(plan.widths[dst])
+			w := register(plan.widths[dst])
 			copy(slots[plan.offsets[dst]:plan.offsets[dst]+w], raw[target.offsets[src]:target.offsets[src]+w])
 			dirty[dst] = true
 		}
@@ -711,7 +711,7 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 		if m.width == 1 {
 			raw[m.dst] = slots[m.src]
 		} else {
-			copy(raw[m.dst:m.dst+obj.Register(m.width)], slots[m.src:m.src+obj.Register(m.width)])
+			copy(raw[m.dst:m.dst+register(m.width)], slots[m.src:m.src+register(m.width)])
 		}
 	}
 	for _, r := range layout.dirtyArgs {
@@ -722,13 +722,13 @@ func callNumeric(caller *frame, plan *numericPlan, slots []uint64, dirty []bool,
 	}
 	executeNumeric(child, true)
 	if child.ipc == -1 {
-		results := target.code[child.extension.returnPC].aux.([]obj.Register)
+		results := target.code[child.extension.returnPC].aux.([]register)
 		for _, m := range layout.results {
 			src := target.offsets[results[m.src]]
 			if m.width == 1 {
 				slots[m.dst] = raw[src]
 			} else {
-				copy(slots[m.dst:m.dst+obj.Register(m.width)], raw[src:src+obj.Register(m.width)])
+				copy(slots[m.dst:m.dst+register(m.width)], raw[src:src+register(m.width)])
 			}
 		}
 		for _, r := range layout.dirtyResults {
@@ -765,7 +765,7 @@ func executeNumericBoundary(fr *frame, d *dispatchInstruction) {
 
 type numericMemoryPlan struct {
 	source        obj.Source
-	address, slot obj.Register
+	address, slot register
 	typ           reflect.Type
 	store, global bool
 	value         value
@@ -835,11 +835,11 @@ func executeNumericValue(slots []uint64, p *numericMemoryPlan, v reflect.Value) 
 }
 
 type numericLengthPlan struct {
-	source, slot obj.Register
+	source, slot register
 	capacity     bool
 }
 type numericIndexPlan struct {
-	source, index, result, slot obj.Register
+	source, index, result, slot register
 	indexType                   reflect.Type
 	address                     bool
 	sourceInfo                  obj.Source
@@ -893,7 +893,7 @@ func bindNumericCallLayout(plan, target *numericPlan, call *numericCallPlan) *nu
 
 	layout := &numericCallLayout{}
 	for j, r := range call.args {
-		dst := obj.Register(body.nres + j)
+		dst := register(body.nres + j)
 		if plan.widths[r] == 0 {
 			layout.objects = append(layout.objects, numericObjectArgument{dst, r})
 			continue
@@ -909,7 +909,7 @@ func bindNumericCallLayout(plan, target *numericPlan, call *numericCallPlan) *nu
 		if r < 0 {
 			continue
 		}
-		layout.results = append(layout.results, numericMove{plan.offsets[r], obj.Register(j), int(plan.widths[r])})
+		layout.results = append(layout.results, numericMove{plan.offsets[r], register(j), int(plan.widths[r])})
 		layout.dirtyResults = append(layout.dirtyResults, r)
 	}
 	return layout
@@ -975,7 +975,7 @@ func releaseNumericChild(caller, child *frame) {
 }
 
 // executeNumericLeafBranches requires a plan validated as leaf && leafBranches.
-func executeNumericLeafBranches(slots []uint64, body *function) []obj.Register {
+func executeNumericLeafBranches(slots []uint64, body *function) []register {
 	code := body.numeric.code
 	pc := 0
 	for {
@@ -996,7 +996,7 @@ func executeNumericLeafBranches(slots []uint64, body *function) []obj.Register {
 		case obj.OpJump:
 			pc = body.Blocks[n.aux.(jumpAux).Target]
 		case obj.OpReturn:
-			return n.aux.([]obj.Register)
+			return n.aux.([]register)
 		default:
 			n.run(slots, n)
 		}

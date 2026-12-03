@@ -20,8 +20,8 @@ type dispatchRuntimeCall struct {
 	numeric                                      atomic.Pointer[numericCallPlan]
 	receiverType                                 reflect.Type
 	interp                                       *Interp
-	result, target                               obj.Register
-	args, dests                                  []obj.Register
+	result, target                               register
+	args, dests                                  []register
 	body                                         *function
 	external                                     reflect.Value
 	adapter                                      DirectCallAdapter
@@ -33,43 +33,43 @@ type dispatchRuntimeInvoke struct {
 	interp         *Interp
 	source         obj.Source
 	method         string
-	result, target obj.Register
-	args, dests    []obj.Register
+	result, target register
+	args, dests    []register
 	methods        sync.Map
 }
 type dispatchRuntimeBuiltin struct {
 	interp *Interp
 	source obj.Source
-	result obj.Register
-	args   []obj.Register
+	result register
+	args   []register
 	aux    builtinCallAux
 }
 type dispatchRuntimeAsync struct {
 	interp        *Interp
 	desc          callDescription
-	stack         obj.Register
+	stack         register
 	interfaceArgs []bool
 	goCall        bool
 }
 type dispatchRuntimeClosure struct {
-	result    obj.Register
+	result    register
 	body      *function
 	signature reflect.Type
-	bindings  []obj.Register
+	bindings  []register
 }
 type dispatchRuntimePanic struct {
 	interp  *Interp
 	source  obj.Source
-	operand obj.Register
+	operand register
 }
 type dispatchRuntimeAssert struct {
 	source          obj.Source
-	result, operand obj.Register
+	result, operand register
 	operands        typeAssertOperands
 }
 type dispatchRuntimeSelect struct {
 	interp    *Interp
-	result    obj.Register
+	result    register
 	states    []selectOperands
 	zeros     []reflect.Value
 	recvZeros []value
@@ -82,7 +82,7 @@ type dispatchRuntimeDebug struct {
 	fset     *token.FileSet
 	position token.Position
 	tracker  *ExecutionTracker
-	operand  obj.Register
+	operand  register
 }
 
 func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
@@ -394,7 +394,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			if d.RuntimeBound {
 				target, ia, dests = aux.runtime.Target, aux.runtime.Arguments, aux.runtime.ExtractResults
 			}
-			return &dispatchRuntimeInvoke{interp: interp, source: d.Source, method: aux.Method, result: result, target: target, args: append([]obj.Register{target}, ia...), dests: dests}, true
+			return &dispatchRuntimeInvoke{interp: interp, source: d.Source, method: aux.Method, result: result, target: target, args: append([]register{target}, ia...), dests: dests}, true
 		case dynamicCallAux:
 			p.target, p.args, p.dests = aux.Target, aux.Arguments, aux.ExtractResults
 			if d.RuntimeBound {
@@ -425,7 +425,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			typ := p.external.Type()
 			p.withFrame = typ.NumIn() > 0 && typ.In(0) == typFramePtr
 		case closureCallAux:
-			p.body, p.args, p.dests = aux.Body, append(append([]obj.Register(nil), aux.Arguments...), aux.Bindings...), aux.ExtractResults
+			p.body, p.args, p.dests = aux.Body, append(append([]register(nil), aux.Arguments...), aux.Bindings...), aux.ExtractResults
 			if d.RuntimeBound {
 				p.args, p.dests = aux.runtime.Arguments, aux.runtime.ExtractResults
 			}

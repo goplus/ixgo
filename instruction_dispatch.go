@@ -116,7 +116,7 @@ const (
 // dispatchInstruction binds operands before execution; aux holds cold variable-sized data.
 type dispatchInstruction struct {
 	op           dispatchOpcode
-	result, x, y obj.Register
+	result, x, y register
 	left, right  int
 	aux          interface{}
 	execute      func(*frame)
@@ -124,7 +124,7 @@ type dispatchInstruction struct {
 
 type dispatchScalarPlan struct {
 	run          func(*frame, *dispatchScalarPlan)
-	result, x, y obj.Register
+	result, x, y register
 	left, right  value
 	target       xtype.Type
 }
@@ -344,7 +344,7 @@ func inlineDispatchLeaf(caller *function, d *typedInstruction) (dispatchInstruct
 		return dispatchInstruction{}, false
 	}
 	// Frame slots before the arguments hold the sole result.
-	mapArg := func(r obj.Register) (obj.Register, bool) {
+	mapArg := func(r register) (register, bool) {
 		index := int(r) - body.nres
 		if index < 0 || index >= len(args) {
 			return 0, false
@@ -464,7 +464,7 @@ func dispatchLoop(fr *frame, single bool) {
 			regs[0] = regs[d.x]
 			pc = -1
 		case dispatchReturn:
-			for j, r := range d.aux.([]obj.Register) {
+			for j, r := range d.aux.([]register) {
 				regs[j] = regs[r]
 			}
 			pc = -1
@@ -859,7 +859,7 @@ func dispatchLoop(fr *frame, single bool) {
 	}
 }
 
-type dispatchMovePair struct{ dst, src obj.Register }
+type dispatchMovePair struct{ dst, src register }
 type dispatchPhiPlan struct {
 	preds  []int32
 	moves  []dispatchMovePair

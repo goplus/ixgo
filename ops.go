@@ -310,7 +310,7 @@ type sliceOperands struct {
 }
 
 // slice returns x[lo:hi:max].  Any of lo, hi and max may be nil.
-func slice(fr *frame, instr funcInstr, bounds sliceOperands, makesliceCheck bool, ix, ih, il, im obj.Register) reflect.Value {
+func slice(fr *frame, instr funcInstr, bounds sliceOperands, makesliceCheck bool, ix, ih, il, im register) reflect.Value {
 	x := fr.reg(ix)
 	var Len, Cap int
 	v := reflect.ValueOf(x)

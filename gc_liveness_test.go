@@ -2,7 +2,6 @@ package ixgo
 
 import (
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"reflect"
 	"slices"
 	"strings"
@@ -159,7 +158,7 @@ func Work(n int) int {
 	}
 	for _, pc := range []int{0, len(pfn.ssaInstrs) / 2, len(pfn.ssaInstrs) - 1} {
 		want := referenceGCRegsAt(pfn, pc)
-		var got []obj.Register
+		var got []register
 		if planMode != 0 {
 			got = slices.Clone(pfn.gcPlan.regsAt(pc))
 		} else {
@@ -172,7 +171,7 @@ func Work(n int) int {
 			t.Fatalf("large function PC %d: reference %v, execution plan %v", pc, want, got)
 		}
 	}
-	parameterRegs := []obj.Register{pfn.regIndex(fn.Params[0]), pfn.regIndex(fn.FreeVars[0])}
+	parameterRegs := []register{pfn.regIndex(fn.Params[0]), pfn.regIndex(fn.FreeVars[0])}
 	if planMode != 0 {
 		pfn.functionCompilation = functionCompilation{}
 	} else {
@@ -397,7 +396,7 @@ func testGCLivenessCacheConcurrentMode(t *testing.T, mode Mode) {
 	if mode != 0 {
 		pfn.gcPlan = pfn.compileGCLiveness()
 	}
-	want := make([][]obj.Register, len(pfn.gcRegs))
+	want := make([][]register, len(pfn.gcRegs))
 	for pc, regs := range pfn.gcRegs {
 		want[pc] = slices.Clone(regs)
 		slices.Sort(want[pc])
@@ -406,7 +405,7 @@ func testGCLivenessCacheConcurrentMode(t *testing.T, mode Mode) {
 	if mode != 0 {
 		pfn.functionCompilation = functionCompilation{}
 	}
-	pfn.gcRegs = make([][]obj.Register, len(want))
+	pfn.gcRegs = make([][]register, len(want))
 	pfn.gcReady = make([]atomic.Bool, len(want))
 	check := func() {
 		var wg sync.WaitGroup
@@ -484,11 +483,11 @@ func Work() int { return *work() }
 
 func TestGCLivenessRecoverRootsAfterDefinitions(t *testing.T) {
 	plan := &gcLivenessPlan{
-		registers: []obj.Register{0, 1}, recover: []obj.Register{0},
+		registers: []register{0, 1}, recover: []register{0},
 		points: []gcLivenessPoint{{block: 0, instr: 0}},
 		blocks: []gcLivenessBlock{{transfers: []gcLivenessTransfer{{def: -1}, {def: 0}, {def: 1}}}},
 	}
-	if got := plan.regsAt(0); !slices.Equal(got, []obj.Register{1}) {
+	if got := plan.regsAt(0); !slices.Equal(got, []register{1}) {
 		t.Fatalf("dead registers = %v; want [1] with recover root 0 retained", got)
 	}
 }
@@ -496,7 +495,7 @@ func TestGCLivenessRecoverRootsAfterDefinitions(t *testing.T) {
 // referenceGCRegsAt is the pre-plan SSA liveness algorithm from main. Keep
 // this independent from compileGCLiveness so the plan implementation has a
 // real semantic oracle in tests.
-func referenceGCRegsAt(pfn *function, pc int) []obj.Register {
+func referenceGCRegsAt(pfn *function, pc int) []register {
 	cur := pfn.ssaInstrs[pc]
 	block := cur.Block()
 	if block == nil {
@@ -601,10 +600,10 @@ func referenceGCRegsAt(pfn *function, pc int) []obj.Register {
 		}
 	}
 	pfn.keepLiveClosureBindings(dead)
-	regs := make([]obj.Register, 0, len(dead))
+	regs := make([]register, 0, len(dead))
 	for i, isDead := range dead {
 		if isDead {
-			regs = append(regs, obj.Register(i))
+			regs = append(regs, register(i))
 		}
 	}
 	return regs

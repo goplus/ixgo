@@ -1,7 +1,5 @@
 package ixgo
 
-import "github.com/goplus/ixgo/internal/obj"
-
 // callSpecializerShape identifies a call before its instruction is built.
 // It is intentionally package-private: this is an internal experiment while
 // the build-time extension contract is being evaluated.
@@ -9,7 +7,7 @@ type callSpecializerShape struct {
 	nargs, nres int
 }
 
-type callSpecializerFactory func(*Interp, *function, []obj.Register, []obj.Register) func(*frame)
+type callSpecializerFactory func(*Interp, *function, []register, []register) func(*frame)
 
 var callSpecializers = map[callSpecializerShape]callSpecializerFactory{
 	{1, 2}: makeOneArgTwoResultCall,
@@ -24,7 +22,7 @@ func registerCallSpecializer(shape callSpecializerShape, factory callSpecializer
 	callSpecializers[shape] = factory
 }
 
-func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []obj.Register) func(*frame) {
+func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []register) func(*frame) {
 	arg, result0, result1 := args[0], dests[0], dests[1]
 	return func(fr *frame) {
 		child := fn.allocFrameFromCaller(fr)
@@ -44,7 +42,7 @@ func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []obj.Reg
 	}
 }
 
-func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []obj.Register) func(*frame) {
+func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []register) func(*frame) {
 	arg0, arg1, result0, result1 := args[0], args[1], dests[0], dests[1]
 	return func(fr *frame) {
 		child := fn.allocFrameFromCaller(fr)
