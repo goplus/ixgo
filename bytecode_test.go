@@ -1018,13 +1018,13 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
  type number int
  func pair(n number)(number,number){return n+1,n+2}
  func Run(n number)number {
-  a,b:=number(0),number(1)
-  for j:=number(0);j<n;j++ { a,b=b,a+b }
-  x,y:=pair(a)
-  f:=func()number{return x+y+b}
-  s:=[]number{x,y,f()}
-  var v any=s[2]
-  return v.(number)+number(len(s))
+	a,b:=number(0),number(1)
+	for j:=number(0);j<n;j++ { a,b=b,a+b }
+	x,y:=pair(a)
+	f:=func()number{return x+y+b}
+	s:=[]number{x,y,f()}
+	var v any=s[2]
+	return v.(number)+number(len(s))
  }
  func Recur(n int)int {if n<2{return n};return Recur(n-1)+Recur(n-2)}
  func Entry()int {return int(Run(8))+Recur(9)}

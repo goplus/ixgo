@@ -141,10 +141,10 @@ func main() {
  check(value(n, 2) == 32)
  check(add(&n, 3) == 33 && n.N == 33)
  for index, v := range []interface{}{b, o, p, n} {
-  rv := reflect.ValueOf(v)
-  want := []int64{4, 13, 23, 33}[index]
-  check(rv.MethodByName("Value").Call([]reflect.Value{reflect.ValueOf(2)})[0].Int() == want + 2)
-  check(rv.MethodByName("Sum").CallSlice([]reflect.Value{reflect.ValueOf([]int{2, 3})})[0].Int() == want + 5)
+	rv := reflect.ValueOf(v)
+	want := []int64{4, 13, 23, 33}[index]
+	check(rv.MethodByName("Value").Call([]reflect.Value{reflect.ValueOf(2)})[0].Int() == want + 2)
+	check(rv.MethodByName("Sum").CallSlice([]reflect.Value{reflect.ValueOf([]int{2, 3})})[0].Int() == want + 5)
  }
  check(reflect.ValueOf(&o).MethodByName("Add").Call([]reflect.Value{reflect.ValueOf(1)})[0].Int() == 14)
  check(o.N == 14)

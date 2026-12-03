@@ -618,8 +618,8 @@ func work(n int) (result *int) {
  inner := func() int { return *result }
  outer := func() int { return inner() }
  for i := 0; i < n; i++ {
-  if i%2 == 0 { *result += outer()+i } else { *result += i }
-  runtime.GC()
+	if i%2 == 0 { *result += outer()+i } else { *result += i }
+	runtime.GC()
  }
  if n < 0 { panic("recover") }
  return result
@@ -672,10 +672,10 @@ import "runtime"
 func Run()(result int) {
  defer func(){runtime.GC();result++}()
  for j:=0;j<3;j++ {
-  p:=new(int);*p=j
-  f:=func()int{runtime.GC();return *p}
-  result+=f()
-  defer func(){runtime.GC();result+=*p}()
+	p:=new(int);*p=j
+	f:=func()int{runtime.GC();return *p}
+	result+=f()
+	defer func(){runtime.GC();result+=*p}()
  }
  return
 }`

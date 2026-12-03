@@ -2136,10 +2136,10 @@ func TestBinaryDescriptionRuntimeEdges(t *testing.T) {
  type A [2]int
  type S struct{ X int }
  func edges() bool {
-  a,b:=A{1,2},[2]int{1,2};s,t:=S{3},S{3};x:=1;p,q:=&x,&x
-  ch:=make(chan int);var r <-chan int=ch
-  var sl []int;var m map[int]int;var f func();var i interface{};var j interface{}
-  return a==b && s==t && p==q && ch==r && sl==nil && m==nil && f==nil && i==j && !(a!=b) && !(ch!=r)
+	a,b:=A{1,2},[2]int{1,2};s,t:=S{3},S{3};x:=1;p,q:=&x,&x
+	ch:=make(chan int);var r <-chan int=ch
+	var sl []int;var m map[int]int;var f func();var i interface{};var j interface{}
+	return a==b && s==t && p==q && ch==r && sl==nil && m==nil && f==nil && i==j && !(a!=b) && !(ch!=r)
  }
  func zero() (ok bool) { defer func(){ok=recover()!=nil}(); x:=0; _=7/x;return }
  func negative(n int) (ok bool) { defer func(){ok=recover()!=nil}();x:=7;_=x<<n;return }
@@ -4797,16 +4797,16 @@ func Run(n int) int {
  f:=pair
  var v source=item(3)
  for x:=0;x<n;x++ {
-  a,b:=pair(x); total+=a+b
-  c,d:=pair2(x,2); total+=c+d
-  e,_:=pair(x); total+=e
-  g,h:=f(x); total+=g+h
-  j,k:=v.Pair(x); total+=j+k
-  l,m:=recovered(x); total+=l+m
-  s,_,ok:=strings.Cut("a:b",":"); if !ok { panic("cut") }; total+=len(s)
-  captured:=x
-  q,r:=func(y int)(int,int){ return captured+y,y }(2); total+=q+r
-  pair(x)
+	a,b:=pair(x); total+=a+b
+	c,d:=pair2(x,2); total+=c+d
+	e,_:=pair(x); total+=e
+	g,h:=f(x); total+=g+h
+	j,k:=v.Pair(x); total+=j+k
+	l,m:=recovered(x); total+=l+m
+	s,_,ok:=strings.Cut("a:b",":"); if !ok { panic("cut") }; total+=len(s)
+	captured:=x
+	q,r:=func(y int)(int,int){ return captured+y,y }(2); total+=q+r
+	pair(x)
  }
  return total
 }`
@@ -4948,18 +4948,18 @@ func read(v inner) int { return identity(v).hidden }
 func update() int {
  left, right := &record{inner:inner{hidden:1}}, &record{inner:inner{hidden:10}}
  for i:=0; i<6; i++ {
-  current:=pointer(left)
-  if i>=3 { current=pointer(right) }
-  current.hidden += i
-  runtime.GC()
+	current:=pointer(left)
+	if i>=3 { current=pointer(right) }
+	current.hidden += i
+	runtime.GC()
  }
  return read(left.inner)*100+read(right.inner)
 }
 func nilAfterValid() {
  current:=new(record)
  for i:=0; i<2; i++ {
-  if i>0 { current=nil }
-  _=&current.hidden
+	if i>0 { current=nil }
+	_=&current.hidden
  }
 }
 `
@@ -5116,13 +5116,13 @@ func TestInstructionSelectZeroLayout(t *testing.T) {
 	const source = `package main
  type large struct{ Data [128]int }
  func Run() int {
-  a,b:=make(chan large,1),make(chan large)
-  close(b)
-  a<-large{Data:[128]int{7}}
-  var disabled chan large
-  select {case x:=<-a: if x.Data[0]!=7 {panic("value")}; case <-disabled: }
-  select {case x,ok:=<-b: if ok || x.Data[0]!=0 {panic("closed")}; default: panic("default")}
-  select {case x:=<-a: return x.Data[0]; default: return 42}
+	a,b:=make(chan large,1),make(chan large)
+	close(b)
+	a<-large{Data:[128]int{7}}
+	var disabled chan large
+	select {case x:=<-a: if x.Data[0]!=7 {panic("value")}; case <-disabled: }
+	select {case x,ok:=<-b: if ok || x.Data[0]!=0 {panic("closed")}; default: panic("default")}
+	select {case x:=<-a: return x.Data[0]; default: return 42}
  }`
 	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("select_zero.go", source)
 	if err != nil {
@@ -5349,9 +5349,9 @@ func TestPR598ExecutorBoundaryCoverage(t *testing.T) {
 func TestPR598SelectNilSendGC(t *testing.T) {
 	const source = `package main
  func Run() bool {
-  ch:=make(chan any,1)
-  select {case ch<-nil:default:panic("send")}
-  select {case v:=<-ch:return v==nil;default:panic("receive")}
+	ch:=make(chan any,1)
+	select {case ch<-nil:default:panic("send")}
+	select {case v:=<-ch:return v==nil;default:panic("receive")}
  }`
 	i, err := NewContext(EnableInstructionExecution|ExperimentalSupportGC|EnableGCExecutionPlan).LoadInterp("select_gc.go", source)
 	if err != nil {
@@ -5491,8 +5491,8 @@ func TestInstructionScalarChangeTypeSSA(t *testing.T) {
  type flag bool
  type imaginary complex128
  func Run() bool {
-  n:=number(42);s:=text("ok");b:=flag(true);z:=imaginary(1+2i)
-  return int(n)==42 && string(s)=="ok" && bool(b) && complex128(z)==1+2i
+	n:=number(42);s:=text("ok");b:=flag(true);z:=imaginary(1+2i)
+	return int(n)==42 && string(s)=="ok" && bool(b) && complex128(z)==1+2i
  }`
 	for _, mode := range []Mode{0, EnableInstructionExecution} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("scalar_ssa.go", source)
@@ -7445,14 +7445,14 @@ func TestBytecodeDispatchObjectInstructions(t *testing.T) {
 	const src = `package main
  type S struct{N int; A [3]int};type N int;type I interface{Get()int};func(n N)Get()int{return int(n)}
  func Objects(n int)int{
-  p:=new(S);p.N=n;p.A[1]=n+1;a:=p.A
-  s:=make([]int,3,5);s[0]=a[1];s[1]=p.N;v:=s[0:2:4];q:=(*[2]int)(v)
-  m:=make(map[int]int,2);m[1]=q[0];m[2]=v[1];r:=0
-  for k,x:=range m{r+=k+x};for _,c:=range "a世"{r+=int(c)}
-  x,ok:=m[1];if ok{r+=x};var z interface{}=N(n);b,ok:=z.(N);if ok{r+=int(b)}
-  var i I=N(n);r+=i.Get();ch:=make(chan int,1);ch<-r
-  select{case x:=<-ch:r=x+1;default:r=-1};select{case ch<-2:default:};close(ch)
-  return r
+	p:=new(S);p.N=n;p.A[1]=n+1;a:=p.A
+	s:=make([]int,3,5);s[0]=a[1];s[1]=p.N;v:=s[0:2:4];q:=(*[2]int)(v)
+	m:=make(map[int]int,2);m[1]=q[0];m[2]=v[1];r:=0
+	for k,x:=range m{r+=k+x};for _,c:=range "a世"{r+=int(c)}
+	x,ok:=m[1];if ok{r+=x};var z interface{}=N(n);b,ok:=z.(N);if ok{r+=int(b)}
+	var i I=N(n);r+=i.Get();ch:=make(chan int,1);ch<-r
+	select{case x:=<-ch:r=x+1;default:r=-1};select{case ch<-2:default:};close(ch)
+	return r
  }
  func Async(n int)int{ch:=make(chan int);go func(){ch<-n+3}();return <-ch}
  func Recover()(r int){defer func(){if recover()!=nil{r=42}}();panic("x")}
@@ -8136,23 +8136,23 @@ func TestBytecodeBuiltinCoverage(t *testing.T) {
 	const src = `package main
  import "unsafe"
  func Builtins()int{
-  a:=[]int{1,2};a=append(a);a=append(a,3,4);b:=make([]int,4);n:=copy(b,a)
-  text:=append([]byte("a"),"bc"...);n+=copy(text,"xy")
-  m:=map[int]int{1:2,3:4};delete(m,1);n+=len(m);clear(m);clear(b);n+=b[0]+len(m)
-  c:=make(chan int,2);c<-5;n+=len(c)+cap(c);close(c);n+=<-c
-  var v interface{}="value";print("p",1);println("q",v)
-  x:=float32(2);y:=float64(3);z:=complex(x,x+1);w:=complex(y,y+1)
-  n+=int(real(z)+imag(z))+int(real(w)+imag(w))
-  n+=max(1,4,2)+min(3,1,2)+int(max(uint(2),uint(5)))+int(min(uint(2),uint(5)))
-  n+=int(max(x,float32(4)))+int(min(y,float64(2)))+len(max("a","bb"))+len(min("a","bb"))
-  return n+len(text)
+	a:=[]int{1,2};a=append(a);a=append(a,3,4);b:=make([]int,4);n:=copy(b,a)
+	text:=append([]byte("a"),"bc"...);n+=copy(text,"xy")
+	m:=map[int]int{1:2,3:4};delete(m,1);n+=len(m);clear(m);clear(b);n+=b[0]+len(m)
+	c:=make(chan int,2);c<-5;n+=len(c)+cap(c);close(c);n+=<-c
+	var v interface{}="value";print("p",1);println("q",v)
+	x:=float32(2);y:=float64(3);z:=complex(x,x+1);w:=complex(y,y+1)
+	n+=int(real(z)+imag(z))+int(real(w)+imag(w))
+	n+=max(1,4,2)+min(3,1,2)+int(max(uint(2),uint(5)))+int(min(uint(2),uint(5)))
+	n+=int(max(x,float32(4)))+int(min(y,float64(2)))+len(max("a","bb"))+len(min("a","bb"))
+	return n+len(text)
  }
  func Unsafe()int{
-  a:=[]byte{7,8,9};p:=unsafe.SliceData(a);s:=unsafe.Slice(p,3);t:=unsafe.String(p,3)
-  q:=(*byte)(unsafe.Add(unsafe.Pointer(p),1));r:=unsafe.StringData(t)
-  empty:=unsafe.Slice((*int)(nil),0);zero:=unsafe.String((*byte)(nil),0)
-  var nils []int;z:=unsafe.SliceData(nils);spare:=make([]int,0);e:=unsafe.SliceData(spare)
-  n:=int(s[2])+int(*q)+int(*r)+len(empty)+len(zero);if z==nil{n++};if e!=nil{n++};return n
+	a:=[]byte{7,8,9};p:=unsafe.SliceData(a);s:=unsafe.Slice(p,3);t:=unsafe.String(p,3)
+	q:=(*byte)(unsafe.Add(unsafe.Pointer(p),1));r:=unsafe.StringData(t)
+	empty:=unsafe.Slice((*int)(nil),0);zero:=unsafe.String((*byte)(nil),0)
+	var nils []int;z:=unsafe.SliceData(nils);spare:=make([]int,0);e:=unsafe.SliceData(spare)
+	n:=int(s[2])+int(*q)+int(*r)+len(empty)+len(zero);if z==nil{n++};if e!=nil{n++};return n
  }
  func BadSlice()(r int){defer func(){if recover()!=nil{r=42}}();return len(unsafe.Slice((*int)(nil),1))}
  func BadString()(r int){defer func(){if recover()!=nil{r=43}}();return len(unsafe.String((*byte)(nil),1))}`
@@ -8186,11 +8186,11 @@ func TestBytecodeObjectConversionsCoverage(t *testing.T) {
  import "unsafe"
  type S []int;type M map[int]int;type C chan int;type F func(int)int;type A [2]int;type R struct{X int};type P *int
  func Run()int{
-  s:=S([]int{2,3});m:=M(map[int]int{1:4});c:=C(make(chan int,1));c<-5
-  f:=F(func(x int)int{return x+1});a:=A([2]int{6,7});r:=R(struct{X int}{8})
-  x:=9;p:=P(&x);u:=unsafe.Pointer(p);q:=(*int)(u)
-  text:=string([]byte{'a','b'});runes:=[]rune(text);var empty S
-  return s[0]+m[1]+<-c+f(a[0])+r.X+*q+len(runes)+len(empty)
+	s:=S([]int{2,3});m:=M(map[int]int{1:4});c:=C(make(chan int,1));c<-5
+	f:=F(func(x int)int{return x+1});a:=A([2]int{6,7});r:=R(struct{X int}{8})
+	x:=9;p:=P(&x);u:=unsafe.Pointer(p);q:=(*int)(u)
+	text:=string([]byte{'a','b'});runes:=[]rune(text);var empty S
+	return s[0]+m[1]+<-c+f(a[0])+r.X+*q+len(runes)+len(empty)
  }`
 	var want Value = 37
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
