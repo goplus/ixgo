@@ -985,8 +985,8 @@ func TestInterpreterReceiverMixedAdditive(t *testing.T) {
  type inner struct{sum int8; sub uint8}
  type S struct{inner inner;wide int64; ro int; state int; floating float64;unused string}
  func(p *S) f(n int) int {
-  if n==0 {p.inner.sum=p.inner.sum+int8(p.ro);p.inner.sub-=uint8(p.ro);p.wide+=int64(p.ro);p.state*=3;p.floating+=1.25;return p.state}
-  p.state=2;p.floating=4;a:=p.f(n-1);p.state=2;p.floating=4;return a+p.f(n-1)
+	if n==0 {p.inner.sum=p.inner.sum+int8(p.ro);p.inner.sub-=uint8(p.ro);p.wide+=int64(p.ro);p.state*=3;p.floating+=1.25;return p.state}
+	p.state=2;p.floating=4;a:=p.f(n-1);p.state=2;p.floating=4;return a+p.f(n-1)
  }
  func run(n int, x int8,y uint8,z int64,ro int)(int,int8,uint8,int64,int,int,float64,string){p:=&S{inner:inner{x,y},wide:z,ro:ro,state:5,floating:8,unused:"kept"};a:=p.f(n);return a,p.inner.sum,p.inner.sub,p.wide,p.ro,p.state,p.floating,p.unused}
  `))
@@ -1062,8 +1062,8 @@ func TestInterpreterReceiverAffine(t *testing.T) {
  type inner struct{x T; y T}
  type S struct{inner inner; state int; ro T; unused string}
  func(p *S) f(n int, factor T) int {
-  if n==0 {p.inner.x*=factor;p.inner.x+=p.ro;p.inner.y-=factor;p.inner.y*=factor;return p.state}
-  p.inner.x+=T(n);p.state=7;a:=p.g(n-1,factor);p.inner.x*=factor;p.state=7;return a+p.g(n-1,factor)
+	if n==0 {p.inner.x*=factor;p.inner.x+=p.ro;p.inner.y-=factor;p.inner.y*=factor;return p.state}
+	p.inner.x+=T(n);p.state=7;a:=p.g(n-1,factor);p.inner.x*=factor;p.state=7;return a+p.g(n-1,factor)
  }
  func(p *S) g(n int,factor T)int {p.inner.y*=factor;p.inner.y+=T(n);if n==0{return p.f(0,factor)};return p.f(n-1,factor)+p.f(n-1,factor)}
  func run(n int, initial, factor int)(int,T,T,int,T,string){p:=&S{inner:inner{T(initial),T(initial+1)},state:7,ro:3,unused:"kept"};a:=p.f(n,T(factor));return a,p.inner.x,p.inner.y,p.state,p.ro,p.unused}
@@ -1544,12 +1544,12 @@ func TestInterpreterReceiverFloatingFullState(t *testing.T) {
  DECL
  type S struct{v Number}
  func(p *S) f(n int,x,y Number)(Number,Number){
-  if n==0{return p.v,p.v}
-  old:=p.v
-  p.v=x;p.f(n-1,x,y)
-  p.v=y;b,_:=p.f(n-1,x,y)
-  p.v=x;p.f(n-1,x,y)
-  return old,b
+	if n==0{return p.v,p.v}
+	old:=p.v
+	p.v=x;p.f(n-1,x,y)
+	p.v=y;b,_:=p.f(n-1,x,y)
+	p.v=x;p.f(n-1,x,y)
+	return old,b
  }
  func run(n int,x,y BASE)(BASE,BASE,BASE){p:=&S{v:Number(x)};a,b:=p.f(n,Number(x),Number(y));return BASE(a),BASE(b),BASE(p.v)}
  `
@@ -1597,9 +1597,9 @@ func TestInterpreterReceiverFloatingArithmeticOrder(t *testing.T) {
  type Number BASE
  type S struct{a,b Number}
  func(p *S) f(n int,x,k Number)Number{
-  if n==0{p.a+=k;p.a-=k;p.b*=k;p.b/=k;return p.a}
-  p.a=x;p.b=x;a:=p.f(n-1,x,k)
-  p.a=x;p.b=x;return a+p.f(n-1,x,k)
+	if n==0{p.a+=k;p.a-=k;p.b*=k;p.b/=k;return p.a}
+	p.a=x;p.b=x;a:=p.f(n-1,x,k)
+	p.a=x;p.b=x;return a+p.f(n-1,x,k)
  }
  func run(n int,x,k BASE)(BASE,BASE,BASE){p:=&S{a:Number(x),b:Number(x)};a:=p.f(n,Number(x),Number(k));return BASE(a),BASE(p.a),BASE(p.b)}
  `, "BASE", base)

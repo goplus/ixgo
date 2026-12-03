@@ -2005,22 +2005,22 @@ func TestRuntimeInstructionOperands(t *testing.T) {
  type counter int
  func (c counter) Value() int { return int(c) }
  func selects() int {
-  a, b := make(chan int, 1), make(chan int)
-  a <- 42
-  select { case v := <-a: return v; case <-b: return 0 }
+	a, b := make(chan int, 1), make(chan int)
+	a <- 42
+	select { case v := <-a: return v; case <-b: return 0 }
  }
  func defaultSelect() int { var c chan int; select { case <-c: return 0; default: return 42 } }
  func closedSelect() int { c := make(chan *int); close(c); select { case v, ok := <-c: if v == nil && !ok { return 42 }; return 0 } }
  func sendNilSelect() int {
-  c := make(chan *int, 1)
-  select { case c <- nil: default: return 0 }
-  if <-c == nil { return 42 }; return 0
+	c := make(chan *int, 1)
+	select { case c <- nil: default: return 0 }
+	if <-c == nil { return 42 }; return 0
  }
  func sendClosedSelect() int { c := make(chan int); close(c); select { case c <- 1: return 0; default: return 42 } }
  func nilInterfaceSelect() int {
-  c := make(chan interface{}, 1)
-  select { case c <- nil: default: return 0 }
-  if <-c == nil { return 42 }; return 0
+	c := make(chan interface{}, 1)
+	select { case c <- nil: default: return 0 }
+	if <-c == nil { return 42 }; return 0
  }
  func slices() int { a := numbers{10, 20, 30, 40}; b := a[1:3:4]; return b[0]+len(b)+cap(b)+17 }
  func omittedBounds() int { a := [3]int{40, 1, 1}; b := a[:]; return b[0]+len(b[1:]) }
