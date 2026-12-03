@@ -1619,3 +1619,30 @@ func main() {
 		})
 	}
 }
+
+func TestPanicInfoFileSet(t *testing.T) {
+	if (*PanicInfo)(nil).FileSet() != nil || (&PanicInfo{}).FileSet() != nil {
+		t.Fatal("expected no file set for empty panic metadata")
+	}
+	ctx := NewContext(DisableMemo)
+	var decl token.Position
+	ctx.SetPanic(func(info *PanicInfo) {
+		fn, fs := info.Parent(), info.FileSet()
+		if fn == nil || fs == nil || fs != ctx.FileSet {
+			t.Error("expected function metadata and the context file set")
+			return
+		}
+		decl = fs.Position(fn.Pos())
+	})
+	i, err := ctx.LoadInterp("panic_fileset.go", "package main\nfunc Run() { panic(\"boom\") }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if _, err := i.RunFunc("Run"); err == nil {
+		t.Fatal("expected panic")
+	}
+	if decl.Filename != "panic_fileset.go" || decl.Line != 2 {
+		t.Fatalf("function declaration = %v, want panic_fileset.go:2", decl)
+	}
+}

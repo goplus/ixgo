@@ -4143,3 +4143,46 @@ func TestBytecodeFuncKeyCanInterface(t *testing.T) {
 		t.Fatalf("externalFunction returned %q, %v; want an error", symbol, e.err)
 	}
 }
+
+func TestBytecodeInvalidEntryPos(t *testing.T) {
+	const mode = DisableMemo | EnableBytecodeDispatch
+	i, err := NewContext(mode).LoadInterp("entry_pos.go", `package main; func Run() {}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	artifact, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fn *bc.Function
+	for n := range artifact.program.Functions {
+		if artifact.program.Functions[n].Member == "Run" {
+			fn = &artifact.program.Functions[n]
+			break
+		}
+	}
+	if fn == nil || !fn.EntryPos.IsValid() {
+		t.Fatal("missing declaration position for Run")
+	}
+	outside := token.Pos(i.sourceFileSet().Base())
+	for _, pos := range []token.Pos{-1, outside} {
+		fn.EntryPos = pos
+		wire, err := artifact.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, validate := range []bool{true, false} {
+			t.Run(fmt.Sprintf("pos=%d/validate=%t", pos, validate), func(t *testing.T) {
+				loaded, err := NewContext(mode).LoadBytecode(bytes.NewReader(wire), validate)
+				if loaded != nil {
+					loaded.UnsafeRelease()
+				}
+				want := fmt.Sprintf("ixgo bytecode: invalid function position %q", fn.Name)
+				if err == nil || err.Error() != want {
+					t.Fatalf("LoadBytecode error = %v, want %q", err, want)
+				}
+			})
+		}
+	}
+}

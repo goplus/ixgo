@@ -338,6 +338,17 @@ type PanicInfo struct {
 	Error error // PanicError / FatalError / PlainError / RuntimeError
 }
 
+// FileSet returns the source file set for this diagnostic. Use it to resolve
+// Pos and Parent().Pos(). A loaded bytecode program has its own file set.
+// The returned file set should be treated as read-only. FileSet returns nil
+// if no file set is available.
+func (i *PanicInfo) FileSet() *token.FileSet {
+	if i == nil {
+		return nil
+	}
+	return i.fset
+}
+
 func (i *PanicInfo) Position() token.Position {
 	return i.fset.Position(i.Pos())
 }
@@ -347,8 +358,9 @@ type FunctionInfo interface {
 	Name() string
 	String() string
 	Type() types.Type
-	// Pos returns the function declaration position in the interpreter's FileSet,
-	// or token.NoPos if it is unavailable.
+	// Pos returns the function declaration position, or token.NoPos if it is
+	// unavailable. For functions returned by PanicInfo.Parent, use PanicInfo.FileSet
+	// to resolve the position.
 	Pos() token.Pos
 }
 
