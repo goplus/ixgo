@@ -654,14 +654,14 @@ func embedFunc(typ reflect.Type, name string, idx []int, pointer bool, indirect 
 	}
 }
 
-// mfnMap and mfnId cache promoted methods of native receivers across all
-// interpreters. Entries are never evicted.
+// mfnMap retains native promoted method wrappers for the lifetime of the process.
+// Cached closures must not capture per-interpreter state. Each ID from mfnId
+// becomes the reflectx.Method.FuncId key in reflectx's global method cache.
 var (
 	mfnId  int64
 	mfnMap sync.Map
 )
 
-// Native wrappers can safely outlive the interpreter that requested them.
 func (key mfnKey) nativeWrapper(index []int, variadic bool) *mfnValue {
 	if v, ok := mfnMap.Load(key); ok {
 		return v.(*mfnValue)
