@@ -3331,3 +3331,234 @@ func TestBytecodeUncachedHostMetadata(t *testing.T) {
 		t.Fatal("uncached host not bound")
 	}
 }
+
+func TestBytecodeLocalGenericRoundTrip(t *testing.T) {
+	for index, source := range []string{
+		`package main;type Box[T any] struct{v T};func Run()int{type L int;return int(Box[L]{1}.v)}`,
+		`package main;type Box[T any] struct{v T};func f()int{type L int;return int(Box[L]{1}.v)};func g()string{type L string;return string(Box[L]{"ok"}.v)};func Run()int{_,_=f(),g();return 42}`,
+		`package main;type Box[T any] struct{v T};func F[T any]()any{type L struct{x T};return Box[L]{}};func Run()int{_=F[int]();return 42}`,
+	} {
+		t.Run(source, func(t *testing.T) {
+			mode := DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+			i, err := NewContext(mode).LoadInterp("local_generic.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			b, err := i.ExportBytecode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := b.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			j, err := NewContext(mode).LoadBytecode(bytes.NewReader(data), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer j.UnsafeRelease()
+			if err = j.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := j.RunFunc("Run")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 42
+			if index == 0 {
+				want = 1
+			}
+			if got != want {
+				t.Fatalf("got %v want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestBytecodeNestedTypeParameterized(t *testing.T) {
+	const source = `// run
+
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// This test case stress tests a number of subtle cases involving
+// nested type-parameterized declarations. At a high-level, it
+// declares a generic function that contains a generic type
+// declaration:
+//
+//	func F[A intish]() {
+//		type T[B intish] struct{}
+//
+//		// store reflect.Type tuple (A, B, F[A].T[B]) in tests
+//	}
+//
+// It then instantiates this function with a variety of type arguments
+// for A and B. Particularly tricky things like shadowed types.
+//
+// From this data it tests two things:
+//
+// 1. Given tuples (A, B, F[A].T[B]) and (A', B', F[A'].T[B']),
+//    F[A].T[B] should be identical to F[A'].T[B'] iff (A, B) is
+//    identical to (A', B').
+//
+// 2. A few of the instantiations are constructed to be identical, and
+//    it tests that exactly these pairs are duplicated (by golden
+//    output comparison to nested.out).
+//
+// In both cases, we're effectively using the compiler's existing
+// runtime.Type handling (which is well tested) of type identity of A
+// and B as a way to help bootstrap testing and validate its new
+// runtime.Type handling of F[A].T[B].
+//
+// This isn't perfect, but it smoked out a handful of issues in
+// gotypes2 and unified IR.
+
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type test struct {
+	TArgs    [2]reflect.Type
+	Instance reflect.Type
+}
+
+var tests []test
+
+type intish interface{ ~int }
+
+type Int int
+type GlobalInt = Int // allow access to global Int, even when shadowed
+
+func F[A intish]() {
+	add := func(B, T interface{}) {
+		tests = append(tests, test{
+			TArgs: [2]reflect.Type{
+				reflect.TypeOf(A(0)),
+				reflect.TypeOf(B),
+			},
+			Instance: reflect.TypeOf(T),
+		})
+	}
+
+	type Int int
+
+	type T[B intish] struct{}
+
+	add(int(0), T[int]{})
+	add(Int(0), T[Int]{})
+	add(GlobalInt(0), T[GlobalInt]{})
+	add(A(0), T[A]{}) // NOTE: intentionally dups with int and GlobalInt
+
+	type U[_ any] int
+	type V U[int]
+	type W V
+
+	add(U[int](0), T[U[int]]{})
+	add(U[Int](0), T[U[Int]]{})
+	add(U[GlobalInt](0), T[U[GlobalInt]]{})
+	add(U[A](0), T[U[A]]{}) // NOTE: intentionally dups with U[int] and U[GlobalInt]
+	add(V(0), T[V]{})
+	add(W(0), T[W]{})
+}
+
+func main() {
+	type Int int
+
+	F[int]()
+	F[Int]()
+	F[GlobalInt]()
+
+	type U[_ any] int
+	type V U[int]
+	type W V
+
+	F[U[int]]()
+	F[U[Int]]()
+	F[U[GlobalInt]]()
+	F[V]()
+	F[W]()
+
+	type X[A any] U[X[A]]
+
+	F[X[int]]()
+	F[X[Int]]()
+	F[X[GlobalInt]]()
+
+	for j, tj := range tests {
+		for i, ti := range tests[:j+1] {
+			if (ti.TArgs == tj.TArgs) != (ti.Instance == tj.Instance) {
+				fmt.Printf("FAIL: %d,%d: %s, but %s\n", i, j, eq(ti.TArgs, tj.TArgs), eq(ti.Instance, tj.Instance))
+			}
+
+			// The test is constructed so we should see a few identical types.
+			// See "NOTE" comments above.
+			if i != j && ti.Instance == tj.Instance {
+				fmt.Printf("%d,%d: %v\n", i, j, ti.Instance)
+			}
+		}
+	}
+}
+
+func eq(a, b interface{}) string {
+	op := "=="
+	if a != b {
+		op = "!="
+	}
+	return fmt.Sprintf("%v %s %v", a, op, b)
+}
+`
+	const want = `0,3: main.T[int;int]
+4,7: main.T[int;main.U[int;int]·3]
+22,23: main.T[main.Int;main.Int]
+26,27: main.T[main.Int;main.U[main.Int;main.Int]·3]
+`
+	mode := DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+	var output bytes.Buffer
+	newContext := func() *Context {
+		ctx := NewContext(mode)
+		ctx.RegisterExternal("fmt.Printf", func(format string, args ...interface{}) (int, error) { return fmt.Fprintf(&output, format, args...) })
+		return ctx
+	}
+	i, err := newContext().LoadInterp("main.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(t *testing.T, i *Interp) {
+		t.Helper()
+		output.Reset()
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := i.RunMain(); err != nil {
+			t.Fatal(err)
+		}
+		if got := output.String(); got != want {
+			t.Fatalf("output mismatch:\ngot:\n%swant:\n%s", got, want)
+		}
+	}
+	t.Run("source", func(t *testing.T) { check(t, i) })
+	for _, validate := range []bool{true, false} {
+		t.Run(fmt.Sprintf("validate=%v", validate), func(t *testing.T) {
+			j, err := newContext().LoadBytecode(bytes.NewReader(data), validate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer j.UnsafeRelease()
+			check(t, j)
+		})
+	}
+}

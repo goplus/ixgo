@@ -135,10 +135,17 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			}
 			if t.TypeArgs().Len() != 0 {
 				args := make([]string, t.TypeArgs().Len())
+				local := false
 				for i := range args {
-					args[i] = types.TypeString(t.TypeArgs().At(i), func(p *types.Package) string { return p.Path() })
+					arg := t.TypeArgs().At(i)
+					args[i] = types.TypeString(arg, func(p *types.Package) string { return p.Path() })
+					local = local || typeHasLocalScope(arg)
 				}
-				n.Name += "[" + strings.Join(args, ",") + "]"
+				if local || n.Scope != 0 { // RuntimeTypeNames supplies the instantiated local spelling.
+					n.Scope = id
+				} else {
+					n.Name += "[" + strings.Join(args, ",") + "]"
+				}
 			}
 			n.Underlying = e.Add(t.Underlying())
 			for i := 0; i < t.NumMethods(); i++ {
@@ -516,3 +523,60 @@ func ValidateTypes(p *Program) (*TypeDecoder, error) {
 
 // ValidateProgram checks the description and complete type graph.
 func ValidateProgram(p *Program) error { _, err := ValidateTypes(p); return err }
+
+// Follow argument expressions, not named underlying types: a package-level
+// name retains its identity even when its implementation references locals.
+func typeHasLocalScope(t types.Type) bool {
+	seen := make(map[types.Type]bool)
+	var visit func(types.Type) bool
+	visit = func(t types.Type) bool {
+		t = types.Unalias(t)
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch t := t.(type) {
+		case *types.Named:
+			if p := t.Obj().Pkg(); p == nil || t.Obj().Parent() != p.Scope() {
+				return true
+			}
+			for n := 0; n < t.TypeArgs().Len(); n++ {
+				if visit(t.TypeArgs().At(n)) {
+					return true
+				}
+			}
+		case *types.Pointer:
+			return visit(t.Elem())
+		case *types.Slice:
+			return visit(t.Elem())
+		case *types.Array:
+			return visit(t.Elem())
+		case *types.Map:
+			return visit(t.Key()) || visit(t.Elem())
+		case *types.Chan:
+			return visit(t.Elem())
+		case *types.Struct:
+			for n := 0; n < t.NumFields(); n++ {
+				if visit(t.Field(n).Type()) {
+					return true
+				}
+			}
+		case *types.Tuple:
+			for n := 0; n < t.Len(); n++ {
+				if visit(t.At(n).Type()) {
+					return true
+				}
+			}
+		case *types.Signature:
+			return visit(t.Params()) || visit(t.Results())
+		case *types.Interface:
+			for n := 0; n < t.NumMethods(); n++ {
+				if visit(t.Method(n).Type()) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return visit(t)
+}

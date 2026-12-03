@@ -212,3 +212,29 @@ func TestBytecodeGenericInstanceIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBytecodeLocalGenericInstance(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire;type Box[T any] struct{v T}`)
+	origin := p.Scope().Lookup("Box").Type()
+	e := NewTypeEncoder()
+	for i := 0; i < 2; i++ {
+		pkg := types.NewPackage("wire", "wire")
+		local := types.NewNamed(types.NewTypeName(0, pkg, "L", nil), types.Typ[types.Int], nil)
+		arg := types.NewMap(types.Typ[types.String], types.NewSlice(local))
+		instance, err := types.Instantiate(types.NewContext(), origin, []types.Type{arg}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := e.Add(instance)
+		if e.Err() != nil {
+			t.Fatal(e.Err())
+		}
+		node := e.Table().Types[id-1]
+		if node.Scope != id || node.Name != "Box" {
+			t.Fatalf("local generic node: %+v", node)
+		}
+	}
+	if _, err := NewTypeDecoder(e.Table()); err != nil {
+		t.Fatal(err)
+	}
+}
