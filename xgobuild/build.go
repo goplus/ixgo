@@ -107,19 +107,10 @@ func BuildFile(ctx *ixgo.Context, filename string, src interface{}) (data []byte
 	return pkg.ToSource()
 }
 
+// BuildFSDir compiles the XGo package in dir using the registered classfiles.
 func BuildFSDir(ctx *ixgo.Context, fs parser.FileSystem, dir string) (data []byte, err error) {
-	defer func() {
-		r := recover()
-		if r != nil {
-			err = fmt.Errorf("compile %v failed. %v", dir, r)
-		}
-	}()
-	c := NewContext(ctx)
-	pkg, err := c.ParseFSDir(fs, dir)
-	if err != nil {
-		return nil, err
-	}
-	return pkg.ToSource()
+	defer recoverCompilePanic(dir, &err)
+	return NewContext(ctx).buildFSDir(fs, dir)
 }
 
 func BuildDir(ctx *ixgo.Context, dir string) (data []byte, err error) {
@@ -135,6 +126,13 @@ func BuildDir(ctx *ixgo.Context, dir string) (data []byte, err error) {
 		return nil, err
 	}
 	return pkg.ToSource()
+}
+
+// recoverCompilePanic reports a compiler panic as an error from a build entry point.
+func recoverCompilePanic(name string, err *error) {
+	if value := recover(); value != nil {
+		*err = fmt.Errorf("compile %v failed. %v", name, value)
+	}
 }
 
 type Package struct {
@@ -182,21 +180,29 @@ func (p *Package) ForEachFile(fn func(pkg *gogen.Package, fname string)) {
 	}
 }
 
+// Context parses and compiles XGo packages for an interpreter.
 type Context struct {
-	Context   *ixgo.Context
-	FileSet   *token.FileSet
-	Importer  types.Importer
-	Loader    ixgo.Loader
+	Context  *ixgo.Context
+	FileSet  *token.FileSet
+	Importer types.Importer
+	Loader   ixgo.Loader
+
+	// LookupClass resolves a classfile extension to its project for parsing
+	// and compilation. Its results must stay consistent throughout a build.
+	//
+	// A non-nil lookup supplies all classfile definitions for the context.
+	// Returning false leaves the extension unregistered.
+	// A nil lookup uses the registrations from [RegisterProject] and
+	// [RegisterClassFileType].
+	LookupClass func(ext string) (*Project, bool)
+
 	pkgs      map[string]*types.Package
 	resetPkgs []func()
 }
 
+// ClassInfo describes a file according to the package-level class registrations.
 func ClassInfo(fname string) (autoLambdas map[string]int, isProj, ok bool) {
-	ext := modfile.ClassExt(fname)
-	if c, ok := projects[ext]; ok {
-		return c.AutoLambdas, c.IsProj(ext, fname), true
-	}
-	return
+	return classInfo(fname, lookupRegisteredClass)
 }
 
 func ClassKind(fname string) (isProj, ok bool) {
@@ -215,6 +221,34 @@ func NewContext(ctx *ixgo.Context) *Context {
 		c.Importer = ixgo.NewImporter(ctx)
 	}
 	return c
+}
+
+// lookupRegisteredClass returns the registered project for ext.
+func lookupRegisteredClass(ext string) (*Project, bool) {
+	project, ok := projects[ext]
+	return project, ok
+}
+
+// classInfo describes a file using the project registered for its extension.
+func classInfo(fname string, lookup func(string) (*Project, bool)) (map[string]int, bool, bool) {
+	ext := modfile.ClassExt(fname)
+	if project, ok := lookup(ext); ok {
+		return project.AutoLambdas, project.IsProj(ext, fname), true
+	}
+	return nil, false, false
+}
+
+// lookupClass finds the project for ext using the context's class lookup.
+func (c *Context) lookupClass(ext string) (*Project, bool) {
+	if c.LookupClass != nil {
+		return c.LookupClass(ext)
+	}
+	return lookupRegisteredClass(ext)
+}
+
+// classInfo supplies the context's class information to the parser.
+func (c *Context) classInfo(fname string) (map[string]int, bool, bool) {
+	return classInfo(fname, c.lookupClass)
 }
 
 // rewindPkgs cleans up package patches by removing temporarily added scope objects
@@ -342,7 +376,7 @@ func (c *Context) Import(path string) (*types.Package, error) {
 
 func (c *Context) ParseDir(dir string) (*Package, error) {
 	pkgs, err := parser.ParseDirEx(c.FileSet, dir, parser.Config{
-		ClassInfo: ClassInfo,
+		ClassInfo: c.classInfo,
 	})
 	if err != nil {
 		return nil, err
@@ -350,9 +384,25 @@ func (c *Context) ParseDir(dir string) (*Package, error) {
 	return c.LoadPackages(pkgs)
 }
 
+// BuildFSDir generates Go source for the XGo package in dir using the context's
+// class lookup. Compilation panics are returned as errors.
+func (c *Context) BuildFSDir(fs parser.FileSystem, dir string) (data []byte, err error) {
+	defer recoverCompilePanic(dir, &err)
+	return c.buildFSDir(fs, dir)
+}
+
+// buildFSDir parses and generates Go source for the package in dir.
+func (c *Context) buildFSDir(fs parser.FileSystem, dir string) ([]byte, error) {
+	pkg, err := c.ParseFSDir(fs, dir)
+	if err != nil {
+		return nil, err
+	}
+	return pkg.ToSource()
+}
+
 func (c *Context) ParseFSDir(fs parser.FileSystem, dir string) (*Package, error) {
 	pkgs, err := parser.ParseFSDir(c.FileSet, fs, dir, parser.Config{
-		ClassInfo: ClassInfo,
+		ClassInfo: c.classInfo,
 	})
 	if err != nil {
 		return nil, err
@@ -362,7 +412,7 @@ func (c *Context) ParseFSDir(fs parser.FileSystem, dir string) (*Package, error)
 
 func (c *Context) ParseFile(fname string, src interface{}) (*Package, error) {
 	f, err := parser.ParseEntry(c.FileSet, fname, src, parser.Config{
-		ClassInfo: ClassInfo,
+		ClassInfo: c.classInfo,
 	})
 	if err != nil {
 		return nil, err
@@ -381,7 +431,7 @@ func (c *Context) ParseFile(fname string, src interface{}) (*Package, error) {
 
 func (c *Context) ParseFiles(files []string) (*Package, error) {
 	pkgs, err := parser.ParseEntries(c.FileSet, files, parser.Config{
-		ClassInfo: ClassInfo,
+		ClassInfo: c.classInfo,
 	})
 	if err != nil {
 		return nil, err
@@ -412,10 +462,7 @@ func (c *Context) loadPackage(apkg *ast.Package) (*gogen.Package, error) {
 	}
 	conf := &cl.Config{Fset: c.FileSet}
 	conf.Importer = c
-	conf.LookupClass = func(ext string) (c *cl.Project, ok bool) {
-		c, ok = projects[ext]
-		return
-	}
+	conf.LookupClass = c.lookupClass
 	if c.Context.IsEvalMode() {
 		conf.NoSkipConstant = true
 	}
