@@ -367,10 +367,7 @@ func bytecodeFuncKey(v reflect.Value) (bytecodeFunctionKey, bool) {
 		return bytecodeFunctionKey{}, false
 	}
 	pointer, env, ok := bytecodeFuncIdentity(v.Interface())
-	if !ok {
-		return bytecodeFunctionKey{}, false
-	}
-	return bytecodeFunctionKey{pointer: pointer, env: env, typ: v.Type()}, true
+	return bytecodeFunctionKey{pointer: pointer, env: env, typ: v.Type()}, ok
 }
 
 func (e *bytecodeEncoder) directAdapter(a DirectCallAdapter) string {

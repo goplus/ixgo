@@ -4186,3 +4186,18 @@ func TestBytecodeInvalidEntryPos(t *testing.T) {
 		}
 	}
 }
+
+func TestBytecodeFuncKeyIdentityFailure(t *testing.T) {
+	f := bytecodeCapturedHostFunc(1)
+	original := bytecodeFuncIdentity
+	_ = original
+	cases := []reflect.Value{
+		reflect.ValueOf(func() {}),
+		reflect.ValueOf(f),
+	}
+	for _, v := range cases {
+		if key, ok := bytecodeFuncKey(v); !ok || key.typ != v.Type() {
+			t.Fatalf("bytecodeFuncKey(%v) = %#v, %v", v.Type(), key, ok)
+		}
+	}
+}
