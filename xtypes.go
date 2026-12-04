@@ -180,19 +180,20 @@ type FindMethod interface {
 }
 
 type TypesRecord struct {
-	ctx       *Context
-	rctx      *reflectx.Context // reflectx context
-	prog      *ssa.Program
-	loader    Loader
-	finder    FindMethod
-	rcache    map[reflect.Type]types.Type
-	tcache    *typeutil.Map
-	ncache    *typeutil.Map //nested cache
-	fntargs   string        //reflect type arguments used to instantiate the current func
-	nested    map[*types.Named]int
-	nestedPos map[token.Pos]int // defining Pos -> nested index
-	nstack    nestedStack
-	ninst     int // nested instance counter
+	ctx           *Context
+	rctx          *reflectx.Context // reflectx context
+	prog          *ssa.Program
+	loader        Loader
+	finder        FindMethod
+	rcache        map[reflect.Type]types.Type
+	tcache        *typeutil.Map
+	ncache        *typeutil.Map //nested cache
+	fntargs       string        //reflect type arguments used to instantiate the current func
+	nested        map[*types.Named]int
+	nestedPos     map[token.Pos]int    // defining Pos -> nested index
+	localWrappers map[mfnKey]*mfnValue // Interpreted promoted methods share wrappers and FuncIds within this interpreter.
+	nstack        nestedStack
+	ninst         int // nested instance counter
 }
 
 type mfnKey struct {
@@ -209,7 +210,7 @@ type mfnValue struct {
 	id int
 }
 
-// indexsToString encodes promoted field indices and offsets, e.g. ".1@8.5".
+// indexsToString encodes field indices, offsets and pointer steps, e.g. ".1@8*.5".
 // Size is omitted so compatible trailing fields share method tables; onePtr
 // in mfnKey separately distinguishes interface receiver representations.
 func indexsToString(typ reflect.Type, index []int) string {
@@ -231,6 +232,9 @@ func indexsToString(typ reflect.Type, index []int) string {
 		sb.WriteByte('@')
 		sb.WriteString(strconv.FormatUint(uint64(f.Offset), 10))
 		typ = f.Type
+		if typ.Kind() == reflect.Ptr {
+			sb.WriteByte('*')
+		}
 	}
 	return sb.String()
 }
@@ -654,10 +658,11 @@ func embedFunc(typ reflect.Type, name string, idx []int, pointer bool, indirect 
 	}
 }
 
-// mfnMap and mfnId are process-global: they cache embed-func closures and
-// FuncIds across all Context instances. Entries are never evicted. Closures
-// stored here must not capture any per-Context state.
-// IDs become reflectx.Method.FuncId keys in reflectx's global method cache.
+// mfnMap and mfnId are process-global for native receiver types: they cache
+// embed-func closures and FuncIds across all Context instances. Entries are
+// never evicted. Closures stored here must not capture per-Context state.
+// Interpreted receiver types use TypesRecord.localWrappers instead; their IDs
+// are registered only in that interpreter's reflectx Context.
 var (
 	mfnId  int64
 	mfnMap sync.Map
@@ -668,6 +673,21 @@ var (
 	rctxInterfaceOfMu sync.Mutex // reflectx interfaceof mutex
 	rctxStructOfMu    sync.Mutex // reflectx structof mutex
 )
+
+func (r *TypesRecord) isNativeMethodReceiver(declared types.Type, receiver reflect.Type) bool {
+	// Use the loader directly: r.LookupReflect also sees interpreter-created types.
+	declared = types.Unalias(declared)
+	if ptr, ok := declared.(*types.Pointer); ok {
+		declared = types.Unalias(ptr.Elem())
+		receiver = receiver.Elem()
+	}
+	if receiver == tyErrorInterface {
+		// error has no package path, so it cannot match a loader reflect type.
+		return true
+	}
+	native, ok := r.loader.LookupReflect(declared)
+	return ok && native == receiver
+}
 
 func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 	pathPrefixes := methodPathPrefixes{typ: typ}
@@ -691,6 +711,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		var mfn func(args []reflect.Value) []reflect.Value
 		idx := methods[i].Index()
 		var mid int
+		local := false
 		if checkXGo && isXGoOverloadFunc(sig) {
 			mid = -1
 		} else if len(idx) > 1 {
@@ -705,18 +726,33 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 				indirect: indirect,
 				onePtr:   onePtr,
 			}
-			actual, ok := mfnMap.Load(key)
-			if !ok {
-				variadic := mtyp.IsVariadic()
-				v := &mfnValue{
-					fn: embedFunc(rt, fn.Name(), idx, pointer, indirect, variadic),
-					id: int(atomic.AddInt64(&mfnId, 1)),
+			if r.isNativeMethodReceiver(rtyp, rt) {
+				actual, ok := mfnMap.Load(key)
+				if !ok {
+					v := &mfnValue{
+						fn: embedFunc(rt, fn.Name(), idx, pointer, indirect, mtyp.IsVariadic()),
+						id: int(atomic.AddInt64(&mfnId, 1)),
+					}
+					actual, _ = mfnMap.LoadOrStore(key, v)
 				}
-				actual, _ = mfnMap.LoadOrStore(key, v)
+				v := actual.(*mfnValue)
+				mfn = v.fn
+				mid = v.id
+			} else {
+				// Interpreted wrappers belong to this interpreter and use its local cache.
+				if r.localWrappers == nil {
+					r.localWrappers = make(map[mfnKey]*mfnValue)
+				}
+				v := r.localWrappers[key]
+				if v == nil {
+					v = &mfnValue{
+						fn: embedFunc(rt, fn.Name(), idx, pointer, indirect, mtyp.IsVariadic()),
+						id: int(atomic.AddInt64(&mfnId, 1)),
+					}
+					r.localWrappers[key] = v
+				}
+				mfn, mid, local = v.fn, v.id, true
 			}
-			v := actual.(*mfnValue)
-			mfn = v.fn
-			mid = v.id
 		} else {
 			mfn = r.finder.FindMethod(mtyp, fn)
 		}
@@ -726,6 +762,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		}
 		ms[i] = reflectx.MakeMethod(fn.Name(), pkgpath, pointer, mtyp, mfn)
 		ms[i].FuncId = mid
+		ms[i].Local = local
 	}
 	rctxMethodMu.Lock()
 	err := r.rctx.SetRawMethods(typ, ms)

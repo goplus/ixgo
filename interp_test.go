@@ -33,7 +33,9 @@ import (
 	"time"
 
 	_ "github.com/goplus/ixgo/memo"
+	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/loader"
+	"golang.org/x/tools/go/ssa"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/testdata/info"
@@ -3988,6 +3990,109 @@ func loadPromotedWrapper(t *testing.T, src string) (*ixgo.Interp, any) {
 		t.Fatal(err)
 	}
 	return interp, obj
+}
+
+func TestInterpretedPromotedMethodUsesLocalSlots(t *testing.T) {
+	if capacity, _, _ := ixgo.IcallStat(); capacity == 0 {
+		t.Skip("skip icall test under llgo or ifacefuncval")
+	}
+	src := `package main
+
+type Game struct{ name string }
+func (g *Game) MainEntry() string { return g.name }
+type Role struct{ Game }
+func New() any { return &Role{Game: Game{name: "local"}} }
+func main() {}`
+	beforeCached := ixgo.IcallCached()
+	interp, err := ixgo.NewContext(ixgo.SupportMultipleInterp).LoadInterp("main.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := interp.RunFunc("New")
+	if err != nil {
+		interp.UnsafeRelease()
+		t.Fatal(err)
+	}
+	if got := obj.(interface{ MainEntry() string }).MainEntry(); got != "local" {
+		t.Fatalf("MainEntry() = %q, want local", got)
+	}
+	if interp.IcallAlloc() == 0 {
+		t.Fatal("interpreted promoted method did not use a context-owned slot")
+	}
+	if got := ixgo.IcallCached(); got != beforeCached {
+		t.Fatalf("interpreted promoted method changed global cache from %d to %d", beforeCached, got)
+	}
+	interp.UnsafeRelease()
+}
+
+func TestInterpretedPromotedMethodSharing(t *testing.T) {
+	const src = `package main
+type Game struct{ name string }
+func (g *Game) String() string { return %q + g.name }
+type RoleA struct{ Game; tail int }
+type RoleB struct{ Game; tail string }
+type Leaf struct{ *Game }
+type Value struct{ pad *Game; Leaf }
+type Pointer struct{ pad *Game; *Leaf }
+type RoleC struct{ *Value; tail int }
+type RoleD struct{ Pointer; tail int }
+func New() []any { return []any{
+	&RoleA{Game: Game{"A"}}, &RoleB{Game: Game{"B"}},
+	&RoleC{Value: &Value{Leaf: Leaf{&Game{"C"}}}}, &RoleD{Pointer: Pointer{Leaf: &Leaf{&Game{"D"}}}},
+} }
+func main() {}
+`
+	ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+	// Isolate the four outer methods in the slot count.
+	ctx.MethodChecker = func(*ixgo.Context, *ssa.Program) func(reflect.Type, reflectx.Method) bool {
+		return func(typ reflect.Type, m reflectx.Method) bool {
+			return strings.HasPrefix(typ.Name(), "Role") && m.Name == "String"
+		}
+	}
+	capacity, before, _ := ixgo.IcallStat()
+	cached := ixgo.IcallCached()
+	t.Cleanup(func() {
+		_, used, _ := ixgo.IcallStat()
+		if got := ixgo.IcallCached(); used != before || got != cached {
+			t.Errorf("after release: used %d, cached %d; want %d, %d", used, got, before, cached)
+		}
+	})
+	// A and B share an entry through their local FuncId. C and D have
+	// identical offsets but dereference pointers at different levels.
+	const wantSlots = 3
+	load := func(prefix string) *ixgo.Interp {
+		t.Helper()
+		interp, err := ctx.LoadInterp("main.go", fmt.Sprintf(src, prefix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := interp.IcallAlloc(); capacity != 0 && got != wantSlots {
+			interp.UnsafeRelease()
+			t.Fatalf("live slots for %s = %d, want %d", prefix, got, wantSlots)
+		}
+		return interp
+	}
+	check := func(interp *ixgo.Interp, prefix string) {
+		t.Helper()
+		objects, err := interp.RunFunc("New")
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles := objects.([]any)
+		for i, name := range []string{"A", "B", "C", "D"} {
+			want := prefix + name
+			callPromotedString(t, want, roles[i], want)
+		}
+	}
+	survivor := load("first")
+	defer survivor.UnsafeRelease()
+	func() {
+		other := load("second")
+		defer other.UnsafeRelease()
+		check(survivor, "first")
+		check(other, "second")
+	}()
+	check(survivor, "first")
 }
 
 func callPromotedString(t *testing.T, label string, obj any, want string) {
