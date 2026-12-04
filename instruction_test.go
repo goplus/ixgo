@@ -3444,6 +3444,7 @@ func Run() int {
 			}
 			want := 16
 			if IsLLGo {
+				// LLGo retains the backing-array growth capacity after append.
 				want = 17
 			}
 			if got, err := i.RunFunc("Run"); err != nil || got != want {

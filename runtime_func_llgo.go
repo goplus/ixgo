@@ -172,12 +172,16 @@ func bytecodeFuncIdentity(fn any) (pointer, env unsafe.Pointer, ok bool) {
 		return closure.fn, closure.env, true
 	}
 	if t.Kind() == abi.Func {
+		// Multi-word function values are not safely identifiable from the
+		// interface word alone. LLGo closures use the struct representation
+		// above; accept only a one-word function representation here.
+		if t.Size() != unsafe.Sizeof(box.word) {
+			return nil, nil, false
+		}
 		if t.IsDirectIface() || box.word == nil {
 			return box.word, nil, true
 		}
-		if t.Size() == unsafe.Sizeof(box.word) {
-			return *(*unsafe.Pointer)(box.word), nil, true
-		}
+		return *(*unsafe.Pointer)(box.word), nil, true
 	}
 	return nil, nil, false
 }
