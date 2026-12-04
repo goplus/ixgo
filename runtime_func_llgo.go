@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"sync"
 	"unsafe"
+
+	"github.com/goplus/ixgo/x/abi"
 )
 
 const (
@@ -148,4 +150,34 @@ func (pfn *function) makeFunction(typ reflect.Type, env []value) reflect.Value {
 func validateDirectFunc(typ reflect.Type, maker DirectFuncMaker) uintptr {
 	checkDirectFuncType(typ, maker)
 	return 0
+}
+
+func bytecodeFuncIdentity(fn any) (pointer, env unsafe.Pointer, ok bool) {
+	box := (*emptyInterface)(unsafe.Pointer(&fn))
+	if box.typ == nil {
+		return nil, nil, false
+	}
+	t := abi.TypeOf(fn)
+	if t == nil {
+		return nil, nil, false
+	}
+	if t.Kind() == abi.Struct && t.IsClosure() {
+		if t.Size() != unsafe.Sizeof(llgoClosure{}) {
+			return nil, nil, false
+		}
+		if box.word == nil {
+			return nil, nil, true
+		}
+		closure := (*llgoClosure)(box.word)
+		return closure.fn, closure.env, true
+	}
+	if t.Kind() == abi.Func {
+		if t.IsDirectIface() || box.word == nil {
+			return box.word, nil, true
+		}
+		if t.Size() == unsafe.Sizeof(box.word) {
+			return *(*unsafe.Pointer)(box.word), nil, true
+		}
+	}
+	return nil, nil, false
 }

@@ -178,8 +178,11 @@ const (
 	// TFlagVariadic means a funcType with variadic parameters
 	TFlagVariadic TFlag = 1 << 4
 
-	// TFflagClosure means the structType is a closure
+	// TFlagClosure marks closure storage and its linked function descriptor.
 	TFlagClosure TFlag = 1 << 5
+	// On native functions the closure bit instead denotes direct Go callback eligibility.
+	TFlagDirectGoCallback       = TFlagClosure
+	TFlagNative           TFlag = 1 << 6
 
 	// TFlagGCMaskOnDemand means that the GC pointer bitmask will be
 	// computed on demand at runtime instead of being precomputed at
@@ -263,11 +266,29 @@ type ChanType struct {
 	Dir  ChanDir
 }
 
-// funcType represents a function type.
-type FuncType struct {
-	Type
-	In  []*Type
-	Out []*Type
+// In and Out expose the immutable signature table used by llgo.
+func (p *FuncType) In() []*Type {
+	if p.InCount == 0 {
+		return nil
+	}
+	return signatureSlice(p.Types, p.InCount)
+}
+
+func (p *FuncType) Out() []*Type {
+	if p.OutCount == 0 {
+		return nil
+	}
+	first := (**Type)(unsafe.Add(unsafe.Pointer(p.Types), uintptr(p.InCount)*unsafe.Sizeof(p.Types)))
+	return signatureSlice(first, p.OutCount)
+}
+
+func signatureSlice(data **Type, count int) []*Type {
+	header := struct {
+		data **Type
+		len  int
+		cap  int
+	}{data, count, count}
+	return *(*[]*Type)(unsafe.Pointer(&header))
 }
 
 // Variadic reports whether the function type is variadic.
@@ -276,28 +297,65 @@ func (p *FuncType) Variadic() bool {
 }
 
 type StructField struct {
-	Name_  string  // name is always non-empty
+	Name_  *byte   // encoded name and optional tag
 	Typ    *Type   // type of field
 	Offset uintptr // byte offset of field
-
-	Tag_      string
-	Embedded_ bool
 }
 
-// Embedded reports whether the field is embedded.
-func (f *StructField) Embedded() bool {
-	return f.Embedded_
+// llgo stores field flags in the low bits and short name lengths above them.
+const (
+	fieldExported = 1 << iota
+	fieldEmbedded
+	fieldNameShift = 3
+)
+
+func (f *StructField) Embedded() bool { return *f.Name_&fieldEmbedded != 0 }
+func (f *StructField) Exported() bool { return *f.Name_&fieldExported != 0 }
+
+func (f *StructField) Blank() bool {
+	return *f.Name_>>fieldNameShift == 1 && *(*byte)(unsafe.Add(unsafe.Pointer(f.Name_), 1)) == '_'
 }
 
-// Exported reports whether the field is exported.
-func (f *StructField) Exported() bool {
-	return IsExported(f.Name_)
-}
+//go:linkname EncodeStructFieldName github.com/xgo-dev/llgo/runtime/abi.EncodeStructFieldName
+func EncodeStructFieldName(name, tag string, exported, embedded bool) string
 
 type StructType struct {
 	Type
 	PkgPath_ string
 	Fields   []StructField
+}
+
+// NamedClosureType is the storage descriptor for a defined Go function type.
+type NamedClosureType struct {
+	StructType
+	PublicFunc *FuncType
+}
+
+// ClosureFuncType pairs a named function signature with its storage descriptor.
+type ClosureFuncType struct {
+	FuncType
+	Closure *StructType
+}
+
+func (t *FuncType) PhysicalClosure() *StructType {
+	if t.HasName() && t.TFlag&TFlagNative == 0 && t.TFlag&TFlagClosure != 0 {
+		return (*ClosureFuncType)(unsafe.Pointer(t)).Closure
+	}
+	return nil
+}
+
+// PublicFuncType returns the function signature represented by a closure.
+func (t *StructType) PublicFuncType() *FuncType {
+	if !t.IsClosure() {
+		return nil
+	}
+	if t.HasName() {
+		return (*NamedClosureType)(unsafe.Pointer(t)).PublicFunc
+	}
+	if len(t.Fields) == 0 {
+		return nil
+	}
+	return t.Fields[0].Typ.FuncType()
 }
 
 type InterfaceType struct {
@@ -401,7 +459,7 @@ func (t *Type) IsDirectIface() bool {
 
 // IsClosure reports whether t is closure struct
 func (t *Type) IsClosure() bool {
-	return t.TFlag&TFlagClosure != 0
+	return t.Kind() == Struct && t.TFlag&TFlagClosure != 0
 }
 
 // Size returns the size of data with type t.
@@ -445,6 +503,13 @@ func (t *Type) Uncommon() *UncommonType {
 	}
 	switch t.Kind() {
 	case Struct:
+		if t.IsClosure() && t.HasName() {
+			type u struct {
+				NamedClosureType
+				u UncommonType
+			}
+			return &(*u)(unsafe.Pointer(t)).u
+		}
 		return &(*structTypeUncommon)(unsafe.Pointer(t)).u
 	case Pointer:
 		type u struct {
@@ -453,6 +518,9 @@ func (t *Type) Uncommon() *UncommonType {
 		}
 		return &(*u)(unsafe.Pointer(t)).u
 	case Func:
+		if c := t.FuncType().PhysicalClosure(); c != nil {
+			return c.Uncommon()
+		}
 		type u struct {
 			FuncType
 			u UncommonType

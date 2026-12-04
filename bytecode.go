@@ -50,6 +50,7 @@ func bytecodeGlobalStorage(v reflect.Value) bytecodeGlobalKey {
 
 type bytecodeFunctionKey struct {
 	pointer unsafe.Pointer
+	env     unsafe.Pointer // LLGo closure environment
 	typ     reflect.Type
 }
 
@@ -360,14 +361,16 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 	return names[0]
 }
 
-// Function code pointers are shared by closures from the same factory.
-// Use the boxed function value for fallback lookups without SSA provenance.
+// Use process-local function identity for fallback lookups without SSA provenance.
 func bytecodeFuncKey(v reflect.Value) (bytecodeFunctionKey, bool) {
 	if v.Kind() != reflect.Func || !v.CanInterface() {
 		return bytecodeFunctionKey{}, false
 	}
-	fn := v.Interface()
-	return bytecodeFunctionKey{(*emptyInterface)(unsafe.Pointer(&fn)).word, v.Type()}, true
+	pointer, env, ok := bytecodeFuncIdentity(v.Interface())
+	if !ok {
+		return bytecodeFunctionKey{}, false
+	}
+	return bytecodeFunctionKey{pointer: pointer, env: env, typ: v.Type()}, true
 }
 
 func (e *bytecodeEncoder) directAdapter(a DirectCallAdapter) string {

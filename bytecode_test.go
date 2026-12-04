@@ -2525,14 +2525,14 @@ func TestBytecodeRuntimeTypeShapes(t *testing.T) {
 
 func TestBytecodeDirectAdapterResolution(t *testing.T) {
 	const key = "ixgo.coverage.Adapter"
-	adapter := DirectCallAdapter(func(DirectCallContext) {})
+	adapter := bytecodeCapturedDirectAdapter(1)
 	directCallBindings.Store(key, adapter)
 	defer directCallBindings.Delete(key)
 	e := bytecodeEncoder{}
 	if got := e.directAdapter(adapter); got != key || e.err != nil {
 		t.Fatalf("%q %v", got, e.err)
 	}
-	if got := e.directAdapter(func(DirectCallContext) {}); got != "" || e.err == nil {
+	if got := e.directAdapter(bytecodeCapturedDirectAdapter(2)); got != "" || e.err == nil {
 		t.Fatal("unregistered adapter")
 	}
 	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("adapter.go", `package main;func Run(){}`)
