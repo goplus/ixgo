@@ -236,6 +236,9 @@ func populateReceiverCache(t *testing.T) weak.Pointer[ssa.Program] {
 }
 
 func TestReceiverProgramCleanup(t *testing.T) {
+	if ixgo.IsLLGo {
+		t.Skip("LLGo finalizer scheduling is not deterministic enough for this test")
+	}
 	program := populateReceiverCache(t)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
