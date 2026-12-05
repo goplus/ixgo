@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/goplus/gogen v1.26.6
 	github.com/goplus/mod v0.22.1
-	github.com/goplus/reflectx v1.8.6-0.20261204100415-e7cf797137ba
+	github.com/goplus/reflectx v1.8.6
 	github.com/goplus/xgo v1.8.0
 	github.com/peterh/liner v1.2.2
 	github.com/qiniu/x v1.19.3
