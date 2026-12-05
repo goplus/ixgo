@@ -4127,6 +4127,16 @@ func Run(n int, host func()) {
 	}
 }
 
+func TestBytecodeFuncKeyIdentity(t *testing.T) {
+	f := bytecodeCapturedHostFunc(1)
+	if key, ok := bytecodeFuncKey(reflect.ValueOf(f)); !ok || key.pointer == nil {
+		t.Fatal("expected a key for an interfaceable function")
+	}
+	if key, ok := bytecodeFuncKey(reflect.ValueOf(1)); ok || key != (bytecodeFunctionKey{}) {
+		t.Fatalf("unexpected key for non-function: %#v, %v", key, ok)
+	}
+}
+
 func TestBytecodeFuncKeyCanInterface(t *testing.T) {
 	f := bytecodeCapturedHostFunc(1)
 	private := reflect.ValueOf(struct{ fn func() int }{f}).Field(0)
@@ -4189,8 +4199,6 @@ func TestBytecodeInvalidEntryPos(t *testing.T) {
 
 func TestBytecodeFuncKeyIdentityFailure(t *testing.T) {
 	f := bytecodeCapturedHostFunc(1)
-	original := bytecodeFuncIdentity
-	_ = original
 	cases := []reflect.Value{
 		reflect.ValueOf(func() {}),
 		reflect.ValueOf(f),

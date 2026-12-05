@@ -152,6 +152,17 @@ func validateDirectFunc(typ reflect.Type, maker DirectFuncMaker) uintptr {
 	return 0
 }
 
+func llgoClosureIdentity(word unsafe.Pointer, size uintptr) (pointer, env unsafe.Pointer, ok bool) {
+	if size != unsafe.Sizeof(llgoClosure{}) {
+		return nil, nil, false
+	}
+	if word == nil {
+		return nil, nil, true
+	}
+	closure := (*llgoClosure)(word)
+	return closure.fn, closure.env, true
+}
+
 func bytecodeFuncIdentity(fn any) (pointer, env unsafe.Pointer, ok bool) {
 	box := (*emptyInterface)(unsafe.Pointer(&fn))
 	if box.typ == nil {
@@ -162,19 +173,17 @@ func bytecodeFuncIdentity(fn any) (pointer, env unsafe.Pointer, ok bool) {
 		return nil, nil, false
 	}
 	if t.Kind() == abi.Struct && t.IsClosure() {
-		if t.Size() != unsafe.Sizeof(llgoClosure{}) {
-			return nil, nil, false
-		}
-		if box.word == nil {
-			return nil, nil, true
-		}
-		closure := (*llgoClosure)(box.word)
-		return closure.fn, closure.env, true
+		return llgoClosureIdentity(box.word, t.Size())
 	}
 	if t.Kind() == abi.Func {
-		// Multi-word function values are not safely identifiable from the
-		// interface word alone. LLGo closures use the struct representation
-		// above; accept only a one-word function representation here.
+		// Named function types can use a physical closure descriptor while
+		// retaining Func as their public kind. Follow the ABI descriptor so
+		// the code and environment are handled like an ordinary closure.
+		if t.FuncType().PhysicalClosure() != nil {
+			return llgoClosureIdentity(box.word, t.Size())
+		}
+		// A plain function value must fit in one interface word before its
+		// code pointer can be used as an identity.
 		if t.Size() != unsafe.Sizeof(box.word) {
 			return nil, nil, false
 		}
