@@ -2525,14 +2525,14 @@ func TestBytecodeRuntimeTypeShapes(t *testing.T) {
 
 func TestBytecodeDirectAdapterResolution(t *testing.T) {
 	const key = "ixgo.coverage.Adapter"
-	adapter := DirectCallAdapter(func(DirectCallContext) {})
+	adapter := bytecodeCapturedDirectAdapter(1)
 	directCallBindings.Store(key, adapter)
 	defer directCallBindings.Delete(key)
 	e := bytecodeEncoder{}
 	if got := e.directAdapter(adapter); got != key || e.err != nil {
 		t.Fatalf("%q %v", got, e.err)
 	}
-	if got := e.directAdapter(func(DirectCallContext) {}); got != "" || e.err == nil {
+	if got := e.directAdapter(bytecodeCapturedDirectAdapter(2)); got != "" || e.err == nil {
 		t.Fatal("unregistered adapter")
 	}
 	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("adapter.go", `package main;func Run(){}`)
@@ -4127,6 +4127,16 @@ func Run(n int, host func()) {
 	}
 }
 
+func TestBytecodeFuncKeyIdentity(t *testing.T) {
+	f := bytecodeCapturedHostFunc(1)
+	if key, ok := bytecodeFuncKey(reflect.ValueOf(f)); !ok || key.pointer == nil {
+		t.Fatal("expected a key for an interfaceable function")
+	}
+	if key, ok := bytecodeFuncKey(reflect.ValueOf(1)); ok || key != (bytecodeFunctionKey{}) {
+		t.Fatalf("unexpected key for non-function: %#v, %v", key, ok)
+	}
+}
+
 func TestBytecodeFuncKeyCanInterface(t *testing.T) {
 	f := bytecodeCapturedHostFunc(1)
 	private := reflect.ValueOf(struct{ fn func() int }{f}).Field(0)
@@ -4183,6 +4193,19 @@ func TestBytecodeInvalidEntryPos(t *testing.T) {
 					t.Fatalf("LoadBytecode error = %v, want %q", err, want)
 				}
 			})
+		}
+	}
+}
+
+func TestBytecodeFuncKeyIdentityFailure(t *testing.T) {
+	f := bytecodeCapturedHostFunc(1)
+	cases := []reflect.Value{
+		reflect.ValueOf(func() {}),
+		reflect.ValueOf(f),
+	}
+	for _, v := range cases {
+		if key, ok := bytecodeFuncKey(v); !ok || key.typ != v.Type() {
+			t.Fatalf("bytecodeFuncKey(%v) = %#v, %v", v.Type(), key, ok)
 		}
 	}
 }

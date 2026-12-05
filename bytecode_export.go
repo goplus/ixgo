@@ -325,8 +325,8 @@ func (e *bytecodeEncoder) staticSymbols(f *function) map[register]bc.Value {
 				target := &link.Linkname
 				if linked, ok := findExternLinkFunc(e.interp, target); ok {
 					key, ok := bytecodeFuncKey(linked)
-					actual, _ := bytecodeFuncKey(reflect.ValueOf(f.stack[reg]))
-					if ok && key.pointer == actual.pointer {
+					actual, actualOK := bytecodeFuncKey(reflect.ValueOf(f.stack[reg]))
+					if ok && actualOK && key.pointer == actual.pointer && key.env == actual.env {
 						ext.Package, ext.Name, ext.Link = target.PkgPath, target.Name, true
 					}
 				}

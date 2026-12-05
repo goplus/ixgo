@@ -163,3 +163,7 @@ func directFuncReceiver(fv *funcval.FuncVal) *DirectFuncVal {
 		receiver DirectFuncVal
 	})(unsafe.Pointer(fv)).receiver
 }
+
+func bytecodeFuncIdentity(fn any) (pointer, env unsafe.Pointer, ok bool) {
+	return (*emptyInterface)(unsafe.Pointer(&fn)).word, nil, true
+}
