@@ -1243,9 +1243,12 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 			panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
-		if method, ok := methods.Load(rtype); ok {
-			method.(func(*frame))(fr)
-			return
+		if e, ok := methods.Load(rtype); ok {
+			e := e.(invokeCacheEntry)
+			if e.ver == interp.ctx.overrideVer.Load() {
+				e.fn(fr)
+				return
+			}
 		}
 
 		var method func(*frame)
@@ -1269,7 +1272,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 		} else if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
 			method = makeInvokeAdapterMethod(interp, adapter, ir, iv, ia, dests)
 		} else {
-			ext, found := findExternMethod(interp, rtype, mname)
+			ext, found := findExternMethodNative(rtype, mname)
 			if !found {
 				panic(fr.plainError(sourceInfo, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
@@ -1277,8 +1280,8 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 				interp.callExternalByStack(fr, ext, ir, ia, dests)
 			}
 		}
-		actual, _ := methods.LoadOrStore(rtype, method)
-		actual.(func(*frame))(fr)
+		methods.Store(rtype, invokeCacheEntry{fn: method, ver: interp.ctx.overrideVer.Load()})
+		method(fr)
 	}
 }
 

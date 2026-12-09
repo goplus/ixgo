@@ -85,7 +85,8 @@ func main() {
 
 // TestOverrideValueReceiverViaPointer verifies that a value-receiver override
 // also matches when the interface holds a pointer to the type (the key falls
-// back from the pointer form to the value form).
+// back from the pointer form to the value form, and the *T receiver is
+// dereferenced before the replacement runs).
 func TestOverrideValueReceiverViaPointer(t *testing.T) {
 	const source = `package main
 import "time"
@@ -95,8 +96,9 @@ func main() {
 }
 `
 	ctx := ixgo.NewContext(0)
+	// The replacement uses its argument, so a missing dereference would fail.
 	ctx.RegisterExternal("(time.Time).Year", func(t time.Time) int {
-		return 999
+		return 1000 + t.Year()
 	})
 	defer ctx.RegisterExternal("(time.Time).Year", nil)
 
@@ -105,7 +107,7 @@ func main() {
 	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); !strings.Contains(got, "YEAR: 999") {
+	if got := out.String(); !strings.Contains(got, "YEAR: 1001") {
 		t.Errorf("value-receiver override missed via pointer receiver: %q", got)
 	}
 }
@@ -129,5 +131,39 @@ func main() {
 	}
 	if got := out.String(); !strings.Contains(got, "LEN: 2") {
 		t.Errorf("native interface invoke changed: %q", got)
+	}
+}
+
+// TestOverrideRegisteredAfterInvoke verifies that a RegisterExternal call made
+// after an invoke site resolved still takes effect: the per-receiver invoke
+// cache is invalidated when the override version changes.
+func TestOverrideRegisteredAfterInvoke(t *testing.T) {
+	const source = `package main
+import "strings"
+func main() {
+	var r interface{ Len() int } = strings.NewReader("hi")
+	println("LEN:", r.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+	interp, err := ctx.LoadInterp("main.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() string {
+		var out bytes.Buffer
+		ctx.SetPrintOutput(&out)
+		interp.RunFunc("main")
+		return out.String()
+	}
+	if got := run(); !strings.Contains(got, "LEN: 2") {
+		t.Fatalf("first run: %q", got)
+	}
+	ctx.RegisterExternal("(*strings.Reader).Len", func(r *strings.Reader) int {
+		return 999
+	})
+	defer ctx.RegisterExternal("(*strings.Reader).Len", nil)
+	if got := run(); !strings.Contains(got, "LEN: 999") {
+		t.Errorf("override registered after first invoke was ignored: %q", got)
 	}
 }
