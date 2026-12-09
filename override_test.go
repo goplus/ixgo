@@ -216,3 +216,82 @@ func main() {
 		t.Fatalf("expected panic naming the key, got %v", err)
 	}
 }
+
+// TestAdaptValueReceiverNoParams verifies that a value-receiver override whose
+// replacement takes no receiver at all fails with a message naming the key.
+func TestAdaptValueReceiverNoParams(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = &time.Time{}
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(time.Time).Year", func() int { return 999 })
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(time.Time).Year") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
+
+// TestOverrideNilPointerReceiver verifies the nil-receiver guard on the
+// dereferenced value-receiver override path.
+func TestOverrideNilPointerReceiver(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var t *time.Time
+	var id interface{ Year() int } = t
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(time.Time).Year", func(t time.Time) int { return 999 })
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "nil pointer") {
+		t.Fatalf("expected nil-pointer panic, got %v", err)
+	}
+}
+
+// TestOverrideValueReceiverMultiArg covers the argument-copy loop of the
+// dereference adaption: a pointer receiver misses the pointer key, falls back
+// to the value key, and the replacement takes an extra argument.
+func TestOverrideValueReceiverMultiArg(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ AppendFormat([]byte, string) []byte } = &time.Time{}
+	println("FMT:", string(id.AppendFormat(nil, "L")))
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(time.Time).AppendFormat", func(t time.Time, b []byte, layout string) []byte {
+		return []byte("patched:" + layout)
+	})
+	defer ctx.RegisterExternal("(time.Time).AppendFormat", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "FMT: patched:L") {
+		t.Errorf("multi-arg value-receiver override failed: %q", got)
+	}
+}
+
+// TestOverrideNoStrictNoResult covers the NoStrict stub path for a function
+// with no results, which also marks the override map dirty (visit.go).
+func TestOverrideNoStrictNoResult(t *testing.T) {
+	const source = `package main
+func f()
+func main() {
+	println(100)
+}
+`
+	ctx := ixgo.NewContext(ixgo.EnableNoStrict)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+}
