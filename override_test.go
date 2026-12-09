@@ -295,3 +295,31 @@ func main() {
 		t.Fatal(err)
 	}
 }
+
+// TestOverrideDirectMethodCall verifies an override on a direct (non-interface)
+// method call: callDescription.prepare falls back through findExternMethod and
+// the override wins over the native method.
+func TestOverrideDirectMethodCall(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+func main() {
+	d := &net.Dialer{}
+	conn, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+	if err != nil { println("ERR:", err.Error()) } else { conn.Close(); println("OK") }
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d *net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("patched direct")
+	})
+	defer ctx.RegisterExternal("(*net.Dialer).DialContext", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "ERR: patched direct") {
+		t.Errorf("direct method call not overridden: %q", got)
+	}
+}
