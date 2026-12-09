@@ -106,6 +106,7 @@ type Context struct {
 	panicFunc     func(*PanicInfo)                                         // panic func
 	pkgs          map[string]*SourcePackage                                // imports
 	override      sync.Map                                                 // map[string]reflect.Value, override function
+	overrides     atomic.Bool                                              // fast path: any override registered
 	evalInit      map[string]bool                                          // eval init check
 	nestedMap     map[*types.Named]int                                     // nested named index
 	rootp         atomic.Pointer[string]                                   // project root
@@ -446,6 +447,7 @@ func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	v := reflect.ValueOf(i)
 	switch v.Kind() {
 	case reflect.Func, reflect.Ptr:
+		ctx.overrides.Store(true)
 		ctx.override.Store(key, v)
 	default:
 		log.Printf("register external must variable address or func. not %v\n", v.Kind())

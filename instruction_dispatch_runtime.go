@@ -672,22 +672,22 @@ func resolveDispatchRuntimeInvoke(fr *frame, p *dispatchRuntimeInvoke) *dispatch
 				method.body = body
 				bindDispatchRuntimeBody(method)
 			} else {
-				ext, found := findUserMethod(rtype, p.method)
+				ext, found := findUserMethod(p.interp, rtype, p.method)
 				if !found {
 					panic(fr.plainError(&p.source, fmt.Sprintf("no code for method: %v.%v", rtype, p.method)))
 				}
 				method.external = ext
 			}
+		} else if ext, found := findOverrideInvokeMethod(p.interp, rtype, p.method); found {
+			method.external = ext
+		} else if adapter, ok := resolveInvokeDirectCall(rtype, p.method); ok {
+			method.adapter = adapter
 		} else {
-			ext, found := findExternMethod(rtype, p.method)
+			ext, found := findExternMethod(p.interp, rtype, p.method)
 			if !found {
 				panic(fr.plainError(&p.source, fmt.Sprintf("no code for method: %v.%v", rtype, p.method)))
 			}
-			if adapter, ok := resolveInvokeDirectCall(rtype, p.method); ok {
-				method.adapter = adapter
-			} else {
-				method.external = ext
-			}
+			method.external = ext
 		}
 		actual, _ := p.methods.LoadOrStore(rtype, method)
 		method = actual.(*dispatchRuntimeCall)
