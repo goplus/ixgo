@@ -167,3 +167,52 @@ func main() {
 		t.Errorf("override registered after first invoke was ignored: %q", got)
 	}
 }
+
+// TestOverrideFallbackMiss verifies that a pointer receiver whose value-form
+// override does not exist falls through to the native method.
+func TestOverrideFallbackMiss(t *testing.T) {
+	const source = `package main
+import "strings"
+func main() {
+	var r interface{ Len() int } = strings.NewReader("hi")
+	println("LEN:", r.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+	// Any override keeps the fast path on, but this key is unrelated.
+	ctx.RegisterExternal("net.Dial", func(network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("x")
+	})
+	defer ctx.RegisterExternal("net.Dial", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 2") {
+		t.Errorf("unexpected override effect: %q", got)
+	}
+}
+
+// TestAdaptValueReceiverMismatch verifies that a value-receiver override whose
+// replacement takes the wrong receiver type fails with a message naming the
+// key, instead of an opaque reflect error.
+func TestAdaptValueReceiverMismatch(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = &time.Time{}
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	// Wrong receiver: the replacement takes *time.Time.
+	ctx.RegisterExternal("(time.Time).Year", func(t *time.Time) int {
+		return 999
+	})
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(time.Time).Year") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
