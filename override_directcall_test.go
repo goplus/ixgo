@@ -18,14 +18,14 @@
 
 package ixgo_test
 
-// TestPatchInterfaceWithDirectCall verifies that an override beats an
-// adapter-bound method reached through interface dispatch. The CLI links
-// directcall packages, so a bypass here would be fail-open.
+// TestOverrideInterfaceWithDirectCall verifies that a RegisterExternal
+// override beats an adapter-bound method reached through interface dispatch.
+// The CLI links directcall packages, so a bypass here would be fail-open.
 //
 // This file carries the patchdirectcall build tag: linking directcall
 // packages registers global direct-call bindings, which would change how the
 // instruction description tests classify calls. Run it explicitly with
-// go test -tags patchdirectcall -run TestPatchInterfaceWithDirectCall.
+// go test -tags patchdirectcall -run TestOverrideInterfaceWithDirectCall.
 import (
 	"bytes"
 	"strings"
@@ -36,7 +36,7 @@ import (
 	_ "github.com/goplus/ixgo/pkg"
 )
 
-func TestPatchInterfaceWithDirectCall(t *testing.T) {
+func TestOverrideInterfaceWithDirectCall(t *testing.T) {
 	const source = `package main
 import "strings"
 func main() {
