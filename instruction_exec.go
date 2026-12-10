@@ -1243,9 +1243,10 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 			panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
+		ver := interp.ctx.overrideVer.Load()
 		if e, ok := methods.Load(rtype); ok {
 			e := e.(invokeCacheEntry)
-			if e.ver == interp.ctx.overrideVer.Load() {
+			if e.ver == ver {
 				e.fn(fr)
 				return
 			}
@@ -1280,7 +1281,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 				interp.callExternalByStack(fr, ext, ir, ia, dests)
 			}
 		}
-		methods.Store(rtype, invokeCacheEntry{fn: method, ver: interp.ctx.overrideVer.Load()})
+		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
 		method(fr)
 	}
 }

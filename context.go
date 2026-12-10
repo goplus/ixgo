@@ -442,8 +442,9 @@ func (ctx *Context) handlePanic(fr *frame, fn funcInstr, err error) error {
 // RegisterExternal register external value must variable address or func.
 func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	if i == nil {
-		ctx.override.Delete(key)
-		ctx.overrideVer.Add(1)
+		if _, loaded := ctx.override.LoadAndDelete(key); loaded {
+			ctx.overrideVer.Add(1)
+		}
 		return
 	}
 	v := reflect.ValueOf(i)

@@ -1669,9 +1669,72 @@ func findUserMethod(interp *Interp, typ reflect.Type, name string) (ext reflect.
 		return
 	}
 	if m, ok := reflectx.MethodByName(typ, name); ok {
+		// A promoted method from an embedded native type misses the
+		// call-site key (typed against the embedding receiver); resolve
+		// the declaring type so the override still applies.
+		if ext, idx, ok := findDeclaredOverride(interp, typ, name); ok {
+			return adaptEmbeddedOverride(ext, typ, idx), true
+		}
 		return m.Func, true
 	}
 	return
+}
+
+// findDeclaredOverride walks the embedded fields of an interpreted type and
+// looks for an override registered on the type that actually declares the
+// method. The invoke-site receiver (e.g. *main.W embedding *net.Dialer) would
+// otherwise miss the key the override is registered under.
+func findDeclaredOverride(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, idx []int, ok bool) {
+	t := typ
+	if t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.Anonymous {
+			continue
+		}
+		if _, has := reflectx.MethodByName(f.Type, name); has {
+			if ext, ok = findOverrideInvokeMethod(interp, f.Type, name); ok {
+				return ext, []int{i}, true
+			}
+		}
+		if ext, idx, ok = findDeclaredOverride(interp, f.Type, name); ok {
+			return ext, append([]int{i}, idx...), true
+		}
+	}
+	return
+}
+
+// adaptEmbeddedOverride wraps an override declared on an embedded type so it
+// can be called with the embedding receiver: the embedded field is extracted
+// before forwarding to the replacement.
+func adaptEmbeddedOverride(ext reflect.Value, typ reflect.Type, idx []int) reflect.Value {
+	rt := ext.Type()
+	ins := make([]reflect.Type, rt.NumIn())
+	ins[0] = typ
+	for i := 1; i < rt.NumIn(); i++ {
+		ins[i] = rt.In(i)
+	}
+	outs := make([]reflect.Type, rt.NumOut())
+	for i := range outs {
+		outs[i] = rt.Out(i)
+	}
+	wt := reflect.FuncOf(ins, outs, rt.IsVariadic())
+	return reflect.MakeFunc(wt, func(args []reflect.Value) []reflect.Value {
+		rcv := args[0]
+		if rcv.Kind() == reflect.Ptr {
+			rcv = rcv.Elem()
+		}
+		embedded := rcv.FieldByIndex(idx)
+		callArgs := make([]reflect.Value, len(args))
+		callArgs[0] = embedded
+		copy(callArgs[1:], args[1:])
+		return ext.Call(callArgs)
+	})
 }
 
 func findExternMethod(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, ok bool) {
@@ -1699,6 +1762,26 @@ func findExternMethodNative(typ reflect.Type, name string) (ext reflect.Value, o
 	return
 }
 
+// checkOverrideReceiver panics with the override key when a registered
+// replacement does not take the receiver its key declares, instead of failing
+// deep in the call path with an opaque reflect error.
+func checkOverrideReceiver(ext reflect.Value, star string, typ reflect.Type, key string) {
+	expected := typ
+	if star == "*" {
+		expected = reflect.PtrTo(typ)
+	}
+	rt := ext.Type()
+	got := reflect.Type(nil)
+	if rt.NumIn() > 0 {
+		got = rt.In(0)
+	}
+	// An empty interface receiver accepts any value, so the call cannot fail
+	// on assignability; typed receivers must match what the key declares.
+	if rt.NumIn() == 0 || (got != expected && !(got.Kind() == reflect.Interface && got.NumMethod() == 0)) {
+		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %v", key, expected, got))
+	}
+}
+
 // findOverrideInvokeMethod lets RegisterExternal intercept method dispatch on
 // native types the same way it intercepts direct calls: it is consulted by
 // findUserMethod/findExternMethod and by the invoke paths before they fall
@@ -1722,6 +1805,7 @@ func findOverrideInvokeMethod(interp *Interp, typ reflect.Type, name string) (ex
 	if v, found := interp.ctx.override.Load(key); found {
 		ext, ok = v.(reflect.Value)
 		if ok {
+			checkOverrideReceiver(ext, star, typ, key)
 			return
 		}
 	}
@@ -1824,9 +1908,10 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 			panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
+		ver := interp.ctx.overrideVer.Load()
 		if e, ok := methods.Load(rtype); ok {
 			e := e.(invokeCacheEntry)
-			if e.ver == interp.ctx.overrideVer.Load() {
+			if e.ver == ver {
 				e.fn(fr)
 				return
 			}
@@ -1863,7 +1948,7 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 				interp.callExternalByStack(fr, ext, ir, ia, dests)
 			}
 		}
-		methods.Store(rtype, invokeCacheEntry{fn: method, ver: interp.ctx.overrideVer.Load()})
+		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
 		method(fr)
 	}
 }
