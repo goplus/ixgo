@@ -23,11 +23,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func makeBinOpADD(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpADD(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -454,11 +454,11 @@ func makeBinOpADD(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpSUB(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpSUB(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -859,11 +859,11 @@ func makeBinOpSUB(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpMUL(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpMUL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -1264,11 +1264,11 @@ func makeBinOpMUL(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpQUO(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpQUO(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -1779,11 +1779,11 @@ func makeBinOpQUO(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpREM(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpREM(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -2080,11 +2080,11 @@ func makeBinOpREM(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpAND(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpAND(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -2381,11 +2381,11 @@ func makeBinOpAND(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpOR(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpOR(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -2682,11 +2682,11 @@ func makeBinOpOR(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpXOR(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpXOR(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -2983,11 +2983,11 @@ func makeBinOpXOR(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpANDNOT(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpANDNOT(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -3284,11 +3284,11 @@ func makeBinOpANDNOT(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpLSS(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpLSS(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.X.Type())
+	typ := pfn.fn.Interp.preToType(instr.X.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -3662,11 +3662,11 @@ func makeBinOpLSS(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpLEQ(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpLEQ(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.X.Type())
+	typ := pfn.fn.Interp.preToType(instr.X.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -4040,11 +4040,11 @@ func makeBinOpLEQ(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpGTR(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpGTR(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.X.Type())
+	typ := pfn.fn.Interp.preToType(instr.X.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -4418,11 +4418,11 @@ func makeBinOpGTR(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeBinOpGEQ(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpGEQ(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.X.Type())
+	typ := pfn.fn.Interp.preToType(instr.X.Type())
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:

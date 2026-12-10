@@ -15,9 +15,37 @@ import (
 // The compiled functions keep their existing Interp ownership so the stack
 // backend does not add a runtime indirection to instruction execution.
 type Compiler struct {
-	ctx     *Context
-	mainpkg *ssa.Package
-	rctx    *reflectx.Context
+	ctx       *Context
+	mainpkg   *ssa.Package
+	rctx      *reflectx.Context
+	funcs     map[*ssa.Function]*compileFunction // nil records mark visited functions without a body to lower
+	freeFuncs []compileFunction
+}
+
+type compileFunction struct {
+	fn            *function
+	Fn            *ssa.Function
+	index         map[ssa.Value]uint32
+	ssaInstrs     []ssa.Instruction
+	hasRunDefers  bool
+	needInject    bool
+	elidedTuples  []register
+	elidedExtract map[*ssa.Extract]struct{}
+	// descriptionIndex caches registers when instruction metadata is enabled.
+	descriptionIndex map[ssa.Value]register
+	// fieldAddrCache reserves receiver cache slots during instruction planning.
+	fieldAddrCache map[*ssa.FieldAddr]register
+}
+
+func (c *Compiler) beginFunction(i *Interp, fn *ssa.Function) *compileFunction {
+	if len(c.freeFuncs) == 0 {
+		c.freeFuncs = make([]compileFunction, 4)
+	}
+	f := &c.freeFuncs[0]
+	c.freeFuncs = c.freeFuncs[1:]
+	*f = compileFunction{fn: i.loadFunction(fn), Fn: fn, index: make(map[ssa.Value]uint32)}
+	c.funcs[fn] = f
+	return f
 }
 
 // NewCompiler creates a compiler for mainpkg. The compiler is single-use.
@@ -87,6 +115,9 @@ func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error 
 	ctx, mainpkg := c.ctx, c.mainpkg
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
+	c.funcs = make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))
+	c.freeFuncs = nil
+	defer func() { c.freeFuncs = nil }()
 
 	if c.rctx == nil {
 		c.rctx = i.rctx
@@ -160,7 +191,7 @@ func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 
-	if err := checkPackages(i, prog, pkgs); err != nil {
+	if err := c.checkPackages(i, prog, pkgs); err != nil {
 		return err
 	}
 	for _, link := range links {

@@ -96,8 +96,8 @@ func parseLinknameComment(pkgPath string, file *ast.File, comment *ast.Comment, 
 		linkPkg, linkName = linkName[0:idx], linkName[idx+1:]
 	}
 
-	obj := file.Scope.Lookup(localName)
-	if obj == nil || (obj.Kind != ast.Fun && obj.Kind != ast.Var) {
+	kind := linkDeclKind(file, localName)
+	if kind != ast.Fun && kind != ast.Var {
 		return nil, fmt.Errorf("//go:linkname must refer to declared function or variable")
 	}
 
@@ -115,9 +115,39 @@ func parseLinknameComment(pkgPath string, file *ast.File, comment *ast.Comment, 
 		}
 	}
 	return &LinkSym{
-		Kind:     obj.Kind,
+		Kind:     kind,
 		PkgPath:  pkgPath,
 		Name:     localName,
 		Linkname: Linkname{PkgPath: linkPkg, Name: linkName, Recv: recv, Method: method},
 	}, nil
+}
+
+// linkDeclKind also supports files parsed with parser.SkipObjectResolution.
+func linkDeclKind(file *ast.File, name string) ast.ObjKind {
+	if file.Scope != nil {
+		if obj := file.Scope.Lookup(name); obj != nil {
+			return obj.Kind
+		}
+		return ast.Bad
+	}
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil && d.Name.Name == name {
+				return ast.Fun
+			}
+		case *ast.GenDecl:
+			if d.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range d.Specs {
+				for _, id := range spec.(*ast.ValueSpec).Names {
+					if id.Name == name {
+						return ast.Var
+					}
+				}
+			}
+		}
+	}
+	return ast.Bad
 }

@@ -202,9 +202,9 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			}
 			sf.Pkg.Members[f.Member] = sf
 		}
-		fn := &function{Interp: i, functionCompilation: functionCompilation{Fn: sf}, functionCode: functionCode{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
+		fn := &function{Interp: i, functionCode: functionCode{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
 		base += len(f.Code) + 2
-		fn.metadata = functionMetadata{name: f.NameMetadata, entry: f.Entry, entryPos: f.EntryPos, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
+		fn.metadata = functionMetadata{shortName: f.Name, signature: sig, name: f.NameMetadata, entry: f.Entry, entryPos: f.EntryPos, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
 		for _, r := range f.ClearRanges {
 			if r[0] < 0 || r[1] < r[0] || int(r[1]) > len(f.Stack) {
 				return nil, fmt.Errorf("ixgo bytecode: invalid cleanup range")

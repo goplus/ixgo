@@ -64,10 +64,23 @@ func TestBytecodeRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer j.UnsafeRelease()
-			for _, f := range j.funcs {
-				if len(f.Fn.Blocks) != 0 {
+			type functionIdentity struct {
+				name, shortName string
+				entry           token.Position
+			}
+			wantFunctions := make(map[functionIdentity]int)
+			for _, f := range b.program.Functions {
+				wantFunctions[functionIdentity{f.NameMetadata, f.Name, f.Entry}]++
+			}
+			gotFunctions := make(map[functionIdentity]int)
+			for fn, f := range j.funcs {
+				if len(fn.Blocks) != 0 {
 					t.Fatal("loaded function has SSA body")
 				}
+				gotFunctions[functionIdentity{f.metadata.name, f.metadata.shortName, f.metadata.entry}]++
+			}
+			if !reflect.DeepEqual(gotFunctions, wantFunctions) {
+				t.Fatalf("loaded function metadata = %v, want %v", gotFunctions, wantFunctions)
 			}
 			if err = j.RunInit(); err != nil {
 				t.Fatal(err)
@@ -421,7 +434,7 @@ func Run(n int) int {
 	runtime.GC()
 	return s + read()
 }`
-			i, err := NewContext(mode).LoadInterp("gc_metadata.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(mode), "gc_metadata.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -484,7 +497,7 @@ func Run(n int) int {
 			}
 			original, first, second := find(i), find(a), find(c)
 			pc := -1
-			for n, ins := range original.ssaInstrs {
+			for n, ins := range compiler.testCompile(original).ssaInstrs {
 				if call, ok := ins.(*ssa.Call); ok {
 					if callee := call.Call.StaticCallee(); callee != nil && callee.String() == "runtime.GC" {
 						pc = n
@@ -1029,7 +1042,7 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
  func Recur(n int)int {if n<2{return n};return Recur(n-1)+Recur(n-2)}
  func Entry()int {return int(Run(8))+Recur(9)}
  `
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1042,7 +1055,7 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 	expected := make(map[*function]*numericPlan)
 	for _, p := range i.funcs {
 		if p.numeric != nil {
-			inputs[p] = describeNumericBinding(p)
+			inputs[p] = describeNumericBinding(compiler.testCompile(p))
 			expected[p] = p.numeric
 		}
 	}
@@ -1050,7 +1063,6 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 		t.Fatal("missing numeric inputs")
 	}
 	for _, p := range i.funcs {
-		p.functionCompilation = functionCompilation{}
 		p.numeric = nil
 	}
 	for _, p := range i.funcs {
@@ -1083,13 +1095,13 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 }
 
 func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
-	pkg, i, err := loadTestSource(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[pkg.Func("Run")]
-	input := describeNumericBinding(p)
+	p := i.funcs[compiler.MainPkg().Func("Run")]
+	input := describeNumericBinding(compiler.testCompile(p))
 	if p.numeric == nil {
 		t.Fatal("missing initial numeric plan")
 	}
@@ -1108,13 +1120,13 @@ func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
 }
 
 func TestNumericBindingRequiresCompleteInput(t *testing.T) {
-	pkg, i, err := loadTestSource(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_missing.go", `package main;func Run(n int)int{return n+1}`)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_missing.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[pkg.Func("Run")]
-	input := describeNumericBinding(p)
+	p := i.funcs[compiler.MainPkg().Func("Run")]
+	input := describeNumericBinding(compiler.testCompile(p))
 	input.boundaries = nil
 	bindNumericPlan(p, input)
 	if p.numeric != nil {
@@ -1163,14 +1175,14 @@ func TestNumericShiftBoundaryRoundTrip(t *testing.T) {
 	const source = `package main
  func Run(x,n int)int {s:=0;for j:=0;j<20;j++ {s=((s+x)<<n)>>n};return s}`
 	mode := DisableMemo | EnableBytecodeDispatch
-	i, err := NewContext(mode).LoadInterp("shift.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(mode), "shift.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
 	found, skipped := 0, 0
 	for _, f := range i.funcs {
-		input := describeNumericBinding(f)
+		input := describeNumericBinding(compiler.testCompile(f))
 		for pc := range f.Code {
 			d := &f.Code[pc]
 			a, ok := d.Aux.(binaryOpAux)
@@ -1776,7 +1788,6 @@ func TestBytecodeMemoGobAndBinding(t *testing.T) {
 				t.Fatalf("round trip differs: %#v / %#v", wire, decoded)
 			}
 			p.memoDescription = nil
-			p.functionCompilation = functionCompilation{}
 			if err := bindBytecodeMemo(p, &decoded, map[uint32]*function{0: p}); err != nil {
 				t.Fatal(err)
 			}

@@ -72,7 +72,7 @@ func loadMainWithoutMemo(t testing.TB, source []byte) *Interp {
 	t.Cleanup(i.UnsafeRelease)
 	for _, p := range i.funcs {
 		if p.memoFlags != 0 {
-			t.Fatal("memo enabled without plugin", p.Fn)
+			t.Fatal("memo enabled without plugin", p.metadata.name)
 		}
 	}
 	return i
@@ -740,14 +740,12 @@ func TestInterpreterReceiverStateAndHits(t *testing.T) {
 	}
 	p := methods[0]
 	var hits uint64
-	for j, instr := range p.ssaInstrs {
-		if _, ok := instr.(*ssa.Return); ok {
-			ret := p.Instrs[j]
-			p.Instrs[j] = func(fr *frame) {
-				ret(fr)
-				if fr.extension != nil && fr.extension.receiver.memo != nil {
-					hits += fr.extension.receiver.memo.hits
-				}
+	for _, j := range p.memoDescription.Returns {
+		ret := p.Instrs[j]
+		p.Instrs[j] = func(fr *frame) {
+			ret(fr)
+			if fr.extension != nil && fr.extension.receiver.memo != nil {
+				hits += fr.extension.receiver.memo.hits
 			}
 		}
 	}
@@ -876,7 +874,7 @@ func TestInterpreterReceiverNilAndGraphSharing(t *testing.T) {
 	methods := receiverFunctions(i)
 	for _, p := range methods {
 		if p.memoFlags&interpreterMemoReceiver == 0 {
-			t.Fatal(p.Fn)
+			t.Fatal(p.metadata.name)
 		}
 	}
 	for n := 0; n <= 16; n++ {
@@ -965,14 +963,12 @@ func TestInterpreterReceiverConcurrent(t *testing.T) {
 func receiverHits(methods []*function) *uint64 {
 	hits := new(uint64)
 	for _, p := range methods {
-		for j, instr := range p.ssaInstrs {
-			if _, ok := instr.(*ssa.Return); ok {
-				ret := p.Instrs[j]
-				p.Instrs[j] = func(fr *frame) {
-					ret(fr)
-					if fr.extension != nil && fr.extension.receiver.memo != nil {
-						*hits += fr.extension.receiver.memo.hits
-					}
+		for _, j := range p.memoDescription.Returns {
+			ret := p.Instrs[j]
+			p.Instrs[j] = func(fr *frame) {
+				ret(fr)
+				if fr.extension != nil && fr.extension.receiver.memo != nil {
+					*hits += fr.extension.receiver.memo.hits
 				}
 			}
 		}
@@ -1034,7 +1030,7 @@ func TestInterpreterReceiverAdditiveRejections(t *testing.T) {
 			methods := receiverFunctions(i)
 			for _, p := range methods {
 				if p.memoFlags&interpreterMemoReceiver == 0 {
-					t.Fatal("full-state fallback disabled", p.Fn)
+					t.Fatal("full-state fallback disabled", p.metadata.name)
 				}
 			}
 			for _, initial := range []int{-2, 3} {
@@ -1073,7 +1069,7 @@ func TestInterpreterReceiverAffine(t *testing.T) {
 			hits := receiverHits(methods)
 			for _, p := range methods {
 				if p.memoFlags&interpreterMemoReceiver == 0 {
-					t.Fatal("affine proof", p.Fn)
+					t.Fatal("affine proof", p.metadata.name)
 				}
 			}
 			for _, initial := range []int{0, 1, -3, 127, 255, math.MaxInt - 1} {
@@ -1141,7 +1137,7 @@ func TestInterpreterReceiverAffineRejections(t *testing.T) {
 			methods := receiverFunctions(i)
 			for _, p := range methods {
 				if p.memoFlags&interpreterMemoReceiver == 0 {
-					t.Fatal("unsafe affine rejected", p.Fn)
+					t.Fatal("unsafe affine rejected", p.metadata.name)
 				}
 			}
 			for _, x := range []int{0, -2, 3} {
@@ -1199,7 +1195,7 @@ func TestInterpreterReceiverAffinePointerOperand(t *testing.T) {
 	hits := receiverHits(methods)
 	for _, p := range methods {
 		if p.memoFlags&interpreterMemoReceiver == 0 {
-			t.Fatal("pointer factor rejected", p.Fn)
+			t.Fatal("pointer factor rejected", p.metadata.name)
 		}
 	}
 	for _, x := range []int{0, 7, 32767} {
@@ -1233,7 +1229,7 @@ func TestInterpreterReceiverAffineNonrecursiveHelper(t *testing.T) {
 	hits := receiverHits(methods)
 	for _, p := range methods {
 		if p.memoFlags&interpreterMemoReceiver == 0 {
-			t.Fatal("helper tracking disabled", p.Fn)
+			t.Fatal("helper tracking disabled", p.metadata.name)
 		}
 	}
 	for _, x := range []int{0, 7, -2} {
@@ -1274,7 +1270,7 @@ func TestInterpreterReceiverBitwise(t *testing.T) {
 			hits := receiverHits(methods)
 			for _, p := range methods {
 				if p.memoFlags&interpreterMemoReceiver == 0 {
-					t.Fatal("bitwise proof", p.Fn)
+					t.Fatal("bitwise proof", p.metadata.name)
 				}
 			}
 			for _, x := range []uint64{0, 1, 0x80, 0xff, 0x8000000000000000, 0xaaaaaaaaaaaaaaaa, math.MaxUint64} {
@@ -1348,7 +1344,7 @@ func TestInterpreterReceiverShiftNegation(t *testing.T) {
 			hits := receiverHits(methods)
 			for _, p := range methods {
 				if p.memoFlags&interpreterMemoReceiver == 0 {
-					t.Fatal("shift/negation proof", p.Fn)
+					t.Fatal("shift/negation proof", p.metadata.name)
 				}
 			}
 			for _, x := range []uint64{0, 1, 127, 0x8000000000000000, math.MaxUint64} {
@@ -1374,7 +1370,7 @@ func TestInterpreterReceiverNegativeShift(t *testing.T) {
 	methods := receiverFunctions(i)
 	for _, p := range methods {
 		if p.memoFlags&interpreterMemoReceiver == 0 {
-			t.Fatal("shift proof", p.Fn)
+			t.Fatal("shift proof", p.metadata.name)
 		}
 	}
 	for pass, i := range []*Interp{baseline, i} {
@@ -1400,7 +1396,7 @@ func TestInterpreterReceiverBitwiseSeparateGraphs(t *testing.T) {
 	hits := receiverHits(methods)
 	for _, p := range methods {
 		if p.memoFlags&interpreterMemoReceiver == 0 {
-			t.Fatal("separate graph proof", p.Fn)
+			t.Fatal("separate graph proof", p.metadata.name)
 		}
 	}
 	for _, x := range []int8{0, 7, -128, -1} {
@@ -1429,11 +1425,11 @@ func TestInterpreterReceiverTransformFallback(t *testing.T) {
  func run(n,x,k int)(int,int,int){p:=&S{v:x,other:2};a:=p.f(n,k);return a,p.v,p.other}`))
 			methods := receiverFunctions(i)
 			for _, p := range methods {
-				if p.Fn.Name() != "f" {
+				if p.metadata.shortName != "f" {
 					continue
 				}
 				if p.memoFlags&interpreterMemoReceiver == 0 {
-					t.Fatal("unsafe transform", p.Fn)
+					t.Fatal("unsafe transform", p.metadata.name)
 				}
 			}
 			for _, x := range []int{0, 3, 127} {
@@ -1487,7 +1483,7 @@ func TestInterpreterReceiverExecutedShiftCounts(t *testing.T) {
 	hits := receiverHits(methods)
 	for _, p := range methods {
 		if p.memoFlags&interpreterMemoReceiver == 0 {
-			t.Fatal("variable-count proof", p.Fn)
+			t.Fatal("variable-count proof", p.metadata.name)
 		}
 	}
 	for _, s := range []int16{0, 1, 7, 8, 63, 64, 255, 256} {
@@ -1503,7 +1499,7 @@ func TestInterpreterReceiverExecutedShiftCounts(t *testing.T) {
 func assertReceiverFullState(t *testing.T, p *function, _ int) {
 	t.Helper()
 	if p.memoFlags&interpreterMemoReceiver == 0 {
-		t.Fatal("receiver full-state plan missing", p.Fn)
+		t.Fatal("receiver full-state plan missing", p.metadata.name)
 	}
 }
 
@@ -1677,21 +1673,19 @@ func f(n int) int { if n == 0 { return 0 }; return f(n-1)+1 }
 		t.Fatal("memo disabled")
 	}
 	peak := 0
-	for j, instr := range p.ssaInstrs {
-		if _, ok := instr.(*ssa.Return); ok {
-			ret := p.Instrs[j]
-			p.Instrs[j] = func(fr *frame) {
-				cache := (*interpreterMemo)(nil)
-				if fr.extension != nil {
-					cache = fr.extension.memo
+	for _, j := range p.memoDescription.Returns {
+		ret := p.Instrs[j]
+		p.Instrs[j] = func(fr *frame) {
+			cache := (*interpreterMemo)(nil)
+			if fr.extension != nil {
+				cache = fr.extension.memo
+			}
+			ret(fr)
+			if cache != nil {
+				if len(cache.values) > interpreterMemoCacheLimit {
+					t.Fatal("cache exceeded limit", len(cache.values))
 				}
-				ret(fr)
-				if cache != nil {
-					if len(cache.values) > interpreterMemoCacheLimit {
-						t.Fatal("cache exceeded limit", len(cache.values))
-					}
-					peak = max(peak, len(cache.values))
-				}
+				peak = max(peak, len(cache.values))
 			}
 		}
 	}
@@ -1712,21 +1706,19 @@ func f(n int, p *int) { if n == 0 { *p += 1; return }; f(n-1, p) }
 		t.Fatal("accumulator memo disabled")
 	}
 	peak := 0
-	for j, instr := range p.ssaInstrs {
-		if _, ok := instr.(*ssa.Return); ok {
-			ret := p.Instrs[j]
-			p.Instrs[j] = func(fr *frame) {
-				cache := (*interpreterAccumulatorMemo)(nil)
-				if fr.extension != nil {
-					cache = fr.extension.accumulator.memo
+	for _, j := range p.memoDescription.Returns {
+		ret := p.Instrs[j]
+		p.Instrs[j] = func(fr *frame) {
+			cache := (*interpreterAccumulatorMemo)(nil)
+			if fr.extension != nil {
+				cache = fr.extension.accumulator.memo
+			}
+			ret(fr)
+			if cache != nil {
+				if len(cache.values) > interpreterMemoCacheLimit {
+					t.Fatal("cache exceeded limit", len(cache.values))
 				}
-				ret(fr)
-				if cache != nil {
-					if len(cache.values) > interpreterMemoCacheLimit {
-						t.Fatal("cache exceeded limit", len(cache.values))
-					}
-					peak = max(peak, len(cache.values))
-				}
+				peak = max(peak, len(cache.values))
 			}
 		}
 	}
@@ -1753,22 +1745,20 @@ func TestInterpreterReceiverCacheBound(t *testing.T) {
 	assertReceiverFullState(t, p, 1)
 	var caches []*interpreterReceiverMemo
 	peak := 0
-	for j, instr := range p.ssaInstrs {
-		if _, ok := instr.(*ssa.Return); ok {
-			ret := p.Instrs[j]
-			p.Instrs[j] = func(fr *frame) {
-				ret(fr)
-				if fr.extension != nil {
-					if cache := fr.extension.receiver.memo; cache != nil {
-						if len(cache.values) > interpreterReceiverCacheLimit {
-							t.Fatal("cache exceeded limit", len(cache.values))
-						}
-						if len(cache.values) > peak {
-							peak = len(cache.values)
-						}
-						if fr.caller == nil || fr.caller.pfn != p {
-							caches = append(caches, cache)
-						}
+	for _, j := range p.memoDescription.Returns {
+		ret := p.Instrs[j]
+		p.Instrs[j] = func(fr *frame) {
+			ret(fr)
+			if fr.extension != nil {
+				if cache := fr.extension.receiver.memo; cache != nil {
+					if len(cache.values) > interpreterReceiverCacheLimit {
+						t.Fatal("cache exceeded limit", len(cache.values))
+					}
+					if len(cache.values) > peak {
+						peak = len(cache.values)
+					}
+					if fr.caller == nil || fr.caller.pfn != p {
+						caches = append(caches, cache)
 					}
 				}
 			}
@@ -1798,7 +1788,7 @@ func TestInterpreterReceiverSaturatedTransforms(t *testing.T) {
 	methods := receiverFunctions(i)
 	for _, p := range methods {
 		if p.memoFlags&interpreterMemoReceiver == 0 {
-			t.Fatal("method disabled", p.Fn)
+			t.Fatal("method disabled", p.metadata.name)
 		}
 	}
 	receiverDifferential(t, baseline, i, "run", 13)
@@ -1807,7 +1797,7 @@ func TestInterpreterReceiverSaturatedTransforms(t *testing.T) {
 func TestGCGlobalChannelReceive(t *testing.T) {
 	for _, commaOK := range []bool{false, true} {
 		for _, closed := range []bool{false, true} {
-			i, err := NewContext(ExperimentalSupportGC).LoadInterp("receive.go", `package main
+			c, i, err := loadTestCompiler(NewContext(ExperimentalSupportGC), "receive.go", `package main
 func receive(ch chan int) int { x, _ := <-ch; return x }
 `)
 			if err != nil {
@@ -1817,9 +1807,10 @@ func receive(ch chan int) int { x, _ := <-ch; return x }
 			// Enable them explicitly to exercise the static-channel GC branches.
 			i.gcEnabled = true
 			pfn := testMainFunc(i, "receive")
+			compiled := c.testCompile(pfn)
 			var recv *ssa.UnOp
 			var pc int
-			for j, instr := range pfn.ssaInstrs {
+			for j, instr := range compiled.ssaInstrs {
 				if op, ok := instr.(*ssa.UnOp); ok {
 					recv, pc = op, j
 					break
@@ -1837,13 +1828,13 @@ func receive(ch chan int) int { x, _ := <-ch; return x }
 				want = 42
 			}
 			// Native channels can be embedded directly in the static register table.
-			reg := pfn.regIndex(recv.X)
-			pfn.index[recv.X] = uint32(kindGlobal)<<30 | uint32(reflect.Chan)<<24 | uint32(reg)
+			reg := compiled.regIndex(recv.X)
+			compiled.index[recv.X] = uint32(kindGlobal)<<30 | uint32(reflect.Chan)<<24 | uint32(reg)
 			pfn.stack[reg] = ch
 			recv.CommaOk = commaOK
 			fr := &frame{pfn: pfn, block: int32(recv.Block().Index), ipc: int32(pc + 1), stack: append([]value(nil), pfn.stack...)}
-			makeUnOpARROW(pfn, recv)(fr)
-			got := fr.reg(pfn.regIndex(recv))
+			makeUnOpARROW(compiled, recv)(fr)
+			got := fr.reg(compiled.regIndex(recv))
 			if commaOK {
 				v := got.(tuple)
 				if v[0] != want || v[1] != !closed {
@@ -1910,7 +1901,7 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 func TestReceiverMemoRejectsUnresolvedFunction(t *testing.T) {
 	p := &function{Interp: &Interp{funcs: make(map[*ssa.Function]*function)}}
 	plan := &MemoReceiverPlan{Receiver: &MemoReceiverState{}, Functions: map[*ssa.Function]bool{new(ssa.Function): true}}
-	p.InstallReceiverMemo(plan)
+	(&compileFunction{fn: p}).InstallReceiverMemo(plan)
 	if p.memoDescription != nil || p.memoFlags != 0 {
 		t.Fatal("unresolved receiver plan was installed")
 	}

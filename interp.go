@@ -121,9 +121,8 @@ func (i *Interp) loadFunction(fn *ssa.Function) *function {
 		return pfn
 	}
 	pfn := &function{
-		Interp:              i,
-		functionCompilation: functionCompilation{Fn: fn, index: make(map[ssa.Value]uint32)},
-		functionCode:   functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars)},
+		Interp:       i,
+		functionCode: functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars)},
 	}
 	if res := fn.Signature.Results(); res != nil {
 		pfn.nres = res.Len()
@@ -188,15 +187,15 @@ type _defer struct {
 
 type frame struct {
 	pfn       *function
+	stack     []value // result args env datas
+	ipc       int32
+	block     int32 // zero-based block ID; -1 denotes a root frame
+	pred      int32 // zero-based predecessor block ID used by Phi
 	caller    *frame
 	callee    *frame
 	_defer    *_defer
 	_panic    *_panic
-	block     int32   // zero-based block ID; -1 denotes a root frame
-	stack     []value // result args env datas
 	phiVals   []value // temporary values for parallel phi assignments
-	ipc       int32
-	pred      int32 // zero-based predecessor block ID used by Phi
 	deferid   uint64
 	extension *frameExtension
 }
@@ -273,7 +272,7 @@ type gcLivenessPoint struct {
 	instr int
 }
 
-func (pfn *function) compileGCLiveness() *gcLivenessPlan {
+func (pfn *compileFunction) compileGCLiveness() *gcLivenessPlan {
 	plan := &gcLivenessPlan{points: make([]gcLivenessPoint, len(pfn.ssaInstrs))}
 	for _, encoded := range pfn.index {
 		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
@@ -417,9 +416,7 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 		}
 		plan.points[pc] = point
 	}
-	pfn.initClosureCaptures()
-	plan.captures = pfn.closureCaptures
-	plan.byResult = pfn.closureByResult
+	plan.captures, plan.byResult = pfn.describeClosureCaptures()
 	return plan
 }
 
@@ -465,30 +462,24 @@ func (plan *gcLivenessPlan) regsAt(pc int) []register {
 
 const maxEagerGCLivenessPCs = 1024
 
-// initGCLiveness precomputes small-function cleanup sets at load time.
-// In the default mode, large functions build the execution plan lazily on
-// their first GC query. Small functions keep their completed plan so later
-// direct queries remain valid. EnableGCExecutionPlan builds SSA-free plans at
-// load time; large functions still materialize per-PC cleanup sets on first use.
-func (pfn *function) initGCLiveness() {
-	if !pfn.hasGCRegs {
+// initGCLiveness lowers SSA liveness before releasing compilation state.
+// Large functions materialize per-PC cleanup sets on first use.
+func (pfn *compileFunction) initGCLiveness() {
+	f := pfn.fn
+	if !f.hasGCRegs {
 		return
 	}
-	if pfn.Interp.ctx.Mode&EnableGCExecutionPlan != 0 {
-		pfn.gcPlan = pfn.compileGCLiveness()
-	}
-	pfn.gcRegs = make([][]register, len(pfn.ssaInstrs))
-	pfn.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
+	f.gcPlan = pfn.compileGCLiveness()
+	f.gcRegs = make([][]register, len(pfn.ssaInstrs))
+	f.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
 	if len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
 		return
 	}
 	for pc := range pfn.ssaInstrs {
-		pfn.gcRegs[pc] = pfn.gcRegsAt(pc)
-		pfn.gcReady[pc].Store(true)
+		f.gcRegs[pc] = f.gcPlan.regsAt(pc)
+		f.gcReady[pc].Store(true)
 	}
-	if pfn.Interp.ctx.Mode&EnableGCExecutionPlan != 0 {
-		pfn.gcPlan = nil
-	}
+	f.gcPlan = nil
 }
 
 func (pfn *function) gcRegsForPC(pc int) []register {
@@ -498,7 +489,7 @@ func (pfn *function) gcRegsForPC(pc int) []register {
 	pfn.gcMu.Lock()
 	defer pfn.gcMu.Unlock()
 	if !pfn.gcReady[pc].Load() {
-		pfn.gcRegs[pc] = pfn.gcRegsAt(pc)
+		pfn.gcRegs[pc] = pfn.gcPlan.regsAt(pc)
 		pfn.gcReady[pc].Store(true)
 	}
 	return pfn.gcRegs[pc]
@@ -513,20 +504,6 @@ func isGCRegisterKind(kind reflect.Kind) bool {
 	}
 }
 
-func (pfn *function) gcRegsAt(pc int) []register {
-	if pfn.gcPlan == nil {
-		return pfn.gcRegsLazy(pc)
-	}
-	return pfn.gcPlan.regsAt(pc)
-}
-
-// gcRegsLazy builds the same SSA-free plan used by EnableGCExecutionPlan on
-// the first query. The mode only changes when the plan is constructed.
-func (pfn *function) gcRegsLazy(pc int) []register {
-	pfn.gcLiveOnce.Do(func() { pfn.gcPlan = pfn.compileGCLiveness() })
-	return pfn.gcPlan.regsAt(pc)
-}
-
 // keepLiveClosureBindings keeps registers captured by a still-live MakeClosure.
 // Bindings can be Allocs, another MakeClosure, or any other SSA value; they
 // are not operands of later uses of the closure, so the operand scan would
@@ -535,12 +512,6 @@ func (pfn *function) gcRegsLazy(pc int) []register {
 // Nested closures are propagated with a worklist: a live outer closure may
 // revive an inner MakeClosure register, which is then enqueued so its own
 // bindings are kept. dead only flips true→false, so the worklist finishes.
-// The MakeClosure list is built once in initClosureCaptures.
-func (pfn *function) keepLiveClosureBindings(dead map[int]bool) {
-	pfn.initClosureCaptures()
-	keepLiveClosureBindings(dead, pfn.closureCaptures, pfn.closureByResult)
-}
-
 func keepLiveClosureBindings(dead map[int]bool, caps []closureCapture, byResult map[int]int) {
 	if len(caps) == 0 {
 		return
@@ -569,18 +540,8 @@ func keepLiveClosureBindings(dead map[int]bool, caps []closureCapture, byResult 
 	}
 }
 
-// initClosureCaptures walks the function once and records each MakeClosure
-// and the registers it captures. keepLiveClosureBindings calls this; a non-nil
-// empty slice means "already scanned, no closures".
-func (pfn *function) initClosureCaptures() {
-	if pfn.closureCaptures != nil {
-		return
-	}
-	caps := make([]closureCapture, 0)
-	if pfn.Fn == nil {
-		pfn.closureCaptures = caps
-		return
-	}
+func (pfn *compileFunction) describeClosureCaptures() ([]closureCapture, map[int]int) {
+	var caps []closureCapture
 	byResult := make(map[int]int)
 	for _, block := range pfn.Fn.Blocks {
 		for _, instr := range block.Instrs {
@@ -597,14 +558,13 @@ func (pfn *function) initClosureCaptures() {
 				if b == nil {
 					continue
 				}
-				c.binds = append(c.binds, int(pfn.regIndex(b)))
+				c.binds = append(c.binds, int(pfn.index[b]&0xffffff))
 			}
 			byResult[c.result] = len(caps)
 			caps = append(caps, c)
 		}
 	}
-	pfn.closureCaptures = caps
-	pfn.closureByResult = byResult
+	return caps, byResult
 }
 
 // rootFrame creates a caller/root frame that must not be treated as an executable block.
@@ -1167,8 +1127,9 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1184,8 +1145,9 @@ func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir 
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1202,8 +1164,9 @@ func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir 
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1236,8 +1199,9 @@ func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *functio
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1444,8 +1408,9 @@ func (fr *frame) run() {
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1609,17 +1574,15 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 			err = FatalError{stack: debugStack(pfr), Value: p}
 			if i.ctx.panicFunc != nil {
 				var source funcInstr
-				if i.hasLoadedBytecode() {
+				if entry.fn != nil {
 					source = functionInfo{entry.fn}
-				} else {
-					source = entry.fn.Fn
 				}
 				i.ctx.handlePanic(fr, source, err)
 			}
 		}
 	}()
 	if ok {
-		r = i.call(fr, entry.fn, args, nil)
+		r = i.callFunction(fr, entry.fn, args, nil)
 	} else {
 		err = fmt.Errorf("no function %v", name)
 	}

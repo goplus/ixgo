@@ -81,14 +81,32 @@ func TestSampleRan() bool {
 	_ = testing.Verbose()
 }
 
-func loadTestSource(ctx *Context, filename string, src interface{}) (*ssa.Package, *Interp, error) {
+func loadTestCompiler(ctx *Context, filename string, src interface{}) (*Compiler, *Interp, error) {
 	pkg, err := ctx.LoadFile(filename, src)
 	if err != nil {
 		return nil, nil, err
 	}
 	compiler := ctx.NewCompiler(pkg)
 	i, err := compiler.NewInterp()
-	return compiler.MainPkg(), i, err
+	return compiler, i, err
+}
+
+func loadTestSource(ctx *Context, filename string, src interface{}) (*ssa.Package, *Interp, error) {
+	c, i, err := loadTestCompiler(ctx, filename, src)
+	if c == nil {
+		return nil, i, err
+	}
+	return c.MainPkg(), i, err
+}
+
+// testCompile finds the original compile record for a function in this fixture.
+func (c *Compiler) testCompile(p *function) *compileFunction {
+	for _, record := range c.funcs {
+		if record != nil && record.fn == p {
+			return record
+		}
+	}
+	return nil
 }
 
 // testMainFunc finds a compiled top-level function in package main fixtures.
@@ -766,10 +784,7 @@ func main() {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	// Offsetof execution must not consult source or function compiler metadata.
-	for _, p := range interp.funcs {
-		p.functionCompilation = functionCompilation{}
-	}
+	// Offsetof execution must not consult source files after compilation.
 	for _, sp := range ctx.pkgs {
 		sp.Files = nil
 	}
@@ -858,7 +873,7 @@ func main() {}
 	}
 	// Force the legacy one-argument decoder; frontend-rewritten calls use the
 	// multi-argument protocol in ordinary execution.
-	if got := interp.makeBuiltinByStack(&function{Interp: interp}, builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
+	if got := interp.makeBuiltinByStack(builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
 		t.Fatal("missing fallback instruction")
 	}
 	_ = fn
@@ -1142,8 +1157,6 @@ func main() {
 	})
 	_ = interp.IcallAlloc()
 	for _, pfn := range interp.funcs {
-		_ = pfn.InstrForPC(0)
-		_ = pfn.InstrForPC(-1)
 		_ = pfn.PosForPC(0)
 		_ = pfn.PositionForPC(0)
 		pfn.UnsafeRelease()

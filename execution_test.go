@@ -1242,7 +1242,7 @@ func TestMakeInstrRejectsUnknownInstruction(t *testing.T) {
 			t.Fatal("makeInstr accepted an unknown instruction")
 		}
 	}()
-	makeInstr(nil, nil, nil)
+	makeInstr(nil, nil, nil, nil)
 }
 
 func TestSetDebugAfterCompilation(t *testing.T) {
@@ -1711,7 +1711,6 @@ func captured(n int) int { f := func() int { return n+1 }; return f() }
 			gcBefore[p][pc] = slices.Clone(p.gcRegsForPC(pc))
 		}
 		functions[fn.Name()] = p
-		p.functionCompilation = functionCompilation{}
 	}
 	for _, tc := range []struct {
 		name string
@@ -1786,13 +1785,12 @@ func outer() int { f := func() int { return 42 }; return f() }
 		positions []token.Position
 	}
 	var expected []metadataExpectation
-	for _, p := range interp.funcs {
-		name, autogen := formatRuntimeFuncName(p.Fn.String(), isInterfaceThunk(p.Fn.Signature))
-		positions := make([]token.Position, len(p.ssaInstrs))
+	for fn, p := range interp.funcs {
+		name, autogen := formatRuntimeFuncName(fn.String(), isInterfaceThunk(fn.Signature))
+		positions := make([]token.Position, len(p.Instrs))
 		for pc := range positions {
-			positions[pc] = p.Fn.Prog.Fset.Position(p.PosForPC(pc))
+			positions[pc] = fn.Prog.Fset.Position(p.PosForPC(pc))
 		}
-		p.functionCompilation = functionCompilation{}
 		expected = append(expected, metadataExpectation{p, name, autogen, positions})
 	}
 	var wg sync.WaitGroup
@@ -1974,11 +1972,15 @@ func TestExecutionBuiltinDescription(t *testing.T) {
 }
 
 func TestExecutionMetadataNilInstruction(t *testing.T) {
-	interp := loadExecution(t, NewContext(0), "package main\nfunc Root() {}\n")
-	p := testMainFunc(interp, "Root")
+	c, interp, err := loadTestCompiler(NewContext(0), "execution.go", "package main\nfunc Root() {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.UnsafeRelease()
+	p := c.testCompile(testMainFunc(interp, "Root"))
 	p.ssaInstrs = append(p.ssaInstrs, nil)
 	p.finishMetadata()
-	if got := p.PosForPC(len(p.ssaInstrs) - 1); got != token.NoPos {
+	if got := p.fn.PosForPC(len(p.ssaInstrs) - 1); got != token.NoPos {
 		t.Fatalf("nil instruction position = %v", got)
 	}
 }
@@ -1997,8 +1999,7 @@ func TestGCLivenessInvalidQueries(t *testing.T) {
 	}
 }
 
-// Mutating the original SSA operands after compilation detects accidental
-// runtime reads that clearing functionCompilation alone would leave reachable.
+// Mutating the original SSA operands detects accidental runtime reads of SSA.
 func TestRuntimeInstructionOperands(t *testing.T) {
 	const source = `package main
  type numbers []int
@@ -2040,12 +2041,15 @@ func TestRuntimeInstructionOperands(t *testing.T) {
  `
 	testGCLivenessModes(t, func(t *testing.T, mode Mode) {
 		ctx := NewContext(DisableMemo | ExperimentalSupportGC | mode)
-		interp, err := ctx.LoadInterp("runtime_operands.go", source)
+		c, interp, err := loadTestCompiler(ctx, "runtime_operands.go", source)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer interp.UnsafeRelease()
-		for _, p := range interp.funcs {
+		for _, p := range c.funcs {
+			if p == nil {
+				continue
+			}
 			for _, instr := range p.ssaInstrs {
 				switch v := instr.(type) {
 				case *ssa.Select:
@@ -2057,9 +2061,6 @@ func TestRuntimeInstructionOperands(t *testing.T) {
 					v.CommaOk = !v.CommaOk
 					v.AssertedType = nil
 				}
-			}
-			if mode != 0 {
-				p.functionCompilation = functionCompilation{}
 			}
 		}
 		for _, name := range []string{"selects", "defaultSelect", "closedSelect", "sendNilSelect", "nilInterfaceSelect", "slices", "omittedBounds", "stringSlice", "assertValue", "assertCommaOK", "assertNil", "assertTypedNil", "assertInterface"} {
@@ -2244,7 +2245,6 @@ func Run() int {
 				if len(p.Code) != 0 {
 					t.Fatal("stack test generated instruction descriptions")
 				}
-				p.functionCompilation = functionCompilation{}
 			}
 			for n := 0; n < 3; n++ {
 				if got, err := i.RunFunc("Run"); err != nil || got != 42 {

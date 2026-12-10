@@ -23,8 +23,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func makeTypeChangeInstr(pfn *function, instr *ssa.ChangeType) func(fr *frame) {
-	typ := pfn.Interp.preToType(instr.Type())
+func makeTypeChangeInstr(pfn *compileFunction, instr *ssa.ChangeType) func(fr *frame) {
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	if kx.isStatic() {
@@ -298,7 +298,7 @@ func makeTypeChangeInstr(pfn *function, instr *ssa.ChangeType) func(fr *frame) {
 	panic("unreachable")
 }
 
-func makeConvertInstr(pfn *function, interp *Interp, instr *ssa.Convert) func(fr *frame) {
+func makeConvertInstr(pfn *compileFunction, interp *Interp, instr *ssa.Convert) func(fr *frame) {
 	typ := interp.preToType(instr.Type())
 	xtyp := interp.preToType(instr.X.Type())
 	kind := typ.Kind()

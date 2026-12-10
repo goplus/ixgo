@@ -66,7 +66,7 @@ const (
 	OptionLoadAllImethod                                                // Option load all imethod.
 	EnableCachedReg                                                     // Enable per-frame cache registers.
 	DisableMemo                                                         // Disable the optional memo optimizer.
-	EnableGCExecutionPlan                                               // Precompute SSA-free GC liveness plans at load time; requires ExperimentalSupportGC.
+	EnableGCExecutionPlan                                               // Retained for compatibility; GC liveness plans are always lowered at compile time.
 	EnableInstructionDescriptions                                       // Build typed instruction metadata at load time; requires the instruction build tag; independent of GC plans.
 	EnableInstructionExecution                                          // Select the instruction backend; requires the instruction build tag; generates descriptions, disables memo optimization unless EnableBytecodeDispatch is set, and rejects unsupported instructions (panics with DisableRecover).
 	EnableBytecodeDispatch                                              // Select direct bytecode dispatch with bound executors for complex operations; requires the instruction build tag; takes precedence over EnableInstructionExecution; supports optional memo plugins.
@@ -364,13 +364,12 @@ type FunctionInfo interface {
 	Pos() token.Pos
 }
 
-// functionInfo uses the artifact metadata for fields that the SSA
-// declaration shell does not preserve.
+// functionInfo describes the executable without consulting SSA.
 type functionInfo struct{ fn *function }
 
-func (f functionInfo) Name() string     { return f.fn.Fn.Name() }
+func (f functionInfo) Name() string     { return f.fn.metadata.shortName }
 func (f functionInfo) String() string   { return f.fn.metadata.name }
-func (f functionInfo) Type() types.Type { return f.fn.Fn.Type() }
+func (f functionInfo) Type() types.Type { return f.fn.metadata.signature }
 func (f functionInfo) Pos() token.Pos   { return f.fn.metadata.entryPos }
 
 // Parent returns the function associated with the diagnostic, or nil if unknown.
@@ -389,12 +388,8 @@ func (i *PanicInfo) Parent() FunctionInfo {
 			return fn
 		}
 	}
-	if i.Frame != nil && i.Frame.pfn != nil && i.Frame.pfn.Fn != nil {
-		p := i.Frame.pfn
-		if p.Interp != nil && p.Interp.hasLoadedBytecode() {
-			return functionInfo{p}
-		}
-		return p.Fn
+	if i.Frame != nil && i.Frame.pfn != nil {
+		return functionInfo{i.Frame.pfn}
 	}
 	return nil
 }
@@ -565,16 +560,20 @@ func (ctx *Context) SourcePackage(path string) *SourcePackage {
 }
 
 func (ctx *Context) RegisterPatch(pkg string, src interface{}) error {
-	if sp, ok := ctx.pkgs[pkg+"@patch"]; ok {
-		file, err := ctx.ParseFile(pkg+"_patch.go", src)
-		if err != nil {
-			return err
-		}
-		sp.Files = append(sp.Files, file)
-		return nil
+	// Patch files are type-checked by go/types. Avoid building a duplicate
+	// legacy object graph for every patch when a context is created.
+	file, err := ctx.parseFile(pkg+"_patch.go", src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return err
 	}
-	_, err := ctx.addImportFile(pkg+"@patch", pkg+"_patch.go", src)
-	return err
+	path := pkg + "@patch"
+	if sp := ctx.pkgs[path]; sp != nil {
+		sp.Files = append(sp.Files, file)
+	} else {
+		sp := ctx.addSourceFile(path, file)
+		ctx.Loader.SetImport(path, sp.Package, sp.Load)
+	}
+	return nil
 }
 
 func (ctx *Context) addImportFile(path string, filename string, src interface{}) (*SourcePackage, error) {
@@ -605,6 +604,10 @@ func (ctx *Context) loadPackageFile(path string, filename string, src interface{
 	if err != nil {
 		return nil, err
 	}
+	return ctx.addSourceFile(path, file), nil
+}
+
+func (ctx *Context) addSourceFile(path string, file *ast.File) *SourcePackage {
 	pkg := types.NewPackage(path, file.Name.Name)
 	tp := &SourcePackage{
 		Context: ctx,
@@ -612,7 +615,7 @@ func (ctx *Context) loadPackageFile(path string, filename string, src interface{
 		Files:   []*ast.File{file},
 	}
 	ctx.pkgs[path] = tp
-	return tp, nil
+	return tp
 }
 
 func (ctx *Context) loadPackage(bp *build.Package, path string, dir string) (*SourcePackage, error) {
@@ -776,6 +779,10 @@ func (ctx *Context) LoadFile(filename string, src interface{}) (*ssa.Package, er
 }
 
 func (ctx *Context) ParseFile(filename string, src interface{}) (*ast.File, error) {
+	return ctx.parseFile(filename, src, parser.ParseComments)
+}
+
+func (ctx *Context) parseFile(filename string, src interface{}, mode parser.Mode) (*ast.File, error) {
 	if ext := filepath.Ext(filename); ext != "" {
 		if fn, ok := sourceProcessor[ext]; ok {
 			data, err := fn(ctx, filename, src)
@@ -785,7 +792,7 @@ func (ctx *Context) ParseFile(filename string, src interface{}) (*ast.File, erro
 			src = data
 		}
 	}
-	return parser.ParseFile(ctx.FileSet, filename, src, parser.ParseComments)
+	return parser.ParseFile(ctx.FileSet, filename, src, mode)
 }
 
 func (ctx *Context) LoadAstFile(path string, file *ast.File) (*ssa.Package, error) {

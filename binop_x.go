@@ -22,12 +22,12 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func makeBinOpEQL(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpEQL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.Interp.preToType(instr.Y.Type())
+	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
+	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
 	if xtyp == nil && ytyp == nil {
 		return func(fr *frame) {
 			fr.setReg(ir, true)
@@ -119,12 +119,12 @@ func makeBinOpEQL(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	}
 }
 
-func makeBinOpNEQ(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpNEQ(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.Interp.preToType(instr.Y.Type())
+	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
+	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
 	if xtyp == nil && ytyp == nil {
 		return func(fr *frame) {
 			fr.setReg(ir, false)

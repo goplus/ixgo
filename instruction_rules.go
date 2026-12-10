@@ -42,9 +42,9 @@ func skipNonleadingPhi(phi *ssa.Phi) bool {
 	return phi.Block().Instrs[0] != phi
 }
 
-func recordPackageInitStore(pfn *function, store *ssa.Store) {
+func recordPackageInitStore(pfn *compileFunction, store *ssa.Store) {
 	if pfn.Fn.Name() == "init" && pfn.Fn.Synthetic == "package initializer" {
-		pfn.Interp.chkinit[store.Addr.String()] = true
+		pfn.fn.Interp.chkinit[store.Addr.String()] = true
 	}
 }
 

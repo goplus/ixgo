@@ -29,15 +29,14 @@ func work(n int) *int {
 }
 `
 
-func loadGCLivenessFunction(b testing.TB, mode Mode) *function {
+func loadGCLivenessFunction(b testing.TB, mode Mode) *compileFunction {
 	b.Helper()
-	pkg, interp, err := loadTestSource(NewContext(mode), "main.go", gcLivenessSource)
+	c, interp, err := loadTestCompiler(NewContext(mode), "main.go", gcLivenessSource)
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(interp.UnsafeRelease)
-	fn := pkg.Func("work")
-	pfn := interp.funcs[fn]
+	pfn := c.funcs[c.MainPkg().Func("work")]
 	if pfn == nil {
 		b.Fatal("work function was not loaded")
 	}
@@ -49,7 +48,7 @@ func testGCLivenessModes(t *testing.T, run func(*testing.T, Mode)) {
 	for _, tc := range []struct {
 		name string
 		mode Mode
-	}{{"closure", 0}, {"execution_plan", EnableGCExecutionPlan}} {
+	}{{"default", 0}, {"execution_plan", EnableGCExecutionPlan}} {
 		t.Run(tc.name, func(t *testing.T) { run(t, tc.mode) })
 	}
 }
@@ -59,12 +58,12 @@ func TestGCLivenessPrecomputed(t *testing.T) {
 }
 
 func testGCLivenessPrecomputed(t *testing.T, planMode Mode) {
-	pfn := loadGCLivenessFunction(t, ExperimentalSupportGC|planMode)
-	if planMode != 0 && pfn.gcPlan != nil {
+	pfn := loadGCLivenessFunction(t, ExperimentalSupportGC|planMode).fn
+	if pfn.gcPlan != nil {
 		t.Fatal("eagerly materialized function retained GC plan")
 	}
-	if len(pfn.gcRegs) != len(pfn.ssaInstrs) {
-		t.Fatalf("GC points = %d, want %d", len(pfn.gcRegs), len(pfn.ssaInstrs))
+	if len(pfn.gcRegs) != len(pfn.Instrs) {
+		t.Fatalf("GC points = %d, want %d", len(pfn.gcRegs), len(pfn.Instrs))
 	}
 	for pc, regs := range pfn.gcRegs {
 		for _, reg := range regs {
@@ -74,7 +73,7 @@ func testGCLivenessPrecomputed(t *testing.T, planMode Mode) {
 		}
 	}
 
-	pfn = loadGCLivenessFunction(t, 0)
+	pfn = loadGCLivenessFunction(t, 0).fn
 	if pfn.gcRegs != nil {
 		t.Fatalf("GC liveness generated without ExperimentalSupportGC")
 	}
@@ -143,43 +142,33 @@ func Work(n int) int {
 	return newWork(captured)(parameter, n)
 }
 `)
-	pkg, interp, err := loadTestSource(NewContext(ExperimentalSupportGC|planMode), "main.go", source.String())
+	c, interp, err := loadTestCompiler(NewContext(ExperimentalSupportGC|planMode), "main.go", source.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	fn := pkg.Func("newWork").AnonFuncs[0]
-	pfn := interp.funcs[fn]
-	if len(pfn.ssaInstrs) <= maxEagerGCLivenessPCs {
-		t.Fatalf("instructions = %d, want more than %d", len(pfn.ssaInstrs), maxEagerGCLivenessPCs)
+	fn := c.MainPkg().Func("newWork").AnonFuncs[0]
+	compiled := c.funcs[fn]
+	pfn := compiled.fn
+	if len(pfn.Instrs) <= maxEagerGCLivenessPCs {
+		t.Fatalf("instructions = %d, want more than %d", len(pfn.Instrs), maxEagerGCLivenessPCs)
 	}
-	if pfn.gcReady == nil || pfn.gcReady[0].Load() || (pfn.gcPlan != nil) != (planMode != 0) || pfn.gcRegs[0] != nil {
+	if pfn.gcPlan == nil {
+		t.Fatal("large function has no lowered GC plan")
+	}
+	if pfn.gcReady == nil || pfn.gcReady[0].Load() || pfn.gcRegs[0] != nil {
 		t.Fatal("large function GC registers were eagerly materialized")
 	}
-	for _, pc := range []int{0, len(pfn.ssaInstrs) / 2, len(pfn.ssaInstrs) - 1} {
-		want := referenceGCRegsAt(pfn, pc)
-		var got []register
-		if planMode != 0 {
-			got = slices.Clone(pfn.gcPlan.regsAt(pc))
-		} else {
-			pfn.gcRegsLazy(pc)
-			got = slices.Clone(pfn.gcPlan.regsAt(pc))
-		}
+	for _, pc := range []int{0, len(pfn.Instrs) / 2, len(pfn.Instrs) - 1} {
+		want := referenceGCRegsAt(compiled, pc)
+		got := slices.Clone(pfn.gcPlan.regsAt(pc))
 		slices.Sort(want)
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Fatalf("large function PC %d: reference %v, execution plan %v", pc, want, got)
 		}
 	}
-	parameterRegs := []register{pfn.regIndex(fn.Params[0]), pfn.regIndex(fn.FreeVars[0])}
-	if planMode != 0 {
-		pfn.functionCompilation = functionCompilation{}
-	} else {
-		// The reference comparisons above intentionally built the lazy plan.
-		// Reset only the test state so this block exercises concurrent first use.
-		pfn.gcLiveOnce = sync.Once{}
-		pfn.gcPlan = nil
-	}
+	parameterRegs := []register{compiled.regIndex(fn.Params[0]), compiled.regIndex(fn.FreeVars[0])}
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
@@ -225,9 +214,9 @@ func Work(n int) int {
 
 func TestGCLivenessPlanPCMapping(t *testing.T) {
 	pfn := loadGCLivenessFunction(t, ExperimentalSupportGC)
-	pfn.gcPlan = pfn.compileGCLiveness()
+	plan := pfn.compileGCLiveness()
 	for pc, instr := range pfn.ssaInstrs {
-		point := pfn.gcPlan.points[pc]
+		point := plan.points[pc]
 		if point.block < 0 {
 			t.Fatalf("missing GC plan point at PC %d", pc)
 		}
@@ -238,16 +227,8 @@ func TestGCLivenessPlanPCMapping(t *testing.T) {
 }
 
 func BenchmarkFrameGC(b *testing.B) {
-	for _, tc := range []struct {
-		name string
-		mode Mode
-	}{{"closure", 0}, {"execution_plan", EnableGCExecutionPlan}} {
-		b.Run(tc.name, func(b *testing.B) { benchmarkFrameGCMode(b, tc.mode) })
-	}
-}
-
-func benchmarkFrameGCMode(b *testing.B, mode Mode) {
-	pfn := loadGCLivenessFunction(b, ExperimentalSupportGC|mode)
+	compiled := loadGCLivenessFunction(b, ExperimentalSupportGC)
+	pfn := compiled.fn
 	pc := 0
 	for i := range pfn.gcRegs {
 		if len(pfn.gcRegs[i]) > len(pfn.gcRegs[pc]) {
@@ -268,48 +249,27 @@ func benchmarkFrameGCMode(b *testing.B, mode Mode) {
 			fr.gc()
 		}
 	})
-	if mode == 0 {
-		b.Run("lazy-plan-query", func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				_ = pfn.gcRegsLazy(pc)
-			}
-		})
-	} else {
-		plan := pfn.compileGCLiveness()
-		b.Run("plan-materialization", func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				_ = plan.regsAt(pc)
-			}
-		})
-	}
+	plan := compiled.compileGCLiveness()
+	b.Run("plan-materialization", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = plan.regsAt(pc)
+		}
+	})
 }
 
 func TestKeepLiveClosureBindingsWorklist(t *testing.T) {
-	// wrap captures inner's MakeClosure result; inner captures f.
-	// Only wrap starts live, so inner must be enqueued when its result is revived.
-	pfn := &function{functionCompilation: functionCompilation{
-		closureCaptures: []closureCapture{
-			{result: 10, binds: []int{5}},
-			{result: 5, binds: []int{1}},
-		},
-		closureByResult: map[int]int{10: 0, 5: 1},
-	}}
+	// Only wrap starts live. Reviving inner must also revive its binding.
+	captures := []closureCapture{
+		{result: 10, binds: []int{5}},
+		{result: 5, binds: []int{1}},
+	}
+	byResult := map[int]int{10: 0, 5: 1}
 	dead := map[int]bool{1: true, 5: true, 10: false}
-	pfn.keepLiveClosureBindings(dead)
+	keepLiveClosureBindings(dead, captures, byResult)
 	if dead[5] || dead[1] {
 		t.Fatalf("nested bindings still dead: %v", dead)
 	}
-}
-
-func TestInitClosureCapturesNilFn(t *testing.T) {
-	pfn := &function{}
-	pfn.initClosureCaptures()
-	if pfn.closureCaptures == nil {
-		t.Fatal("expected empty non-nil slice")
-	}
-	pfn.initClosureCaptures()
 }
 
 func TestGCLivenessLoopDefinitionsAndPhiEdges(t *testing.T) {
@@ -338,12 +298,12 @@ func phi(first, second *int, choose bool) {
 	consume(p)
 }
 `
-	pkg, interp, err := loadTestSource(NewContext(ExperimentalSupportGC|planMode), "main.go", source)
+	c, interp, err := loadTestCompiler(NewContext(ExperimentalSupportGC|planMode), "main.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	loop := interp.funcs[pkg.Func("loop")]
+	loop := c.funcs[c.MainPkg().Func("loop")]
 	var received ssa.Value
 	for _, block := range loop.Fn.Blocks {
 		for _, instr := range block.Instrs {
@@ -359,12 +319,12 @@ func phi(first, second *int, choose bool) {
 	for pc, instr := range loop.ssaInstrs {
 		if call, ok := instr.(*ssa.Call); ok && isRuntimeGCFunction(call.Common().StaticCallee()) {
 			checked++
-			if !slices.Contains(loop.gcRegsForPC(pc), loop.regIndex(received)) {
+			if !slices.Contains(loop.fn.gcRegsForPC(pc), loop.regIndex(received)) {
 				t.Error("previous loop iteration's received pointer is retained")
 			}
 		}
 	}
-	phi := interp.funcs[pkg.Func("phi")]
+	phi := c.funcs[c.MainPkg().Func("phi")]
 	for pc, instr := range phi.ssaInstrs {
 		call, ok := instr.(*ssa.Call)
 		if !ok || !isRuntimeGCFunction(call.Common().StaticCallee()) {
@@ -376,7 +336,7 @@ func phi(first, second *int, choose bool) {
 			liveParam = 1
 		}
 		for i, param := range phi.Fn.Params[:2] {
-			dead := slices.Contains(phi.gcRegsForPC(pc), phi.regIndex(param))
+			dead := slices.Contains(phi.fn.gcRegsForPC(pc), phi.regIndex(param))
 			if dead == (i == liveParam) {
 				t.Errorf("%s: parameter %s dead = %v", instr.Block(), param.Name(), dead)
 			}
@@ -392,18 +352,13 @@ func TestGCLivenessCacheConcurrent(t *testing.T) {
 }
 
 func testGCLivenessCacheConcurrentMode(t *testing.T, mode Mode) {
-	pfn := loadGCLivenessFunction(t, ExperimentalSupportGC|mode)
-	if mode != 0 {
-		pfn.gcPlan = pfn.compileGCLiveness()
-	}
+	compiled := loadGCLivenessFunction(t, ExperimentalSupportGC|mode)
+	pfn := compiled.fn
+	pfn.gcPlan = compiled.compileGCLiveness()
 	want := make([][]register, len(pfn.gcRegs))
 	for pc, regs := range pfn.gcRegs {
 		want[pc] = slices.Clone(regs)
 		slices.Sort(want[pc])
-	}
-	// Execution-plan queries must also work after compiler state is released.
-	if mode != 0 {
-		pfn.functionCompilation = functionCompilation{}
 	}
 	pfn.gcRegs = make([][]register, len(want))
 	pfn.gcReady = make([]atomic.Bool, len(want))
@@ -449,12 +404,12 @@ func work() (result *int) {
 }
 func Work() int { return *work() }
 `
-	pkg, interp, err := loadTestSource(NewContext(ExperimentalSupportGC|planMode), "main.go", source)
+	c, interp, err := loadTestCompiler(NewContext(ExperimentalSupportGC|planMode), "main.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	pfn := interp.funcs[pkg.Func("work")]
+	pfn := c.funcs[c.MainPkg().Func("work")]
 	plan := pfn.compileGCLiveness()
 	if pfn.Fn.Recover == nil || len(plan.recover) == 0 {
 		t.Fatal("missing recover block liveness")
@@ -465,7 +420,7 @@ func Work() int { return *work() }
 			continue
 		}
 		for _, reg := range plan.recover {
-			if slices.Contains(pfn.gcRegsForPC(pc), reg) {
+			if slices.Contains(pfn.fn.gcRegsForPC(pc), reg) {
 				t.Errorf("recover register %d is dead at GC point %d", reg, pc)
 			}
 		}
@@ -495,7 +450,7 @@ func TestGCLivenessRecoverRootsAfterDefinitions(t *testing.T) {
 // referenceGCRegsAt is the pre-plan SSA liveness algorithm from main. Keep
 // this independent from compileGCLiveness so the plan implementation has a
 // real semantic oracle in tests.
-func referenceGCRegsAt(pfn *function, pc int) []register {
+func referenceGCRegsAt(pfn *compileFunction, pc int) []register {
 	cur := pfn.ssaInstrs[pc]
 	block := cur.Block()
 	if block == nil {
@@ -599,7 +554,8 @@ func referenceGCRegsAt(pfn *function, pc int) []register {
 			dead[int(encoded&0xffffff)] = false
 		}
 	}
-	pfn.keepLiveClosureBindings(dead)
+	captures, byResult := pfn.describeClosureCaptures()
+	keepLiveClosureBindings(dead, captures, byResult)
 	regs := make([]register, 0, len(dead))
 	for i, isDead := range dead {
 		if isDead {
@@ -625,34 +581,30 @@ func work(n int) (result *int) {
  return result
 }
 `
-	load := func(mode Mode) map[string]*function {
+	load := func(mode Mode) *Compiler {
 		ctx := NewContext(ExperimentalSupportGC | mode)
-		interp, err := ctx.LoadInterp("equivalence.go", source)
+		c, interp, err := loadTestCompiler(ctx, "equivalence.go", source)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(interp.UnsafeRelease)
-		result := make(map[string]*function)
-		for fn, p := range interp.funcs {
-			result[fn.Name()] = p
-		}
-		return result
+		return c
 	}
 	for _, tc := range []struct {
 		name string
 		mode Mode
-	}{{"closure", 0}, {"execution_plan", EnableGCExecutionPlan}} {
-		for name, p := range load(tc.mode) {
-			if !p.hasGCRegs {
+	}{{"default", 0}, {"execution_plan", EnableGCExecutionPlan}} {
+		for fn, p := range load(tc.mode).funcs {
+			if p == nil || !p.fn.hasGCRegs {
 				continue
 			}
 			for pc := range p.ssaInstrs {
 				want := referenceGCRegsAt(p, pc)
-				got := slices.Clone(p.gcRegsForPC(pc))
+				got := slices.Clone(p.fn.gcRegsForPC(pc))
 				slices.Sort(want)
 				slices.Sort(got)
 				if !slices.Equal(got, want) {
-					t.Fatalf("%s/%s PC %d: reference %v, execution plan %v", tc.name, name, pc, want, got)
+					t.Fatalf("%s/%s PC %d: reference %v, execution plan %v", tc.name, fn, pc, want, got)
 				}
 			}
 		}
@@ -660,7 +612,7 @@ func work(n int) (result *int) {
 }
 
 func TestGCExecutionPlanModeWithoutGC(t *testing.T) {
-	p := loadGCLivenessFunction(t, EnableGCExecutionPlan)
+	p := loadGCLivenessFunction(t, EnableGCExecutionPlan).fn
 	if p.gcRegs != nil || p.gcPlan != nil {
 		t.Fatal("plan mode enabled GC implicitly")
 	}
@@ -681,7 +633,7 @@ func Run()(result int) {
 }`
 	for _, mode := range []Mode{0, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|mode).LoadInterp("default_closure.go", source)
+			c, i, err := loadTestCompiler(NewContext(DisableMemo|mode), "default_closure.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -693,7 +645,10 @@ func Run()(result int) {
 				}
 			}
 			count := 0
-			for _, p := range i.funcs {
+			for _, p := range c.funcs {
+				if p == nil {
+					continue
+				}
 				for _, block := range p.Fn.Blocks {
 					for _, instr := range block.Instrs {
 						closure, ok := instr.(*ssa.MakeClosure)
@@ -734,7 +689,7 @@ func Spawn(n int)int {
 }`
 	for _, mode := range []Mode{0, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|mode).LoadInterp("observable_closure.go", source)
+			c, i, err := loadTestCompiler(NewContext(DisableMemo|mode), "observable_closure.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -751,7 +706,10 @@ func Spawn(n int)int {
 				}
 			}
 			retained := make(map[string]int)
-			for _, p := range i.funcs {
+			for _, p := range c.funcs {
+				if p == nil {
+					continue
+				}
 				if p.Fn.Name() != "Escape" && p.Fn.Name() != "Spawn" {
 					continue
 				}
@@ -762,7 +720,7 @@ func Spawn(n int)int {
 							continue
 						}
 						encoded, ok := p.index[closure]
-						if !ok || int(encoded&0xffffff) >= len(p.stack) {
+						if !ok || int(encoded&0xffffff) >= len(p.fn.stack) {
 							t.Fatalf("%s: observable closure has no valid frame slot", p.Fn)
 						}
 						retained[p.Fn.Name()]++
