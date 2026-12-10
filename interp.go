@@ -60,7 +60,6 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/gid"
 	"github.com/visualfc/xtype"
@@ -1524,87 +1523,11 @@ func newInterp(ctx *Context, mainpkg *ssa.Package, globals map[string]interface{
 		mainid:       GoroutineID(),
 		execution:    ctx.execution,
 	}
-
-	ctx.loadPkgMu.Lock()
-	defer ctx.loadPkgMu.Unlock()
-
-	prog := mainpkg.Prog
-	if ctx.MethodChecker != nil {
-		check := ctx.MethodChecker(ctx, prog)
-		rctx.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
-			if method.Type == tyUnusedFunc || method.FuncId == -1 {
-				return false
-			}
-			return check(typ, method)
-		})
-	}
-
-	i.record = NewTypesRecord(ctx, rctx, mainpkg.Prog, ctx.Loader, i, ctx.nestedMap)
-	i.record.Load(mainpkg)
-
-	var pkgs []*ssa.Package
-
-	for _, pkg := range prog.AllPackages() {
-		// skip external pkg
-		if pkg.Func("init").Blocks == nil {
-			continue
-		}
-		pkgs = append(pkgs, pkg)
-		// Initialize global storage.
-		for _, m := range pkg.Members {
-			switch v := m.(type) {
-			case *ssa.Global:
-				typ := i.preToType(deref(v.Type()))
-				key := v.String()
-				if ext, ok := findExternValue(i, key); ok && ext.Kind() == reflect.Ptr && ext.Elem().Type() == typ {
-					i.globals[key] = ext.Interface()
-					i.chkinit[key] = true
-				} else {
-					i.globals[key] = reflect.New(typ).Interface()
-				}
-			}
-		}
-	}
-	// check linkname var
-	var links []*load.LinkSym
-	for _, sp := range i.ctx.pkgs {
-		for _, link := range sp.Links {
-			if link.Kind == ast.Var {
-				localName, targetName := link.PkgPath+"."+link.Name, link.Linkname.PkgPath+"."+link.Linkname.Name
-				if _, ok := i.globals[localName]; ok {
-					if ext, ok := findExternVar(i, link.Linkname.PkgPath, link.Linkname.Name); ok && ext.Kind() == reflect.Ptr {
-						i.globals[localName] = ext.Interface()
-						i.chkinit[targetName] = true
-						links = append(links, link)
-					} else if v, ok := i.globals[targetName]; ok {
-						i.globals[localName] = v
-						links = append(links, link)
-					}
-				}
-			}
-		}
-	}
-	// check globals for repl
-	if globals != nil {
-		for k := range i.globals {
-			if fv, ok := globals[k]; ok {
-				i.globals[k] = fv
-			}
-		}
-	}
-	// static types check
-	err := checkPackages(i, pkgs)
-	if err != nil {
+	compiler := NewCompiler(ctx, mainpkg, rctx)
+	if err := compiler.CompileInto(i, globals); err != nil {
 		return i, err
 	}
-	// check linkname duplicated definition
-	for _, link := range links {
-		localName, targetName := link.PkgPath+"."+link.Name, link.Linkname.PkgPath+"."+link.Linkname.Name
-		if i.chkinit[localName] && i.chkinit[targetName] {
-			return i, fmt.Errorf("duplicated definition of symbol %v, from %v and %v", targetName, link.PkgPath, link.Linkname.PkgPath)
-		}
-	}
-	return i, err
+	return i, nil
 }
 
 func (i *Interp) loadType(typ types.Type) {

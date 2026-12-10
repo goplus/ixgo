@@ -469,7 +469,7 @@ func bytecodeGoVersionCompatible(file, current string) bool {
 }
 
 func bytecodeCompatibility(p *bc.Program) error {
-	if p.Version != bc.Version || !bytecodeGoVersionCompatible(p.GoVersion, runtime.Version()) || p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != Compiler {
+	if p.Version != bc.Version || !bytecodeGoVersionCompatible(p.GoVersion, runtime.Version()) || p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != runtime.Compiler {
 		return fmt.Errorf("ixgo bytecode: incompatible format or runtime (file %s/%s %s %s)", p.GOOS, p.GOARCH, p.Compiler, p.GoVersion)
 	}
 	return nil
