@@ -1666,3 +1666,13 @@ func TestPanicInfoFileSet(t *testing.T) {
 		t.Fatalf("function declaration = %v, want panic_fileset.go:2", decl)
 	}
 }
+
+func TestRegisterPatchRejectsInvalidSource(t *testing.T) {
+	ctx := NewContext(0)
+	if err := ctx.RegisterPatch("example.com/broken", `package broken; func (`); err == nil {
+		t.Fatal("RegisterPatch accepted malformed source")
+	}
+	if ctx.SourcePackage("example.com/broken@patch") != nil {
+		t.Fatal("RegisterPatch registered malformed source")
+	}
+}

@@ -1776,6 +1776,9 @@ func TestControlDescriptionIfSpecialization(t *testing.T) {
 		if !aux.Constant || aux.Condition != want || !aux.BasicBool {
 			t.Fatalf("constant metadata: %#v", aux)
 		}
+		if describeInstruction((&compileFunction{Fn: &ssa.Function{}}), instr, instr.Operands(nil), nil).Source.Function != "" {
+			t.Fatal("unexpected source function for an unbound compiler function")
+		}
 		aux.Targets = [2]int32{1, 2}
 		d.Aux = aux
 		execute := makeInstruction(nil, d)

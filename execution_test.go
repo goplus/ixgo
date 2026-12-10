@@ -17,6 +17,9 @@
 package ixgo
 
 import (
+	"bytes"
+	"log"
+
 	"fmt"
 	"github.com/goplus/ixgo/internal/obj"
 	"go/parser"
@@ -2574,5 +2577,26 @@ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();Computed(nil,2);re
 			}
 			i.UnsafeRelease()
 		}
+	}
+}
+
+func TestStackTraceShowsCallerInstruction(t *testing.T) {
+	var output bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(old) })
+	i, err := NewContext(EnableTracing).LoadInterp("caller_trace.go", `package main
+func helper(n int) int { return n + 1 }
+func run(n int) int { return helper(n) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if got, err := i.RunFunc("run", 41); got != 42 || err != nil {
+		t.Fatalf("run = %v, %v", got, err)
+	}
+	if got := output.String(); !strings.Contains(got, "Leaving main.helper, resuming main.run call helper(n) at caller_trace.go:3:") {
+		t.Fatalf("trace lacks caller instruction and location:\n%s", got)
 	}
 }

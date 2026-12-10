@@ -69,6 +69,70 @@ func TestReplCompilerSymbol(t *testing.T) {
 	}
 }
 
+func TestReplInspectLocalAndImportedSymbols(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	const path = "example.com/inspect"
+	if err := ctx.AddImportFile(path, "inspect.go", `package inspect
+const Answer = 42
+var Counter = 7
+type Number int
+func Double(n int) int { return 2 * n }
+func Host(n int) int
+`); err != nil {
+		t.Fatal(err)
+	}
+	ctx.RegisterExternal(path+".Host", func(n int) int { return n + 1 })
+	r := ixgo.NewRepl(ctx)
+	assertMissing := func(key string) {
+		t.Helper()
+		if m, v, ok := r.InspectSymbol(key); m != nil || v != nil || ok {
+			t.Fatalf("InspectSymbol(%q) = %v, %v, %t; want missing", key, m, v, ok)
+		}
+	}
+	assertMissing("Local")
+	for _, src := range []string{`import "example.com/inspect"`, `const Local = 42`, `type Number = int`, `func Double(n int) int { return 2*n }`, `func Identity[T any](x T) T { return x }`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	assertMissing("inspect.Missing")
+	for _, tc := range []struct {
+		key  string
+		want any
+	}{
+		{"Local", int64(42)}, {path + ".Answer", int64(42)},
+		{"Number", "int"}, {"inspect.Number", "inspect.Number"},
+		{"Double", 42}, {"inspect.Double", 42}, {"inspect.Host", 22},
+		{"inspect.Counter", 7},
+	} {
+		m, v, ok := r.InspectSymbol(tc.key)
+		if !ok || m == nil {
+			t.Errorf("InspectSymbol(%q) = %v, %v, %t", tc.key, m, v, ok)
+			continue
+		}
+		switch x := v.(type) {
+		case constant.Value:
+			v = constant.Val(x)
+		case reflect.Type:
+			v = x.String()
+		case func(int) int:
+			v = x(21)
+		case *int:
+			v = *x
+		}
+		if !reflect.DeepEqual(v, tc.want) {
+			t.Errorf("InspectSymbol(%q) value = %v; want %v", tc.key, v, tc.want)
+		}
+	}
+	// Host remains a source declaration after its external binding is removed.
+	ctx.RegisterExternal(path+".Host", nil)
+	for _, key := range []string{"Identity", "inspect.Host"} {
+		if m, v, ok := r.InspectSymbol(key); m == nil || v != nil || ok {
+			t.Errorf("InspectSymbol(%q) = %v, %v, %t; want source only", key, m, v, ok)
+		}
+	}
+}
+
 func TestReplRuntimeVersionThenLogPrintln(t *testing.T) {
 	r := ixgo.NewRepl(ixgo.NewContext(0))
 	for _, expr := range []string{

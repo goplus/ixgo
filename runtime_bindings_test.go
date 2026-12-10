@@ -51,3 +51,29 @@ func TestNamedBindingsIndependentOfMembers(t *testing.T) {
 		t.Fatalf("add: %v, %v", got, err)
 	}
 }
+
+func TestCompilerGetSymbolAmbiguousPackage(t *testing.T) {
+	ctx := NewContext(0)
+	if m, ok := ctx.NewCompiler(nil).GetSymbol("Value"); m != nil || ok {
+		t.Fatalf("empty compiler returned %v, %t", m, ok)
+	}
+	for _, path := range []string{"example.com/one", "example.com/two"} {
+		if err := ctx.AddImportFile(path, "shared.go", `package shared; const Value = 42`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg, err := ctx.LoadFile("main.go", `package main; import (_ "example.com/one"; _ "example.com/two")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ctx.NewCompiler(pkg)
+	if m, ok := c.GetSymbol("shared.Value"); m != nil || ok {
+		t.Fatalf("ambiguous qualifier returned %v, %t", m, ok)
+	}
+	for _, path := range []string{"example.com/one", "example.com/two"} {
+		m, ok := c.GetSymbol(path + ".Value")
+		if !ok || m.Package().Pkg.Path() != path {
+			t.Errorf("GetSymbol(%q) = %v, %t", path+".Value", m, ok)
+		}
+	}
+}
