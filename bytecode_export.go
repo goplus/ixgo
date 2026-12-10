@@ -139,7 +139,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	}
 	visit.finishGCLiveness()
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[bytecodeGlobalKey]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[bytecodeFunctionKey]string), hostGlobals: make(map[string]reflect.Type), links: make(map[string]*load.LinkSym), usedGlobals: make(map[string]bool)}
-	p := bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(i.ctx.Mode), Main: i.exportMainPath, GC: i.gcEnabled}
+	p := bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(i.compiledMode), Main: i.exportMainPath, GC: i.gcEnabled}
 	var functions []*function
 	sources := make(map[*function]*ssa.Function)
 	for fn, f := range i.funcs {

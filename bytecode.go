@@ -482,17 +482,20 @@ type bytecodeOrigin struct {
 	exportMainPath   string
 	exportCompiling  bool
 	dispatchCompiled bool
+	compiledMode     Mode
 }
 
 func (o *bytecodeOrigin) beginSourceBytecodeCompile() {
 	o.exportMainPath = ""
 	o.dispatchCompiled = false
+	o.compiledMode = 0
 	o.exportCompiling = true
 }
 
-func (o *bytecodeOrigin) finishSourceBytecodeCompile(path string, dispatch bool) {
+func (o *bytecodeOrigin) finishSourceBytecodeCompile(path string, dispatch bool, mode Mode) {
 	o.exportMainPath = path
 	o.dispatchCompiled = dispatch
+	o.compiledMode = mode
 	o.exportCompiling = false
 }
 

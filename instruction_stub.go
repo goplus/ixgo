@@ -45,7 +45,7 @@ func (*function) bytecodeRecoverOffset() int32 { return 0 }
 
 type bytecodeOrigin struct{}
 
-func (*bytecodeOrigin) beginSourceBytecodeCompile()              {}
-func (*bytecodeOrigin) finishSourceBytecodeCompile(string, bool) {}
+func (*bytecodeOrigin) beginSourceBytecodeCompile()                    {}
+func (*bytecodeOrigin) finishSourceBytecodeCompile(string, bool, Mode) {}
 
 func (o *bytecodeOrigin) hasLoadedBytecode() bool { return false }

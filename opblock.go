@@ -276,7 +276,9 @@ func (p *function) deleteFrame(caller *frame, fr *frame) {
 	}
 }
 
-// Multi-result calls can reuse a child in an otherwise unwritten tuple slot.
+// allocFrameFromCaller reuses the caller's shared spare slot for an eligible
+// child frame. It falls back to the function pool when the slot is absent or
+// contains a different callee.
 func (p *function) allocFrameFromCaller(caller *frame) *frame {
 	if atomic.LoadInt32(&p.cached) == 1 && caller.pfn != nil && caller.pfn.childFrameReg >= 0 {
 		reg := caller.pfn.childFrameReg
@@ -293,6 +295,8 @@ func (p *function) allocFrameFromCaller(caller *frame) *frame {
 	return p.allocFrame(caller)
 }
 
+// deleteFrameToCaller returns an eligible child frame to the caller's shared
+// spare slot. Other frames follow the normal cleanup and pool path.
 func (p *function) deleteFrameToCaller(caller *frame, fr *frame) {
 	if !p.frameCacheSafe || caller.pfn == nil || caller.pfn.childFrameReg < 0 || caller.stack[caller.pfn.childFrameReg] != nil {
 		p.deleteFrame(caller, fr)

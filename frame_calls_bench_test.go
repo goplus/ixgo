@@ -17,6 +17,7 @@ func BenchmarkFrameCalls(b *testing.B) {
 		{"add", []Value{41}, 42},
 		{"arithmetic", []Value{1000}, 499500},
 		{"singleLoop", []Value{1000}, 500500},
+		{"singleLoopNoCache", []Value{1000}, 500500},
 		{"pairLoop", []Value{1000}, 1000000},
 		{"pair2Loop", []Value{1000}, 999000},
 		{"fibish", []Value{20}, Tuple{2584, 8362}},
@@ -55,9 +56,17 @@ func arithmetic(n int) int {
 func singleLoop(n int) int {
  s := 0
  for i := 0; i < n; i++ { s += add(i) }
- a, b := pair(s) // Reserve a shared slot without occupying it before the loop.
+ a, b := pair(s) // Reserve the caller's shared frame slot for the add calls.
  return a + b - s - 1
 }
+func singleLoopNoCache(n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		s += add(i)
+	}
+	return s
+}
+
 func pairLoop(n int) int {
 	s := 0
 	for i := 0; i < n; i++ {

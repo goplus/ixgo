@@ -68,15 +68,17 @@ func bindOneArgOneResultCall(_ *Interp, fn *function, args, _ []register, result
 	return makeOneArgStackCall(fn, args[0], result)
 }
 
-// makeOneArgStackCall binds scalar registers for a one-result call without recovery.
+// makeOneArgStackCall handles a callee with one result and one argument slot.
+// It uses the caller's shared spare frame when the caller and callee satisfy
+// the frame-cache preconditions; otherwise it follows the normal pool path.
 func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
 	return func(fr *frame) {
-		if fr.pfn.childFrameReg >= 0 && fn.frameCacheSafe {
+		if fr.pfn != nil && fr.pfn.childFrameReg >= 0 && fn.frameCacheSafe {
 			runOneArgStackCall(fr, fn, arg, result)
 			return
 		}
 		child := fn.allocFrame(fr)
-		child.stack[1] = fr.stack[arg]
+		child.stack[fn.nres] = fr.stack[arg]
 		if instructionSupported && fn.hasBytecodeDispatch() {
 			runBytecodeDispatch(child)
 		} else {
@@ -94,7 +96,7 @@ func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
 
 func runOneArgStackCall(fr *frame, fn *function, arg, result register) {
 	child := fn.allocFrameFromCaller(fr)
-	child.stack[1] = fr.stack[arg]
+	child.stack[fn.nres] = fr.stack[arg]
 	if instructionSupported && fn.hasBytecodeDispatch() {
 		runBytecodeDispatch(child)
 	} else {
