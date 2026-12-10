@@ -96,6 +96,9 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.loadedBytecode != nil {
 		return &Bytecode{program: i.loadedBytecode.program, skipRuntimeChecks: i.loadedBytecode.skipRuntimeChecks}, nil
 	}
+	if i.exportMainPath == "" {
+		return nil, fmt.Errorf("ixgo bytecode: export requires EnableBytecodeDispatch at compile time")
+	}
 	// Reflected method tables include methods not reached by source calls.
 	// Complete their bodies before assigning persistent function IDs.
 	prog := i.record.prog
@@ -269,7 +272,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			} else {
 				desc.GCRegs = make([][]register, len(f.Code))
 				for pc := range f.Code {
-					desc.GCRegs[pc] = bytecodeCloneRegisters(f.gcRegs[pc])
+					desc.GCRegs[pc] = bytecodeCloneRegisters(f.gcRegsForPC(pc))
 				}
 			}
 		}

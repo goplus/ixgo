@@ -148,7 +148,7 @@ func (visit *visitor) finishGCLiveness() {
 	if visit.intp.gcEnabled || visit.intp.ctx.Mode&EnableBytecodeDispatch != 0 {
 		for _, pfn := range visit.compiler.funcs {
 			if pfn != nil {
-				pfn.initGCLiveness()
+				pfn.initGCLiveness(visit.intp.gcEnabled)
 			}
 		}
 	}

@@ -640,3 +640,30 @@ func TestReplLiteral(t *testing.T) {
 		}
 	}
 }
+
+func TestReplInspectGenericType(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	if err := ctx.AddImportFile("example.com/boxes", "boxes.go", `package boxes; type Box[T any] struct{ Value T }`); err != nil {
+		t.Fatal(err)
+	}
+	r := ixgo.NewRepl(ctx)
+	for _, src := range []string{`import "example.com/boxes"`, `type Box[T any] struct{ Value T }`, `type Alias[T any] = Box[T]`, `type IntBox = Box[int]`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	for _, key := range []string{"Box", "Alias", "boxes.Box"} {
+		if m, v, ok := r.InspectSymbol(key); m == nil || v != nil || ok {
+			t.Fatalf("InspectSymbol(%q) = %v, %v, %t", key, m, v, ok)
+		}
+	}
+	if typ, ok := r.Interp().GetType("Box"); typ != nil || ok {
+		t.Fatalf("GetType(Box) = %v, %t", typ, ok)
+	}
+	if _, v, ok := r.InspectSymbol("IntBox"); !ok || v.(reflect.Type).Field(0).Type.Kind() != reflect.Int {
+		t.Fatalf("InspectSymbol(IntBox) = %v, %t", v, ok)
+	}
+	if _, _, err := r.Eval(`var n = IntBox{Value: 42}.Value`); err != nil {
+		t.Fatal(err)
+	}
+}

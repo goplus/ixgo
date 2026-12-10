@@ -4220,3 +4220,66 @@ func TestBytecodeFuncKeyIdentityFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestBytecodeExportRequiresDispatchAtCompileTime(t *testing.T) {
+	ctx := NewContext(0)
+	i, err := ctx.LoadInterp("export_mode.go", `package main; func Run() int { return 42 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	ctx.Mode |= EnableBytecodeDispatch
+	if b, err := i.ExportBytecode(); b != nil || err == nil || !strings.Contains(err.Error(), "at compile time") {
+		t.Fatalf("ExportBytecode after changing Mode: %v, %v", b, err)
+	}
+}
+
+func TestBytecodeDispatchDefersGCRows(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch | ExperimentalSupportGC)
+	i, err := ctx.LoadInterp("export_gc_lazy.go", `package main; func Run(p *int) int { return *p }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	p := testMainFunc(i, "Run")
+	if i.gcEnabled || p.gcPlan == nil || len(p.gcReady) != len(p.Code) || len(p.gcReady) == 0 {
+		t.Fatal("dispatch did not retain a lazy GC plan")
+	}
+	assertLazy := func() {
+		t.Helper()
+		for pc := range p.gcReady {
+			if p.gcReady[pc].Load() {
+				t.Fatalf("GC row %d materialized before GC was enabled", pc)
+			}
+		}
+	}
+	assertLazy()
+	n := 42
+	if got, err := i.RunFunc("Run", &n); err != nil || got != n {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+	if b, err := i.ExportBytecode(); err != nil || b.program.GC {
+		t.Fatalf("GC-disabled export failed or emitted GC metadata: %v", err)
+	}
+	assertLazy()
+	// Model a pending reflected method enabling GC after the main compilation.
+	i.gcEnabled = true
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := b.Load(NewContext(EnableBytecodeDispatch | ExperimentalSupportGC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.UnsafeRelease()
+	q := testMainFunc(j, "Run")
+	if !j.gcEnabled || len(q.gcRegs) != len(p.Code) {
+		t.Fatal("export lost late-enabled GC rows")
+	}
+	for pc := range p.Code {
+		if !reflect.DeepEqual(q.gcRegsForPC(pc), p.gcRegsForPC(pc)) {
+			t.Fatalf("GC row %d differs after load", pc)
+		}
+	}
+}

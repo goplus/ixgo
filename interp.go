@@ -464,7 +464,7 @@ const maxEagerGCLivenessPCs = 1024
 
 // initGCLiveness lowers SSA liveness before releasing compilation state.
 // Large functions materialize per-PC cleanup sets on first use.
-func (pfn *compileFunction) initGCLiveness() {
+func (pfn *compileFunction) initGCLiveness(eager bool) {
 	f := pfn.fn
 	if !f.hasGCRegs {
 		return
@@ -472,7 +472,7 @@ func (pfn *compileFunction) initGCLiveness() {
 	f.gcPlan = pfn.compileGCLiveness()
 	f.gcRegs = make([][]register, len(pfn.ssaInstrs))
 	f.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
-	if len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
+	if !eager || len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
 		return
 	}
 	for pc := range pfn.ssaInstrs {
@@ -1455,6 +1455,9 @@ func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
 }
 
 func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
+	if err := c.beginCompile(); err != nil {
+		return nil, err
+	}
 	ctx := c.ctx
 	rctx := c.rctx
 	if rctx == nil {
@@ -1479,7 +1482,7 @@ func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
 		mainid:       GoroutineID(),
 		execution:    ctx.execution,
 	}
-	if err := c.CompileInto(i, globals); err != nil {
+	if err := c.compileInto(i, globals); err != nil {
 		return i, err
 	}
 	return i, nil

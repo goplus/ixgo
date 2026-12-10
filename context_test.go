@@ -87,6 +87,7 @@ func loadTestCompiler(ctx *Context, filename string, src interface{}) (*Compiler
 		return nil, nil, err
 	}
 	compiler := ctx.NewCompiler(pkg)
+	compiler.keepCompileRecords = true
 	i, err := compiler.NewInterp()
 	return compiler, i, err
 }

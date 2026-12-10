@@ -1776,9 +1776,6 @@ func TestControlDescriptionIfSpecialization(t *testing.T) {
 		if !aux.Constant || aux.Condition != want || !aux.BasicBool {
 			t.Fatalf("constant metadata: %#v", aux)
 		}
-		if describeInstruction((&compileFunction{Fn: &ssa.Function{}}), instr, instr.Operands(nil), nil).Source.Function != "" {
-			t.Fatal("unexpected source function for an unbound compiler function")
-		}
 		aux.Targets = [2]int32{1, 2}
 		d.Aux = aux
 		execute := makeInstruction(nil, d)
@@ -2809,6 +2806,7 @@ func TestDescriptionPreservesDirectCall(t *testing.T) {
 			t.Fatal(err)
 		}
 		compiler := ctx.NewCompiler(pkg)
+		compiler.keepCompileRecords = true
 		i, err := compiler.NewInterp()
 		if err != nil {
 			t.Fatal(err)
@@ -8558,5 +8556,19 @@ func TestBytecodeMemoLinearRecursion(t *testing.T) {
 			t.Fatal(got, err)
 		}
 		i.UnsafeRelease()
+	}
+}
+
+func TestInstructionDescriptionSourceWithoutRuntimeBinding(t *testing.T) {
+	ctx := NewContext(0)
+	pkg, err := ctx.LoadFile("source.go", `package main; func Run() int { return 42 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := pkg.Func("Run")
+	instr := fn.Blocks[0].Instrs[0]
+	d := describeInstruction(&compileFunction{Fn: fn}, instr, nil, nil)
+	if d.Source.Function != fn.String() {
+		t.Fatalf("instruction source function = %q; want %q", d.Source.Function, fn.String())
 	}
 }

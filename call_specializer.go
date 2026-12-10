@@ -62,3 +62,23 @@ func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []registe
 		fn.deleteFrameToCaller(fr, child)
 	}
 }
+
+// makeOneArgStackCall binds scalar registers for a one-result call without recovery.
+func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
+	return func(fr *frame) {
+		child := fn.allocFrame(fr)
+		child.stack[1] = fr.stack[arg]
+		if instructionSupported && fn.hasBytecodeDispatch() {
+			runBytecodeDispatch(child)
+		} else {
+			instrs := fn.Instrs
+			for child.ipc != -1 {
+				instr := instrs[child.ipc]
+				child.ipc++
+				instr(child)
+			}
+		}
+		fr.stack[result] = child.stack[0]
+		fn.deleteFrame(fr, child)
+	}
+}

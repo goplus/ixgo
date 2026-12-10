@@ -45,11 +45,17 @@ func (i *Interp) GetFunc(key string) (interface{}, bool) {
 }
 
 func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
+	if i.mainTypes == nil {
+		return nil, false
+	}
 	p, ok := i.globals[i.mainTypes.Path()+"."+key]
 	return p, ok
 }
 
 func (i *Interp) GetConst(key string) (constant.Value, bool) {
+	if i.mainTypes == nil {
+		return nil, false
+	}
 	c, ok := i.mainTypes.Scope().Lookup(key).(*types.Const)
 	if !ok {
 		return nil, false
@@ -58,9 +64,20 @@ func (i *Interp) GetConst(key string) (constant.Value, bool) {
 }
 
 func (i *Interp) GetType(key string) (reflect.Type, bool) {
+	if i.mainTypes == nil {
+		return nil, false
+	}
 	t, ok := i.mainTypes.Scope().Lookup(key).(*types.TypeName)
-	if !ok {
+	if !ok || uninstantiatedType(t.Type()) {
 		return nil, false
 	}
 	return i.toType(t.Type()), true
+}
+
+func uninstantiatedType(t types.Type) bool {
+	generic, ok := t.(interface {
+		TypeParams() *types.TypeParamList
+		TypeArgs() *types.TypeList
+	})
+	return ok && generic.TypeParams().Len() > generic.TypeArgs().Len()
 }

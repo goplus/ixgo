@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"reflect"
 	"strings"
+	"sync/atomic"
 
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
@@ -15,11 +16,13 @@ import (
 // The compiled functions keep their existing Interp ownership so the stack
 // backend does not add a runtime indirection to instruction execution.
 type Compiler struct {
-	ctx       *Context
-	mainpkg   *ssa.Package
-	rctx      *reflectx.Context
-	funcs     map[*ssa.Function]*compileFunction // nil records mark visited functions without a body to lower
-	freeFuncs []compileFunction
+	ctx                *Context
+	mainpkg            *ssa.Package
+	rctx               *reflectx.Context
+	funcs              map[*ssa.Function]*compileFunction // nil records mark visited functions without a body to lower
+	freeFuncs          []compileFunction
+	used               atomic.Bool
+	keepCompileRecords bool // for tests that inspect lowering
 }
 
 type compileFunction struct {
@@ -69,7 +72,8 @@ func (c *Compiler) MainPkg() *ssa.Package {
 }
 
 // GetSymbol looks up an SSA member by name, optionally qualified by package
-// name or import path. It does not require a compiled interpreter.
+// name or import path. Use the full import path to disambiguate package names.
+// It does not require a compiled interpreter.
 func (c *Compiler) GetSymbol(key string) (ssa.Member, bool) {
 	pkg := c.mainpkg
 	if pkg == nil {
@@ -112,25 +116,36 @@ func (c *Compiler) symbolPackage(qualifier string) *ssa.Package {
 // CompileInto compiles SSA into interp and initializes its runtime globals.
 // globals supplies existing values for REPL sessions when present.
 func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error {
+	if err := c.beginCompile(); err != nil {
+		return err
+	}
+	return c.compileInto(i, globals)
+}
+
+func (c *Compiler) beginCompile() error {
+	if !c.used.CompareAndSwap(false, true) {
+		return fmt.Errorf("ixgo: compiler has already been used")
+	}
+	return nil
+}
+
+func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error {
 	ctx, mainpkg := c.ctx, c.mainpkg
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
 	c.funcs = make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))
-	c.freeFuncs = nil
-	defer func() { c.freeFuncs = nil }()
+	defer func() {
+		c.freeFuncs = nil
+		if !c.keepCompileRecords {
+			c.funcs = nil
+		}
+	}()
 
-	if c.rctx == nil {
-		c.rctx = i.rctx
-	}
-
-	if ctx.Mode&EnableBytecodeDispatch != 0 {
-		i.setExportMain(mainpkg.Pkg.Path())
-	}
 	prog := mainpkg.Prog
 	i.fileSet = prog.Fset
 	if ctx.MethodChecker != nil {
 		check := ctx.MethodChecker(ctx, prog)
-		c.rctx.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
+		i.rctx.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
 			if method.Type == tyUnusedFunc || method.FuncId == -1 {
 				return false
 			}
@@ -138,7 +153,7 @@ func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error 
 		})
 	}
 
-	i.record = NewTypesRecord(ctx, c.rctx, mainpkg.Prog, ctx.Loader, i, ctx.nestedMap)
+	i.record = NewTypesRecord(ctx, i.rctx, mainpkg.Prog, ctx.Loader, i, ctx.nestedMap)
 	i.record.Load(mainpkg)
 
 	var pkgs []*ssa.Package
@@ -202,5 +217,8 @@ func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	i.bindMainMembers(mainpkg)
+	if ctx.Mode&EnableBytecodeDispatch != 0 {
+		i.setExportMain(mainpkg.Pkg.Path())
+	}
 	return nil
 }

@@ -140,7 +140,8 @@ func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
 	return tok, r.lastEval, err
 }
 
-// Compiler returns the compiler for the current REPL interpreter.
+// Compiler returns the compiler for the current REPL interpreter, or nil
+// before the session has an interpreter.
 func (r *Repl) Compiler() *Compiler {
 	return r.compiler
 }
@@ -150,18 +151,24 @@ func (r *Repl) Interp() *Interp {
 }
 
 // InspectSymbol returns a member and its value in the current REPL session.
-// For a global variable the value is its address.
-func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
+// For a global variable the value is its address. A source member can be
+// returned with ok == false when its runtime value is unavailable.
+func (r *Repl) InspectSymbol(key string) (m ssa.Member, v interface{}, ok bool) {
 	c, i := r.compiler, r.interp
 	if c == nil || i == nil {
 		return nil, nil, false
 	}
-	m, ok := c.GetSymbol(key)
+	m, ok = c.GetSymbol(key)
 	if !ok {
 		return nil, nil, false
 	}
 	local := m.Package() == c.MainPkg()
-	var v interface{}
+	// Runtime type conversion can fail even when the source declaration exists.
+	defer func() {
+		if recover() != nil {
+			v, ok = nil, false
+		}
+	}()
 	switch p := m.(type) {
 	case *ssa.NamedConst:
 		if local {
@@ -176,6 +183,9 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 			v, ok = globalToValue(i, p)
 		}
 	case *ssa.Type:
+		if uninstantiatedType(p.Type()) {
+			return m, nil, false
+		}
 		if local {
 			v, ok = i.GetType(p.Name())
 		} else {
@@ -194,6 +204,8 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 		} else {
 			ok = false
 		}
+	default:
+		ok = false
 	}
 	return m, v, ok
 }

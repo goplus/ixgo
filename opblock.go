@@ -1558,6 +1558,9 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 					interp.callFunctionByStackNoRecover0(fr, ifn, ir, ia)
 				}
 			case 1:
+				if len(ia) == 1 {
+					return makeOneArgStackCall(ifn, ia[0], ir)
+				}
 				return func(fr *frame) {
 					interp.callFunctionByStackNoRecover1(fr, ifn, ir, ia)
 				}
@@ -1617,6 +1620,9 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 					interp.callFunctionByStackNoRecover0(fr, ifn, ir, ia)
 				}
 			case 1:
+				if len(ia) == 1 {
+					return makeOneArgStackCall(ifn, ia[0], ir)
+				}
 				return func(fr *frame) {
 					interp.callFunctionByStackNoRecover1(fr, ifn, ir, ia)
 				}

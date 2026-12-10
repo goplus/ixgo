@@ -77,3 +77,51 @@ func TestCompilerGetSymbolAmbiguousPackage(t *testing.T) {
 		}
 	}
 }
+
+func TestCompilerSingleUseAndCleanup(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		ctx := NewContext(SupportMultipleInterp)
+		src := `package main; var V int; const C = 1; type T int; func F() int { return C }`
+		if fail {
+			src += `; func Missing()`
+		}
+		pkg, err := ctx.LoadFile("lifetime.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := ctx.NewCompiler(pkg)
+		i, err := c.NewInterp()
+		if (err != nil) != fail || i == nil {
+			t.Fatalf("first NewInterp: %v, %v", i, err)
+		}
+		defer i.UnsafeRelease()
+		if c.funcs != nil || c.freeFuncs != nil || c.rctx != nil {
+			t.Fatal("compiler retained lowering records or runtime context")
+		}
+		if m, ok := c.GetSymbol("F"); !ok || m != pkg.Func("F") {
+			t.Fatalf("retained source lookup = %v, %t", m, ok)
+		}
+		if next, err := c.NewInterp(); next != nil || err == nil {
+			t.Fatalf("second NewInterp: %v, %v", next, err)
+		}
+		if err := c.CompileInto(i, nil); err == nil {
+			t.Fatal("CompileInto accepted a used compiler")
+		}
+		if fail {
+			if v, ok := i.GetVarAddr("V"); v != nil || ok {
+				t.Fatalf("GetVarAddr = %v, %t", v, ok)
+			}
+			if v, ok := i.GetConst("C"); v != nil || ok {
+				t.Fatalf("GetConst = %v, %t", v, ok)
+			}
+			if v, ok := i.GetType("T"); v != nil || ok {
+				t.Fatalf("GetType = %v, %t", v, ok)
+			}
+			if v, ok := i.GetFunc("F"); v != nil || ok {
+				t.Fatalf("GetFunc = %v, %t", v, ok)
+			}
+		} else if v, err := i.RunFunc("F"); v != 1 || err != nil {
+			t.Fatalf("F after rejected reuse = %v, %v", v, err)
+		}
+	}
+}
