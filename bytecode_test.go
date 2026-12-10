@@ -2192,7 +2192,7 @@ func TestBytecodeGoVersionCompatibility(t *testing.T) {
 			if got := bytecodeGoVersionCompatible(tt.file, tt.current); got != tt.want {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
-			p := bc.Program{Version: bc.Version, GoVersion: tt.file, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler}
+			p := bc.Program{Version: bc.Version, GoVersion: tt.file, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler}
 			if tt.current == runtime.Version() && (bytecodeCompatibility(&p) == nil) != tt.want {
 				t.Fatal("runtime compatibility mismatch")
 			}
