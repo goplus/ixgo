@@ -1243,9 +1243,13 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 			panic(fr.runtimeError(sourceInfo, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
-		if method, ok := methods.Load(rtype); ok {
-			method.(func(*frame))(fr)
-			return
+		ver := interp.ctx.overrideVer.Load()
+		if e, ok := methods.Load(rtype); ok {
+			e := e.(invokeCacheEntry)
+			if e.ver == ver {
+				e.fn(fr)
+				return
+			}
 		}
 
 		var method func(*frame)
@@ -1254,7 +1258,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 			if fn, ok := mset[mname]; ok {
 				method = makeBodyCallInstruction(interp, fn, ir, ia, dests)
 			} else {
-				ext, found := findUserMethod(rtype, mname)
+				ext, found := findUserMethod(interp, rtype, mname)
 				if !found {
 					panic(fr.plainError(sourceInfo, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 				}
@@ -1262,40 +1266,23 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 					interp.callExternalByStack(fr, ext, ir, ia, dests)
 				}
 			}
+		} else if ext, found := findOverrideInvokeMethod(interp, rtype, mname); found {
+			method = func(fr *frame) {
+				interp.callExternalByStack(fr, ext, ir, ia, dests)
+			}
+		} else if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
+			method = makeInvokeAdapterMethod(interp, adapter, ir, iv, ia, dests)
 		} else {
-			ext, found := findExternMethod(rtype, mname)
+			ext, found := findExternMethodNative(rtype, mname)
 			if !found {
 				panic(fr.plainError(sourceInfo, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
-			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
-				method = func(fr *frame) {
-					if dests == nil {
-						interp.invokeDirectCall(fr, adapter, ir, ia)
-						return
-					}
-					// Adapters return a tuple, while invokes may elide its slot.
-					scratch := ir
-					if scratch < 0 {
-						scratch = iv
-					}
-					spare := fr.reg(scratch)
-					interp.invokeDirectCall(fr, adapter, scratch, ia)
-					values := fr.reg(scratch).(tuple)
-					fr.setReg(scratch, spare)
-					for i, dest := range dests {
-						if dest >= 0 {
-							fr.setReg(dest, values[i])
-						}
-					}
-				}
-			} else {
-				method = func(fr *frame) {
-					interp.callExternalByStack(fr, ext, ir, ia, dests)
-				}
+			method = func(fr *frame) {
+				interp.callExternalByStack(fr, ext, ir, ia, dests)
 			}
 		}
-		actual, _ := methods.LoadOrStore(rtype, method)
-		actual.(func(*frame))(fr)
+		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
+		method(fr)
 	}
 }
 

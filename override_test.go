@@ -1,0 +1,488 @@
+/*
+ * Copyright (c) 2026 The GoPlus Authors (goplus.org). All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package ixgo_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/pkg"
+)
+
+// TestOverrideInterfaceInvoke verifies that a RegisterExternal override also
+// applies to interface method dispatch (ssa invoke), which previously
+// bypassed the override map entirely.
+func TestOverrideInterfaceInvoke(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+func main() {
+	var id interface{ DialContext(ctx context.Context, network, address string) (net.Conn, error) } = &net.Dialer{}
+	conn, err := id.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+	if err != nil { println("IFACE-ERR:", err.Error()) } else { conn.Close(); println("IFACE-OK") }
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d *net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("patched dialer")
+	})
+	defer ctx.RegisterExternal("(*net.Dialer).DialContext", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "IFACE-ERR: patched dialer") {
+		t.Errorf("interface invoke not patched: %q", got)
+	}
+}
+
+// TestOverrideValueReceiverInterface verifies an override on a value-receiver
+// method reached through interface dispatch (non-pointer key form).
+func TestOverrideValueReceiverInterface(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(time.Time).Year", func(t time.Time) int {
+		return 999
+	})
+	defer ctx.RegisterExternal("(time.Time).Year", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "YEAR: 999") {
+		t.Errorf("value-receiver interface invoke not patched: %q", got)
+	}
+}
+
+// TestOverrideValueReceiverViaPointer verifies that a value-receiver override
+// also matches when the interface holds a pointer to the type (the key falls
+// back from the pointer form to the value form, and the *T receiver is
+// dereferenced before the replacement runs).
+func TestOverrideValueReceiverViaPointer(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = &time.Time{}
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	// The replacement uses its argument, so a missing dereference would fail.
+	ctx.RegisterExternal("(time.Time).Year", func(t time.Time) int {
+		return 1000 + t.Year()
+	})
+	defer ctx.RegisterExternal("(time.Time).Year", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "YEAR: 1001") {
+		t.Errorf("value-receiver override missed via pointer receiver: %q", got)
+	}
+}
+
+// TestNoOverrideNative verifies that interface dispatch behaves natively when
+// no override is registered (covers the fast-path guard).
+func TestNoOverrideNative(t *testing.T) {
+	const source = `package main
+import "strings"
+func main() {
+	var r interface{ Len() int } = strings.NewReader("hi")
+	println("LEN:", r.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 2") {
+		t.Errorf("native interface invoke changed: %q", got)
+	}
+}
+
+// TestOverrideRegisteredAfterInvoke verifies that a RegisterExternal call made
+// after an invoke site resolved still takes effect: the per-receiver invoke
+// cache is invalidated when the override version changes.
+func TestOverrideRegisteredAfterInvoke(t *testing.T) {
+	const source = `package main
+import "strings"
+func main() {
+	var r interface{ Len() int } = strings.NewReader("hi")
+	println("LEN:", r.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+	interp, err := ctx.LoadInterp("main.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() string {
+		var out bytes.Buffer
+		ctx.SetPrintOutput(&out)
+		interp.RunFunc("main")
+		return out.String()
+	}
+	if got := run(); !strings.Contains(got, "LEN: 2") {
+		t.Fatalf("first run: %q", got)
+	}
+	ctx.RegisterExternal("(*strings.Reader).Len", func(r *strings.Reader) int {
+		return 999
+	})
+	defer ctx.RegisterExternal("(*strings.Reader).Len", nil)
+	if got := run(); !strings.Contains(got, "LEN: 999") {
+		t.Errorf("override registered after first invoke was ignored: %q", got)
+	}
+}
+
+// TestOverrideFallbackMiss verifies that a pointer receiver whose value-form
+// override does not exist falls through to the native method.
+func TestOverrideFallbackMiss(t *testing.T) {
+	const source = `package main
+import "strings"
+func main() {
+	var r interface{ Len() int } = strings.NewReader("hi")
+	println("LEN:", r.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+	// Any override disables the fast path, so this unrelated key still gets
+	// looked up and misses.
+	ctx.RegisterExternal("net.Dial", func(network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("x")
+	})
+	defer ctx.RegisterExternal("net.Dial", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 2") {
+		t.Errorf("unexpected override effect: %q", got)
+	}
+}
+
+// TestAdaptValueReceiverMismatch verifies that a value-receiver override whose
+// replacement takes the wrong receiver type fails with a message naming the
+// key, instead of an opaque reflect error.
+func TestAdaptValueReceiverMismatch(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = &time.Time{}
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	// Wrong receiver: the replacement takes *time.Time.
+	ctx.RegisterExternal("(time.Time).Year", func(t *time.Time) int {
+		return 999
+	})
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(time.Time).Year") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
+
+// TestAdaptValueReceiverNoParams verifies that a value-receiver override whose
+// replacement takes no receiver at all fails with a message naming the key.
+func TestAdaptValueReceiverNoParams(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = &time.Time{}
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(time.Time).Year", func() int { return 999 })
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(time.Time).Year") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
+
+// TestOverrideNilPointerReceiver verifies the nil-receiver guard on the
+// dereferenced value-receiver override path.
+func TestOverrideNilPointerReceiver(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var t *time.Time
+	var id interface{ Year() int } = t
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(time.Time).Year", func(t time.Time) int { return 999 })
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "nil pointer") {
+		t.Fatalf("expected nil-pointer panic, got %v", err)
+	}
+}
+
+// TestOverrideValueReceiverMultiArg covers the argument-copy loop of the
+// dereference adaption: a pointer receiver misses the pointer key, falls back
+// to the value key, and the replacement takes an extra argument.
+func TestOverrideValueReceiverMultiArg(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ AppendFormat([]byte, string) []byte } = &time.Time{}
+	println("FMT:", string(id.AppendFormat(nil, "L")))
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(time.Time).AppendFormat", func(t time.Time, b []byte, layout string) []byte {
+		return []byte("patched:" + layout)
+	})
+	defer ctx.RegisterExternal("(time.Time).AppendFormat", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "FMT: patched:L") {
+		t.Errorf("multi-arg value-receiver override failed: %q", got)
+	}
+}
+
+// TestOverrideNoStrictNoResult covers the NoStrict stub path for a function
+// with no results, which also marks the override map dirty (visit.go).
+func TestOverrideNoStrictNoResult(t *testing.T) {
+	const source = `package main
+func f()
+func main() {
+	println(100)
+}
+`
+	ctx := ixgo.NewContext(ixgo.EnableNoStrict)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestOverrideDirectMethodCall verifies an override on a direct (non-interface)
+// method call: callDescription.prepare falls back through findExternMethod and
+// the override wins over the native method.
+func TestOverrideDirectMethodCall(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+func main() {
+	d := &net.Dialer{}
+	conn, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+	if err != nil { println("ERR:", err.Error()) } else { conn.Close(); println("OK") }
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d *net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("patched direct")
+	})
+	defer ctx.RegisterExternal("(*net.Dialer).DialContext", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "ERR: patched direct") {
+		t.Errorf("direct method call not overridden: %q", got)
+	}
+}
+
+// TestOverridePromotedMethod verifies that an override registered on an
+// embedded native type intercepts interface dispatch through the embedding
+// receiver, whose call-site key would otherwise miss.
+func TestOverridePromotedMethod(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+type W struct{ *net.Dialer }
+func main() {
+	var id interface{ DialContext(ctx context.Context, network, address string) (net.Conn, error) } = &W{&net.Dialer{}}
+	conn, err := id.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+	if err != nil { println("ERR:", err.Error()) } else { conn.Close(); println("OK") }
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d *net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("patched embed")
+	})
+	defer ctx.RegisterExternal("(*net.Dialer).DialContext", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "ERR: patched embed") {
+		t.Errorf("promoted method not overridden: %q", got)
+	}
+}
+
+// TestOverridePromotedMethodNested covers a two-level embedding chain: the
+// declaring type is found by walking the embedded fields recursively.
+func TestOverridePromotedMethodNested(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+type X struct{ *net.Dialer }
+type W struct{ *X }
+func main() {
+	var id interface{ DialContext(ctx context.Context, network, address string) (net.Conn, error) } = &W{&X{&net.Dialer{}}}
+	conn, err := id.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+	if err != nil { println("ERR:", err.Error()) } else { conn.Close(); println("OK") }
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d *net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("patched nested")
+	})
+	defer ctx.RegisterExternal("(*net.Dialer).DialContext", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "ERR: patched nested") {
+		t.Errorf("nested promoted method not overridden: %q", got)
+	}
+}
+
+// TestNoOverrideEmbeddedNative verifies that a promoted method on an embedded
+// native type without a registered override falls through to the native
+// method (covers the declaring-type lookup miss path).
+func TestNoOverrideEmbeddedNative(t *testing.T) {
+	const source = `package main
+import "strings"
+type W struct{ *strings.Reader }
+func (w *W) Self() int { return 1 }
+func main() {
+	var id interface{ Len() int } = &W{strings.NewReader("hi")}
+	println("LEN:", id.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 2") {
+		t.Errorf("embedded native method changed: %q", got)
+	}
+}
+
+// TestOverrideInterpretedCallSiteKey verifies that an override registered under
+// the call-site key of an interpreted type (the embedding receiver) is reached
+// when the invoked method is promoted and thus missing from the method set.
+// The empty-interface replacement receiver is legal because it cannot fail on
+// assignability.
+func TestOverrideInterpretedCallSiteKey(t *testing.T) {
+	const source = `package main
+import "strings"
+type W struct{ *strings.Reader }
+func (w *W) Self() int { return 1 }
+func main() {
+	var id interface{ Len() int } = &W{strings.NewReader("hi")}
+	println("LEN:", id.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*main.W).Len", func(v interface{}) int { return 999 })
+	defer ctx.RegisterExternal("(*main.W).Len", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 999") {
+		t.Errorf("call-site key override missed: %q", got)
+	}
+}
+
+// TestOverridePromotedMethodUnnamed covers the unnamed-embedding case (the
+// call-site type has no package path, so only the declaring-type lookup can
+// reach the override).
+func TestOverridePromotedMethodUnnamed(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+func main() {
+	var id interface{ DialContext(ctx context.Context, network, address string) (net.Conn, error) } = &struct{ *net.Dialer }{&net.Dialer{}}
+	conn, err := id.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+	if err != nil { println("ERR:", err.Error()) } else { conn.Close(); println("OK") }
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d *net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("patched unembed")
+	})
+	defer ctx.RegisterExternal("(*net.Dialer).DialContext", nil)
+
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "ERR: patched unembed") {
+		t.Errorf("unnamed promoted method not overridden: %q", got)
+	}
+}
+
+// TestOverrideExactKeyMismatch verifies that an exact-key override whose
+// replacement takes the wrong receiver fails with a message naming the key.
+func TestOverrideExactKeyMismatch(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+func main() {
+	var id interface{ DialContext(ctx context.Context, network, address string) (net.Conn, error) } = &net.Dialer{}
+	conn, err := id.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+	if err != nil { println("ERR:", err.Error()) } else { conn.Close(); println("OK") }
+}
+`
+	ctx := ixgo.NewContext(0)
+	// Wrong receiver: the replacement takes a value receiver.
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("x")
+	})
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(*net.Dialer).DialContext") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}

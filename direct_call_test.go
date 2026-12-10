@@ -665,7 +665,7 @@ func BenchmarkDirectCall(b *testing.B) {
 	methodArgs := []register{0}
 	uncachedMethodCall := func(fr *frame) {
 		rtype := reflect.TypeOf(fr.reg(0))
-		ext, ok := findExternMethod(rtype, "Value")
+		ext, ok := findExternMethod(interp, rtype, "Value")
 		if !ok {
 			panic("method not found")
 		}

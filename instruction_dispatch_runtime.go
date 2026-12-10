@@ -19,6 +19,7 @@ import (
 type dispatchRuntimeCall struct {
 	numeric                                      atomic.Pointer[numericCallPlan]
 	receiverType                                 reflect.Type
+	ver                                          uint64
 	interp                                       *Interp
 	result, target                               register
 	args, dests                                  []register
@@ -659,38 +660,38 @@ func resolveDispatchRuntimeInvoke(fr *frame, p *dispatchRuntimeInvoke) *dispatch
 		panic(fr.runtimeError(&p.source, "invalid memory address or nil pointer dereference"))
 	}
 	rtype := reflect.TypeOf(v)
-	if last := p.last.Load(); last != nil && last.receiverType == rtype {
+	ver := p.interp.ctx.overrideVer.Load()
+	if last := p.last.Load(); last != nil && last.receiverType == rtype && last.ver == ver {
 		return last
 	}
 	var method *dispatchRuntimeCall
-	if cached, ok := p.methods.Load(rtype); ok {
+	if cached, ok := p.methods.Load(rtype); ok && cached.(*dispatchRuntimeCall).ver == ver {
 		method = cached.(*dispatchRuntimeCall)
 	} else {
-		method = &dispatchRuntimeCall{receiverType: rtype, interp: p.interp, result: p.result, args: p.args, dests: p.dests}
+		method = &dispatchRuntimeCall{receiverType: rtype, interp: p.interp, ver: ver, result: p.result, args: p.args, dests: p.dests}
 		if mset, ok := p.interp.msets[rtype]; ok {
 			if body, ok := mset[p.method]; ok {
 				method.body = body
 				bindDispatchRuntimeBody(method)
 			} else {
-				ext, found := findUserMethod(rtype, p.method)
+				ext, found := findUserMethod(p.interp, rtype, p.method)
 				if !found {
 					panic(fr.plainError(&p.source, fmt.Sprintf("no code for method: %v.%v", rtype, p.method)))
 				}
 				method.external = ext
 			}
+		} else if ext, found := findOverrideInvokeMethod(p.interp, rtype, p.method); found {
+			method.external = ext
+		} else if adapter, ok := resolveInvokeDirectCall(rtype, p.method); ok {
+			method.adapter = adapter
 		} else {
-			ext, found := findExternMethod(rtype, p.method)
+			ext, found := findExternMethodNative(rtype, p.method)
 			if !found {
 				panic(fr.plainError(&p.source, fmt.Sprintf("no code for method: %v.%v", rtype, p.method)))
 			}
-			if adapter, ok := resolveInvokeDirectCall(rtype, p.method); ok {
-				method.adapter = adapter
-			} else {
-				method.external = ext
-			}
+			method.external = ext
 		}
-		actual, _ := p.methods.LoadOrStore(rtype, method)
-		method = actual.(*dispatchRuntimeCall)
+		p.methods.Store(rtype, method)
 	}
 	p.last.Store(method)
 	return method

@@ -106,6 +106,8 @@ type Context struct {
 	panicFunc     func(*PanicInfo)                                         // panic func
 	pkgs          map[string]*SourcePackage                                // imports
 	override      sync.Map                                                 // map[string]reflect.Value, override function
+	overrides     atomic.Bool                                              // monotonic latch: any override ever registered (never cleared)
+	overrideVer   atomic.Uint64                                            // bumped on every override store/delete; invalidates invoke caches
 	evalInit      map[string]bool                                          // eval init check
 	nestedMap     map[*types.Named]int                                     // nested named index
 	rootp         atomic.Pointer[string]                                   // project root
@@ -440,13 +442,17 @@ func (ctx *Context) handlePanic(fr *frame, fn funcInstr, err error) error {
 // RegisterExternal register external value must variable address or func.
 func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	if i == nil {
-		ctx.override.Delete(key)
+		if _, loaded := ctx.override.LoadAndDelete(key); loaded {
+			ctx.overrideVer.Add(1)
+		}
 		return
 	}
 	v := reflect.ValueOf(i)
 	switch v.Kind() {
 	case reflect.Func, reflect.Ptr:
+		ctx.overrides.Store(true)
 		ctx.override.Store(key, v)
+		ctx.overrideVer.Add(1)
 	default:
 		log.Printf("register external must variable address or func. not %v\n", v.Kind())
 	}

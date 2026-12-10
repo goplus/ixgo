@@ -1664,14 +1664,90 @@ var (
 	vfnMethodByName = reflect.ValueOf(reflectx.MethodByName)
 )
 
-func findUserMethod(typ reflect.Type, name string) (ext reflect.Value, ok bool) {
+func findUserMethod(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, ok bool) {
+	if ext, ok = findOverrideInvokeMethod(interp, typ, name); ok {
+		return
+	}
 	if m, ok := reflectx.MethodByName(typ, name); ok {
+		// A promoted method from an embedded native type misses the
+		// call-site key (typed against the embedding receiver); resolve
+		// the declaring type so the override still applies.
+		if ext, idx, ok := findDeclaredOverride(interp, typ, name); ok {
+			return adaptEmbeddedOverride(ext, typ, idx), true
+		}
 		return m.Func, true
 	}
 	return
 }
 
-func findExternMethod(typ reflect.Type, name string) (ext reflect.Value, ok bool) {
+// findDeclaredOverride walks the embedded fields of an interpreted type and
+// looks for an override registered on the type that actually declares the
+// method. The invoke-site receiver (e.g. *main.W embedding *net.Dialer) would
+// otherwise miss the key the override is registered under.
+func findDeclaredOverride(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, idx []int, ok bool) {
+	t := typ
+	if t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.Anonymous {
+			continue
+		}
+		if _, has := reflectx.MethodByName(f.Type, name); has {
+			if ext, ok = findOverrideInvokeMethod(interp, f.Type, name); ok {
+				return ext, []int{i}, true
+			}
+		}
+		if ext, idx, ok = findDeclaredOverride(interp, f.Type, name); ok {
+			return ext, append([]int{i}, idx...), true
+		}
+	}
+	return
+}
+
+// adaptEmbeddedOverride wraps an override declared on an embedded type so it
+// can be called with the embedding receiver: the embedded field is extracted
+// before forwarding to the replacement.
+func adaptEmbeddedOverride(ext reflect.Value, typ reflect.Type, idx []int) reflect.Value {
+	rt := ext.Type()
+	ins := make([]reflect.Type, rt.NumIn())
+	ins[0] = typ
+	for i := 1; i < rt.NumIn(); i++ {
+		ins[i] = rt.In(i)
+	}
+	outs := make([]reflect.Type, rt.NumOut())
+	for i := range outs {
+		outs[i] = rt.Out(i)
+	}
+	wt := reflect.FuncOf(ins, outs, rt.IsVariadic())
+	return reflect.MakeFunc(wt, func(args []reflect.Value) []reflect.Value {
+		rcv := args[0]
+		if rcv.Kind() == reflect.Ptr {
+			rcv = rcv.Elem()
+		}
+		embedded := rcv.FieldByIndex(idx)
+		callArgs := make([]reflect.Value, len(args))
+		callArgs[0] = embedded
+		copy(callArgs[1:], args[1:])
+		return ext.Call(callArgs)
+	})
+}
+
+func findExternMethod(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, ok bool) {
+	if ext, ok = findOverrideInvokeMethod(interp, typ, name); ok {
+		return
+	}
+	return findExternMethodNative(typ, name)
+}
+
+// findExternMethodNative resolves a method on a native type without consulting
+// the override map. Invoke sites that already probed the override map use it
+// to avoid a second lookup on the common miss path.
+func findExternMethodNative(typ reflect.Type, name string) (ext reflect.Value, ok bool) {
 	if typ == typeOfType {
 		switch name {
 		case "Method":
@@ -1684,6 +1760,135 @@ func findExternMethod(typ reflect.Type, name string) (ext reflect.Value, ok bool
 		return m.Func, true
 	}
 	return
+}
+
+// checkOverrideReceiver panics with the override key when a registered
+// replacement does not take the receiver its key declares, instead of failing
+// deep in the call path with an opaque reflect error.
+func checkOverrideReceiver(ext reflect.Value, star string, typ reflect.Type, key string) {
+	expected := typ
+	if star == "*" {
+		expected = reflect.PtrTo(typ)
+	}
+	rt := ext.Type()
+	got := reflect.Type(nil)
+	if rt.NumIn() > 0 {
+		got = rt.In(0)
+	}
+	// An empty interface receiver accepts any value, so the call cannot fail
+	// on assignability; typed receivers must match what the key declares.
+	if rt.NumIn() == 0 || (got != expected && !(got.Kind() == reflect.Interface && got.NumMethod() == 0)) {
+		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %v", key, expected, got))
+	}
+}
+
+// findOverrideInvokeMethod lets RegisterExternal intercept method dispatch on
+// native types the same way it intercepts direct calls: it is consulted by
+// findUserMethod/findExternMethod and by the invoke paths before they fall
+// back to native methods or direct-call adapters. Methods defined by the
+// interpreted program itself (msets) take precedence and are not overridable.
+func findOverrideInvokeMethod(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, ok bool) {
+	// Fast path: skip key construction entirely when no override was ever
+	// registered (the common case, and the hot path for invoke dispatch).
+	if !interp.ctx.overrides.Load() {
+		return
+	}
+	star := ""
+	if typ.Kind() == reflect.Ptr {
+		star = "*"
+		typ = typ.Elem()
+	}
+	if typ.PkgPath() == "" {
+		return
+	}
+	key := "(" + star + typ.PkgPath() + "." + typ.Name() + ")." + name
+	if v, found := interp.ctx.override.Load(key); found {
+		ext, ok = v.(reflect.Value)
+		if ok {
+			checkOverrideReceiver(ext, star, typ, key)
+			return
+		}
+	}
+	// A value-receiver method is also callable through a pointer, so a
+	// pointer-key miss falls back to the value form (directcall generators
+	// register both forms for the same reason). The replacement's receiver is
+	// then adapted to the pointer the invoke site actually holds.
+	if star == "*" {
+		vkey := "(" + typ.PkgPath() + "." + typ.Name() + ")." + name
+		if v, found := interp.ctx.override.Load(vkey); found {
+			ext, ok = v.(reflect.Value)
+			if ok {
+				ext = adaptValueReceiverOverride(ext, typ, vkey)
+			}
+		}
+	}
+	return
+}
+
+// invokeCacheEntry is a cached per-receiver invoke executor paired with the
+// override version it resolved at. A version mismatch re-resolves, so a
+// RegisterExternal call after compilation takes effect on invoke sites.
+type invokeCacheEntry struct {
+	fn  func(*frame)
+	ver uint64
+}
+
+// adaptValueReceiverOverride wraps a value-receiver replacement so a call
+// site holding a *T receiver can invoke it: the wrapper's first parameter is
+// *T and it dereferences the argument before calling the replacement. A
+// replacement whose signature does not take a value receiver is a user
+// configuration error and panics with the key in the message.
+func adaptValueReceiverOverride(ext reflect.Value, typ reflect.Type, key string) reflect.Value {
+	rt := ext.Type()
+	if rt.NumIn() == 0 {
+		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got no parameters", key, typ))
+	}
+	if rt.In(0) != typ {
+		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %s", key, typ, rt.In(0)))
+	}
+	ins := make([]reflect.Type, rt.NumIn())
+	ins[0] = reflect.PtrTo(typ)
+	for i := 1; i < rt.NumIn(); i++ {
+		ins[i] = rt.In(i)
+	}
+	outs := make([]reflect.Type, rt.NumOut())
+	for i := range outs {
+		outs[i] = rt.Out(i)
+	}
+	wt := reflect.FuncOf(ins, outs, rt.IsVariadic())
+	return reflect.MakeFunc(wt, func(args []reflect.Value) []reflect.Value {
+		if args[0].IsNil() {
+			panic("value method called using nil pointer")
+		}
+		args[0] = args[0].Elem()
+		return ext.Call(args)
+	})
+}
+
+// makeInvokeAdapterMethod wraps a direct-call adapter for an invoke site,
+// handling elided tuple slots with a scratch register. Shared by the stack
+// and instruction backends so the adapter logic stays in one place.
+func makeInvokeAdapterMethod(interp *Interp, adapter DirectCallAdapter, ir, iv register, ia, dests []register) func(*frame) {
+	return func(fr *frame) {
+		if dests == nil {
+			interp.invokeDirectCall(fr, adapter, ir, ia)
+			return
+		}
+		// Adapters return a tuple, while invokes may elide its slot.
+		scratch := ir
+		if scratch < 0 {
+			scratch = iv
+		}
+		spare := fr.reg(scratch)
+		interp.invokeDirectCall(fr, adapter, scratch, ia)
+		values := fr.reg(scratch).(tuple)
+		fr.setReg(scratch, spare)
+		for i, dest := range dests {
+			if dest >= 0 {
+				fr.setReg(dest, values[i])
+			}
+		}
+	}
 }
 
 func (i *Interp) findMethod(typ reflect.Type, mname string) (fn *function, ok bool) {
@@ -1703,9 +1908,13 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 			panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
-		if method, ok := methods.Load(rtype); ok {
-			method.(func(*frame))(fr)
-			return
+		ver := interp.ctx.overrideVer.Load()
+		if e, ok := methods.Load(rtype); ok {
+			e := e.(invokeCacheEntry)
+			if e.ver == ver {
+				e.fn(fr)
+				return
+			}
 		}
 
 		var method func(*frame)
@@ -1716,7 +1925,7 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 					interp.callFunctionByStack(fr, fn, ir, ia, dests)
 				}
 			} else {
-				ext, found := findUserMethod(rtype, mname)
+				ext, found := findUserMethod(interp, rtype, mname)
 				if !found {
 					panic(fr.plainError(instr, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 				}
@@ -1724,40 +1933,23 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 					interp.callExternalByStack(fr, ext, ir, ia, dests)
 				}
 			}
+		} else if ext, found := findOverrideInvokeMethod(interp, rtype, mname); found {
+			method = func(fr *frame) {
+				interp.callExternalByStack(fr, ext, ir, ia, dests)
+			}
+		} else if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
+			method = makeInvokeAdapterMethod(interp, adapter, ir, iv, ia, dests)
 		} else {
-			ext, found := findExternMethod(rtype, mname)
+			ext, found := findExternMethodNative(rtype, mname)
 			if !found {
 				panic(fr.plainError(instr, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
-			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
-				method = func(fr *frame) {
-					if dests == nil {
-						interp.invokeDirectCall(fr, adapter, ir, ia)
-						return
-					}
-					// Elided tuples still need a temporary result slot for adapters.
-					scratch := ir
-					if scratch < 0 {
-						scratch = iv
-					}
-					spare := fr.reg(scratch)
-					interp.invokeDirectCall(fr, adapter, scratch, ia)
-					values := fr.reg(scratch).(tuple)
-					fr.setReg(scratch, spare)
-					for j, dest := range dests {
-						if dest >= 0 {
-							fr.setReg(dest, values[j])
-						}
-					}
-				}
-			} else {
-				method = func(fr *frame) {
-					interp.callExternalByStack(fr, ext, ir, ia, dests)
-				}
+			method = func(fr *frame) {
+				interp.callExternalByStack(fr, ext, ir, ia, dests)
 			}
 		}
-		actual, _ := methods.LoadOrStore(rtype, method)
-		actual.(func(*frame))(fr)
+		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
+		method(fr)
 	}
 }
 
@@ -1977,14 +2169,14 @@ func (d *callDescription) prepare(i *Interp, fr *frame) (fv value, args []value)
 			if fn, ok := methods[d.method]; ok {
 				fv = fn
 			} else {
-				ext, ok := findUserMethod(typ, d.method)
+				ext, ok := findUserMethod(i, typ, d.method)
 				if !ok {
 					panic(fmt.Errorf("no code for method: %v.%v", typ, d.method))
 				}
 				fv = ext
 			}
 		} else {
-			ext, ok := findExternMethod(typ, d.method)
+			ext, ok := findExternMethod(i, typ, d.method)
 			if !ok {
 				panic(fmt.Errorf("no code for method: %v.%v", typ, d.method))
 			}
