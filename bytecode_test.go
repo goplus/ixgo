@@ -1748,7 +1748,7 @@ func TestBytecodeInvalidRuntimeNames(t *testing.T) {
 func TestBytecodeMemoGobAndBinding(t *testing.T) {
 	for _, kind := range []uint8{interpreterMemoScalar, interpreterMemoAccumulator, interpreterMemoReceiver} {
 		t.Run(string(rune('0'+kind)), func(t *testing.T) {
-			p := &function{functionExecution: functionExecution{
+			p := &function{functionCode: functionCode{
 				Instrs: []func(*frame){func(fr *frame) { fr.stack[0] = 42; fr.ipc = -1 }},
 				Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 3), narg: 1, nres: 1,
 			}}
@@ -1792,7 +1792,7 @@ func TestBytecodeMemoGobAndBinding(t *testing.T) {
 
 func TestBytecodeMemoScalarWithoutSSA(t *testing.T) {
 	calls := 0
-	p := &function{functionExecution: functionExecution{
+	p := &function{functionCode: functionCode{
 		Instrs: []func(*frame){func(fr *frame) { calls++; fr.stack[0] = fr.stack[1].(int) * 2; fr.ipc = -1 }},
 		Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 2), nres: 1, narg: 1,
 	}}
@@ -1819,7 +1819,7 @@ func TestBytecodeMemoInvalidPlan(t *testing.T) {
 		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{99}}},
 		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Affine: []bool{true}, Additive: []bool{false}, Bitwise: []bool{false}}, Updates: []bc.MemoReceiverUpdate{{PC: 0, Field: 0, Op: token.QUO}}},
 	} {
-		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, nres: 1, narg: 1, stack: make([]value, 2)}}
+		p := &function{functionCode: functionCode{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, nres: 1, narg: 1, stack: make([]value, 2)}}
 		if err := bindBytecodeMemo(p, d, map[uint32]*function{0: p}); err == nil {
 			t.Fatalf("accepted invalid plan %+v", d)
 		}
@@ -3037,7 +3037,7 @@ func TestBytecodeCompatibilityAlwaysChecked(t *testing.T) {
 
 func TestBytecodeMemoBindingFailures(t *testing.T) {
 	fresh := func() (*function, *bc.MemoDescription, map[uint32]*function) {
-		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, narg: 1, nres: 1, stack: make([]value, 2)}}
+		p := &function{functionCode: functionCode{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, narg: 1, nres: 1, stack: make([]value, 2)}}
 		plan := &bc.MemoDescription{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{true}, Bitwise: []bool{false}}}
 		return p, plan, map[uint32]*function{0: p}
 	}

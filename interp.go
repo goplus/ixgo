@@ -123,7 +123,7 @@ func (i *Interp) loadFunction(fn *ssa.Function) *function {
 	pfn := &function{
 		Interp:              i,
 		functionCompilation: functionCompilation{Fn: fn, index: make(map[ssa.Value]uint32)},
-		functionExecution:   functionExecution{narg: len(fn.Params), nenv: len(fn.FreeVars)},
+		functionCode:   functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars)},
 	}
 	if res := fn.Signature.Results(); res != nil {
 		pfn.nres = res.Len()

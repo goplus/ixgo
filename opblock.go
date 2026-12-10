@@ -109,21 +109,20 @@ type closure struct {
 type function struct {
 	Interp *Interp
 	functionCompilation
-	functionExecution
+	functionCode
+	functionRuntime
 }
 
-// functionExecution holds the closure backend layout and runtime metadata.
+// functionCode holds compiler-produced executable code and immutable runtime metadata.
 // Some instruction closures still capture compiler objects.
 // Compilation fills the frame layout and metadata before execution begins.
-type functionExecution struct {
+type functionCode struct {
 	Instrs           []func(*frame)
 	Recover          []func(*frame)
 	Blocks           []int
 	stack            []value
-	pool             *sync.Pool
 	base             int
 	nres, narg, nenv int
-	used, cached     int32
 	cacheRegs        []register
 	gcRegs           [][]register
 	gcReady          []atomic.Bool
@@ -132,7 +131,6 @@ type functionExecution struct {
 	clearRanges      []stackRange
 	localRefs        []register
 	hasGCRegs        bool
-	frameCacheSafe   bool
 	childFrameReg    register
 	memoFlags        uint8
 	metadata         functionMetadata
@@ -142,6 +140,12 @@ type functionExecution struct {
 	bytecodeExecution
 	Code            []typedInstruction
 	memoDescription *memoDescription
+}
+
+type functionRuntime struct {
+	pool           *sync.Pool
+	used, cached   int32
+	frameCacheSafe bool
 }
 
 type functionMetadata struct {

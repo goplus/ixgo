@@ -726,10 +726,8 @@ type closureExecutionLayout struct {
 	Recover          []func(*frame)
 	Blocks           []int
 	stack            []value
-	pool             *sync.Pool
 	base             int
 	nres, narg, nenv int
-	used, cached     int32
 	cacheRegs        []register
 	gcRegs           [][]register
 	gcReady          []atomic.Bool
@@ -738,7 +736,6 @@ type closureExecutionLayout struct {
 	clearRanges      []stackRange
 	localRefs        []register
 	hasGCRegs        bool
-	frameCacheSafe   bool
 	childFrameReg    register
 	memoFlags        uint8
 	metadata         functionMetadata
@@ -746,7 +743,7 @@ type closureExecutionLayout struct {
 
 func TestInstructionDescriptionsColdLayout(t *testing.T) {
 	want := reflect.TypeOf(closureExecutionLayout{})
-	got := reflect.TypeOf(functionExecution{})
+	got := reflect.TypeOf(functionCode{})
 	for i := 0; i < want.NumField(); i++ {
 		field := want.Field(i)
 		actual, ok := got.FieldByName(field.Name)
@@ -6776,7 +6773,7 @@ func TestBytecodeDispatchIntegerShapes(t *testing.T) {
 				}
 				reference := &frame{stack: []value{pair[0], pair[1], nil}}
 				makeInstruction(nil, d)(reference)
-				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
+				p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
 				fr := &frame{pfn: p, stack: []value{pair[0], pair[1], nil}}
 				runBytecodeDispatch(fr)
 				if !reflect.DeepEqual(fr.stack[2], reference.stack[2]) {
@@ -6794,7 +6791,7 @@ func TestBytecodeDispatchBoundOperands(t *testing.T) {
 		t.Fatalf("entry=%+v ok=%v", entry, ok)
 	}
 	// Execution uses the lowered operands after planning metadata is released.
-	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
+	p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
 	fr := &frame{pfn: p, stack: []value{11, 31, nil}}
 	runBytecodeDispatch(fr)
 	if fr.stack[2] != 42 {
@@ -6821,7 +6818,7 @@ func TestBytecodeDispatchFusedComparisons(t *testing.T) {
 				t.Fatalf("not fused: %v", op)
 			}
 			run := func(code []dispatchInstruction) []value {
-				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: code}, Blocks: []int{0, 2, 3}}}
+				p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: code}, Blocks: []int{0, 2, 3}}}
 				fr := &frame{pfn: p, stack: []value{inputs[0], inputs[1], nil}}
 				runBytecodeDispatch(fr)
 				return fr.stack
@@ -6894,7 +6891,7 @@ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();return Run(2)}
 		t.Fatal("missing child panic position")
 	}
 	// A direct operation can panic before crossing a host boundary.
-	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{{op: dispatchAdd, result: 2, x: 0, y: 1}}}}}
+	p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{{op: dispatchAdd, result: 2, x: 0, y: 1}}}}}
 	fr := &frame{pfn: p, stack: []value{"wrong", 1, nil}}
 	func() {
 		defer func() {
@@ -7725,7 +7722,7 @@ func TestDispatchDescriptionValidation(t *testing.T) {
 
 func TestNumericImportParametersOnly(t *testing.T) {
 	plan := &numericPlan{initial: []uint64{7, 0, 13, 0}, offsets: []register{0, 1, 2, 3}, widths: []uint8{1, 1, 1, 1}, registers: []register{0, 1, 2, 3}}
-	p := &function{functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{numeric: plan}}}
+	p := &function{functionCode: functionCode{bytecodeExecution: bytecodeExecution{numeric: plan}}}
 	p.nres, p.narg = 1, 1
 	p.stack = make([]value, 4)
 	fr := &frame{pfn: p, stack: []value{"stale-result", int(42), "stale-constant", "stale-local"}}

@@ -1859,7 +1859,7 @@ func receive(ch chan int) int { x, _ := <-ch; return x }
 
 func TestGCFramesSkipsOnlyEmptyRoots(t *testing.T) {
 	cached := new(int)
-	pfn := &function{functionExecution: functionExecution{cacheRegs: []register{0}}}
+	pfn := &function{functionCode: functionCode{cacheRegs: []register{0}}}
 	fr := &frame{pfn: pfn, block: 0, stack: []value{cached}, phiVals: []value{cached}}
 	fr.gcFrames()
 	if fr.stack[0] != nil || fr.phiVals[0] != nil {
