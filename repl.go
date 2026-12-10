@@ -153,22 +153,17 @@ func (r *Repl) Interp() *Interp {
 // InspectSymbol returns a member and its value in the current REPL session.
 // For a global variable the value is its address. A source member can be
 // returned with ok == false when its runtime value is unavailable.
-func (r *Repl) InspectSymbol(key string) (m ssa.Member, v interface{}, ok bool) {
+func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 	c, i := r.compiler, r.interp
 	if c == nil || i == nil {
 		return nil, nil, false
 	}
-	m, ok = c.GetSymbol(key)
+	m, ok := c.GetSymbol(key)
 	if !ok {
 		return nil, nil, false
 	}
 	local := m.Package() == c.MainPkg()
-	// Runtime type conversion can fail even when the source declaration exists.
-	defer func() {
-		if recover() != nil {
-			v, ok = nil, false
-		}
-	}()
+	var v interface{}
 	switch p := m.(type) {
 	case *ssa.NamedConst:
 		if local {

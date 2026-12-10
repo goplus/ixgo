@@ -96,8 +96,14 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.loadedBytecode != nil {
 		return &Bytecode{program: i.loadedBytecode.program, skipRuntimeChecks: i.loadedBytecode.skipRuntimeChecks}, nil
 	}
-	if i.exportMainPath == "" {
+	if i.exportCompiling {
+		return nil, fmt.Errorf("ixgo bytecode: export requires successful compilation")
+	}
+	if !i.dispatchCompiled {
 		return nil, fmt.Errorf("ixgo bytecode: export requires EnableBytecodeDispatch at compile time")
+	}
+	if i.exportMainPath == "" {
+		return nil, fmt.Errorf("ixgo bytecode: missing main package path")
 	}
 	// Reflected method tables include methods not reached by source calls.
 	// Complete their bodies before assigning persistent function IDs.

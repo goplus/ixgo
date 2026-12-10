@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unsafe"
 
@@ -4281,5 +4282,118 @@ func TestBytecodeDispatchDefersGCRows(t *testing.T) {
 		if !reflect.DeepEqual(q.gcRegsForPC(pc), p.gcRegsForPC(pc)) {
 			t.Fatalf("GC row %d differs after load", pc)
 		}
+	}
+}
+
+func TestBytecodeExportSourceCompileState(t *testing.T) {
+	const src = `package main; func Run() int { return 42 }`
+	for _, tc := range []struct{ name, path, source, want string }{
+		{"failed", "main", src + `; func Missing()`, "requires successful compilation"},
+		{"empty path", "", src, "missing main package path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(EnableBytecodeDispatch)
+			file, err := ctx.ParseFile("main.go", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pkg, err := ctx.LoadAstFile(tc.path, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i, err := ctx.NewInterp(pkg)
+			if i == nil || (err != nil) != (tc.name == "failed") {
+				t.Fatalf("NewInterp: %v, %v", i != nil, err)
+			}
+			defer i.UnsafeRelease()
+			if b, err := i.ExportBytecode(); b != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ExportBytecode: %v, %v", b, err)
+			}
+		})
+	}
+	ctx := NewContext(EnableBytecodeDispatch)
+	pkg, err := ctx.LoadFile("recompile.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := ctx.NewInterp(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	ctx.Mode &^= EnableBytecodeDispatch
+	if err := ctx.NewCompiler(pkg).CompileInto(i, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx.Mode |= EnableBytecodeDispatch
+	if b, err := i.ExportBytecode(); b != nil || err == nil || !strings.Contains(err.Error(), "at compile time") {
+		t.Fatalf("ExportBytecode after recompilation: %v, %v", b, err)
+	}
+}
+
+func TestSingleResultSpecializationBackends(t *testing.T) {
+	const src = `package main
+func inc(n int) int { return n+1 }
+func pair(n int) (int,int) { return n,n+1 }
+func Run(n int) int { a,b := pair(n); return inc(a)+inc(b) }
+`
+	for _, tc := range []struct {
+		name   string
+		mode   Mode
+		reload bool
+	}{
+		{"stack", 0, false}, {"instruction", EnableInstructionExecution, false},
+		{"dispatch", EnableBytecodeDispatch, false}, {"loaded", EnableBytecodeDispatch, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mode := tc.mode | DisableMemo | SupportMultipleInterp
+			i, err := NewContext(mode).LoadInterp("one_arg.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if tc.reload {
+				b, err := i.ExportBytecode()
+				if err != nil {
+					t.Fatal(err)
+				}
+				i, err = b.Load(NewContext(mode))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer i.UnsafeRelease()
+			}
+			fn := testMainFunc(i, "inc")
+			atomic.StoreInt32(&fn.cached, 1)
+			caller := &frame{pfn: &function{}, stack: []value{20, nil, nil}}
+			caller.pfn.childFrameReg = 2
+			var run func(*frame)
+			switch tc.mode {
+			case EnableBytecodeDispatch:
+				p := &dispatchRuntimeCall{interp: i, body: fn, args: []register{0}, result: 1}
+				bindDispatchRuntimeBody(p)
+				if !p.oneArg {
+					t.Fatal("dispatch did not bind the single-result shape")
+				}
+				run = func(fr *frame) { executeDispatchRuntimeCall(fr, p) }
+			case EnableInstructionExecution:
+				run = makeBodyCallInstruction(i, fn, 1, []register{0}, nil)
+			default:
+				run = makeCallSpecializerInstr(i, fn, []register{0}, nil, 1)
+			}
+			run(caller)
+			spare, ok := caller.stack[2].(*frame)
+			if !ok || spare.caller != nil || caller.callee != nil || caller.stack[1] != 21 {
+				t.Fatal("call failed to cache a detached child or copy its result")
+			}
+			caller.stack[0] = 30
+			run(caller)
+			if caller.stack[2] != spare || caller.stack[1] != 31 {
+				t.Fatal("call failed to reuse its child or update its result")
+			}
+			if got, err := i.RunFunc("Run", 20); got != 43 || err != nil {
+				t.Fatalf("Run = %v, %v", got, err)
+			}
+		})
 	}
 }

@@ -133,9 +133,12 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	ctx, mainpkg := c.ctx, c.mainpkg
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
+	i.beginSourceBytecodeCompile()
+	dispatch := ctx.Mode&EnableBytecodeDispatch != 0
 	c.funcs = make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))
 	defer func() {
 		c.freeFuncs = nil
+		c.rctx = nil
 		if !c.keepCompileRecords {
 			c.funcs = nil
 		}
@@ -217,8 +220,6 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	i.bindMainMembers(mainpkg)
-	if ctx.Mode&EnableBytecodeDispatch != 0 {
-		i.setExportMain(mainpkg.Pkg.Path())
-	}
+	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch)
 	return nil
 }

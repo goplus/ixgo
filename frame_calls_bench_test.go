@@ -16,6 +16,7 @@ func BenchmarkFrameCalls(b *testing.B) {
 		{"empty", nil, nil},
 		{"add", []Value{41}, 42},
 		{"arithmetic", []Value{1000}, 499500},
+		{"singleLoop", []Value{1000}, 500500},
 		{"pairLoop", []Value{1000}, 1000000},
 		{"pair2Loop", []Value{1000}, 999000},
 		{"fibish", []Value{20}, Tuple{2584, 8362}},
@@ -50,6 +51,12 @@ func arithmetic(n int) int {
 	s := 0
 	for i := 0; i < n; i++ { s += i }
 	return s
+}
+func singleLoop(n int) int {
+ s := 0
+ for i := 0; i < n; i++ { s += add(i) }
+ a, b := pair(s) // Reserve a shared slot without occupying it before the loop.
+ return a + b - s - 1
 }
 func pairLoop(n int) int {
 	s := 0

@@ -2770,9 +2770,9 @@ func TestDescriptionStaticCallExecution(t *testing.T) {
 						_, specialized := d.Aux.(dynamicCallAux)
 						specialized = specialized && mode&EnableInstructionExecution == 0
 						if aux, ok := d.Aux.(bodyCallAux); ok && aux.Body.Recover == nil && mode&EnableInstructionExecution == 0 {
-							specialized = makeCallSpecializerInstr(i, aux.Body, aux.Arguments, aux.ExtractResults) != nil
+							specialized = makeCallSpecializerInstr(i, aux.Body, aux.Arguments, aux.ExtractResults, d.Result) != nil
 						}
-						if (strings.Contains(name, "makeInstruction") || strings.Contains(name, "makeBodyCallInstruction")) != (mode&EnableInstructionExecution != 0) && !specialized {
+						if (strings.Contains(name, "makeInstruction") || strings.Contains(name, "makeBodyCallInstruction") || strings.Contains(name, "makeOneArgStackCall")) != (mode&EnableInstructionExecution != 0) && !specialized {
 							t.Fatalf("unexpected executor %s", name)
 						}
 					}

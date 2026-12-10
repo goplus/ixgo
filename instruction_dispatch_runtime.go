@@ -17,16 +17,16 @@ import (
 )
 
 type dispatchRuntimeCall struct {
-	numeric                                      atomic.Pointer[numericCallPlan]
-	receiverType                                 reflect.Type
-	interp                                       *Interp
-	result, target                               register
-	args, dests                                  []register
-	body                                         *function
-	external                                     reflect.Value
-	adapter                                      DirectCallAdapter
-	dynamicAnalysis, withFrame, recover, special bool
-	lookup                                       func(*interpExt, interface{}) *DirectFuncVal
+	numeric                                              atomic.Pointer[numericCallPlan]
+	receiverType                                         reflect.Type
+	interp                                               *Interp
+	result, target                                       register
+	args, dests                                          []register
+	body                                                 *function
+	external                                             reflect.Value
+	adapter                                              DirectCallAdapter
+	dynamicAnalysis, withFrame, recover, special, oneArg bool
+	lookup                                               func(*interpExt, interface{}) *DirectFuncVal
 }
 type dispatchRuntimeInvoke struct {
 	last           atomic.Pointer[dispatchRuntimeCall]
@@ -584,12 +584,17 @@ func bindDispatchRuntimeBody(p *dispatchRuntimeCall) {
 		return
 	}
 	p.recover = p.body.Recover != nil
+	p.oneArg = !p.recover && p.body.nres == 1 && len(p.args) == 1 && p.args[0] >= 0 && p.result >= 0
 	p.special = !p.recover && p.body.nres == 2 && len(p.dests) == 2 && p.dests[0] >= 0 && p.dests[1] >= 0 && (len(p.args) == 1 || len(p.args) == 2)
 }
 
 func executeDispatchRuntimeCall(fr *frame, p *dispatchRuntimeCall) {
 	interp := p.interp
 	if p.body != nil {
+		if p.oneArg {
+			runOneArgStackCall(fr, p.body, p.args[0], p.result)
+			return
+		}
 		if p.special {
 			child := p.body.allocFrameFromCaller(fr)
 			child.stack[2] = fr.reg(p.args[0])

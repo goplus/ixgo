@@ -1312,6 +1312,9 @@ func makeBodyCallInstruction(interp *Interp, body *function, result register, ar
 		case 0:
 			return func(fr *frame) { interp.callFunctionByStackNoRecover0(fr, body, result, args) }
 		case 1:
+			if len(args) == 1 && args[0] >= 0 && result >= 0 {
+				return makeOneArgStackCall(body, args[0], result)
+			}
 			return func(fr *frame) { interp.callFunctionByStackNoRecover1(fr, body, result, args) }
 		default:
 			return func(fr *frame) { interp.callFunctionByStackNoRecoverN(fr, body, result, args, dests) }

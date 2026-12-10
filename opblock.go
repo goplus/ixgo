@@ -1521,8 +1521,12 @@ func elideCallExtracts(pfn *compileFunction, instr ssa.Value, nres int) []regist
 	return dests
 }
 
-func makeCallSpecializerInstr(interp *Interp, ifn *function, ia, dests []register) func(*frame) {
-	if len(dests) != ifn.nres {
+func makeCallSpecializerInstr(interp *Interp, ifn *function, ia, dests []register, result register) func(*frame) {
+	if ifn.nres == 1 {
+		if result < 0 {
+			return nil
+		}
+	} else if len(dests) != ifn.nres {
 		return nil
 	}
 	for _, dest := range dests {
@@ -1530,11 +1534,11 @@ func makeCallSpecializerInstr(interp *Interp, ifn *function, ia, dests []registe
 			return nil
 		}
 	}
-	factory := callSpecializers[callSpecializerShape{len(ia), len(dests)}]
+	factory := callSpecializers[callSpecializerShape{len(ia), ifn.nres}]
 	if factory == nil {
 		return nil
 	}
-	return factory(interp, ifn, ia, dests)
+	return factory(interp, ifn, ia, dests, result)
 }
 
 func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *ssa.CallCommon) func(fr *frame) {
@@ -1549,7 +1553,7 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 		ia = append(ia, ib...)
 		dests := elideCallExtracts(pfn, instr, ifn.nres)
 		if ifn.Recover == nil {
-			if run := makeCallSpecializerInstr(interp, ifn, ia, dests); run != nil {
+			if run := makeCallSpecializerInstr(interp, ifn, ia, dests, ir); run != nil {
 				return run
 			}
 			switch ifn.nres {
@@ -1558,9 +1562,6 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 					interp.callFunctionByStackNoRecover0(fr, ifn, ir, ia)
 				}
 			case 1:
-				if len(ia) == 1 {
-					return makeOneArgStackCall(ifn, ia[0], ir)
-				}
 				return func(fr *frame) {
 					interp.callFunctionByStackNoRecover1(fr, ifn, ir, ia)
 				}
@@ -1611,7 +1612,7 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 		ifn := interp.loadFunction(fn)
 		dests := elideCallExtracts(pfn, instr, ifn.nres)
 		if ifn.Recover == nil {
-			if run := makeCallSpecializerInstr(interp, ifn, ia, dests); run != nil {
+			if run := makeCallSpecializerInstr(interp, ifn, ia, dests, ir); run != nil {
 				return run
 			}
 			switch ifn.nres {
@@ -1620,9 +1621,6 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 					interp.callFunctionByStackNoRecover0(fr, ifn, ir, ia)
 				}
 			case 1:
-				if len(ia) == 1 {
-					return makeOneArgStackCall(ifn, ia[0], ir)
-				}
 				return func(fr *frame) {
 					interp.callFunctionByStackNoRecover1(fr, ifn, ir, ia)
 				}

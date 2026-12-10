@@ -4,6 +4,8 @@ import (
 	"go/constant"
 	"go/token"
 	"testing"
+
+	"github.com/goplus/reflectx"
 )
 
 // Runtime lookups must remain independent of the compiler's member table.
@@ -89,12 +91,16 @@ func TestCompilerSingleUseAndCleanup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := ctx.NewCompiler(pkg)
+		rctx := reflectx.NewContext()
+		c := NewCompiler(ctx, pkg, rctx)
 		i, err := c.NewInterp()
 		if (err != nil) != fail || i == nil {
 			t.Fatalf("first NewInterp: %v, %v", i, err)
 		}
 		defer i.UnsafeRelease()
+		if i.rctx != rctx {
+			t.Fatal("interpreter did not receive the supplied runtime context")
+		}
 		if c.funcs != nil || c.freeFuncs != nil || c.rctx != nil {
 			t.Fatal("compiler retained lowering records or runtime context")
 		}
