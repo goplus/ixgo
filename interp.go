@@ -49,7 +49,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/format"
 	"go/token"
 	"go/types"
@@ -84,7 +83,6 @@ func init() {
 type Interp struct {
 	ctx          *Context
 	rctx         *reflectx.Context
-	mainpkg      *ssa.Package                            // the SSA main package
 	record       *TypesRecord                            // lookup type and ToType
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
@@ -106,14 +104,11 @@ type Interp struct {
 	execution    *ExecutionTracker                       // optional execution tracking session
 	interpExt
 	bytecodeOrigin
+	namedBindings
 }
 
 func isRuntimeGCFunction(fn *ssa.Function) bool {
 	return fn != nil && fn.Name() == "GC" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime"
-}
-
-func (i *Interp) MainPkg() *ssa.Package {
-	return i.mainpkg
 }
 
 func (i *Interp) installed(path string) (pkg *Package, ok bool) {
@@ -163,7 +158,7 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
 	typ := fn.Type().(*types.Signature).Recv().Type()
-	if f := i.mainpkg.Prog.LookupMethod(typ, fn.Pkg(), fn.Name()); f != nil {
+	if f := i.record.prog.LookupMethod(typ, fn.Pkg(), fn.Name()); f != nil {
 		pfn := i.loadFunction(f)
 		return func(args []reflect.Value) []reflect.Value {
 			return pfn.callFunctionByReflect(mtyp, args, nil)
@@ -891,12 +886,6 @@ func (fr *frame) runDefers() {
 	}
 }
 
-// lookupMethod returns the method set for type typ, which may be one
-// of the interpreter's fake types.
-func lookupMethod(i *Interp, typ types.Type, meth *types.Func) *ssa.Function {
-	return i.mainpkg.Prog.LookupMethod(typ, meth.Pkg(), meth.Name())
-}
-
 func SetValue(v reflect.Value, x reflect.Value) {
 	switch v.Kind() {
 	case reflect.Bool:
@@ -1497,22 +1486,24 @@ func doRecover(caller *frame) value {
 //
 
 func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
-	return newInterp(ctx, mainpkg, nil)
+	return ctx.NewCompiler(mainpkg).NewInterp()
 }
 
-func newInterp(ctx *Context, mainpkg *ssa.Package, globals map[string]interface{}) (*Interp, error) {
-	var rctx *reflectx.Context
-	if ctx.Mode&SupportMultipleInterp == 0 {
-		reflectx.ResetAll()
-		rctx = reflectx.Default
-		rctx.Reset()
-	} else {
-		rctx = reflectx.NewContext()
+func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
+	ctx := c.ctx
+	rctx := c.rctx
+	if rctx == nil {
+		if ctx.Mode&SupportMultipleInterp == 0 {
+			reflectx.ResetAll()
+			rctx = reflectx.Default
+			rctx.Reset()
+		} else {
+			rctx = reflectx.NewContext()
+		}
 	}
 	i := &Interp{
 		ctx:          ctx,
 		rctx:         rctx,
-		mainpkg:      mainpkg,
 		globals:      make(map[string]value),
 		chkinit:      make(map[string]bool),
 		goroutines:   1,
@@ -1523,8 +1514,7 @@ func newInterp(ctx *Context, mainpkg *ssa.Package, globals map[string]interface{
 		mainid:       GoroutineID(),
 		execution:    ctx.execution,
 	}
-	compiler := NewCompiler(ctx, mainpkg, rctx)
-	if err := compiler.CompileInto(i, globals); err != nil {
+	if err := c.CompileInto(i, globals); err != nil {
 		return i, err
 	}
 	return i, nil
@@ -1588,6 +1578,7 @@ func (i *Interp) toType(typ types.Type) reflect.Type {
 }
 
 func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
+	entry, ok := i.entries[name]
 	fr := rootFrame()
 	defer func() {
 		if i.ctx.Mode&DisableRecover != 0 {
@@ -1617,19 +1608,18 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 			}
 			err = FatalError{stack: debugStack(pfr), Value: p}
 			if i.ctx.panicFunc != nil {
-				sf := i.mainpkg.Func(name)
-				var source funcInstr = sf
+				var source funcInstr
 				if i.hasLoadedBytecode() {
-					if fn := i.funcs[sf]; fn != nil {
-						source = functionInfo{fn}
-					}
+					source = functionInfo{entry.fn}
+				} else {
+					source = entry.fn.Fn
 				}
 				i.ctx.handlePanic(fr, source, err)
 			}
 		}
 	}()
-	if fn := i.mainpkg.Func(name); fn != nil {
-		r = i.call(fr, i.loadFunction(fn), args, nil)
+	if ok {
+		r = i.call(fr, entry.fn, args, nil)
 	} else {
 		err = fmt.Errorf("no function %v", name)
 	}
@@ -1637,8 +1627,8 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 }
 
 func (i *Interp) sourceFileSet() *token.FileSet {
-	if i.mainpkg != nil && i.mainpkg.Prog != nil {
-		return i.mainpkg.Prog.Fset
+	if i.fileSet != nil {
+		return i.fileSet
 	}
 	return i.ctx.FileSet
 }
@@ -1719,99 +1709,6 @@ func (i *Interp) RunMain() (exitCode int, err error) {
 	}
 	if atomic.LoadInt32(&i.exited) == 1 {
 		exitCode = i.exitCode
-	}
-	return
-}
-
-func (i *Interp) GetFunc(key string) (interface{}, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	fn, ok := m.(*ssa.Function)
-	if !ok {
-		return nil, false
-	}
-	return i.funcs[fn].makeFunction(i.toType(fn.Type()), nil).Interface(), true
-}
-
-func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	v, ok := m.(*ssa.Global)
-	if !ok {
-		return nil, false
-	}
-	p, ok := i.globals[v.String()]
-	return p, ok
-}
-
-func (i *Interp) GetConst(key string) (constant.Value, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	v, ok := m.(*ssa.NamedConst)
-	if !ok {
-		return nil, false
-	}
-	return v.Value.Value, true
-}
-
-func (i *Interp) GetType(key string) (reflect.Type, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	t, ok := m.(*ssa.Type)
-	if !ok {
-		return nil, false
-	}
-	return i.toType(t.Type()), true
-}
-
-func (i *Interp) GetSymbol(key string) (m ssa.Member, v interface{}, ok bool) {
-	defer func() {
-		if v := recover(); v != nil {
-			ok = false
-		}
-	}()
-	ar := strings.Split(key, ".")
-	var pkg *ssa.Package
-	switch len(ar) {
-	case 1:
-		pkg = i.mainpkg
-	case 2:
-		pkgs := i.mainpkg.Prog.AllPackages()
-		for _, p := range pkgs {
-			if p.Pkg.Path() == ar[0] || p.Pkg.Name() == ar[0] {
-				pkg = p
-				break
-			}
-		}
-		if pkg == nil {
-			return
-		}
-		key = ar[1]
-	default:
-		return
-	}
-	m, ok = pkg.Members[key]
-	if !ok {
-		return
-	}
-	switch p := m.(type) {
-	case *ssa.NamedConst:
-		v = p.Value.Value
-	case *ssa.Global:
-		v, ok = globalToValue(i, p)
-	case *ssa.Function:
-		typ := i.toType(p.Type())
-		v = i.funcs[p].makeFunction(typ, nil)
-	case *ssa.Type:
-		v = i.toType(p.Type())
 	}
 	return
 }

@@ -139,7 +139,8 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	} else {
 		rctx = reflectx.NewContext()
 	}
-	i := &Interp{ctx: ctx, rctx: rctx, mainpkg: packages[p.Main], globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
+	i := &Interp{ctx: ctx, rctx: rctx, globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
+	i.fileSet = fset
 	d := &bytecodeDecoder{skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
@@ -411,6 +412,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, d.err
 	}
 	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
+	i.bindMainMembers(packages[p.Main])
 	return i, nil
 }
 

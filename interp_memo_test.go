@@ -109,7 +109,7 @@ func TestInterpreterMemo(t *testing.T) {
 				entry = "runMemoInput"
 			}
 			baseline, i := loadMainMemoPair(t, src)
-			p := i.funcs[i.mainpkg.Func("f")]
+			p := testMainFunc(i, "f")
 			if p.memoFlags&interpreterMemoScalar == 0 {
 				t.Fatal("memo not enabled")
 			}
@@ -146,7 +146,7 @@ func zero(x float64) float64 {if x==0{return x};z:=x-x;return 1/zero(z)+1/zero(-
 func divide(n int) int {if n<1{return 1/n};return divide(n-1)+divide(n-1)}
 func get() int {return count}
 `))
-	if i.funcs[i.mainpkg.Func("effects")].memoFlags&interpreterMemoScalar != 0 {
+	if testMainFunc(i, "effects").memoFlags&interpreterMemoScalar != 0 {
 		t.Fatal("effects memoized")
 	}
 	a, err := i.RunFunc("zero", float64(1))
@@ -174,7 +174,7 @@ func BenchmarkInterpreterMemo(b *testing.B) {
 			b.Fatal(err)
 		}
 		baseline, i := loadMainMemoPair(b, src)
-		if i.funcs[i.mainpkg.Func("f")].memoFlags&interpreterMemoScalar == 0 {
+		if testMainFunc(i, "f").memoFlags&interpreterMemoScalar == 0 {
 			b.Fatal("memo not enabled")
 		}
 		for pass, i := range []*Interp{baseline, i} {
@@ -218,7 +218,7 @@ func f(n int) int {if n<2{return n};return f(n-1)+f(n-2)}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i.funcs[i.mainpkg.Func("f")].memoFlags&interpreterMemoScalar != 0 {
+		if testMainFunc(i, "f").memoFlags&interpreterMemoScalar != 0 {
 			t.Fatal("instrumented function memoized")
 		}
 		if !tracing {
@@ -299,7 +299,7 @@ func acc(x int,a,b,p *int) {if x<2 {*p+=x;return};acc(x-1,a,b,p);acc(x-2,a,b,p)}
 	}
 	defer i.UnsafeRelease()
 	for _, name := range []string{"f", "acc"} {
-		p := i.funcs[i.mainpkg.Func(name)]
+		p := testMainFunc(i, name)
 		if p.memoFlags&interpreterMemoScalar != 0 || p.memoFlags&interpreterMemoAccumulator != 0 {
 			t.Fatal("debug function memoized", name)
 		}
@@ -319,7 +319,7 @@ func loadUglyMainMemo(t testing.TB) *Interp {
 	}
 	i := loadMainMemo(t, src)
 	for _, name := range []string{"f", "g", "h", "k"} {
-		if i.funcs[i.mainpkg.Func(name)].memoFlags&interpreterMemoAccumulator == 0 {
+		if testMainFunc(i, name).memoFlags&interpreterMemoAccumulator == 0 {
 			t.Fatalf("%s not optimized", name)
 		}
 	}
@@ -375,7 +375,7 @@ func leaf(x int64,a,b,p *int64) { *p+=1;if *a==0 {*p+=2} }
 func root(x int64,a,b,p *int64) {leaf(x,a,b,p);leaf(x,a,b,p)}
 `))
 	for _, name := range []string{"root", "leaf"} {
-		if i.funcs[i.mainpkg.Func(name)].memoFlags&interpreterMemoAccumulator == 0 {
+		if testMainFunc(i, name).memoFlags&interpreterMemoAccumulator == 0 {
 			t.Fatal("memo missing", name)
 		}
 	}
@@ -441,7 +441,7 @@ func TestInterpreterAccumulatorRejectsEffects(t *testing.T) {
 		src := `package main
 func f(x int,a,b,p *int) {if x<2 {*p+=x;return};` + body + `;f(x-1,a,b,p);f(x-2,a,b,p)}`
 		i := loadMainMemo(t, []byte(src))
-		if i.funcs[i.mainpkg.Func("f")].memoFlags&interpreterMemoAccumulator != 0 {
+		if testMainFunc(i, "f").memoFlags&interpreterMemoAccumulator != 0 {
 			t.Fatal("unsafe effects accepted", body)
 		}
 	}
@@ -451,7 +451,7 @@ func TestInterpreterAccumulatorUint8Overflow(t *testing.T) {
 	baseline, i := loadMainMemoPair(t, []byte(`package main
 func f(x uint8,a,b,p *uint8) {if x<2 {*p+=x;return};f(x-1,a,b,p);f(x-2,a,b,p)}
 `))
-	p := i.funcs[i.mainpkg.Func("f")]
+	p := testMainFunc(i, "f")
 	if p.memoFlags&interpreterMemoAccumulator == 0 {
 		t.Fatal("memo disabled")
 	}
@@ -488,11 +488,11 @@ func outer(n int,out *int,extra int) {inner(out,n);inner(out,extra)}
 func inner(out *int,n int) {*out+=n}
 `))
 	// Numerical conversions are supported by full-state caching.
-	if i.funcs[i.mainpkg.Func("mixed")].memoFlags&interpreterMemoAccumulator == 0 {
+	if testMainFunc(i, "mixed").memoFlags&interpreterMemoAccumulator == 0 {
 		t.Fatal("conversion rejected")
 	}
 	for _, name := range []string{"sum", "weighted", "widths", "outer", "inner"} {
-		if i.funcs[i.mainpkg.Func(name)].memoFlags&interpreterMemoAccumulator == 0 {
+		if testMainFunc(i, name).memoFlags&interpreterMemoAccumulator == 0 {
 			t.Fatal("generic signature rejected", name)
 		}
 	}
@@ -522,7 +522,7 @@ func many(a *int,n int,out *int,b *int,c *int,weight int) {if n<2 {*out+=n*weigh
 func other(out *int,n int,c,b,a *int,weight int) {many(a,n,out,b,c,weight)}
 `))
 	for _, name := range []string{"many", "other"} {
-		if i.funcs[i.mainpkg.Func(name)].memoFlags&interpreterMemoAccumulator == 0 {
+		if testMainFunc(i, name).memoFlags&interpreterMemoAccumulator == 0 {
 			t.Fatal(name)
 		}
 	}
@@ -565,7 +565,7 @@ func TestInterpreterNumericState(t *testing.T) {
 func f(n int,x %[1]s,p *%[1]s) {if n==0 {%[2]s;return};*p=7;f(n-1,x,p);*p=7;f(n-1,x,p)}
 `, kind, op)
 				baseline, i := loadMainMemoPair(t, []byte(src))
-				p := i.funcs[i.mainpkg.Func("f")]
+				p := testMainFunc(i, "f")
 				if p.memoFlags&interpreterMemoAccumulator == 0 {
 					t.Fatal("state cache missing")
 				}
@@ -628,7 +628,7 @@ func TestInterpreterStatePanic(t *testing.T) {
 		i := loadMainMemo(t, []byte(fmt.Sprintf(`package main
 func f(x int,p *int) {%s}
 `, op)))
-		if i.funcs[i.mainpkg.Func("f")].memoFlags&interpreterMemoAccumulator == 0 {
+		if testMainFunc(i, "f").memoFlags&interpreterMemoAccumulator == 0 {
 			t.Fatal(op)
 		}
 		x := 0
@@ -649,7 +649,7 @@ func BenchmarkInterpreterState(b *testing.B) {
 		baseline, i := loadMainMemoPair(b, []byte(fmt.Sprintf(`package main
 func f(n int,x %[1]s,p *%[1]s) {if n==0 {*p *= x;return};*p=7;f(n-1,x,p);*p=7;f(n-1,x,p)}
 `, kind)))
-		if i.funcs[i.mainpkg.Func("f")].memoFlags&interpreterMemoAccumulator == 0 {
+		if testMainFunc(i, "f").memoFlags&interpreterMemoAccumulator == 0 {
 			b.Fatal("state cache missing")
 		}
 		for pass, i := range []*Interp{baseline, i} {
@@ -679,7 +679,7 @@ func TestInterpreterStateAliasing(t *testing.T) {
 	baseline, i := loadMainMemoPair(t, []byte(`package main
 func f(n int,a,p *int) {if n==0 {*p *= *a;return};f(n-1,a,p);f(n-1,a,p)}
 `))
-	p := i.funcs[i.mainpkg.Func("f")]
+	p := testMainFunc(i, "f")
 	if p.memoFlags&interpreterMemoAccumulator == 0 {
 		t.Fatal("state cache missing")
 	}
@@ -700,7 +700,7 @@ func f(n int,a,p *int) {if n==0 {*p *= *a;return};f(n-1,a,p);f(n-1,a,p)}
 func receiverFunctions(i *Interp) []*function {
 	var out []*function
 	for fn, p := range i.funcs {
-		if fn.Package() == i.mainpkg && fn.Signature.Recv() != nil {
+		if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "main" && fn.Signature.Recv() != nil {
 			out = append(out, p)
 		}
 	}
@@ -1672,7 +1672,7 @@ func TestInterpreterMemoCacheBound(t *testing.T) {
 	i := loadMainMemo(t, []byte(`package main
 func f(n int) int { if n == 0 { return 0 }; return f(n-1)+1 }
 `))
-	p := i.funcs[i.mainpkg.Func("f")]
+	p := testMainFunc(i, "f")
 	if p.memoFlags&interpreterMemoScalar == 0 {
 		t.Fatal("memo disabled")
 	}
@@ -1707,7 +1707,7 @@ func TestInterpreterAccumulatorCacheBound(t *testing.T) {
 	i := loadMainMemo(t, []byte(`package main
 func f(n int, p *int) { if n == 0 { *p += 1; return }; f(n-1, p) }
 `))
-	p := i.funcs[i.mainpkg.Func("f")]
+	p := testMainFunc(i, "f")
 	if p.memoFlags&interpreterMemoAccumulator == 0 {
 		t.Fatal("accumulator memo disabled")
 	}
@@ -1816,7 +1816,7 @@ func receive(ch chan int) int { x, _ := <-ch; return x }
 			// This small source has no runtime.GC call to enable safepoints.
 			// Enable them explicitly to exercise the static-channel GC branches.
 			i.gcEnabled = true
-			pfn := i.funcs[i.mainpkg.Func("receive")]
+			pfn := testMainFunc(i, "receive")
 			var recv *ssa.UnOp
 			var pc int
 			for j, instr := range pfn.ssaInstrs {
@@ -1891,7 +1891,7 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 		if err != nil {
 			t.Fatal(err)
 		}
-		pfn := i.funcs[i.mainpkg.Func("fib")]
+		pfn := testMainFunc(i, "fib")
 		enabled := mode&DisableMemo == 0
 		if (calls > before) != enabled || (pfn.memoFlags != 0) != enabled {
 			t.Fatalf("mode %v: plugin calls=%d, flags=%d", mode, calls-before, pfn.memoFlags)

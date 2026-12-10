@@ -48,8 +48,10 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	}
 	// Reflected method tables include methods not reached by source calls.
 	// Complete their bodies before assigning persistent function IDs.
-	visit := visitor{intp: i, prog: i.mainpkg.Prog, pkgs: make(map[*ssa.Package]bool), seen: make(map[*ssa.Function]bool), base: fnBase}
-	for _, pkg := range i.mainpkg.Prog.AllPackages() {
+	prog := i.record.prog
+	packages := prog.AllPackages()
+	visit := visitor{intp: i, prog: prog, pkgs: make(map[*ssa.Package]bool), seen: make(map[*ssa.Function]bool), base: fnBase}
+	for _, pkg := range packages {
 		if _, host := i.ctx.Loader.Installed(pkg.Pkg.Path()); !host {
 			visit.pkgs[pkg] = true
 		}
@@ -75,7 +77,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		}
 	}
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[bytecodeGlobalKey]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[bytecodeFunctionKey]string), hostGlobals: make(map[string]reflect.Type), links: make(map[string]*load.LinkSym), usedGlobals: make(map[string]bool)}
-	p := bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(i.ctx.Mode), Main: i.mainpkg.Pkg.Path(), GC: i.gcEnabled}
+	p := bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(i.ctx.Mode), Main: i.exportMainPath, GC: i.gcEnabled}
 	var functions []*function
 	for _, f := range i.funcs {
 		if len(f.Code) > 0 {
@@ -155,11 +157,11 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		}
 		p.Globals = append(p.Globals, g)
 	}
-	for _, pkg := range i.mainpkg.Prog.AllPackages() {
+	for _, pkg := range packages {
 		host := pkg.Func("init") == nil || pkg.Func("init").Blocks == nil
 		p.Packages = append(p.Packages, bc.Package{pkg.Pkg.Path(), pkg.Pkg.Name(), host})
 	}
-	for _, pkg := range i.mainpkg.Prog.AllPackages() {
+	for _, pkg := range packages {
 		if pkg.Func("init") == nil || pkg.Func("init").Blocks == nil {
 			continue
 		}

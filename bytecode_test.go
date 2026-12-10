@@ -1083,12 +1083,12 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 }
 
 func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
+	pkg, i, err := loadTestSource(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
+	p := i.funcs[pkg.Func("Run")]
 	input := describeNumericBinding(p)
 	if p.numeric == nil {
 		t.Fatal("missing initial numeric plan")
@@ -1108,12 +1108,12 @@ func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
 }
 
 func TestNumericBindingRequiresCompleteInput(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_missing.go", `package main;func Run(n int)int{return n+1}`)
+	pkg, i, err := loadTestSource(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_missing.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
+	p := i.funcs[pkg.Func("Run")]
 	input := describeNumericBinding(p)
 	input.boundaries = nil
 	bindNumericPlan(p, input)
@@ -4039,12 +4039,12 @@ func Run(n int, host func()) {
 }
 `
 	const mode = DisableMemo | EnableBytecodeDispatch
-	source, err := NewContext(mode).LoadInterp("panic_parent.go", src)
+	pkg, source, err := loadTestSource(NewContext(mode), "panic_parent.go", src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer source.UnsafeRelease()
-	run := source.mainpkg.Func("Run")
+	run := pkg.Func("Run")
 	closure := run.AnonFuncs[0]
 	artifact, err := source.ExportBytecode()
 	if err != nil {

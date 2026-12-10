@@ -477,6 +477,11 @@ func bytecodeCompatibility(p *bc.Program) error {
 
 // Loaded programs retain their immutable description for faithful re-export.
 // Execution state and initialized globals are deliberately excluded.
-type bytecodeOrigin struct{ loadedBytecode *Bytecode }
+type bytecodeOrigin struct {
+	loadedBytecode *Bytecode
+	exportMainPath string
+}
+
+func (o *bytecodeOrigin) setExportMain(path string) { o.exportMainPath = path }
 
 func (o *bytecodeOrigin) hasLoadedBytecode() bool { return o.loadedBytecode != nil }

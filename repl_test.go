@@ -18,7 +18,9 @@ package ixgo_test
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
+	"reflect"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -48,6 +50,22 @@ func TestReplExpr(t *testing.T) {
 		if fmt.Sprint(v) != result[i] {
 			t.Fatalf("expr:%v dump:%v src:%v", expr, v, repl.Source())
 		}
+	}
+}
+
+func TestReplCompilerSymbol(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	if r.Compiler() != nil {
+		t.Fatal("unexpected compiler before first evaluation")
+	}
+	for _, expr := range []string{"var N = 2", "N += 3"} {
+		if _, _, err := r.Eval(expr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, v, ok := r.InspectSymbol("N")
+	if !ok || m != r.Compiler().MainPkg().Members["N"] || *v.(*int) != 5 {
+		t.Fatalf("InspectSymbol(N) = %v, %v, %v", m, v, ok)
 	}
 }
 
@@ -157,7 +175,7 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 	ixgo.RegisterPackage(&ixgo.Package{
 		Name:   "replinit",
 		Path:   "test/replinit",
-		Source: "package replinit\nvar Value = 0\nfunc init() { Value = 42 }\n",
+		Source: "package replinit\nconst C = 7\ntype T int\nfunc Add(n int) int { return Value+n }\nvar Value = 0\nfunc init() { Value = 42 }\n",
 	})
 	repl := ixgo.NewRepl(ixgo.NewContext(0))
 	for _, expr := range []string{
@@ -174,6 +192,21 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 		if expr == `replinit.Value` && fmt.Sprint(got) != `[42 int]` {
 			t.Fatalf("expr:%v dump:%v", expr, got)
 		}
+	}
+	for _, key := range []string{"replinit.Value", "test/replinit.Value"} {
+		_, addr, ok := repl.InspectSymbol(key)
+		if !ok || *addr.(*int) != 42 {
+			t.Fatalf("InspectSymbol(%q) = %v, %v", key, addr, ok)
+		}
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.Add"); !ok || v.(func(int) int)(1) != 43 {
+		t.Fatalf("InspectSymbol(replinit.Add) = %v, %v", v, ok)
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.C"); !ok || constant.Val(v.(constant.Value)) != int64(7) {
+		t.Fatalf("InspectSymbol(replinit.C) = %v, %v", v, ok)
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.T"); !ok || v.(reflect.Type).Kind() != reflect.Int {
+		t.Fatalf("InspectSymbol(replinit.T) = %v, %v", v, ok)
 	}
 }
 

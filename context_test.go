@@ -81,14 +81,25 @@ func TestSampleRan() bool {
 	_ = testing.Verbose()
 }
 
+func loadTestSource(ctx *Context, filename string, src interface{}) (*ssa.Package, *Interp, error) {
+	pkg, err := ctx.LoadFile(filename, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	compiler := ctx.NewCompiler(pkg)
+	i, err := compiler.NewInterp()
+	return compiler.MainPkg(), i, err
+}
+
+// testMainFunc finds a compiled top-level function in package main fixtures.
+func testMainFunc(i *Interp, name string) *function {
+	return i.entries[name].fn
+}
+
 func loadMain(t *testing.T, src string) (*Context, *ssa.Package, *Interp) {
 	t.Helper()
 	ctx := NewContext(0)
-	pkg, err := ctx.LoadFile("main.go", src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	interp, err := NewInterp(ctx, pkg)
+	pkg, interp, err := loadTestSource(ctx, "main.go", src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +114,28 @@ type T int
 func Add(a, b int) int { return a + b }
 func main() {}
 `
-	ctx, pkg, interp := loadMain(t, src)
-	if interp.MainPkg() == nil {
+	ctx := NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := ctx.NewCompiler(pkg)
+	for _, key := range []string{"Add", "V", "C", "T", "main.Add"} {
+		m, ok := compiler.GetSymbol(key)
+		if !ok || m != pkg.Members[strings.TrimPrefix(key, "main.")] {
+			t.Fatalf("GetSymbol(%q) before compilation = %v, %v", key, m, ok)
+		}
+	}
+	for _, key := range []string{"missing.Add", "a.b.c", "missing"} {
+		if _, ok := compiler.GetSymbol(key); ok {
+			t.Fatalf("unexpected symbol %q", key)
+		}
+	}
+	interp, err := compiler.NewInterp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compiler.MainPkg() != pkg {
 		t.Fatal("MainPkg")
 	}
 	if _, ok := interp.GetFunc("Add"); !ok {
@@ -142,30 +173,6 @@ func main() {}
 	}
 	if _, ok := interp.GetType("V"); ok {
 		t.Fatal("GetType var")
-	}
-	if _, _, ok := interp.GetSymbol("Add"); !ok {
-		t.Fatal("GetSymbol Add")
-	}
-	if _, _, ok := interp.GetSymbol("V"); !ok {
-		t.Fatal("GetSymbol V")
-	}
-	if _, _, ok := interp.GetSymbol("C"); !ok {
-		t.Fatal("GetSymbol C")
-	}
-	if _, _, ok := interp.GetSymbol("T"); !ok {
-		t.Fatal("GetSymbol T")
-	}
-	if _, _, ok := interp.GetSymbol("main.Add"); !ok {
-		t.Fatal("GetSymbol main.Add")
-	}
-	if _, _, ok := interp.GetSymbol("missing.Add"); ok {
-		t.Fatal("GetSymbol missing pkg")
-	}
-	if _, _, ok := interp.GetSymbol("a.b.c"); ok {
-		t.Fatal("GetSymbol too many")
-	}
-	if _, _, ok := interp.GetSymbol("missing"); ok {
-		t.Fatal("GetSymbol missing")
 	}
 
 	ret, err := ctx.RunFunc(pkg, "Add", 2, 3)

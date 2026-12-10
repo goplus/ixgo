@@ -34,7 +34,7 @@ const (
 	fnBase = 100
 )
 
-func checkPackages(intp *Interp, pkgs []*ssa.Package) (err error) {
+func checkPackages(intp *Interp, prog *ssa.Program, pkgs []*ssa.Package) (err error) {
 	if intp.ctx.Mode&DisableRecover == 0 {
 		defer func() {
 			if v := recover(); v != nil {
@@ -48,7 +48,7 @@ func checkPackages(intp *Interp, pkgs []*ssa.Package) (err error) {
 	}
 	visit := visitor{
 		intp: intp,
-		prog: intp.mainpkg.Prog,
+		prog: prog,
 		pkgs: make(map[*ssa.Package]bool),
 		seen: make(map[*ssa.Function]bool),
 		base: fnBase,
@@ -275,6 +275,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		visit.intp.loadType(deref(alloc.Type()))
 	}
 	pfn := visit.intp.loadFunction(fn)
+	pfn.metadata.name = fnPath
 	entry, leave := visit.intp.ctx.entryFunc, visit.intp.ctx.leaveFunc
 	if leave != nil || visit.intp.execution != nil {
 		// Mark this before visiting callees, including recursive calls, so
@@ -594,7 +595,6 @@ func namedResultAlloc(fn *ssa.Function, res *types.Var) *ssa.Alloc {
 // finishMetadata snapshots locations after instruction elision and return wrapping.
 func (p *function) finishMetadata() {
 	fn := p.Fn
-	p.metadata.name = fn.String()
 	p.metadata.fileSet = fn.Prog.Fset
 	if strings.HasSuffix(p.metadata.name, "$thunk") {
 		p.metadata.interfaceThunk = isInterfaceThunk(fn.Signature)

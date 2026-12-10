@@ -31,12 +31,12 @@ func work(n int) *int {
 
 func loadGCLivenessFunction(b testing.TB, mode Mode) *function {
 	b.Helper()
-	interp, err := NewContext(mode).LoadInterp("main.go", gcLivenessSource)
+	pkg, interp, err := loadTestSource(NewContext(mode), "main.go", gcLivenessSource)
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(interp.UnsafeRelease)
-	fn := interp.mainpkg.Func("work")
+	fn := pkg.Func("work")
 	pfn := interp.funcs[fn]
 	if pfn == nil {
 		b.Fatal("work function was not loaded")
@@ -143,12 +143,12 @@ func Work(n int) int {
 	return newWork(captured)(parameter, n)
 }
 `)
-	interp, err := NewContext(ExperimentalSupportGC|planMode).LoadInterp("main.go", source.String())
+	pkg, interp, err := loadTestSource(NewContext(ExperimentalSupportGC|planMode), "main.go", source.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	fn := interp.mainpkg.Func("newWork").AnonFuncs[0]
+	fn := pkg.Func("newWork").AnonFuncs[0]
 	pfn := interp.funcs[fn]
 	if len(pfn.ssaInstrs) <= maxEagerGCLivenessPCs {
 		t.Fatalf("instructions = %d, want more than %d", len(pfn.ssaInstrs), maxEagerGCLivenessPCs)
@@ -338,12 +338,12 @@ func phi(first, second *int, choose bool) {
 	consume(p)
 }
 `
-	interp, err := NewContext(ExperimentalSupportGC|planMode).LoadInterp("main.go", source)
+	pkg, interp, err := loadTestSource(NewContext(ExperimentalSupportGC|planMode), "main.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	loop := interp.funcs[interp.mainpkg.Func("loop")]
+	loop := interp.funcs[pkg.Func("loop")]
 	var received ssa.Value
 	for _, block := range loop.Fn.Blocks {
 		for _, instr := range block.Instrs {
@@ -364,7 +364,7 @@ func phi(first, second *int, choose bool) {
 			}
 		}
 	}
-	phi := interp.funcs[interp.mainpkg.Func("phi")]
+	phi := interp.funcs[pkg.Func("phi")]
 	for pc, instr := range phi.ssaInstrs {
 		call, ok := instr.(*ssa.Call)
 		if !ok || !isRuntimeGCFunction(call.Common().StaticCallee()) {
@@ -449,12 +449,12 @@ func work() (result *int) {
 }
 func Work() int { return *work() }
 `
-	interp, err := NewContext(ExperimentalSupportGC|planMode).LoadInterp("main.go", source)
+	pkg, interp, err := loadTestSource(NewContext(ExperimentalSupportGC|planMode), "main.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	pfn := interp.funcs[interp.mainpkg.Func("work")]
+	pfn := interp.funcs[pkg.Func("work")]
 	plan := pfn.compileGCLiveness()
 	if pfn.Fn.Recover == nil || len(plan.recover) == 0 {
 		t.Fatal("missing recover block liveness")

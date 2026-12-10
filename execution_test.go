@@ -1011,8 +1011,8 @@ func Root(n int) (int, int) {
 	return total, n
 }`)
 	// Require spare child frame reuse alongside the ordinary pool.
-	root := interp.funcs[interp.mainpkg.Func("Root")]
-	pair := interp.funcs[interp.mainpkg.Func("pair")]
+	root := testMainFunc(interp, "Root")
+	pair := testMainFunc(interp, "pair")
 	if root.childFrameReg < 0 || !pair.frameCacheSafe {
 		t.Fatalf("multi-result source did not enable child frame reuse: child register %d, safe %v, clear %v, locals %v", root.childFrameReg, pair.frameCacheSafe, pair.clearRanges, pair.localRefs)
 	}
@@ -1909,7 +1909,7 @@ func main() { done := make(chan bool, 1); go work(done); <-done }
 }
 
 func TestExecutionDescriptionFallbacks(t *testing.T) {
-	interp := loadExecution(t, NewContext(0), "package main\nfunc Root() {}\n")
+	_, pkg, interp := loadMain(t, "package main\nfunc Root() {}\n")
 	for _, tc := range []struct {
 		name      string
 		wantPanic bool
@@ -1918,8 +1918,8 @@ func TestExecutionDescriptionFallbacks(t *testing.T) {
 		{"missing", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := interp.mainpkg.Prog.NewFunction(tc.name, types.NewSignatureType(nil, nil, nil, nil, nil, false), "test")
-			fn.Pkg = interp.mainpkg
+			fn := pkg.Prog.NewFunction(tc.name, types.NewSignatureType(nil, nil, nil, nil, nil, false), "test")
+			fn.Pkg = pkg
 			call := &ssa.CallCommon{Value: fn}
 			if tc.wantPanic {
 				defer func() {
@@ -1975,7 +1975,7 @@ func TestExecutionBuiltinDescription(t *testing.T) {
 
 func TestExecutionMetadataNilInstruction(t *testing.T) {
 	interp := loadExecution(t, NewContext(0), "package main\nfunc Root() {}\n")
-	p := interp.funcs[interp.mainpkg.Func("Root")]
+	p := testMainFunc(interp, "Root")
 	p.ssaInstrs = append(p.ssaInstrs, nil)
 	p.finishMetadata()
 	if got := p.PosForPC(len(p.ssaInstrs) - 1); got != token.NoPos {

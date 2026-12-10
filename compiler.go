@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"reflect"
+	"strings"
 
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
@@ -24,6 +25,62 @@ func NewCompiler(ctx *Context, mainpkg *ssa.Package, rctx *reflectx.Context) *Co
 	return &Compiler{ctx: ctx, mainpkg: mainpkg, rctx: rctx}
 }
 
+// NewCompiler creates a single-use compiler for mainpkg in this context.
+func (ctx *Context) NewCompiler(mainpkg *ssa.Package) *Compiler {
+	return NewCompiler(ctx, mainpkg, nil)
+}
+
+// NewInterp compiles the package and creates its runtime interpreter.
+func (c *Compiler) NewInterp() (*Interp, error) {
+	return c.newInterp(nil)
+}
+
+// MainPkg returns the source package being compiled.
+func (c *Compiler) MainPkg() *ssa.Package {
+	return c.mainpkg
+}
+
+// GetSymbol looks up an SSA member by name, optionally qualified by package
+// name or import path. It does not require a compiled interpreter.
+func (c *Compiler) GetSymbol(key string) (ssa.Member, bool) {
+	pkg := c.mainpkg
+	if pkg == nil {
+		return nil, false
+	}
+	if dot := strings.LastIndexByte(key, '.'); dot >= 0 {
+		qualifier := key[:dot]
+		key = key[dot+1:]
+		pkg = c.symbolPackage(qualifier)
+		if pkg == nil {
+			return nil, false
+		}
+	}
+	m, ok := pkg.Members[key]
+	return m, ok
+}
+
+func (c *Compiler) symbolPackage(qualifier string) *ssa.Package {
+	pkg := c.mainpkg
+	if qualifier == pkg.Pkg.Path() || qualifier == pkg.Pkg.Name() {
+		return pkg
+	}
+	var byName *ssa.Package
+	ambiguous := false
+	for _, p := range pkg.Prog.AllPackages() {
+		if p.Pkg.Path() == qualifier {
+			return p
+		}
+		if p.Pkg.Name() == qualifier {
+			ambiguous = byName != nil
+			byName = p
+		}
+	}
+	if ambiguous {
+		return nil
+	}
+	return byName
+}
+
 // CompileInto compiles SSA into interp and initializes its runtime globals.
 // globals supplies existing values for REPL sessions when present.
 func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error {
@@ -31,7 +88,15 @@ func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error 
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
 
+	if c.rctx == nil {
+		c.rctx = i.rctx
+	}
+
+	if ctx.Mode&EnableBytecodeDispatch != 0 {
+		i.setExportMain(mainpkg.Pkg.Path())
+	}
 	prog := mainpkg.Prog
+	i.fileSet = prog.Fset
 	if ctx.MethodChecker != nil {
 		check := ctx.MethodChecker(ctx, prog)
 		c.rctx.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
@@ -95,7 +160,7 @@ func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 
-	if err := checkPackages(i, pkgs); err != nil {
+	if err := checkPackages(i, prog, pkgs); err != nil {
 		return err
 	}
 	for _, link := range links {
@@ -105,5 +170,6 @@ func (c *Compiler) CompileInto(i *Interp, globals map[string]interface{}) error 
 			return fmt.Errorf("duplicated definition of symbol %v, from %v and %v", targetName, link.PkgPath, link.Linkname.PkgPath)
 		}
 	}
+	i.bindMainMembers(mainpkg)
 	return nil
 }

@@ -102,7 +102,7 @@ func TestTupleClosures(t *testing.T) {
 
 func TestFrameCleanup(t *testing.T) {
 	interp := loadFrame(t, EnableCachedReg)
-	p := interp.funcs[interp.mainpkg.Func("Work")]
+	p := testMainFunc(interp, "Work")
 	if len(p.Fn.Locals) != 1 || p.Fn.Locals[0].Heap || len(p.cacheRegs) == 0 {
 		t.Fatal("fixture needs one reusable local and a hidden cache")
 	}
@@ -145,7 +145,7 @@ func TestFrameCleanup(t *testing.T) {
 
 func TestFrameSkipNonRefClear(t *testing.T) {
 	interp := loadFrame(t, 0)
-	p := interp.funcs[interp.mainpkg.Func("Add")]
+	p := testMainFunc(interp, "Add")
 	argReg := p.regIndex(p.Fn.Params[0])
 	var active *frame
 	first := p.Instrs[0]
@@ -172,7 +172,7 @@ func TestFrameSkipNonRefClear(t *testing.T) {
 
 func TestFrameReusesChild(t *testing.T) {
 	interp := loadTuple(t)
-	p := interp.funcs[interp.mainpkg.Func("Pair")]
+	p := testMainFunc(interp, "Pair")
 	first := p.Instrs[0]
 	var calls []*frame
 	p.Instrs[0] = func(fr *frame) {
@@ -207,8 +207,8 @@ func TestFrameReusesChild(t *testing.T) {
 
 func TestFrameElidedTupleCleanup(t *testing.T) {
 	interp := loadTuple(t)
-	callee := interp.funcs[interp.mainpkg.Func("RefPair")]
-	parent := interp.funcs[interp.mainpkg.Func("RefCalls")]
+	callee := testMainFunc(interp, "RefPair")
+	parent := testMainFunc(interp, "RefCalls")
 	if callee.frameCacheSafe || parent.childFrameReg < 0 {
 		t.Fatal("fixture needs a reference-bearing child and an elided tuple")
 	}
