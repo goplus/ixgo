@@ -124,11 +124,6 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
 		}
 	}
-	prog := ssa.NewProgram(fset, 0)
-	// CreatePackage creates API shells without building executable SSA blocks.
-	for _, pkg := range td.Packages() {
-		prog.CreatePackage(pkg, nil, nil, true)
-	}
 	var rctx *reflectx.Context
 	if ctx.Mode&SupportMultipleInterp == 0 {
 		reflectx.ResetAll()
@@ -144,7 +139,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		d.externals[x.Symbol] = x
 	}
 	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
-	i.record = NewTypesRecord(ctx, rctx, prog, ctx.Loader, finder, nil)
+	i.record = newTypesRecord(ctx, rctx, nil, ctx.Loader, finder, nil)
 	if err := bindBytecodeHostTypes(i, p, td); err != nil {
 		return nil, err
 	}
@@ -171,6 +166,11 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		}
 	}
 	if ctx.MethodChecker != nil {
+		prog := ssa.NewProgram(fset, 0)
+		// CreatePackage creates API shells without building executable SSA blocks.
+		for _, pkg := range td.Packages() {
+			prog.CreatePackage(pkg, nil, nil, true)
+		}
 		check := ctx.MethodChecker(ctx, prog)
 		rctx.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
 			return m.Type != tyUnusedFunc && m.FuncId != -1 && check(t, m)

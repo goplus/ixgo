@@ -232,3 +232,27 @@ func Add(x int) int { return n+x }
 		}
 	}
 }
+
+func TestStackInterfaceSingleArgMethodRecovery(t *testing.T) {
+	ctx := NewContext(DisableMemo)
+	ctx.SetLeastCallForEnablePool(0)
+	i, err := ctx.LoadInterp("invoke_recover.go", `package main
+type adder interface { Add(int) int }
+type counter int
+func (c counter) Add(n int) (result int) {
+	defer func() { if recover() != nil { result = int(c)+2 } }()
+	if n < 0 { panic(n) }
+	return int(c)+n
+}
+func Run(n int) int { var a adder = counter(40); return a.Add(n) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, n := range []int{2, -1, 2, -1} {
+		if got, err := i.RunFunc("Run", n); err != nil || got != 42 {
+			t.Fatalf("Run(%d) = %v, %v; want 42", n, got, err)
+		}
+	}
+}

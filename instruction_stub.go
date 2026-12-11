@@ -36,7 +36,7 @@ type numericFrameStorage struct{}
 
 type bytecodeExecution struct{}
 
-func (*Compiler) bindBytecodeMembers() {}
+func (*Compiler) bindBytecodeMembers(*Interp, []*ssa.Package) {}
 
 func captureBytecodeExport(*compileFunction, []register, []int) {}
 

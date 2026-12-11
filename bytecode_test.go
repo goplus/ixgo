@@ -108,10 +108,16 @@ func TestBytecodePublicSymbols(t *testing.T) {
  const Complex=2+3i
  var V=41
  func Add(n int)int{return n+1}`
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("symbols.go", source)
+	ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+	c, i, err := loadTestCompiler(ctx, "symbols.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if i.record.methodSets != nil || i.record.finder != i {
+		t.Fatal("type record retained the source compiler's method resolver or cache")
+	}
+	// Export uses the linked package and member snapshot after compilation.
+	c.MainPkg().Members = nil
 	b, err := i.ExportBytecode()
 	if err != nil {
 		t.Fatal(err)
@@ -1435,11 +1441,7 @@ func TestBytecodeTypesRoundTrip(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			prog := ssa.NewProgram(token.NewFileSet(), 0)
-			for _, pkg := range d.Packages() {
-				prog.CreatePackage(pkg, nil, nil, true)
-			}
-			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(ctx, reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil)
 			rt, _ := record.ToType(node)
 			if rt.Name() != "Node" || rt.PkgPath() != p.Path() || rt.Field(0).Type.Elem() != rt || rt.Field(1).Tag != `json:"hidden"` {
 				t.Fatalf("unexpected reflect type %v", rt)
@@ -1532,9 +1534,7 @@ func TestBytecodeTypesLocalIdentity(t *testing.T) {
 			if err := ctx.Loader.SetImport(pkg.Path(), pkg, nil); err != nil {
 				t.Fatal(err)
 			}
-			prog := ssa.NewProgram(token.NewFileSet(), 0)
-			prog.CreatePackage(pkg, nil, nil, true)
-			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(ctx, reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil)
 			var named []*types.Named
 			var reflected []reflect.Type
 			for _, id := range ids {

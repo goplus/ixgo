@@ -77,7 +77,7 @@ func (e *bytecodeEncoder) runtimeSourceType(id bc.TypeID) types.Type {
 // ExportBytecode captures executable descriptions and relocation recipes. Global
 // values are initialized anew by RunInit after loading. Compile with
 // EnableBytecodeDispatch; tracing and REPL evaluation require source compilation.
-// Export may compile pending methods and update interpreter and context metadata.
+// Export uses the package and member metadata captured during source compilation.
 // The caller must ensure the interpreter and its context are idle throughout
 // export, including interpreted goroutines and callbacks. Artifact bytes are not
 // guaranteed to be deterministic across exports.
@@ -109,7 +109,6 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.ctx.Mode&bytecodeStructuralMode != i.compiledMode {
 		return nil, fmt.Errorf("ixgo bytecode: structural mode changed after compilation")
 	}
-	packages := i.record.prog.AllPackages()
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[bytecodeGlobalKey]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[bytecodeFunctionKey]string), hostGlobals: make(map[string]reflect.Type), links: make(map[string]*load.LinkSym), usedGlobals: make(map[string]bool)}
 	p := bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(i.compiledMode), Main: i.exportMainPath, GC: i.gcEnabled}
 	var functions []*function
@@ -179,26 +178,9 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		}
 		p.Globals = append(p.Globals, g)
 	}
-	for _, pkg := range packages {
-		host := pkg.Func("init") == nil || pkg.Func("init").Blocks == nil
-		p.Packages = append(p.Packages, bc.Package{pkg.Pkg.Path(), pkg.Pkg.Name(), host})
-	}
-	for _, pkg := range packages {
-		if pkg.Func("init") == nil || pkg.Func("init").Blocks == nil {
-			continue
-		}
-		for name, m := range pkg.Members {
-			switch m := m.(type) {
-			case *ssa.Global:
-				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberGlobal, Type: e.types.Add(deref(m.Type()))})
-			case *ssa.NamedConst:
-				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberConstant, Type: e.types.Add(m.Type()), Value: m.Value.Value.ExactString()})
-			case *ssa.Type:
-				if !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
-					p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberType, Type: e.types.Add(m.Type())})
-				}
-			}
-		}
+	p.Packages = slices.Clone(i.exportPackages)
+	for _, m := range i.exportMembers {
+		p.Members = append(p.Members, bc.Member{Package: m.pkg, Name: m.name, Kind: m.kind, Type: e.types.Add(m.typ), Value: m.value})
 	}
 	sort.Slice(p.Members, func(a, b int) bool {
 		if p.Members[a].Package == p.Members[b].Package {
@@ -375,17 +357,39 @@ func exportBytecodeGCPlan(plan *gcLivenessPlan) *bc.GCPlan {
 
 func bytecodeRuntimeType(t types.Type) bool { return bc.RuntimeType(t) }
 
-func (c *Compiler) bindBytecodeMembers() {
+type bytecodeExportMember struct {
+	pkg, name string
+	kind      bc.MemberKind
+	typ       types.Type
+	value     string
+}
+
+func (c *Compiler) bindBytecodeMembers(i *Interp, packages []*ssa.Package) {
 	for fn, r := range c.funcs {
 		if r != nil && fn.Pkg != nil {
 			r.fn.export.pkg = fn.Pkg.Pkg.Path()
 		}
 	}
-	for _, pkg := range c.mainpkg.Prog.AllPackages() {
+	for _, pkg := range packages {
+		host := pkg.Func("init") == nil || pkg.Func("init").Blocks == nil
+		i.exportPackages = append(i.exportPackages, bc.Package{pkg.Pkg.Path(), pkg.Pkg.Name(), host})
 		for name, m := range pkg.Members {
-			if fn, ok := m.(*ssa.Function); ok {
-				if f := c.functionBinding(fn); f != nil {
+			switch m := m.(type) {
+			case *ssa.Function:
+				if f := c.functionBinding(m); f != nil {
 					f.export.member = name
+				}
+			case *ssa.Global:
+				if !host {
+					i.exportMembers = append(i.exportMembers, bytecodeExportMember{pkg.Pkg.Path(), name, bc.MemberGlobal, deref(m.Type()), ""})
+				}
+			case *ssa.NamedConst:
+				if !host {
+					i.exportMembers = append(i.exportMembers, bytecodeExportMember{pkg.Pkg.Path(), name, bc.MemberConstant, m.Type(), m.Value.Value.ExactString()})
+				}
+			case *ssa.Type:
+				if !host && !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
+					i.exportMembers = append(i.exportMembers, bytecodeExportMember{pkg.Pkg.Path(), name, bc.MemberType, m.Type(), ""})
 				}
 			}
 		}

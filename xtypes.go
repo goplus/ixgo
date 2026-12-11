@@ -31,7 +31,6 @@ import (
 
 	"github.com/goplus/ixgo/internal/typesutil"
 	"github.com/goplus/reflectx"
-	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -179,10 +178,11 @@ type FindMethod interface {
 	FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value
 }
 
+// TypesRecord converts go/types types to runtime types and records their identity.
 type TypesRecord struct {
 	ctx           *Context
 	rctx          *reflectx.Context // reflectx context
-	prog          *ssa.Program
+	methodSets    *typeutil.MethodSetCache
 	loader        Loader
 	finder        FindMethod
 	rcache        map[reflect.Type]types.Type
@@ -273,6 +273,7 @@ func (cache *methodPathPrefixes) encode(index []int) string {
 
 func (r *TypesRecord) Release() {
 	r.loader = nil
+	r.methodSets = nil
 	r.rcache = nil
 	r.tcache = nil
 	r.ncache = nil
@@ -281,7 +282,7 @@ func (r *TypesRecord) Release() {
 	r.nestedPos = nil
 }
 
-func NewTypesRecord(ctx *Context, rctx *reflectx.Context, prog *ssa.Program, loader Loader, finder FindMethod, nested map[*types.Named]int) *TypesRecord {
+func newTypesRecord(ctx *Context, rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
 		if named == nil || named.Obj() == nil {
@@ -291,15 +292,15 @@ func NewTypesRecord(ctx *Context, rctx *reflectx.Context, prog *ssa.Program, loa
 		nestedPos[named.Obj().Pos()] = n
 	}
 	return &TypesRecord{
-		ctx:       ctx,
-		rctx:      rctx,
-		prog:      prog,
-		loader:    loader,
-		finder:    finder,
-		rcache:    make(map[reflect.Type]types.Type),
-		tcache:    &typeutil.Map{},
-		nested:    nested,
-		nestedPos: nestedPos,
+		ctx:        ctx,
+		rctx:       rctx,
+		methodSets: methodSets,
+		loader:     loader,
+		finder:     finder,
+		rcache:     make(map[reflect.Type]types.Type),
+		tcache:     &typeutil.Map{},
+		nested:     nested,
+		nestedPos:  nestedPos,
 	}
 }
 
@@ -465,12 +466,15 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 // Methods are matched by Object.Id so unexported methods from different
 // packages remain distinct (Go issue24693 / ixgo#515).
 func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection, pcount int, mcount int) {
-	pmset := r.prog.MethodSets.MethodSet(types.NewPointer(T))
+	if r.methodSets == nil {
+		r.methodSets = new(typeutil.MethodSetCache)
+	}
+	pmset := r.methodSets.MethodSet(types.NewPointer(T))
 	pcount = pmset.Len()
 	if pcount == 0 {
 		return
 	}
-	mset := r.prog.MethodSets.MethodSet(T)
+	mset := r.methodSets.MethodSet(T)
 	mcount = mset.Len()
 	if !typesutil.SupportsGenericMethods {
 		methods = make([]*types.Selection, pcount)
@@ -782,21 +786,6 @@ func toReflectChanDir(d types.ChanDir) reflect.ChanDir {
 		return reflect.RecvDir
 	}
 	return 0
-}
-
-func (r *TypesRecord) Load(pkg *ssa.Package) {
-	checked := make(map[types.Type]bool)
-	for _, v := range pkg.Members {
-		typ := v.Type()
-		if checked[typ] {
-			continue
-		}
-		checked[typ] = true
-		if hasTypeParam(typ) {
-			continue
-		}
-		r.ToType(typ)
-	}
 }
 
 const (

@@ -206,13 +206,19 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	i.funcs = make([]*function, 0, len(mainpkg.Members)+8)
 	i.methods = nil
 	clear(i.msets)
-	i.record = NewTypesRecord(ctx, i.rctx, prog, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap)
-	defer func() { i.record.finder = i }()
+	// Share the builder's warmed method sets only during lowering. The
+	// cache is embedded in prog, so drop the pointer before returning.
+	i.record = newTypesRecord(ctx, i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap)
+	defer func() {
+		i.record.methodSets = nil
+		i.record.finder = i
+	}()
 	i.record.Load(mainpkg)
 
 	var pkgs []*ssa.Package
 	var links []*load.LinkSym
-	for _, pkg := range prog.AllPackages() {
+	packages := prog.AllPackages()
+	for _, pkg := range packages {
 		if pkg.Func("init").Blocks == nil {
 			continue
 		}
@@ -280,8 +286,38 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	if dispatch {
-		c.bindBytecodeMembers()
+		c.bindBytecodeMembers(i, packages)
 	}
 	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, ctx.Mode&bytecodeStructuralMode)
 	return nil
 }
+
+// NewTypesRecord creates a runtime type converter. The program parameter is
+// retained for API compatibility; the converter owns its method-set cache.
+func NewTypesRecord(ctx *Context, rctx *reflectx.Context, _ *ssa.Program, loader Loader, finder FindMethod, nested map[*types.Named]int) *TypesRecord {
+	return newTypesRecord(ctx, rctx, nil, loader, finder, nested)
+}
+
+// Load converts the concrete member types of an SSA package.
+func (r *TypesRecord) Load(pkg *ssa.Package) {
+	checked := make(map[types.Type]bool)
+	for _, v := range pkg.Members {
+		typ := v.Type()
+		if checked[typ] {
+			continue
+		}
+		checked[typ] = true
+		if hasTypeParam(typ) {
+			continue
+		}
+		r.ToType(typ)
+	}
+}
+
+// EnterInstance begins type conversion for a generic function instance.
+func (r *TypesRecord) EnterInstance(fn *ssa.Function) {
+	r.enterInstance(fn.TypeParams(), fn.TypeArgs())
+}
+
+// LeaveInstance ends type conversion for the current generic function instance.
+func (r *TypesRecord) LeaveInstance(_ *ssa.Function) { r.leaveInstance() }

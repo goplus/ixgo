@@ -480,6 +480,8 @@ func bytecodeCompatibility(p *bc.Program) error {
 type bytecodeOrigin struct {
 	loadedBytecode   *Bytecode
 	exportMainPath   string
+	exportPackages   []bc.Package
+	exportMembers    []bytecodeExportMember
 	exportCompiling  bool
 	dispatchCompiled bool
 	compiledMode     Mode
@@ -487,6 +489,8 @@ type bytecodeOrigin struct {
 
 func (o *bytecodeOrigin) beginSourceBytecodeCompile() {
 	o.exportMainPath = ""
+	o.exportPackages = nil
+	o.exportMembers = nil
 	o.dispatchCompiled = false
 	o.compiledMode = 0
 	o.exportCompiling = true

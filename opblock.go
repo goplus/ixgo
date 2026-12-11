@@ -237,15 +237,23 @@ func (p *function) allocFrame(caller *frame) *frame {
 		fr.ipc = 0
 		fr.pred = 0
 	} else {
-		if atomic.AddInt32(&p.used, 1) > int32(p.Interp.ctx.callForPool) {
-			atomic.StoreInt32(&p.cached, 1)
-		}
-		fr = &frame{pfn: p, block: 0}
-		fr.stack = append([]value{}, p.stack...)
+		fr = p.newFrame()
 	}
 	fr.caller = caller
 	fr.deferid = caller.deferid
 	caller.callee = fr
+	return fr
+}
+
+// Keep the warm pool path separate from allocation and pool activation.
+//
+//go:noinline
+func (p *function) newFrame() *frame {
+	if atomic.AddInt32(&p.used, 1) > int32(p.Interp.ctx.callForPool) {
+		atomic.StoreInt32(&p.cached, 1)
+	}
+	fr := &frame{pfn: p, block: 0}
+	fr.stack = append([]value{}, p.stack...)
 	return fr
 }
 
@@ -1706,6 +1714,19 @@ func (i *Interp) findMethod(typ reflect.Type, mname string) (fn *function, ok bo
 	return
 }
 
+// bindSingleArgMethod fixes the receiver, argument and result slots while
+// retaining the regular frame runner for recovery, tracing and exit checks.
+func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) {
+	return func(fr *frame) {
+		child := fn.allocFrame(fr)
+		child.stack[1] = fr.reg(recv)
+		child.stack[2] = fr.reg(arg)
+		child.run()
+		fr.setReg(result, child.stack[0])
+		fn.deleteFrame(fr, child)
+	}
+}
+
 func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, ir register, iv register, ia []register, dests []register) func(fr *frame) {
 	mname := call.Method.Name()
 	ia = append([]register{iv}, ia...)
@@ -1725,8 +1746,12 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 		// Find an interpreted method.
 		if mset, ok := interp.msets[rtype]; ok {
 			if fn, ok := mset[mname]; ok {
-				method = func(fr *frame) {
-					interp.callFunctionByStack(fr, fn, ir, ia, dests)
+				if fn.nres == 1 && len(ia) == 2 && dests == nil {
+					method = bindSingleArgMethod(fn, ia[0], ia[1], ir)
+				} else {
+					method = func(fr *frame) {
+						interp.callFunctionByStack(fr, fn, ir, ia, dests)
+					}
 				}
 			} else {
 				ext, found := findUserMethod(rtype, mname)
