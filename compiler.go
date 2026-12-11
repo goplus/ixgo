@@ -70,11 +70,16 @@ func (c *functionIndex) functionRecord(i *Interp, fn *ssa.Function) *compileFunc
 	return f
 }
 
-func (c *functionIndex) functionBinding(fn *ssa.Function) *function {
+func (c *functionIndex) recordFor(fn *ssa.Function) *compileFunction {
 	if c != nil {
-		if f := c.funcs[fn]; f != nil {
-			return f.fn
-		}
+		return c.funcs[fn]
+	}
+	return nil
+}
+
+func (c *functionIndex) functionBinding(fn *ssa.Function) *function {
+	if f := c.recordFor(fn); f != nil {
+		return f.fn
 	}
 	return nil
 }
@@ -293,8 +298,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	return nil
 }
 
-// Keep type conversion lazy: not every declaration (e.g. a generic type)
-// has a concrete runtime type when the package is linked.
+// bindMainMembers records the executable package-level entry points.
 func (c *Compiler) bindMainMembers(i *Interp, pkg *ssa.Package) {
 	i.entries = make(map[string]namedEntry)
 	i.mainTypes = pkg.Pkg

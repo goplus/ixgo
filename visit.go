@@ -141,12 +141,18 @@ func (visit *visitor) program() {
 		methodsOf(T)
 	}
 	// Type conversion reserves reflection targets, including methods not
-	// reached by source calls. Lower the remaining targets before publishing.
+	// reached by source calls. Every pending non-generic record must become
+	// started in visit.function; otherwise this drain must fail loudly rather
+	// than spin forever. Lower remaining targets before publishing.
 	for {
 		pending := false
 		for fn, f := range visit.compiler.funcs {
 			if f != nil && !f.started && !hasTypeParam(fn.Type()) {
+				before := f.started
 				visit.function(fn)
+				if !before && !f.started {
+					panic(fmt.Errorf("function %v was not lowered", fn))
+				}
 				pending = true
 			}
 		}

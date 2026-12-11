@@ -1733,7 +1733,7 @@ func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) 
 			return
 		}
 		child := fn.allocFrame(fr)
-		slots := child.stack[:3]
+		slots := child.stack[:fn.nres+2]
 		slots[1] = fr.stack[recv]
 		slots[2] = fr.stack[arg]
 		child.run()
@@ -1744,7 +1744,7 @@ func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) 
 
 func runSingleArgMethodFromCaller(fr *frame, fn *function, recv, arg, result register) {
 	child := fn.allocFrameFromCaller(fr)
-	slots := child.stack[:3]
+	slots := child.stack[:fn.nres+2]
 	slots[1] = fr.stack[recv]
 	slots[2] = fr.stack[arg]
 	child.run()
@@ -1987,7 +1987,7 @@ func makeDefer(interp *Interp, pfn *compileFunction, instr *ssa.Defer) func(fr *
 	if ownerFn == nil {
 		panic("range-over-func defer has no enclosing source function")
 	}
-	if ofn := pfn.functions.funcs[ownerFn]; ofn != nil {
+	if ofn := pfn.functions.recordFor(ownerFn); ofn != nil {
 		ofn.needInject = true
 	}
 	id := pfn.regIndex(instr.DeferStack)
