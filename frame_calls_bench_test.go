@@ -33,6 +33,12 @@ func BenchmarkFrameCalls(b *testing.B) {
 			if got, err := interp.RunFunc(tc.name, tc.args...); err != nil || !reflect.DeepEqual(got, tc.want) {
 				b.Fatalf("got %v, %v; want %v", got, err, tc.want)
 			}
+			if tc.name == "singleLoop" && testMainFunc(interp, tc.name).childFrameReg < 0 {
+				b.Fatal("singleLoop did not compile with a caller frame cache")
+			}
+			if tc.name == "singleLoopNoCache" && testMainFunc(interp, tc.name).childFrameReg >= 0 {
+				b.Fatal("singleLoopNoCache unexpectedly has a caller frame cache")
+			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {

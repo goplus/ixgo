@@ -4336,7 +4336,6 @@ func TestBytecodeExportSourceCompileState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	snapCtx.Mode &^= EnableCachedReg
 	b, err := i.ExportBytecode()
 	if err != nil {
 		t.Fatal(err)
@@ -4354,6 +4353,10 @@ func TestBytecodeExportSourceCompileState(t *testing.T) {
 	}
 	if _, err := b.Load(NewContext(EnableBytecodeDispatch)); err == nil || !strings.Contains(err.Error(), "incompatible execution mode") {
 		t.Fatalf("Load with incompatible mode: %v", err)
+	}
+	snapCtx.Mode &^= EnableCachedReg
+	if exported, err := i.ExportBytecode(); exported != nil || err == nil || !strings.Contains(err.Error(), "structural mode changed") {
+		t.Fatalf("ExportBytecode after mode mutation: %v, %v", exported, err)
 	}
 }
 

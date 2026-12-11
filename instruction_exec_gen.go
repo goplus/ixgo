@@ -174,8 +174,6 @@ func makeScalarChangeInstruction(source, result register, target reflect.Type) f
 	begin += len(generatedBegin)
 	data, err = format.Source([]byte(s[:begin] + "\n" + out.String() + s[end:]))
 	check(err)
-	data = bytes.ReplaceAll(data, []byte("child.stack[2] = fr.reg(arg0)"), []byte("child.stack[body.nres] = fr.reg(arg0)"))
-	data = bytes.ReplaceAll(data, []byte("child.stack[3] = fr.reg(arg1)"), []byte("child.stack[body.nres+1] = fr.reg(arg1)"))
 	check(os.WriteFile(name, data, 0644))
 }
 

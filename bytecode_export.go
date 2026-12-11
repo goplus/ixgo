@@ -105,13 +105,14 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.exportMainPath == "" {
 		return nil, fmt.Errorf("ixgo bytecode: missing main package path")
 	}
+	if i.ctx.Mode&bytecodeStructuralMode != i.compiledMode {
+		return nil, fmt.Errorf("ixgo bytecode: structural mode changed after compilation")
+	}
 	// Reflected method tables include methods not reached by source calls.
 	// Complete their bodies before assigning persistent function IDs.
 	prog := i.record.prog
 	packages := prog.AllPackages()
-	exportCtx := *i.ctx
-	exportCtx.Mode = (i.ctx.Mode &^ bytecodeStructuralMode) | i.compiledMode | EnableBytecodeDispatch
-	compiler := NewCompiler(&exportCtx, nil, i.rctx)
+	compiler := NewCompiler(i.ctx, nil, i.rctx)
 	compiler.funcs = make(map[*ssa.Function]*compileFunction, len(i.funcs))
 	visit := visitor{compiler: compiler, intp: i, prog: prog, pkgs: make(map[*ssa.Package]bool), base: fnBase}
 	for _, pkg := range packages {
