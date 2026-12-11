@@ -93,8 +93,8 @@ func (visit *visitor) program() {
 			return
 		}
 		mmap := make(map[string]*function)
-		mset := visit.prog.MethodSets.MethodSet(T)
-		checkXGo := visit.intp.ctx.Mode&CheckGopOverloadFunc != 0
+		mset := visit.intp.record.methodSet(T)
+		checkXGo := visit.intp.record.checkXGo
 		for i, n := 0, mset.Len(); i < n; i++ {
 			sel := mset.At(i)
 			if isGenericMethod(sel) {
@@ -111,7 +111,7 @@ func (visit *visitor) program() {
 				}
 			}
 			fn := visit.prog.MethodValue(sel)
-			mmap[obj.Name()] = visit.intp.loadFunction(fn)
+			mmap[obj.Name()] = visit.compiler.functionRecord(visit.intp, fn).fn
 			visit.function(fn)
 		}
 		visit.intp.msets[typ] = mmap
@@ -140,14 +140,33 @@ func (visit *visitor) program() {
 	for _, T := range visit.prog.RuntimeTypes() {
 		methodsOf(T)
 	}
+	// Type conversion reserves reflection targets, including methods not
+	// reached by source calls. Every pending non-generic record must become
+	// started in visit.function; otherwise this drain must fail loudly rather
+	// than spin forever. Lower remaining targets before publishing.
+	for {
+		pending := false
+		for fn, f := range visit.compiler.funcs {
+			if f != nil && !f.started && !hasTypeParam(fn.Type()) {
+				visit.function(fn)
+				if !f.started {
+					panic(fmt.Errorf("function %v was not lowered", fn))
+				}
+				pending = true
+			}
+		}
+		if !pending {
+			break
+		}
+	}
 	visit.finishGCLiveness()
 }
 
 func (visit *visitor) finishGCLiveness() {
-	// Export can discover a reflected method that enables GC after compilation.
+	// Finish after lowering reflected methods, which may enable GC.
 	if visit.intp.gcEnabled || visit.intp.ctx.Mode&EnableBytecodeDispatch != 0 {
 		for _, pfn := range visit.compiler.funcs {
-			if pfn != nil {
+			if pfn != nil && pfn.index != nil {
 				pfn.initGCLiveness(visit.intp.gcEnabled)
 			}
 		}
@@ -211,15 +230,23 @@ func (visit *visitor) findLinkFunc(sym *load.LinkSym) (ext reflect.Value, ok boo
 			sig = wrapMethodType(sig)
 		}
 		typ := visit.intp.preToType(sig)
-		pfn := visit.intp.loadFunction(link)
+		pfn := visit.compiler.functionRecord(visit.intp, link).fn
 		ext = pfn.makeFunction(typ, nil)
 		ok = true
 	}
 	return
 }
 
+func (visit *visitor) markExternal(fn *ssa.Function) {
+	if f := visit.compiler.funcs[fn]; f != nil {
+		f.started = true
+	} else {
+		visit.compiler.funcs[fn] = nil
+	}
+}
+
 func (visit *visitor) function(fn *ssa.Function) {
-	if _, seen := visit.compiler.funcs[fn]; seen {
+	if f, seen := visit.compiler.funcs[fn]; seen && (f == nil || f.started) {
 		return
 	}
 	if hasTypeParam(fn.Type()) {
@@ -228,12 +255,12 @@ func (visit *visitor) function(fn *ssa.Function) {
 	fnPath := fn.String()
 	if value, ok := visit.intp.ctx.override.Load(fnPath); ok &&
 		visit.intp.preToType(fn.Type()) == value.(reflect.Value).Type() {
-		visit.compiler.funcs[fn] = nil
+		visit.markExternal(fn)
 		fn.Blocks = nil
 		return
 	}
 	if fn.Blocks == nil {
-		visit.compiler.funcs[fn] = nil
+		visit.markExternal(fn)
 		if visit.intp.ctx.Mode&ExperimentalSupportGC != 0 && !visit.intp.gcEnabled && isRuntimeGCFunction(fn) {
 			visit.intp.gcEnabled = true
 		}
@@ -274,10 +301,12 @@ func (visit *visitor) function(fn *ssa.Function) {
 		}
 		return
 	}
-	pfn := visit.compiler.beginFunction(visit.intp, fn)
+	pfn := visit.compiler.functionRecord(visit.intp, fn)
+	pfn.started = true
+	pfn.index = make(map[ssa.Value]uint32)
 	if len(fn.TypeArgs()) != 0 {
-		visit.intp.record.EnterInstance(fn)
-		defer visit.intp.record.LeaveInstance(fn)
+		visit.intp.record.enterInstance(fn.TypeParams(), fn.TypeArgs())
+		defer visit.intp.record.leaveInstance()
 	}
 	visit.intp.loadType(fn.Type())
 	for _, alloc := range fn.Locals {

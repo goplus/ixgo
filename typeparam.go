@@ -23,7 +23,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -101,25 +100,26 @@ func (r *TypesRecord) typeId(typ types.Type, t reflect.Type) string {
 	return name
 }
 
-func (r *TypesRecord) EnterInstance(fn *ssa.Function) {
+// enterInstance begins conversion for a generic instance. tp and args must
+// have the same length and order. Pair each call with leaveInstance.
+func (r *TypesRecord) enterInstance(tp *types.TypeParamList, args []types.Type) {
 	r.ninst++
 	r.ncache = &typeutil.Map{}
-	tp := fn.TypeParams()
 	for i := 0; i < tp.Len(); i++ {
-		rt, _ := r.ToType(fn.TypeArgs()[i])
+		rt, _ := r.ToType(args[i])
 		r.ncache.Set(tp.At(i), rt)
 	}
 	r.nstack.Push(r.fntargs, r.ncache)
-	r.fntargs = r.parseFuncTypeArgs(fn)
+	r.fntargs = r.parseFuncTypeArgs(args)
 }
 
-func (r *TypesRecord) LeaveInstance(fn *ssa.Function) {
+// leaveInstance ends type conversion for the current generic instance.
+func (r *TypesRecord) leaveInstance() {
 	r.ninst--
 	r.fntargs, r.ncache = r.nstack.Pop()
 }
 
-func (r *TypesRecord) parseFuncTypeArgs(fn *ssa.Function) (targs string) {
-	typeargs := fn.TypeArgs()
+func (r *TypesRecord) parseFuncTypeArgs(typeargs []types.Type) (targs string) {
 	if len(typeargs) == 0 {
 		return
 	}

@@ -22,6 +22,7 @@ type bytecodeExportInfo struct {
 	namedResults  []register
 	injectReturns []int
 	numeric       *numericBindingInput
+	pkg, member   string
 }
 
 type bytecodeStaticSymbol struct {
@@ -76,7 +77,7 @@ func (e *bytecodeEncoder) runtimeSourceType(id bc.TypeID) types.Type {
 // ExportBytecode captures executable descriptions and relocation recipes. Global
 // values are initialized anew by RunInit after loading. Compile with
 // EnableBytecodeDispatch; tracing and REPL evaluation require source compilation.
-// Export may compile pending methods and update interpreter and context metadata.
+// Export uses the package and member metadata captured during source compilation.
 // The caller must ensure the interpreter and its context are idle throughout
 // export, including interpreted goroutines and callbacks. Artifact bytes are not
 // guaranteed to be deterministic across exports.
@@ -108,47 +109,12 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.ctx.Mode&bytecodeStructuralMode != i.compiledMode {
 		return nil, fmt.Errorf("ixgo bytecode: structural mode changed after compilation")
 	}
-	// Reflected method tables include methods not reached by source calls.
-	// Complete their bodies before assigning persistent function IDs.
-	prog := i.record.prog
-	packages := prog.AllPackages()
-	compiler := NewCompiler(i.ctx, nil, i.rctx)
-	compiler.funcs = make(map[*ssa.Function]*compileFunction, len(i.funcs))
-	visit := visitor{compiler: compiler, intp: i, prog: prog, pkgs: make(map[*ssa.Package]bool), base: fnBase}
-	for _, pkg := range packages {
-		if _, host := i.ctx.Loader.Installed(pkg.Pkg.Path()); !host {
-			visit.pkgs[pkg] = true
-		}
-	}
-	for fn, f := range i.funcs {
-		if len(f.Code) > 0 {
-			compiler.funcs[fn] = nil
-			if next := f.base + len(f.Instrs) + 2; next > visit.base {
-				visit.base = next
-			}
-		}
-	}
-	for {
-		pending := false
-		for fn, f := range i.funcs {
-			if _, seen := compiler.funcs[fn]; !seen && len(f.Code) == 0 && fn.Blocks != nil && !hasTypeParam(fn.Type()) {
-				visit.function(fn)
-				pending = true
-			}
-		}
-		if !pending {
-			break
-		}
-	}
-	visit.finishGCLiveness()
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[bytecodeGlobalKey]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[bytecodeFunctionKey]string), hostGlobals: make(map[string]reflect.Type), links: make(map[string]*load.LinkSym), usedGlobals: make(map[string]bool)}
 	p := bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(i.compiledMode), Main: i.exportMainPath, GC: i.gcEnabled}
 	var functions []*function
-	sources := make(map[*function]*ssa.Function)
-	for fn, f := range i.funcs {
-		if len(f.Code) > 0 {
+	for _, f := range i.funcs {
+		if len(f.Code) != 0 {
 			functions = append(functions, f)
-			sources[f] = fn
 		}
 	}
 	sort.Slice(functions, func(a, b int) bool {
@@ -159,18 +125,6 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	})
 	for n, f := range functions {
 		e.functions[f] = uint32(n + 1)
-	}
-	memberNames := make(map[*ssa.Function]string)
-	memberPackages := make(map[*ssa.Package]bool)
-	for _, f := range functions {
-		if pkg := sources[f].Pkg; pkg != nil && !memberPackages[pkg] {
-			memberPackages[pkg] = true
-			for name, member := range pkg.Members {
-				if sf, ok := member.(*ssa.Function); ok {
-					memberNames[sf] = name
-				}
-			}
-		}
 	}
 	for _, pkg := range i.ctx.pkgs {
 		for _, link := range pkg.Links {
@@ -224,26 +178,9 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 		}
 		p.Globals = append(p.Globals, g)
 	}
-	for _, pkg := range packages {
-		host := pkg.Func("init") == nil || pkg.Func("init").Blocks == nil
-		p.Packages = append(p.Packages, bc.Package{pkg.Pkg.Path(), pkg.Pkg.Name(), host})
-	}
-	for _, pkg := range packages {
-		if pkg.Func("init") == nil || pkg.Func("init").Blocks == nil {
-			continue
-		}
-		for name, m := range pkg.Members {
-			switch m := m.(type) {
-			case *ssa.Global:
-				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberGlobal, Type: e.types.Add(deref(m.Type()))})
-			case *ssa.NamedConst:
-				p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberConstant, Type: e.types.Add(m.Type()), Value: m.Value.Value.ExactString()})
-			case *ssa.Type:
-				if !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
-					p.Members = append(p.Members, bc.Member{Package: pkg.Pkg.Path(), Name: name, Kind: bc.MemberType, Type: e.types.Add(m.Type())})
-				}
-			}
-		}
+	p.Packages = slices.Clone(i.exportPackages)
+	for _, m := range i.exportMembers {
+		p.Members = append(p.Members, bc.Member{Package: m.pkg, Name: m.name, Kind: m.kind, Type: e.types.Add(m.typ), Value: m.value})
 	}
 	sort.Slice(p.Members, func(a, b int) bool {
 		if p.Members[a].Package == p.Members[b].Package {
@@ -254,10 +191,7 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	sort.Slice(p.Packages, func(a, b int) bool { return p.Packages[a].Path < p.Packages[b].Path })
 	for _, f := range functions {
 		desc := bc.Function{Name: f.metadata.shortName, Signature: e.types.Add(f.metadata.signature), Args: f.narg, Results: f.nres, Env: f.nenv, Blocks: f.Blocks, Recover: f.Recover != nil, RecoverPC: f.bytecodeRecoverOffset(), CacheRegs: bytecodeCloneRegisters(f.cacheRegs), LocalRefs: bytecodeCloneRegisters(f.localRefs), ChildFrame: f.childFrameReg, HasGC: f.hasGCRegs, NameMetadata: f.metadata.name, Entry: f.metadata.entry, EntryPos: f.metadata.entryPos, Positions: f.metadata.sourcePositions, InterfaceThunk: f.metadata.interfaceThunk}
-		if fn := sources[f]; fn.Pkg != nil {
-			desc.Package = fn.Pkg.Pkg.Path()
-			desc.Member = memberNames[fn]
-		}
+		desc.Package, desc.Member = f.export.pkg, f.export.member
 		desc.NamedResults = bytecodeCloneRegisters(f.export.namedResults)
 		desc.InjectReturns = slices.Clone(f.export.injectReturns)
 		for _, r := range f.clearRanges {
@@ -422,3 +356,42 @@ func exportBytecodeGCPlan(plan *gcLivenessPlan) *bc.GCPlan {
 }
 
 func bytecodeRuntimeType(t types.Type) bool { return bc.RuntimeType(t) }
+
+type bytecodeExportMember struct {
+	pkg, name string
+	kind      bc.MemberKind
+	typ       types.Type
+	value     string
+}
+
+func (c *Compiler) bindBytecodeMembers(i *Interp, packages []*ssa.Package) {
+	for fn, r := range c.funcs {
+		if r != nil && fn.Pkg != nil {
+			r.fn.export.pkg = fn.Pkg.Pkg.Path()
+			if fn.Pkg.Func(fn.Name()) == fn {
+				r.fn.export.member = fn.Name()
+			}
+		}
+	}
+	for _, pkg := range packages {
+		init := pkg.Func("init")
+		host := init == nil || init.Blocks == nil
+		path := pkg.Pkg.Path()
+		i.exportPackages = append(i.exportPackages, bc.Package{path, pkg.Pkg.Name(), host})
+		if host {
+			continue
+		}
+		for name, m := range pkg.Members {
+			switch m := m.(type) {
+			case *ssa.Global:
+				i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberGlobal, deref(m.Type()), ""})
+			case *ssa.NamedConst:
+				i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberConstant, m.Type(), m.Value.Value.ExactString()})
+			case *ssa.Type:
+				if !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
+					i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberType, m.Type(), ""})
+				}
+			}
+		}
+	}
+}

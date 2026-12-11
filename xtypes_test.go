@@ -345,3 +345,14 @@ func TestLoadTypeDeferStack(t *testing.T) {
 		interp.loadType(typ)
 	}
 }
+
+func TestTypesRecordSnapshotsCheckXGo(t *testing.T) {
+	ctx := NewContext(0)
+	without := NewTypesRecord(nil, nil, ctx.Loader, nil, nil, ctx.Mode&CheckGopOverloadFunc != 0)
+	ctx.Mode |= CheckGopOverloadFunc
+	with := NewTypesRecord(nil, nil, ctx.Loader, nil, nil, ctx.Mode&CheckGopOverloadFunc != 0)
+	ctx.Mode &^= CheckGopOverloadFunc
+	if without.checkXGo || !with.checkXGo {
+		t.Fatalf("checkXGo snapshots = %v, %v; want false, true", without.checkXGo, with.checkXGo)
+	}
+}

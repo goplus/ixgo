@@ -124,12 +124,6 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
 		}
 	}
-	prog := ssa.NewProgram(fset, 0)
-	packages := make(map[string]*ssa.Package)
-	// CreatePackage creates API shells without building executable SSA blocks.
-	for path, pkg := range td.Packages() {
-		packages[path] = prog.CreatePackage(pkg, nil, nil, true)
-	}
 	var rctx *reflectx.Context
 	if ctx.Mode&SupportMultipleInterp == 0 {
 		reflectx.ResetAll()
@@ -138,14 +132,14 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	} else {
 		rctx = reflectx.NewContext()
 	}
-	i := &Interp{ctx: ctx, rctx: rctx, globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
+	i := &Interp{ctx: ctx, rctx: rctx, globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
 	i.fileSet = fset
 	d := &bytecodeDecoder{skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
 	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
-	i.record = NewTypesRecord(ctx, rctx, prog, ctx.Loader, finder, nil)
+	i.record = NewTypesRecord(rctx, nil, ctx.Loader, finder, nil, ctx.Mode&CheckGopOverloadFunc != 0)
 	if err := bindBytecodeHostTypes(i, p, td); err != nil {
 		return nil, err
 	}
@@ -172,11 +166,18 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		}
 	}
 	if ctx.MethodChecker != nil {
+		prog := ssa.NewProgram(fset, 0)
+		// CreatePackage creates API shells without building executable SSA blocks.
+		for _, pkg := range td.Packages() {
+			prog.CreatePackage(pkg, nil, nil, true)
+		}
 		check := ctx.MethodChecker(ctx, prog)
 		rctx.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
 			return m.Type != tyUnusedFunc && m.FuncId != -1 && check(t, m)
 		})
 	}
+	i.mainTypes = mainTypes
+	i.entries = make(map[string]namedEntry)
 	base := fnBase
 	for _, f := range p.Functions {
 		t, e := td.Type(f.Signature)
@@ -193,13 +194,8 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		if f.EntryPos != token.NoPos && fset.File(f.EntryPos) == nil {
 			return nil, fmt.Errorf("ixgo bytecode: invalid function position %q", f.Name)
 		}
-		sf := prog.NewFunction(f.Name, sig, "loaded bytecode")
-		sf.Pkg = packages[f.Package]
-		if f.Member != "" {
-			if sf.Pkg == nil {
-				return nil, fmt.Errorf("ixgo bytecode: invalid member package")
-			}
-			sf.Pkg.Members[f.Member] = sf
+		if f.Member != "" && td.Package(f.Package) == nil {
+			return nil, fmt.Errorf("ixgo bytecode: invalid member package")
 		}
 		fn := &function{Interp: i, functionCode: functionCode{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
 		base += len(f.Code) + 2
@@ -218,11 +214,13 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			fn.Recover = make([]func(*frame), 0)
 			fn.setBytecodeRecover(f.RecoverPC)
 		}
-		i.funcs[sf] = fn
+		if f.Member != "" && f.Package == p.Main {
+			i.entries[f.Member] = namedEntry{fn, sig}
+		}
 		d.functions = append(d.functions, fn)
 		// Declaration methods and selection wrappers share a stable receiver key.
 		if recv := sig.Recv(); recv != nil {
-			finder.methods[bytecodeMethodKey(recv.Type(), sf.Name())] = fn
+			finder.methods[bytecodeMethodKey(recv.Type(), f.Name)] = fn
 		}
 	}
 	// Bind concrete method declarations before reflectx constructs their tables.
@@ -411,7 +409,8 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, d.err
 	}
 	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
-	i.bindMainMembers(packages[p.Main])
+	i.loadedMethods = finder.methods
+	i.funcs = d.functions
 	return i, nil
 }
 
@@ -452,6 +451,15 @@ type bytecodeMethodFinder struct {
 func bytecodeMethodKey(t types.Type, name string) string {
 	return types.TypeString(t, func(p *types.Package) string { return p.Path() }) + "." + name
 }
+func (o *bytecodeOrigin) lookupBytecodeMethod(method *types.Func) *function {
+	if len(o.loadedMethods) != 0 {
+		if recv := method.Signature().Recv(); recv != nil {
+			return o.loadedMethods[bytecodeMethodKey(recv.Type(), method.Name())]
+		}
+	}
+	return nil
+}
+
 func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) func([]reflect.Value) []reflect.Value {
 	recv := method.Type().(*types.Signature).Recv()
 	if recv != nil {

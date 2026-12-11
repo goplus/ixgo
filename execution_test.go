@@ -1708,12 +1708,12 @@ func captured(n int) int { f := func() int { return n+1 }; return f() }
 	defer interp.UnsafeRelease()
 	functions := make(map[string]*function)
 	gcBefore := make(map[*function][][]register)
-	for fn, p := range interp.funcs {
+	for _, p := range interp.funcs {
 		gcBefore[p] = make([][]register, len(p.gcRegs))
 		for pc := range p.gcRegs {
 			gcBefore[p][pc] = slices.Clone(p.gcRegsForPC(pc))
 		}
-		functions[fn.Name()] = p
+		functions[p.metadata.shortName] = p
 	}
 	for _, tc := range []struct {
 		name string
@@ -1769,7 +1769,7 @@ func TestExecutionDescriptionPositionBounds(t *testing.T) {
 }
 
 func TestExecutionMetadataConcurrent(t *testing.T) {
-	interp, err := NewContext(0).LoadInterp("metadata.go", `package main
+	c, interp, err := loadTestCompiler(NewContext(0), "metadata.go", `package main
 func outer() int { f := func() int { return 42 }; return f() }
 `)
 	if err != nil {
@@ -1788,7 +1788,8 @@ func outer() int { f := func() int { return 42 }; return f() }
 		positions []token.Position
 	}
 	var expected []metadataExpectation
-	for fn, p := range interp.funcs {
+	for _, p := range interp.funcs {
+		fn := c.testCompile(p).Fn
 		name, autogen := formatRuntimeFuncName(fn.String(), isInterfaceThunk(fn.Signature))
 		positions := make([]token.Position, len(p.Instrs))
 		for pc := range positions {
@@ -1910,7 +1911,12 @@ func main() { done := make(chan bool, 1); go work(done); <-done }
 }
 
 func TestExecutionDescriptionFallbacks(t *testing.T) {
-	_, pkg, interp := loadMain(t, "package main\nfunc Root() {}\n")
+	c, interp, err := loadTestCompiler(NewContext(0), "fallback.go", "package main\nfunc Root() {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.UnsafeRelease()
+	pkg := c.MainPkg()
 	for _, tc := range []struct {
 		name      string
 		wantPanic bool
@@ -1929,7 +1935,7 @@ func TestExecutionDescriptionFallbacks(t *testing.T) {
 					}
 				}()
 			}
-			desc := interp.describeCall(call, 0, nil, nil)
+			desc := c.functionIndex.describeCall(interp, call, 0, nil, nil)
 			fnValue, args := desc.prepare(interp, &frame{})
 			if got := interp.call(rootFrame(), fnValue, args, nil); got != nil {
 				t.Fatalf("init result = %v", got)

@@ -2,7 +2,11 @@
 
 package ixgo
 
-import "golang.org/x/tools/go/ssa"
+import (
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 const instructionSupported = false
 
@@ -36,6 +40,8 @@ type numericFrameStorage struct{}
 
 type bytecodeExecution struct{}
 
+func (*Compiler) bindBytecodeMembers(*Interp, []*ssa.Package) {}
+
 func captureBytecodeExport(*compileFunction, []register, []int) {}
 
 func (*function) hasBytecodeDispatch() bool    { return false }
@@ -49,3 +55,5 @@ func (*bytecodeOrigin) beginSourceBytecodeCompile()                    {}
 func (*bytecodeOrigin) finishSourceBytecodeCompile(string, bool, Mode) {}
 
 func (o *bytecodeOrigin) hasLoadedBytecode() bool { return false }
+
+func (*bytecodeOrigin) lookupBytecodeMethod(*types.Func) *function { return nil }

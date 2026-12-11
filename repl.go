@@ -192,7 +192,7 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 		}
 		if local {
 			v, ok = i.GetFunc(p.Name())
-		} else if fn := i.funcs[p]; fn != nil {
+		} else if fn := c.replFunctions[p]; fn != nil {
 			v = fn.makeFunction(i.toType(p.Type()), nil).Interface()
 		} else if ext, found := findExternFunc(i, p); found {
 			v = ext.Interface()
@@ -363,11 +363,11 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	if err != nil {
 		return err
 	}
-	rinit, err := r.runFuncEx(i, pkg, "init", r.fsInit)
+	rinit, err := r.runFuncEx(compiler, i, pkg, "init", r.fsInit)
 	if err == nil {
 		rinit.pc--
 	}
-	rmain, err := r.runFuncEx(i, pkg, "main", r.fsMain)
+	rmain, err := r.runFuncEx(compiler, i, pkg, "main", r.fsMain)
 	if err != nil {
 		return err
 	}
@@ -381,7 +381,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 					continue
 				}
 				if sp := pkg.Prog.ImportedPackage(im.Path()); sp != nil {
-					if _, err := r.runFuncEx(i, sp, "init", nil); err != nil {
+					if _, err := r.runFuncEx(compiler, i, sp, "init", nil); err != nil {
 						return err
 					}
 				}
@@ -490,7 +490,7 @@ type fnState struct {
 	pc int
 }
 
-func (r *Repl) runFuncEx(i *Interp, pkg *ssa.Package, fnname string, fs *fnState) (rfs *fnState, err error) {
+func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string, fs *fnState) (rfs *fnState, err error) {
 	defer func() {
 		switch p := recover().(type) {
 		case nil:
@@ -504,7 +504,10 @@ func (r *Repl) runFuncEx(i *Interp, pkg *ssa.Package, fnname string, fs *fnState
 	if fn == nil {
 		return nil, fmt.Errorf("no function %v", fnname)
 	}
-	pfn := i.funcs[fn]
+	pfn := c.replFunctions[fn]
+	if pfn == nil {
+		return nil, fmt.Errorf("no executable function %v", fnname)
+	}
 	fr := pfn.allocFrame(rootFrame())
 	if fs != nil {
 		// init/main have no call slots; skip their leading tracking state.

@@ -7,7 +7,7 @@ package ixgo
 
 import (
 	"fmt"
-	"golang.org/x/tools/go/ssa"
+	"go/types"
 	"math"
 	"os"
 	"reflect"
@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func testValueBits(v reflect.Value) uint64 {
@@ -699,8 +701,12 @@ func f(n int,a,p *int) {if n==0 {*p *= *a;return};f(n-1,a,p);f(n-1,a,p)}
 
 func receiverFunctions(i *Interp) []*function {
 	var out []*function
-	for fn, p := range i.funcs {
-		if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "main" && fn.Signature.Recv() != nil {
+	for _, p := range i.funcs {
+		sig := p.metadata.signature
+		if sig == nil || sig.Recv() == nil {
+			continue
+		}
+		if named, ok := types.Unalias(deref(sig.Recv().Type())).(*types.Named); ok && named.Obj().Pkg() == i.mainTypes {
 			out = append(out, p)
 		}
 	}
@@ -1899,7 +1905,7 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 }
 
 func TestReceiverMemoRejectsUnresolvedFunction(t *testing.T) {
-	p := &function{Interp: &Interp{funcs: make(map[*ssa.Function]*function)}}
+	p := &function{Interp: &Interp{}}
 	plan := &MemoReceiverPlan{Receiver: &MemoReceiverState{}, Functions: map[*ssa.Function]bool{new(ssa.Function): true}}
 	(&compileFunction{fn: p}).InstallReceiverMemo(plan)
 	if p.memoDescription != nil || p.memoFlags != 0 {

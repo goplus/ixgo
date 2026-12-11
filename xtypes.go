@@ -31,7 +31,6 @@ import (
 
 	"github.com/goplus/ixgo/internal/typesutil"
 	"github.com/goplus/reflectx"
-	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -179,10 +178,10 @@ type FindMethod interface {
 	FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value
 }
 
+// TypesRecord converts go/types types to runtime types and records their identity.
 type TypesRecord struct {
-	ctx           *Context
 	rctx          *reflectx.Context // reflectx context
-	prog          *ssa.Program
+	methodSets    atomic.Pointer[typeutil.MethodSetCache]
 	loader        Loader
 	finder        FindMethod
 	rcache        map[reflect.Type]types.Type
@@ -194,6 +193,7 @@ type TypesRecord struct {
 	localWrappers map[mfnKey]*mfnValue // Interpreted promoted methods share wrappers and FuncIds within this interpreter.
 	nstack        nestedStack
 	ninst         int // nested instance counter
+	checkXGo      bool
 }
 
 type mfnKey struct {
@@ -273,6 +273,7 @@ func (cache *methodPathPrefixes) encode(index []int) string {
 
 func (r *TypesRecord) Release() {
 	r.loader = nil
+	r.methodSets.Store(nil)
 	r.rcache = nil
 	r.tcache = nil
 	r.ncache = nil
@@ -281,7 +282,9 @@ func (r *TypesRecord) Release() {
 	r.nestedPos = nil
 }
 
-func NewTypesRecord(ctx *Context, rctx *reflectx.Context, prog *ssa.Program, loader Loader, finder FindMethod, nested map[*types.Named]int) *TypesRecord {
+// NewTypesRecord creates a runtime type converter. The record borrows a
+// non-nil methodSets cache, or creates its own cache on first use.
+func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
 		if named == nil || named.Obj() == nil {
@@ -290,17 +293,18 @@ func NewTypesRecord(ctx *Context, rctx *reflectx.Context, prog *ssa.Program, loa
 		// Each type spec has a distinct Pos; last write wins if they collide.
 		nestedPos[named.Obj().Pos()] = n
 	}
-	return &TypesRecord{
-		ctx:       ctx,
+	r := &TypesRecord{
 		rctx:      rctx,
-		prog:      prog,
 		loader:    loader,
 		finder:    finder,
 		rcache:    make(map[reflect.Type]types.Type),
 		tcache:    &typeutil.Map{},
 		nested:    nested,
 		nestedPos: nestedPos,
+		checkXGo:  checkXGo,
 	}
+	r.methodSets.Store(methodSets)
+	return r
 }
 
 func (r *TypesRecord) LookupLocalTypes(rt reflect.Type) (typ types.Type, ok bool) {
@@ -458,6 +462,17 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 	return typ, nested
 }
 
+func (r *TypesRecord) methodSet(t types.Type) *types.MethodSet {
+	cache := r.methodSets.Load()
+	if cache == nil {
+		cache = new(typeutil.MethodSetCache)
+		if !r.methodSets.CompareAndSwap(nil, cache) {
+			cache = r.methodSets.Load()
+		}
+	}
+	return cache.MethodSet(t)
+}
+
 // extractMethodSet builds the combined method list for T. For each method in
 // the pointer-receiver set, it prefers the value-receiver selection when one
 // exists at an equal or shallower embedding depth (shorter Index), since that
@@ -465,12 +480,12 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 // Methods are matched by Object.Id so unexported methods from different
 // packages remain distinct (Go issue24693 / ixgo#515).
 func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection, pcount int, mcount int) {
-	pmset := r.prog.MethodSets.MethodSet(types.NewPointer(T))
+	pmset := r.methodSet(types.NewPointer(T))
 	pcount = pmset.Len()
 	if pcount == 0 {
 		return
 	}
-	mset := r.prog.MethodSets.MethodSet(T)
+	mset := r.methodSet(T)
 	mcount = mset.Len()
 	if !typesutil.SupportsGenericMethods {
 		methods = make([]*types.Selection, pcount)
@@ -693,7 +708,6 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 	pathPrefixes := methodPathPrefixes{typ: typ}
 	numMethods := len(methods)
 	ms := make([]reflectx.Method, numMethods)
-	checkXGo := r.ctx.Mode&CheckGopOverloadFunc != 0
 	// Only the struct case of reflectx.setupMethodTables applies to promoted
 	// methods: a struct containing just one pointer needs a distinct wrapper.
 	onePtr := typ.Kind() == reflect.Struct && typ.NumField() == 1 && typ.Field(0).Type.Kind() == reflect.Ptr
@@ -712,7 +726,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		idx := methods[i].Index()
 		var mid int
 		local := false
-		if checkXGo && isXGoOverloadFunc(sig) {
+		if r.checkXGo && isXGoOverloadFunc(sig) {
 			mid = -1
 		} else if len(idx) > 1 {
 			indirect := methods[i].Indirect()
@@ -782,21 +796,6 @@ func toReflectChanDir(d types.ChanDir) reflect.ChanDir {
 		return reflect.RecvDir
 	}
 	return 0
-}
-
-func (r *TypesRecord) Load(pkg *ssa.Package) {
-	checked := make(map[types.Type]bool)
-	for _, v := range pkg.Members {
-		typ := v.Type()
-		if checked[typ] {
-			continue
-		}
-		checked[typ] = true
-		if hasTypeParam(typ) {
-			continue
-		}
-		r.ToType(typ)
-	}
 }
 
 const (

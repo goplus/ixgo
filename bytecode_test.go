@@ -74,10 +74,7 @@ func TestBytecodeRoundTrip(t *testing.T) {
 				wantFunctions[functionIdentity{f.NameMetadata, f.Name, f.Entry}]++
 			}
 			gotFunctions := make(map[functionIdentity]int)
-			for fn, f := range j.funcs {
-				if len(fn.Blocks) != 0 {
-					t.Fatal("loaded function has SSA body")
-				}
+			for _, f := range j.funcs {
 				gotFunctions[functionIdentity{f.metadata.name, f.metadata.shortName, f.metadata.entry}]++
 			}
 			if !reflect.DeepEqual(gotFunctions, wantFunctions) {
@@ -111,10 +108,19 @@ func TestBytecodePublicSymbols(t *testing.T) {
  const Complex=2+3i
  var V=41
  func Add(n int)int{return n+1}`
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("symbols.go", source)
+	ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+	c, i, err := loadTestCompiler(ctx, "symbols.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if i.record.methodSets.Load() != nil || i.record.finder != i {
+		t.Fatal("type record retained the source compiler's method resolver or cache")
+	}
+	// Export uses the linked package and member snapshot after compilation.
+	pkg := c.MainPkg()
+	members := pkg.Members
+	pkg.Members = nil
+	t.Cleanup(func() { pkg.Members = members })
 	b, err := i.ExportBytecode()
 	if err != nil {
 		t.Fatal(err)
@@ -1101,7 +1107,7 @@ func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[compiler.MainPkg().Func("Run")]
+	p := testMainFunc(i, "Run")
 	input := describeNumericBinding(compiler.testCompile(p))
 	if p.numeric == nil {
 		t.Fatal("missing initial numeric plan")
@@ -1126,7 +1132,7 @@ func TestNumericBindingRequiresCompleteInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[compiler.MainPkg().Func("Run")]
+	p := testMainFunc(i, "Run")
 	input := describeNumericBinding(compiler.testCompile(p))
 	input.boundaries = nil
 	bindNumericPlan(p, input)
@@ -1438,11 +1444,7 @@ func TestBytecodeTypesRoundTrip(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			prog := ssa.NewProgram(token.NewFileSet(), 0)
-			for _, pkg := range d.Packages() {
-				prog.CreatePackage(pkg, nil, nil, true)
-			}
-			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
 			rt, _ := record.ToType(node)
 			if rt.Name() != "Node" || rt.PkgPath() != p.Path() || rt.Field(0).Type.Elem() != rt || rt.Field(1).Tag != `json:"hidden"` {
 				t.Fatalf("unexpected reflect type %v", rt)
@@ -1535,9 +1537,7 @@ func TestBytecodeTypesLocalIdentity(t *testing.T) {
 			if err := ctx.Loader.SetImport(pkg.Path(), pkg, nil); err != nil {
 				t.Fatal(err)
 			}
-			prog := ssa.NewProgram(token.NewFileSet(), 0)
-			prog.CreatePackage(pkg, nil, nil, true)
-			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
 			var named []*types.Named
 			var reflected []reflect.Type
 			for _, id := range ids {
@@ -4263,7 +4263,7 @@ func TestBytecodeDispatchDefersGCRows(t *testing.T) {
 		t.Fatalf("GC-disabled export failed or emitted GC metadata: %v", err)
 	}
 	assertLazy()
-	// Model a pending reflected method enabling GC after the main compilation.
+	// Enable GC export so it materializes the previously lazy liveness data.
 	i.gcEnabled = true
 	b, err := i.ExportBytecode()
 	if err != nil {
@@ -4424,5 +4424,79 @@ func Run(n int) int { a,b := pair(n); return inc(a)+inc(b) }
 				t.Fatalf("Run = %v, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestBytecodeFindMethodAfterRoundTrip(t *testing.T) {
+	const mode = DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+	i, err := NewContext(mode).LoadInterp("find_method.go", `package main
+ type T int
+ func (t T) Add(n int) int { return int(t) + n }
+ func (t *T) Inc(n int) int { *t += T(n); return int(*t) }
+ type Wrapped struct{ T }
+ `)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := NewContext(mode).LoadBytecode(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+
+	for _, target := range []struct {
+		name     string
+		interp   *Interp
+		packages []*types.Package
+	}{
+		{"source", i, []*types.Package{i.mainTypes}},
+		{"bytecode", loaded, []*types.Package{loaded.mainTypes, i.mainTypes}},
+	} {
+		for _, tc := range []struct {
+			typ, method string
+			pointer     bool
+		}{
+			{"T", "Add", false}, {"T", "Add", true}, {"T", "Inc", true},
+			{"Wrapped", "Add", false}, {"Wrapped", "Inc", true},
+		} {
+			t.Run(fmt.Sprintf("%s/%s/%s/pointer=%t", target.name, tc.typ, tc.method, tc.pointer), func(t *testing.T) {
+				rt, ok := target.interp.GetType(tc.typ)
+				if !ok {
+					t.Fatal("missing receiver type")
+				}
+				for _, pkg := range target.packages {
+					v := reflect.New(rt).Elem()
+					if tc.typ == "Wrapped" {
+						v.Field(0).SetInt(40)
+					} else {
+						v.SetInt(40)
+					}
+					recv := pkg.Scope().Lookup(tc.typ).Type()
+					if tc.pointer {
+						v = v.Addr()
+						recv = types.NewPointer(recv)
+					}
+					sel := types.NewMethodSet(recv).Lookup(pkg, tc.method)
+					if sel == nil {
+						t.Fatal("missing method selection")
+					}
+					// The descriptor carries the selection receiver, including for promotion.
+					method := types.NewFunc(token.NoPos, pkg, tc.method, sel.Type().(*types.Signature))
+					mtyp := reflect.FuncOf([]reflect.Type{v.Type(), reflect.TypeFor[int]()}, []reflect.Type{reflect.TypeFor[int]()}, false)
+					if got := target.interp.FindMethod(mtyp, method)([]reflect.Value{v, reflect.ValueOf(2)})[0].Int(); got != 42 {
+						t.Fatalf("FindMethod(%s) = %d, want 42", method, got)
+					}
+				}
+			})
+		}
 	}
 }

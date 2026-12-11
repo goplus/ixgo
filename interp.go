@@ -49,6 +49,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/format"
 	"go/token"
 	"go/types"
@@ -80,6 +81,17 @@ func init() {
 	}
 }
 
+type namedEntry struct {
+	fn        *function
+	signature types.Type
+}
+
+type namedBindings struct {
+	entries   map[string]namedEntry
+	mainTypes *types.Package
+	fileSet   *token.FileSet
+}
+
 type Interp struct {
 	ctx          *Context
 	rctx         *reflectx.Context
@@ -87,7 +99,7 @@ type Interp struct {
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
 	preloadTypes map[types.Type]reflect.Type             // preload types.Type -> reflect.Type
-	funcs        map[*ssa.Function]*function             // ssa.Function -> *function
+	methods      map[*types.Func]*function               // reflection declarations; read-only after compilation
 	msets        map[reflect.Type](map[string]*function) // user defined type method sets
 	chexit       chan int                                // call os.Exit code by chan for runtime.Goexit
 	cherror      chan PanicError                         // call by go func error for context
@@ -105,6 +117,7 @@ type Interp struct {
 	interpExt
 	bytecodeOrigin
 	namedBindings
+	funcs []*function // reserved function identities, including PC lookup targets
 }
 
 func isRuntimeGCFunction(fn *ssa.Function) bool {
@@ -114,22 +127,6 @@ func isRuntimeGCFunction(fn *ssa.Function) bool {
 func (i *Interp) installed(path string) (pkg *Package, ok bool) {
 	pkg, ok = i.ctx.Loader.Installed(path)
 	return
-}
-
-func (i *Interp) loadFunction(fn *ssa.Function) *function {
-	if pfn, ok := i.funcs[fn]; ok {
-		return pfn
-	}
-	pfn := &function{
-		Interp:       i,
-		functionCode: functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars)},
-	}
-	if res := fn.Signature.Results(); res != nil {
-		pfn.nres = res.Len()
-		pfn.stack = make([]value, pfn.nres)
-	}
-	i.funcs[fn] = pfn
-	return pfn
 }
 
 func (i *Interp) findType(rt reflect.Type, local bool) (types.Type, bool) {
@@ -156,9 +153,15 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 }
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
-	typ := fn.Type().(*types.Signature).Recv().Type()
-	if f := i.record.prog.LookupMethod(typ, fn.Pkg(), fn.Name()); f != nil {
-		pfn := i.loadFunction(f)
+	pfn := i.methods[fn]
+	if pfn == nil {
+		if instructionSupported && i.hasLoadedBytecode() {
+			pfn = i.lookupBytecodeMethod(fn)
+		} else if len(i.methods) != 0 || len(i.msets) != 0 {
+			pfn = i.findSourceMethod(fn)
+		}
+	}
+	if pfn != nil {
 		return func(args []reflect.Value) []reflect.Value {
 			return pfn.callFunctionByReflect(mtyp, args, nil)
 		}
@@ -176,6 +179,32 @@ func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Va
 		}
 	}
 	panic(fmt.Sprintf("Not found method %v", fn))
+}
+
+// findSourceMethod resolves a host-supplied descriptor to an existing binding.
+func (i *Interp) findSourceMethod(fn *types.Func) *function {
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return nil
+	}
+	t := recv.Type()
+	sel := i.record.methodSet(t).Lookup(fn.Pkg(), fn.Name())
+	if sel == nil {
+		return nil
+	}
+	decl := sel.Obj().(*types.Func)
+	if len(sel.Index()) == 1 && types.Identical(t, decl.Signature().Recv().Type()) {
+		return i.methods[decl]
+	}
+	// Promotions and pointer adaptations require the selected receiver's wrapper.
+	rt := i.preloadTypes[t]
+	if rt == nil {
+		i.typesMutex.RLock()
+		rt, _, _ = i.record.lookupCache(t)
+		i.typesMutex.RUnlock()
+	}
+	pfn, _ := i.findMethod(rt, fn.Name())
+	return pfn
 }
 
 type _defer struct {
@@ -1479,7 +1508,6 @@ func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
 		chkinit:      make(map[string]bool),
 		goroutines:   1,
 		preloadTypes: make(map[types.Type]reflect.Type),
-		funcs:        make(map[*ssa.Function]*function),
 		msets:        make(map[reflect.Type](map[string]*function)),
 		chexit:       make(chan int),
 		mainid:       GoroutineID(),
@@ -1546,6 +1574,52 @@ func (i *Interp) toType(typ types.Type) reflect.Type {
 	defer i.typesMutex.Unlock()
 	rt, _ := i.record.ToType(typ)
 	return rt
+}
+
+func (i *Interp) GetFunc(key string) (interface{}, bool) {
+	e, ok := i.entries[key]
+	if !ok {
+		return nil, false
+	}
+	return e.fn.makeFunction(i.toType(e.signature), nil).Interface(), true
+}
+
+func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
+	if i.mainTypes == nil {
+		return nil, false
+	}
+	p, ok := i.globals[i.mainTypes.Path()+"."+key]
+	return p, ok
+}
+
+func (i *Interp) GetConst(key string) (constant.Value, bool) {
+	if i.mainTypes == nil {
+		return nil, false
+	}
+	c, ok := i.mainTypes.Scope().Lookup(key).(*types.Const)
+	if !ok {
+		return nil, false
+	}
+	return c.Val(), true
+}
+
+func (i *Interp) GetType(key string) (reflect.Type, bool) {
+	if i.mainTypes == nil {
+		return nil, false
+	}
+	t, ok := i.mainTypes.Scope().Lookup(key).(*types.TypeName)
+	if !ok || uninstantiatedType(t.Type()) {
+		return nil, false
+	}
+	return i.toType(t.Type()), true
+}
+
+func uninstantiatedType(t types.Type) bool {
+	generic, ok := t.(interface {
+		TypeParams() *types.TypeParamList
+		TypeArgs() *types.TypeList
+	})
+	return ok && generic.TypeParams().Len() > generic.TypeArgs().Len()
 }
 
 func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {

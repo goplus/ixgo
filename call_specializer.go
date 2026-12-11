@@ -68,7 +68,8 @@ func bindOneArgOneResultCall(_ *Interp, fn *function, args, _ []register, result
 	return makeOneArgStackCall(fn, args[0], result)
 }
 
-// makeOneArgStackCall handles a callee with one result and one argument slot.
+// makeOneArgStackCall handles a callee with the result at slot 0 and the
+// argument at slot 1.
 // It uses the caller's shared spare frame when the caller and callee satisfy
 // the frame-cache preconditions; otherwise it follows the normal pool path.
 func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
@@ -78,7 +79,7 @@ func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
 			return
 		}
 		child := fn.allocFrame(fr)
-		child.stack[fn.nres] = fr.stack[arg]
+		child.stack[1] = fr.stack[arg]
 		if instructionSupported && fn.hasBytecodeDispatch() {
 			runBytecodeDispatch(child)
 		} else {
@@ -96,7 +97,7 @@ func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
 
 func runOneArgStackCall(fr *frame, fn *function, arg, result register) {
 	child := fn.allocFrameFromCaller(fr)
-	child.stack[fn.nres] = fr.stack[arg]
+	child.stack[1] = fr.stack[arg]
 	if instructionSupported && fn.hasBytecodeDispatch() {
 		runBytecodeDispatch(child)
 	} else {
