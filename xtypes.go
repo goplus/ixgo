@@ -180,7 +180,6 @@ type FindMethod interface {
 
 // TypesRecord converts go/types types to runtime types and records their identity.
 type TypesRecord struct {
-	ctx           *Context
 	rctx          *reflectx.Context // reflectx context
 	methodSets    *typeutil.MethodSetCache
 	loader        Loader
@@ -194,6 +193,7 @@ type TypesRecord struct {
 	localWrappers map[mfnKey]*mfnValue // Interpreted promoted methods share wrappers and FuncIds within this interpreter.
 	nstack        nestedStack
 	ninst         int // nested instance counter
+	checkXGo      bool
 }
 
 type mfnKey struct {
@@ -282,7 +282,7 @@ func (r *TypesRecord) Release() {
 	r.nestedPos = nil
 }
 
-func newTypesRecord(ctx *Context, rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int) *TypesRecord {
+func newTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
 		if named == nil || named.Obj() == nil {
@@ -292,7 +292,6 @@ func newTypesRecord(ctx *Context, rctx *reflectx.Context, methodSets *typeutil.M
 		nestedPos[named.Obj().Pos()] = n
 	}
 	return &TypesRecord{
-		ctx:        ctx,
 		rctx:       rctx,
 		methodSets: methodSets,
 		loader:     loader,
@@ -301,6 +300,7 @@ func newTypesRecord(ctx *Context, rctx *reflectx.Context, methodSets *typeutil.M
 		tcache:     &typeutil.Map{},
 		nested:     nested,
 		nestedPos:  nestedPos,
+		checkXGo:   checkXGo,
 	}
 }
 
@@ -697,7 +697,6 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 	pathPrefixes := methodPathPrefixes{typ: typ}
 	numMethods := len(methods)
 	ms := make([]reflectx.Method, numMethods)
-	checkXGo := r.ctx.Mode&CheckGopOverloadFunc != 0
 	// Only the struct case of reflectx.setupMethodTables applies to promoted
 	// methods: a struct containing just one pointer needs a distinct wrapper.
 	onePtr := typ.Kind() == reflect.Struct && typ.NumField() == 1 && typ.Field(0).Type.Kind() == reflect.Ptr
@@ -716,7 +715,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		idx := methods[i].Index()
 		var mid int
 		local := false
-		if checkXGo && isXGoOverloadFunc(sig) {
+		if r.checkXGo && isXGoOverloadFunc(sig) {
 			mid = -1
 		} else if len(idx) > 1 {
 			indirect := methods[i].Indirect()

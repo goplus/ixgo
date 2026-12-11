@@ -94,7 +94,7 @@ func (visit *visitor) program() {
 		}
 		mmap := make(map[string]*function)
 		mset := visit.intp.record.methodSets.MethodSet(T)
-		checkXGo := visit.intp.ctx.Mode&CheckGopOverloadFunc != 0
+		checkXGo := visit.intp.record.checkXGo
 		for i, n := 0, mset.Len(); i < n; i++ {
 			sel := mset.At(i)
 			if isGenericMethod(sel) {

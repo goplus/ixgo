@@ -208,7 +208,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	clear(i.msets)
 	// Share the builder's warmed method sets only during lowering. The
 	// cache is embedded in prog, so drop the pointer before returning.
-	i.record = newTypesRecord(ctx, i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap)
+	i.record = newTypesRecord(i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
 	defer func() {
 		i.record.methodSets = nil
 		i.record.finder = i
@@ -295,7 +295,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 // NewTypesRecord creates a runtime type converter. The program parameter is
 // retained for API compatibility; the converter owns its method-set cache.
 func NewTypesRecord(ctx *Context, rctx *reflectx.Context, _ *ssa.Program, loader Loader, finder FindMethod, nested map[*types.Named]int) *TypesRecord {
-	return newTypesRecord(ctx, rctx, nil, loader, finder, nested)
+	return newTypesRecord(rctx, nil, loader, finder, nested, ctx.Mode&CheckGopOverloadFunc != 0)
 }
 
 // Load converts the concrete member types of an SSA package.
