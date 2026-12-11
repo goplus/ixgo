@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unsafe"
 
@@ -64,10 +65,23 @@ func TestBytecodeRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer j.UnsafeRelease()
-			for _, f := range j.funcs {
-				if len(f.Fn.Blocks) != 0 {
+			type functionIdentity struct {
+				name, shortName string
+				entry           token.Position
+			}
+			wantFunctions := make(map[functionIdentity]int)
+			for _, f := range b.program.Functions {
+				wantFunctions[functionIdentity{f.NameMetadata, f.Name, f.Entry}]++
+			}
+			gotFunctions := make(map[functionIdentity]int)
+			for fn, f := range j.funcs {
+				if len(fn.Blocks) != 0 {
 					t.Fatal("loaded function has SSA body")
 				}
+				gotFunctions[functionIdentity{f.metadata.name, f.metadata.shortName, f.metadata.entry}]++
+			}
+			if !reflect.DeepEqual(gotFunctions, wantFunctions) {
+				t.Fatalf("loaded function metadata = %v, want %v", gotFunctions, wantFunctions)
 			}
 			if err = j.RunInit(); err != nil {
 				t.Fatal(err)
@@ -421,7 +435,7 @@ func Run(n int) int {
 	runtime.GC()
 	return s + read()
 }`
-			i, err := NewContext(mode).LoadInterp("gc_metadata.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(mode), "gc_metadata.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -484,7 +498,7 @@ func Run(n int) int {
 			}
 			original, first, second := find(i), find(a), find(c)
 			pc := -1
-			for n, ins := range original.ssaInstrs {
+			for n, ins := range compiler.testCompile(original).ssaInstrs {
 				if call, ok := ins.(*ssa.Call); ok {
 					if callee := call.Call.StaticCallee(); callee != nil && callee.String() == "runtime.GC" {
 						pc = n
@@ -1029,7 +1043,7 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
  func Recur(n int)int {if n<2{return n};return Recur(n-1)+Recur(n-2)}
  func Entry()int {return int(Run(8))+Recur(9)}
  `
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1042,7 +1056,7 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 	expected := make(map[*function]*numericPlan)
 	for _, p := range i.funcs {
 		if p.numeric != nil {
-			inputs[p] = describeNumericBinding(p)
+			inputs[p] = describeNumericBinding(compiler.testCompile(p))
 			expected[p] = p.numeric
 		}
 	}
@@ -1050,7 +1064,6 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 		t.Fatal("missing numeric inputs")
 	}
 	for _, p := range i.funcs {
-		p.functionCompilation = functionCompilation{}
 		p.numeric = nil
 	}
 	for _, p := range i.funcs {
@@ -1083,13 +1096,13 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 }
 
 func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
-	input := describeNumericBinding(p)
+	p := i.funcs[compiler.MainPkg().Func("Run")]
+	input := describeNumericBinding(compiler.testCompile(p))
 	if p.numeric == nil {
 		t.Fatal("missing initial numeric plan")
 	}
@@ -1108,13 +1121,13 @@ func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
 }
 
 func TestNumericBindingRequiresCompleteInput(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_missing.go", `package main;func Run(n int)int{return n+1}`)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_missing.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
-	input := describeNumericBinding(p)
+	p := i.funcs[compiler.MainPkg().Func("Run")]
+	input := describeNumericBinding(compiler.testCompile(p))
 	input.boundaries = nil
 	bindNumericPlan(p, input)
 	if p.numeric != nil {
@@ -1163,14 +1176,14 @@ func TestNumericShiftBoundaryRoundTrip(t *testing.T) {
 	const source = `package main
  func Run(x,n int)int {s:=0;for j:=0;j<20;j++ {s=((s+x)<<n)>>n};return s}`
 	mode := DisableMemo | EnableBytecodeDispatch
-	i, err := NewContext(mode).LoadInterp("shift.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(mode), "shift.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
 	found, skipped := 0, 0
 	for _, f := range i.funcs {
-		input := describeNumericBinding(f)
+		input := describeNumericBinding(compiler.testCompile(f))
 		for pc := range f.Code {
 			d := &f.Code[pc]
 			a, ok := d.Aux.(binaryOpAux)
@@ -1748,7 +1761,7 @@ func TestBytecodeInvalidRuntimeNames(t *testing.T) {
 func TestBytecodeMemoGobAndBinding(t *testing.T) {
 	for _, kind := range []uint8{interpreterMemoScalar, interpreterMemoAccumulator, interpreterMemoReceiver} {
 		t.Run(string(rune('0'+kind)), func(t *testing.T) {
-			p := &function{functionExecution: functionExecution{
+			p := &function{functionCode: functionCode{
 				Instrs: []func(*frame){func(fr *frame) { fr.stack[0] = 42; fr.ipc = -1 }},
 				Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 3), narg: 1, nres: 1,
 			}}
@@ -1776,7 +1789,6 @@ func TestBytecodeMemoGobAndBinding(t *testing.T) {
 				t.Fatalf("round trip differs: %#v / %#v", wire, decoded)
 			}
 			p.memoDescription = nil
-			p.functionCompilation = functionCompilation{}
 			if err := bindBytecodeMemo(p, &decoded, map[uint32]*function{0: p}); err != nil {
 				t.Fatal(err)
 			}
@@ -1792,7 +1804,7 @@ func TestBytecodeMemoGobAndBinding(t *testing.T) {
 
 func TestBytecodeMemoScalarWithoutSSA(t *testing.T) {
 	calls := 0
-	p := &function{functionExecution: functionExecution{
+	p := &function{functionCode: functionCode{
 		Instrs: []func(*frame){func(fr *frame) { calls++; fr.stack[0] = fr.stack[1].(int) * 2; fr.ipc = -1 }},
 		Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 2), nres: 1, narg: 1,
 	}}
@@ -1819,7 +1831,7 @@ func TestBytecodeMemoInvalidPlan(t *testing.T) {
 		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{99}}},
 		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Affine: []bool{true}, Additive: []bool{false}, Bitwise: []bool{false}}, Updates: []bc.MemoReceiverUpdate{{PC: 0, Field: 0, Op: token.QUO}}},
 	} {
-		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, nres: 1, narg: 1, stack: make([]value, 2)}}
+		p := &function{functionCode: functionCode{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, nres: 1, narg: 1, stack: make([]value, 2)}}
 		if err := bindBytecodeMemo(p, d, map[uint32]*function{0: p}); err == nil {
 			t.Fatalf("accepted invalid plan %+v", d)
 		}
@@ -3037,7 +3049,7 @@ func TestBytecodeCompatibilityAlwaysChecked(t *testing.T) {
 
 func TestBytecodeMemoBindingFailures(t *testing.T) {
 	fresh := func() (*function, *bc.MemoDescription, map[uint32]*function) {
-		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, narg: 1, nres: 1, stack: make([]value, 2)}}
+		p := &function{functionCode: functionCode{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, narg: 1, nres: 1, stack: make([]value, 2)}}
 		plan := &bc.MemoDescription{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{true}, Bitwise: []bool{false}}}
 		return p, plan, map[uint32]*function{0: p}
 	}
@@ -4039,12 +4051,12 @@ func Run(n int, host func()) {
 }
 `
 	const mode = DisableMemo | EnableBytecodeDispatch
-	source, err := NewContext(mode).LoadInterp("panic_parent.go", src)
+	pkg, source, err := loadTestSource(NewContext(mode), "panic_parent.go", src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer source.UnsafeRelease()
-	run := source.mainpkg.Func("Run")
+	run := pkg.Func("Run")
 	closure := run.AnonFuncs[0]
 	artifact, err := source.ExportBytecode()
 	if err != nil {
@@ -4207,5 +4219,210 @@ func TestBytecodeFuncKeyIdentityFailure(t *testing.T) {
 		if key, ok := bytecodeFuncKey(v); !ok || key.typ != v.Type() {
 			t.Fatalf("bytecodeFuncKey(%v) = %#v, %v", v.Type(), key, ok)
 		}
+	}
+}
+
+func TestBytecodeExportRequiresDispatchAtCompileTime(t *testing.T) {
+	ctx := NewContext(0)
+	i, err := ctx.LoadInterp("export_mode.go", `package main; func Run() int { return 42 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	ctx.Mode |= EnableBytecodeDispatch
+	if b, err := i.ExportBytecode(); b != nil || err == nil || !strings.Contains(err.Error(), "at compile time") {
+		t.Fatalf("ExportBytecode after changing Mode: %v, %v", b, err)
+	}
+}
+
+func TestBytecodeDispatchDefersGCRows(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch | ExperimentalSupportGC)
+	i, err := ctx.LoadInterp("export_gc_lazy.go", `package main; func Run(p *int) int { return *p }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	p := testMainFunc(i, "Run")
+	if i.gcEnabled || p.gcPlan == nil || len(p.gcReady) != len(p.Code) || len(p.gcReady) == 0 {
+		t.Fatal("dispatch did not retain a lazy GC plan")
+	}
+	assertLazy := func() {
+		t.Helper()
+		for pc := range p.gcReady {
+			if p.gcReady[pc].Load() {
+				t.Fatalf("GC row %d materialized before GC was enabled", pc)
+			}
+		}
+	}
+	assertLazy()
+	n := 42
+	if got, err := i.RunFunc("Run", &n); err != nil || got != n {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+	if b, err := i.ExportBytecode(); err != nil || b.program.GC {
+		t.Fatalf("GC-disabled export failed or emitted GC metadata: %v", err)
+	}
+	assertLazy()
+	// Model a pending reflected method enabling GC after the main compilation.
+	i.gcEnabled = true
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := b.Load(NewContext(EnableBytecodeDispatch | ExperimentalSupportGC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.UnsafeRelease()
+	q := testMainFunc(j, "Run")
+	if !j.gcEnabled || len(q.gcRegs) != len(p.Code) {
+		t.Fatal("export lost late-enabled GC rows")
+	}
+	for pc := range p.Code {
+		if !reflect.DeepEqual(q.gcRegsForPC(pc), p.gcRegsForPC(pc)) {
+			t.Fatalf("GC row %d differs after load", pc)
+		}
+	}
+}
+
+func TestBytecodeExportSourceCompileState(t *testing.T) {
+	const src = `package main; func Run() int { return 42 }`
+	for _, tc := range []struct{ name, path, source, want string }{
+		{"failed", "main", src + `; func Missing()`, "requires successful compilation"},
+		{"empty path", "", src, "missing main package path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(EnableBytecodeDispatch)
+			file, err := ctx.ParseFile("main.go", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pkg, err := ctx.LoadAstFile(tc.path, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i, err := ctx.NewInterp(pkg)
+			if i == nil || (err != nil) != (tc.name == "failed") {
+				t.Fatalf("NewInterp: %v, %v", i != nil, err)
+			}
+			defer i.UnsafeRelease()
+			if b, err := i.ExportBytecode(); b != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ExportBytecode: %v, %v", b, err)
+			}
+		})
+	}
+	ctx := NewContext(EnableBytecodeDispatch)
+	pkg, err := ctx.LoadFile("recompile.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := ctx.NewInterp(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	ctx.Mode &^= EnableBytecodeDispatch
+	if err := ctx.NewCompiler(pkg).CompileInto(i, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx.Mode |= EnableBytecodeDispatch
+	if b, err := i.ExportBytecode(); b != nil || err == nil || !strings.Contains(err.Error(), "at compile time") {
+		t.Fatalf("ExportBytecode after recompilation: %v, %v", b, err)
+	}
+
+	snapCtx := NewContext(EnableBytecodeDispatch | EnableCachedReg)
+	i, err = snapCtx.LoadInterp("mode_snapshot.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Mode(b.program.Mode); got != EnableCachedReg {
+		t.Fatalf("exported structural mode = %#x; want %#x", got, EnableCachedReg)
+	}
+	loaded, err := b.Load(NewContext(EnableBytecodeDispatch | EnableCachedReg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+	if got, err := loaded.RunFunc("Run"); err != nil || got != 42 {
+		t.Fatalf("loaded Run = %v, %v", got, err)
+	}
+	if _, err := b.Load(NewContext(EnableBytecodeDispatch)); err == nil || !strings.Contains(err.Error(), "incompatible execution mode") {
+		t.Fatalf("Load with incompatible mode: %v", err)
+	}
+	snapCtx.Mode &^= EnableCachedReg
+	if exported, err := i.ExportBytecode(); exported != nil || err == nil || !strings.Contains(err.Error(), "structural mode changed") {
+		t.Fatalf("ExportBytecode after mode mutation: %v, %v", exported, err)
+	}
+}
+
+func TestSingleResultSpecializationBackends(t *testing.T) {
+	const src = `package main
+func inc(n int) int { return n+1 }
+func pair(n int) (int,int) { return n,n+1 }
+func Run(n int) int { a,b := pair(n); return inc(a)+inc(b) }
+`
+	for _, tc := range []struct {
+		name   string
+		mode   Mode
+		reload bool
+	}{
+		{"stack", 0, false}, {"instruction", EnableInstructionExecution, false},
+		{"dispatch", EnableBytecodeDispatch, false}, {"loaded", EnableBytecodeDispatch, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mode := tc.mode | DisableMemo | SupportMultipleInterp
+			i, err := NewContext(mode).LoadInterp("one_arg.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if tc.reload {
+				b, err := i.ExportBytecode()
+				if err != nil {
+					t.Fatal(err)
+				}
+				i, err = b.Load(NewContext(mode))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer i.UnsafeRelease()
+			}
+			fn := testMainFunc(i, "inc")
+			atomic.StoreInt32(&fn.cached, 1)
+			caller := &frame{pfn: &function{}, stack: []value{20, nil, nil}}
+			caller.pfn.childFrameReg = 2
+			var run func(*frame)
+			switch tc.mode {
+			case EnableBytecodeDispatch:
+				p := &dispatchRuntimeCall{interp: i, body: fn, args: []register{0}, result: 1}
+				bindDispatchRuntimeBody(p)
+				if !p.oneArg {
+					t.Fatal("dispatch did not bind the single-result shape")
+				}
+				run = func(fr *frame) { executeDispatchRuntimeCall(fr, p) }
+			case EnableInstructionExecution:
+				run = makeBodyCallInstruction(i, fn, 1, []register{0}, nil)
+			default:
+				run = makeCallSpecializerInstr(i, fn, []register{0}, nil, 1)
+			}
+			run(caller)
+			spare, ok := caller.stack[2].(*frame)
+			if !ok || spare.caller != nil || caller.callee != nil || caller.stack[1] != 21 {
+				t.Fatal("call failed to cache a detached child or copy its result")
+			}
+			caller.stack[0] = 30
+			run(caller)
+			if caller.stack[2] != spare || caller.stack[1] != 31 {
+				t.Fatal("call failed to reuse its child or update its result")
+			}
+			if got, err := i.RunFunc("Run", 20); got != 43 || err != nil {
+				t.Fatalf("Run = %v, %v", got, err)
+			}
+		})
 	}
 }

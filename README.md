@@ -15,6 +15,17 @@ A fast Go interpreter that supports all Go language features, including generics
 - Go (gc)
 - [LLGo](https://github.com/xgo-dev/llgo)
 
+### Inspecting symbols when embedding iXGo
+
+Use `compiler := ctx.NewCompiler(pkg)` to inspect a loaded SSA package.
+`compiler.MainPkg()` returns that package, and `member, ok := compiler.GetSymbol(key)`
+works before compilation. A key may be a main-package member name, a package-qualified
+name, or a full import path followed by `.` and the member name.
+
+Call `compiler.NewInterp()` to create the interpreter. Use its `GetFunc`, `GetVarAddr`,
+`GetConst`, and `GetType` methods for main-package runtime values. In a REPL session,
+`InspectSymbol` also resolves values in imported packages.
+
 ### Platforms
 
 - macOS

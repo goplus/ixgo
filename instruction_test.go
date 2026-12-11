@@ -57,53 +57,56 @@ func TestDescriptionPreservesFrameLayout(t *testing.T) {
 	} {
 		extra := config.extra
 		t.Run(fmt.Sprintf("mode=%v/descriptions=%v", extra, config.descriptions), func(t *testing.T) {
-			load := func(mode Mode) *Interp {
+			load := func(mode Mode) (*Compiler, *Interp) {
 				source := strings.Replace(executionDescriptionSource, "package main", "package main\nimport \"runtime\"", 1)
 				source += `
 func gcPhi(n int) int { a,b:=new(int),new(int); *a=7; *b=9; p:=a; if n>0 { p=b }; runtime.GC(); return *p }
 `
-				i, err := NewContext(DisableMemo|extra|mode).LoadInterp("description_layout.go", source)
+				compiler, i, err := loadTestCompiler(NewContext(DisableMemo|extra|mode), "description_layout.go", source)
 				if err != nil {
 					t.Fatal(err)
 				}
 				t.Cleanup(i.UnsafeRelease)
-				return i
+				return compiler, i
 			}
-			baseline, described := load(0), load(config.descriptions)
+			baselineCompiler, baseline := load(0)
+			compiler, described := load(config.descriptions)
 			byName := make(map[string]*function)
 			for fn, p := range baseline.funcs {
 				byName[fn.String()] = p
 			}
 			gcFunctions := 0
 			for fn, p := range described.funcs {
+				compiled := compiler.testCompile(p)
 				if config.descriptions&EnableInstructionExecution != 0 {
-					checkInstructionLayout(t, p, extra&ExperimentalSupportGC != 0)
+					checkInstructionLayout(t, p, compiled, extra&ExperimentalSupportGC != 0)
 				}
 				old := byName[fn.String()]
 				if old == nil {
 					t.Fatalf("description added function %s", fn)
 				}
-				if config.descriptions&EnableInstructionExecution == 0 && (len(p.stack) != len(old.stack) || len(p.index) != len(old.index) || p.hasGCRegs != old.hasGCRegs) {
-					t.Fatalf("%s layout changed: stack %d/%d, index %d/%d, GC %t/%t", fn, len(p.stack), len(old.stack), len(p.index), len(old.index), p.hasGCRegs, old.hasGCRegs)
+				oldCompiled := baselineCompiler.testCompile(old)
+				if config.descriptions&EnableInstructionExecution == 0 && (len(p.stack) != len(old.stack) || len(compiled.index) != len(oldCompiled.index) || p.hasGCRegs != old.hasGCRegs) {
+					t.Fatalf("%s layout changed: stack %d/%d, index %d/%d, GC %t/%t", fn, len(p.stack), len(old.stack), len(compiled.index), len(oldCompiled.index), p.hasGCRegs, old.hasGCRegs)
 				}
-				registers := func(f *function) map[uint32]string {
+				registers := func(f *compileFunction) map[uint32]string {
 					result := make(map[uint32]string)
 					for v, encoded := range f.index {
 						result[encoded] = reflect.TypeOf(v).String() + ":" + v.Name() + ":" + v.String()
 					}
 					return result
 				}
-				if config.descriptions&EnableInstructionExecution == 0 && !reflect.DeepEqual(registers(p), registers(old)) {
-					t.Fatalf("%s register mapping changed: got %v want %v", fn, registers(p), registers(old))
+				if config.descriptions&EnableInstructionExecution == 0 && !reflect.DeepEqual(registers(compiled), registers(oldCompiled)) {
+					t.Fatalf("%s register mapping changed: got %v want %v", fn, registers(compiled), registers(oldCompiled))
 				}
 				if len(p.Code) != len(p.Instrs) || (config.descriptions&EnableInstructionExecution == 0 && (len(p.Instrs) != len(old.Instrs) ||
 					!reflect.DeepEqual(p.Blocks, old.Blocks))) {
 					t.Fatalf("%s execution PC alignment changed: Code=%d, closures=%d/%d, blocks=%v/%v", fn, len(p.Code), len(p.Instrs), len(old.Instrs), p.Blocks, old.Blocks)
 				}
 				for pc := range p.Instrs {
-					wantPos := p.ssaInstrs[pc].Pos()
-					if _, ok := p.ssaInstrs[pc].(*ssa.RunDefers); ok && p.Fn.Syntax() != nil {
-						wantPos = p.Fn.Syntax().End()
+					wantPos := compiled.ssaInstrs[pc].Pos()
+					if _, ok := compiled.ssaInstrs[pc].(*ssa.RunDefers); ok && compiled.Fn.Syntax() != nil {
+						wantPos = compiled.Fn.Syntax().End()
 					}
 					if p.PosForPC(pc) != wantPos {
 						t.Fatalf("%s source position misaligned at PC %d", fn, pc)
@@ -137,7 +140,7 @@ func gcPhi(n int) int { a,b:=new(int),new(int); *a=7; *b=9; p:=a; if n>0 { p=b }
 
 func TestDescriptionTupleAndIterator(t *testing.T) {
 	ctx := NewContext(DisableMemo | EnableInstructionDescriptions)
-	i, err := ctx.LoadInterp("description_tuple.go", `package main
+	compiler, i, err := loadTestCompiler(ctx, "description_tuple.go", `package main
 func pair(n int) (int, int) { return n, n+1 }
 func work(n int) int {
  a, b := pair(n)
@@ -152,15 +155,16 @@ func work(n int) int {
 	defer i.UnsafeRelease()
 	var extracts, strings, maps int
 	for _, p := range i.funcs {
+		compiled := compiler.testCompile(p)
 		for pc, desc := range p.Code {
-			switch v := p.ssaInstrs[pc].(type) {
+			switch v := compiled.ssaInstrs[pc].(type) {
 			case *ssa.Extract:
 				extracts++
 				aux, ok := desc.Aux.(extractAux)
 				if !ok || aux.Index != v.Index {
 					t.Fatalf("extract metadata = %#v", desc)
 				}
-				if len(desc.Args) != 1 || desc.Args[0] < 0 || desc.Args[0] != descriptionRegister(p, v.Tuple) {
+				if len(desc.Args) != 1 || desc.Args[0] < 0 || desc.Args[0] != descriptionRegister(compiled, v.Tuple) {
 					t.Fatalf("extract args = %v", desc.Args)
 				}
 			case *ssa.Next:
@@ -168,7 +172,7 @@ func work(n int) int {
 				if !ok || aux.IsString != v.IsString {
 					t.Fatalf("next metadata = %#v", desc)
 				}
-				if len(desc.Args) != 1 || desc.Args[0] < 0 || desc.Args[0] != descriptionRegister(p, v.Iter) {
+				if len(desc.Args) != 1 || desc.Args[0] < 0 || desc.Args[0] != descriptionRegister(compiled, v.Iter) {
 					t.Fatalf("next args = %v", desc.Args)
 				}
 				if v.IsString {
@@ -262,7 +266,7 @@ func opcodeExtra(m map[string]int, s string, a []int, x any, c chan int) int {
  return n
 }
 `
-	i, err := ctx.LoadInterp("opcode_classification.go", source)
+	compiler, i, err := loadTestCompiler(ctx, "opcode_classification.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +274,7 @@ func opcodeExtra(m map[string]int, s string, a []int, x any, c chan int) int {
 	seen := make(map[obj.Opcode]bool)
 	for _, p := range i.funcs {
 		for pc, d := range p.Code {
-			instr := p.ssaInstrs[pc]
+			instr := compiler.testCompile(p).ssaInstrs[pc]
 			want, ok := expected[reflect.TypeOf(instr)]
 			if !ok || d.Op != want {
 				t.Fatalf("%T: opcode %v, want %v", instr, d.Op, want)
@@ -283,7 +287,7 @@ func opcodeExtra(m map[string]int, s string, a []int, x any, c chan int) int {
 			t.Errorf("%T: opcode %v not exercised", test.instr, test.op)
 		}
 	}
-	if describeInstruction(&function{}, nil, nil, nil).Op != obj.OpInvalid {
+	if describeInstruction(&compileFunction{}, nil, nil, nil).Op != obj.OpInvalid {
 		t.Fatal("unknown instruction must be invalid")
 	}
 }
@@ -326,7 +330,7 @@ func TestInstructionAuxVariants(t *testing.T) {
 }
 
 func TestDescriptionRegisterLookup(t *testing.T) {
-	p := &function{}
+	p := &compileFunction{fn: &function{}}
 	p.index = make(map[ssa.Value]uint32)
 	fn := &ssa.Function{Signature: types.NewSignatureType(nil, nil, nil, types.NewTuple(), types.NewTuple(), false)}
 	p.index[fn] = 7 | uint32(kindFunction)<<30
@@ -337,12 +341,12 @@ func TestDescriptionRegisterLookup(t *testing.T) {
 		t.Fatal("unallocated operand must use -1")
 	}
 	ctx := NewContext(DisableMemo)
-	i, err := ctx.LoadInterp("lookup.go", "package main; var Global int")
+	pkg, i, err := loadTestSource(ctx, "lookup.go", "package main; var Global int")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p.Interp = i
+	p.fn.Interp = i
 	x := ssa.NewConst(constant.MakeInt64(3), types.Typ[types.Int])
 	before := len(p.index)
 	for _, instr := range []ssa.Instruction{
@@ -350,7 +354,7 @@ func TestDescriptionRegisterLookup(t *testing.T) {
 		&ssa.UnOp{Op: token.SUB, X: x},
 	} {
 		d := describeInstruction(p, instr, instr.Operands(nil), nil)
-		if d.Result != -1 || len(p.index) != before || len(p.stack) != 0 {
+		if d.Result != -1 || len(p.index) != before || len(p.fn.stack) != 0 {
 			t.Fatal("description allocated a register")
 		}
 		for j, r := range d.Args {
@@ -370,15 +374,15 @@ func TestDescriptionRegisterLookup(t *testing.T) {
 		}
 	}
 
-	global := i.mainpkg.Members["Global"].(*ssa.Global)
+	global := pkg.Members["Global"].(*ssa.Global)
 	instr := &ssa.UnOp{Op: token.MUL, X: global}
 	d := describeInstruction(p, instr, instr.Operands(nil), nil)
 	aux := d.Aux.(unaryOpAux)
-	if aux.Global || aux.Constant || d.Args[0] != -1 || len(p.index) != before || len(p.stack) != 0 {
+	if aux.Global || aux.Constant || d.Args[0] != -1 || len(p.index) != before || len(p.fn.stack) != 0 {
 		t.Fatal("unallocated global read or allocated")
 	}
 	p.index[x] = uint32(kindConst) << 30
-	p.stack = []value{3}
+	p.fn.stack = []value{3}
 	allocated := describeInstruction(p, &ssa.BinOp{Op: token.ADD, X: x, Y: x}, nil, nil).Aux.(binaryOpAux)
 	if allocated.Constant != [2]bool{true, true} || allocated.Values != [2]value{3, 3} {
 		t.Fatalf("allocated constant: %#v", allocated)
@@ -388,7 +392,7 @@ func TestDescriptionRegisterLookup(t *testing.T) {
 		t.Fatal("global value unavailable")
 	}
 	p.index[global] = uint32(kindGlobal)<<30 | 1
-	p.stack = append(p.stack, new(int))
+	p.fn.stack = append(p.fn.stack, new(int))
 	allocatedGlobal := describeInstruction(p, instr, instr.Operands(nil), nil).Aux.(unaryOpAux)
 	if !allocatedGlobal.Global || allocatedGlobal.Constant || allocatedGlobal.Value != wantGlobal {
 		t.Fatalf("allocated global: %#v", allocatedGlobal)
@@ -408,7 +412,7 @@ func TestDescriptionPhiGroup(t *testing.T) {
 	for _, descriptions := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
 		t.Run(fmt.Sprint(descriptions), func(t *testing.T) {
 			mode := DisableMemo | descriptions
-			i, err := NewContext(mode).LoadInterp("phi_group.go", `package main
+			compiler, i, err := loadTestCompiler(NewContext(mode), "phi_group.go", `package main
 func swap(n int) int {
  a, b := 1, 2
  for j := 0; j < n; j++ { a, b = b, a }
@@ -419,7 +423,7 @@ func swap(n int) int {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			p := i.funcs[i.mainpkg.Func("swap")]
+			p := i.funcs[compiler.MainPkg().Func("swap")]
 			var groups int
 			for pc, desc := range p.Code {
 				if desc.Op != obj.OpPhi {
@@ -427,7 +431,7 @@ func swap(n int) int {
 				}
 				groups++
 				aux := desc.Aux.(phiAux)
-				block := p.ssaInstrs[pc].Block()
+				block := compiler.testCompile(p).ssaInstrs[pc].Block()
 				if len(aux.Preds) != len(block.Preds) {
 					t.Fatal("predecessor count mismatch")
 				}
@@ -451,14 +455,14 @@ func swap(n int) int {
 					}
 				}
 				for k, phi := range phis {
-					if aux.Results[k] < 0 || aux.Results[k] != descriptionRegister(p, phi) {
+					if aux.Results[k] < 0 || aux.Results[k] != descriptionRegister(compiler.testCompile(p), phi) {
 						t.Fatal("result register mismatch")
 					}
 					if len(aux.Edges[k]) != len(phi.Edges) {
 						t.Fatal("edge count mismatch")
 					}
 					for j, edge := range phi.Edges {
-						if aux.Edges[k][j] < 0 || aux.Edges[k][j] != descriptionRegister(p, edge) {
+						if aux.Edges[k][j] < 0 || aux.Edges[k][j] != descriptionRegister(compiler.testCompile(p), edge) {
 							t.Fatal("edge register mismatch")
 						}
 					}
@@ -518,7 +522,7 @@ func swap(n int) int {
 }
 
 func TestDescriptionCallResultsAndOperandKinds(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableInstructionDescriptions).LoadInterp("call_metadata.go", `package main
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions), "call_metadata.go", `package main
 func pair(n int) (int, int) { return n, n+1 }
 func all(n int) int { a,b := pair(n); return a+b }
 func partial(n int) int { _,b := pair(n); return b }
@@ -532,13 +536,14 @@ func closure(n int) int { f := func() int { return n }; return f() }
 	defer i.UnsafeRelease()
 	var elided, ordinary, absent, static, builtin, registers int
 	for _, p := range i.funcs {
+		compiled := compiler.testCompile(p)
 		for pc, d := range p.Code {
 			if len(d.Args) != len(d.ArgKinds) {
 				t.Fatal("operand classification count mismatch")
 			}
-			operands := p.ssaInstrs[pc].Operands(nil)
+			operands := compiled.ssaInstrs[pc].Operands(nil)
 			if len(operands) != len(d.Args) {
-				t.Fatalf("%s pc %d: operand count mismatch", p.Fn, pc)
+				t.Fatalf("%s pc %d: operand count mismatch", p.metadata.name, pc)
 			}
 			for j, kind := range d.ArgKinds {
 				operand := *operands[j]
@@ -551,12 +556,12 @@ func closure(n int) int { f := func() int { return n }; return f() }
 				case *ssa.Builtin:
 					wantKind = obj.OperandBuiltin
 				default:
-					if _, allocated := p.index[operand]; !allocated {
+					if _, allocated := compiled.index[operand]; !allocated {
 						wantKind = obj.OperandUnallocated
 					}
 				}
-				if kind != wantKind || d.Args[j] != descriptionRegister(p, operand) {
-					t.Fatalf("%s pc %d operand %d (%T): got kind/register %v/%v, want %v/%v", p.Fn, pc, j, operand, kind, d.Args[j], wantKind, descriptionRegister(p, operand))
+				if kind != wantKind || d.Args[j] != descriptionRegister(compiled, operand) {
+					t.Fatalf("%s pc %d operand %d (%T): got kind/register %v/%v, want %v/%v", p.metadata.name, pc, j, operand, kind, d.Args[j], wantKind, descriptionRegister(compiled, operand))
 				}
 				switch kind {
 				case obj.OperandAbsent:
@@ -575,7 +580,7 @@ func closure(n int) int { f := func() int { return n }; return f() }
 					}
 				}
 			}
-			call, ok := p.ssaInstrs[pc].(*ssa.Call)
+			call, ok := compiled.ssaInstrs[pc].(*ssa.Call)
 			if !ok {
 				continue
 			}
@@ -596,12 +601,12 @@ func closure(n int) int { f := func() int { return n }; return f() }
 				if !ok {
 					continue
 				}
-				if _, ok := p.elidedExtract[ex]; !ok {
+				if _, ok := compiled.elidedExtract[ex]; !ok {
 					t.Fatal("unexpected extract destination")
 				}
 				want := register(-1)
 				if uses := ex.Referrers(); uses != nil && len(*uses) > 0 {
-					want = descriptionRegister(p, ex)
+					want = descriptionRegister(compiled, ex)
 				}
 				if aux.ExtractResults[ex.Index] != want {
 					t.Fatal("extract destination mismatch")
@@ -613,10 +618,10 @@ func closure(n int) int { f := func() int { return n }; return f() }
 		t.Fatalf("missing metadata cases: elided=%d ordinary=%d absent=%d static=%d builtin=%d registers=%d", elided, ordinary, absent, static, builtin, registers)
 	}
 	for _, name := range []string{"all", "partial", "dynamic"} {
-		p := i.funcs[i.mainpkg.Func(name)]
+		p := i.funcs[compiler.MainPkg().Func(name)]
 		calls := 0
 		for pc, d := range p.Code {
-			call, ok := p.ssaInstrs[pc].(*ssa.Call)
+			call, ok := compiler.testCompile(p).ssaInstrs[pc].(*ssa.Call)
 			if !ok {
 				continue
 			}
@@ -668,13 +673,12 @@ func closure(n int) int { f := func() int { return n }; return f() }
 }
 
 func TestDescriptionUnallocatedAndUnelidedOperands(t *testing.T) {
-	p := &function{}
 	operand := ssa.Value(&ssa.Parameter{})
-	d := describeInstruction(p, &ssa.DebugRef{}, []*ssa.Value{&operand}, nil)
+	d := describeInstruction(&compileFunction{}, &ssa.DebugRef{}, []*ssa.Value{&operand}, nil)
 	if len(d.ArgKinds) != 1 || d.ArgKinds[0] != obj.OperandUnallocated || d.Args[0] != -1 {
 		t.Fatalf("unallocated operand = %#v", d)
 	}
-	i, err := NewContext(DisableMemo|EnableInstructionDescriptions).LoadInterp("unelided.go", `package main
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions), "unelided.go", `package main
 func single(n int) int { return n+1 }
 func pair(n int) (int,int) { return n,n+1 }
 func use(n int) int { a,b:=pair(n); return single(a)+b }
@@ -683,9 +687,9 @@ func use(n int) int { a,b:=pair(n); return single(a)+b }
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p = i.funcs[i.mainpkg.Func("use")]
+	p := i.funcs[compiler.MainPkg().Func("use")]
 	var ordinary, elided int
-	for pc, instr := range p.ssaInstrs {
+	for pc, instr := range compiler.testCompile(p).ssaInstrs {
 		call, ok := instr.(*ssa.Call)
 		if !ok {
 			continue
@@ -695,7 +699,7 @@ func use(n int) int { a,b:=pair(n); return single(a)+b }
 		switch call.Call.StaticCallee().Name() {
 		case "single":
 			ordinary++
-			if aux.ExtractResults != nil || desc.Result < 0 || desc.Result != descriptionRegister(p, call) {
+			if aux.ExtractResults != nil || desc.Result < 0 || desc.Result != descriptionRegister(compiler.testCompile(p), call) {
 				t.Fatalf("ordinary result = %#v", desc)
 			}
 		case "pair":
@@ -705,7 +709,7 @@ func use(n int) int { a,b:=pair(n); return single(a)+b }
 			}
 			for _, ref := range *call.Referrers() {
 				if ex, ok := ref.(*ssa.Extract); ok {
-					if aux.ExtractResults[ex.Index] < 0 || aux.ExtractResults[ex.Index] != descriptionRegister(p, ex) {
+					if aux.ExtractResults[ex.Index] < 0 || aux.ExtractResults[ex.Index] != descriptionRegister(compiler.testCompile(p), ex) {
 						t.Fatal("cleanup lost extract destination")
 					}
 				}
@@ -726,10 +730,8 @@ type closureExecutionLayout struct {
 	Recover          []func(*frame)
 	Blocks           []int
 	stack            []value
-	pool             *sync.Pool
 	base             int
 	nres, narg, nenv int
-	used, cached     int32
 	cacheRegs        []register
 	gcRegs           [][]register
 	gcReady          []atomic.Bool
@@ -738,7 +740,6 @@ type closureExecutionLayout struct {
 	clearRanges      []stackRange
 	localRefs        []register
 	hasGCRegs        bool
-	frameCacheSafe   bool
 	childFrameReg    register
 	memoFlags        uint8
 	metadata         functionMetadata
@@ -746,7 +747,7 @@ type closureExecutionLayout struct {
 
 func TestInstructionDescriptionsColdLayout(t *testing.T) {
 	want := reflect.TypeOf(closureExecutionLayout{})
-	got := reflect.TypeOf(functionExecution{})
+	got := reflect.TypeOf(functionCode{})
 	for i := 0; i < want.NumField(); i++ {
 		field := want.Field(i)
 		actual, ok := got.FieldByName(field.Name)
@@ -840,17 +841,18 @@ func TestInstructionDescriptionModeIndependence(t *testing.T) {
 					source += "*p += 1\n"
 				}
 				source += "runtime.GC(); return p }"
-				interp, err := NewContext(mode).LoadInterp("mode_independence.go", source)
+				pkg, interp, err := loadTestSource(NewContext(mode), "mode_independence.go", source)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer interp.UnsafeRelease()
-				p := interp.funcs[interp.mainpkg.Func("work")]
+				p := interp.funcs[pkg.Func("work")]
 				if got := len(p.Code) != 0; got != descriptions {
 					t.Fatalf("descriptions = %t, want %t", got, descriptions)
 				}
-				if got := p.gcPlan != nil; got != plan {
-					t.Fatalf("GC plan = %t, want %t", got, plan)
+				// Large functions use lazy GC rows regardless of the compatibility flag.
+				if p.gcPlan == nil || len(p.gcReady) != len(p.Instrs) || len(p.gcReady) == 0 || p.gcReady[0].Load() {
+					t.Fatal("large function did not retain a lazy GC plan")
 				}
 				if got, err := interp.RunFunc("work", 2); err != nil {
 					t.Fatalf("work = %v, %v", got, err)
@@ -880,7 +882,7 @@ func TestDescriptionValueMetadata(t *testing.T) {
  `
 	for _, mode := range []Mode{0, EnableCachedReg, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|EnableInstructionDescriptions|mode).LoadInterp("value_metadata.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions|mode), "value_metadata.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -888,7 +890,7 @@ func TestDescriptionValueMetadata(t *testing.T) {
 			counts := map[obj.Opcode]int{}
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
-					switch v := p.ssaInstrs[pc].(type) {
+					switch v := compiler.testCompile(p).ssaInstrs[pc].(type) {
 					case *ssa.Field:
 						aux, ok := d.Aux.(fieldAux)
 						if !ok || aux.Index != v.Field {
@@ -915,7 +917,7 @@ func TestDescriptionValueMetadata(t *testing.T) {
 						if aux.Source.Kind() != reflect.Interface {
 							t.Fatalf("assertion source = %v, want interface", aux.Source)
 						}
-						switch p.Fn.Name() {
+						switch p.metadata.shortName {
 						case "assert":
 							if aux.Target != reflect.TypeOf(int(0)) || aux.CommaOk {
 								t.Fatalf("int assertion = %#v", aux)
@@ -990,7 +992,7 @@ func TestDescriptionTypeMetadata(t *testing.T) {
  `
 	for _, mode := range []Mode{0, EnableCachedReg, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|EnableInstructionDescriptions|mode).LoadInterp("type_metadata.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions|mode), "type_metadata.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1003,7 +1005,7 @@ func TestDescriptionTypeMetadata(t *testing.T) {
 						if aux.Source == nil || aux.Target == nil {
 							t.Fatalf("missing conversion types: %#v", d)
 						}
-						switch p.Fn.Name() {
+						switch p.metadata.shortName {
 						case "number":
 							if aux.Source != reflect.TypeOf(0) || aux.Target != reflect.TypeOf(int64(0)) {
 								t.Fatalf("numeric types = %#v", aux)
@@ -1037,7 +1039,7 @@ func TestDescriptionTypeMetadata(t *testing.T) {
 						if aux.Target == nil {
 							t.Fatal("missing creation type")
 						}
-						switch v := p.ssaInstrs[pc].(type) {
+						switch v := compiler.testCompile(p).ssaInstrs[pc].(type) {
 						case *ssa.Alloc:
 							if aux.Target.Kind() != reflect.Pointer || aux.Heap != v.Heap {
 								t.Fatalf("allocation = %#v", aux)
@@ -1180,13 +1182,13 @@ func TestDescriptionBoundsMetadata(t *testing.T) {
 								t.Fatal("slice omitted boundary mismatch")
 							}
 						}
-						if p.Fn.Name() == "all" && (aux.Low || aux.High || aux.Max) {
+						if p.metadata.shortName == "all" && (aux.Low || aux.High || aux.Max) {
 							t.Fatal("default boundaries present")
 						}
-						if p.Fn.Name() == "full" && (!aux.Low || !aux.High || !aux.Max) {
+						if p.metadata.shortName == "full" && (!aux.Low || !aux.High || !aux.Max) {
 							t.Fatal("three-index boundaries missing")
 						}
-						if p.Fn.Name() == "allocated" && !aux.MakeSliceCheck {
+						if p.metadata.shortName == "allocated" && !aux.MakeSliceCheck {
 							t.Fatal("allocation check missing")
 						}
 						if aux.Target.Kind() != reflect.Slice {
@@ -1248,15 +1250,15 @@ func TestDescriptionBoundsMetadata(t *testing.T) {
 }
 
 func TestDescriptionStringLookup(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableInstructionDescriptions).LoadInterp("string_lookup.go", "package main; func f() {}")
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions), "string_lookup.go", "package main; func f() {}")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("f")]
+	p := i.funcs[compiler.MainPkg().Func("f")]
 	// Older SSA producers may use Lookup for string indexing.
 	instr := &ssa.Lookup{X: ssa.NewConst(constant.MakeString("ab"), types.Typ[types.String]), Index: ssa.NewConst(constant.MakeInt64(1), types.Typ[types.Int])}
-	d := describeInstruction(p, instr, instr.Operands(nil), nil)
+	d := describeInstruction(compiler.testCompile(p), instr, instr.Operands(nil), nil)
 	aux := d.Aux.(lookupAux)
 	if aux.Source != reflect.TypeOf("") || aux.Key != reflect.TypeOf(0) || aux.Element != reflect.TypeOf(byte(0)) || aux.CommaOk {
 		t.Fatalf("string lookup = %#v", aux)
@@ -1274,7 +1276,7 @@ func panicf(x any) { panic(x) }
 `
 	for _, mode := range []Mode{0, EnableCachedReg, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|EnableInstructionDescriptions|mode).LoadInterp("side_effect_metadata.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions|mode), "side_effect_metadata.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1283,7 +1285,7 @@ func panicf(x any) { panic(x) }
 			var sendStates, recvStates int
 			for _, p := range i.funcs {
 				for pc, d := range p.Code {
-					switch v := p.ssaInstrs[pc].(type) {
+					switch v := compiler.testCompile(p).ssaInstrs[pc].(type) {
 					case *ssa.Select:
 						aux, ok := d.Aux.(selectAux)
 						if !ok || len(aux.States) != len(v.States) || aux.Blocking != v.Blocking {
@@ -1411,15 +1413,16 @@ type Counter struct { Base int }
 func (c Counter) Add(n int) int { return c.Base+n }
 func method(n int) func(int) int { c:=Counter{Base:n};return c.Add }
 `
-	i, err := NewContext(DisableMemo|EnableInstructionDescriptions).LoadInterp("closure_metadata.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions), "closure_metadata.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
 	var one, two, methods int
 	for _, p := range i.funcs {
+		compiled := compiler.testCompile(p)
 		for pc, d := range p.Code {
-			v, ok := p.ssaInstrs[pc].(*ssa.MakeClosure)
+			v, ok := compiled.ssaInstrs[pc].(*ssa.MakeClosure)
 			if !ok {
 				continue
 			}
@@ -1438,11 +1441,11 @@ func method(n int) func(int) int { c:=Counter{Base:n};return c.Add }
 				t.Fatalf("closure bindings = %#v", aux)
 			}
 			for j, binding := range v.Bindings {
-				if aux.Bindings[j] < 0 || aux.Bindings[j] != p.regIndex(binding) {
+				if aux.Bindings[j] < 0 || aux.Bindings[j] != compiled.regIndex(binding) {
 					t.Fatalf("binding %d = %v", j, aux.Bindings[j])
 				}
 			}
-			if p.Fn.Name() == "method" {
+			if p.metadata.shortName == "method" {
 				methods++
 			}
 			switch len(aux.Bindings) {
@@ -1508,7 +1511,7 @@ func TestDescriptionCallSiteMetadata(t *testing.T) {
  `
 	for _, mode := range []Mode{0, EnableCachedReg, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|EnableInstructionDescriptions|mode).LoadInterp("call_site.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions|mode), "call_site.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1517,10 +1520,11 @@ func TestDescriptionCallSiteMetadata(t *testing.T) {
 			ops := map[obj.Opcode]int{}
 			var directCalls, boundCalls int
 			for _, p := range i.funcs {
+				compiled := compiler.testCompile(p)
 				for pc, d := range p.Code {
 					var call *ssa.CallCommon
 					var aux callSiteAux
-					switch v := p.ssaInstrs[pc].(type) {
+					switch v := compiled.ssaInstrs[pc].(type) {
 					case *ssa.Call:
 						call = &v.Call
 						base := instructionCallMetadata(d.Aux)
@@ -1538,11 +1542,11 @@ func TestDescriptionCallSiteMetadata(t *testing.T) {
 					}
 					kinds[aux.Kind]++
 					ops[d.Op]++
-					if aux.Target != descriptionRegister(p, call.Value) || len(aux.Arguments) != len(call.Args) {
+					if aux.Target != descriptionRegister(compiled, call.Value) || len(aux.Arguments) != len(call.Args) {
 						t.Fatalf("call register layout = %#v", aux)
 					}
 					for j, arg := range call.Args {
-						if aux.Arguments[j] != p.regIndex(arg) {
+						if aux.Arguments[j] != compiled.regIndex(arg) {
 							t.Fatal("argument register mismatch")
 						}
 					}
@@ -1561,15 +1565,15 @@ func TestDescriptionCallSiteMetadata(t *testing.T) {
 							}
 						default:
 							if aux.Signature.NumIn() != len(aux.Arguments) {
-								t.Fatalf("%s: signature %v has %d inputs for %d arguments", p.Fn, aux.Signature, aux.Signature.NumIn(), len(aux.Arguments))
+								t.Fatalf("%s: signature %v has %d inputs for %d arguments", p.metadata.name, aux.Signature, aux.Signature.NumIn(), len(aux.Arguments))
 							}
-							if p.Fn.Name() == "direct" {
+							if p.metadata.shortName == "direct" {
 								directCalls++
 								if aux.Kind != callStatic || aux.Signature.NumIn() != 2 {
 									t.Fatalf("direct method = %#v", aux)
 								}
 							}
-							if p.Fn.Name() == "bound" {
+							if p.metadata.shortName == "bound" {
 								boundCalls++
 								if aux.Kind != callDynamic || aux.Signature.NumIn() != 1 {
 									t.Fatalf("bound method = %#v", aux)
@@ -1584,7 +1588,7 @@ func TestDescriptionCallSiteMetadata(t *testing.T) {
 								t.Fatalf("call kind = %#v", aux)
 							}
 						}
-						if p.Fn.Name() == "dynamic" && (aux.Kind != callDynamic || aux.Signature != reflect.TypeOf(func(int) int { return 0 })) {
+						if p.metadata.shortName == "dynamic" && (aux.Kind != callDynamic || aux.Signature != reflect.TypeOf(func(int) int { return 0 })) {
 							t.Fatal("dynamic signature mismatch")
 						}
 					}
@@ -1664,7 +1668,6 @@ func TestControlDescriptionExecution(t *testing.T) {
 					if descriptionMode != 0 && len(p.Code) != len(p.Instrs) {
 						t.Fatal("description PC count mismatch")
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				if extra&ExperimentalSupportGC != 0 && (!i.gcEnabled || gcFunctions == 0) {
 					t.Fatal("GC plan was not built")
@@ -1768,7 +1771,7 @@ func BenchmarkControlDescription(b *testing.B) {
 func TestControlDescriptionIfSpecialization(t *testing.T) {
 	for _, want := range []bool{false, true} {
 		instr := &ssa.If{Cond: ssa.NewConst(constant.MakeBool(want), types.Typ[types.Bool])}
-		d := describeInstruction(&function{}, instr, instr.Operands(nil), nil)
+		d := describeInstruction(&compileFunction{}, instr, instr.Operands(nil), nil)
 		aux := d.Aux.(ifAux)
 		if !aux.Constant || aux.Condition != want || !aux.BasicBool {
 			t.Fatalf("constant metadata: %#v", aux)
@@ -1844,11 +1847,11 @@ func BenchmarkControlDescriptionBranch(b *testing.B) {
 }
 
 func TestControlDescriptionWithoutBlock(t *testing.T) {
-	jump := describeInstruction(&function{}, &ssa.Jump{}, nil, nil)
+	jump := describeInstruction(&compileFunction{}, &ssa.Jump{}, nil, nil)
 	if aux, ok := jump.Aux.(jumpAux); jump.Op != obj.OpJump || !ok || aux.Target != 0 {
 		t.Fatalf("Jump without block: %#v", jump)
 	}
-	branch := describeInstruction(&function{}, &ssa.If{Cond: ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])}, nil, nil)
+	branch := describeInstruction(&compileFunction{}, &ssa.If{Cond: ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])}, nil, nil)
 	if aux, ok := branch.Aux.(ifAux); branch.Op != obj.OpIf || !ok || aux.Targets != [2]int32{} || !aux.Constant || !aux.Condition {
 		t.Fatalf("If without block: %#v", branch)
 	}
@@ -1912,7 +1915,6 @@ func TestValueDescriptionExecution(t *testing.T) {
 							fallback++
 						}
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				if mode != 0 && built == 0 {
 					t.Fatalf("supported=%d fallback=%d", built, fallback)
@@ -2116,7 +2118,6 @@ func TestBinaryDescriptionMatrix(t *testing.T) {
 						}
 					}
 				}
-				p.functionCompilation = functionCompilation{}
 			}
 			if count == 0 {
 				t.Fatal("no binary instructions tested")
@@ -2149,9 +2150,6 @@ func TestBinaryDescriptionRuntimeEdges(t *testing.T) {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("binary_edges.go", source)
 		if err != nil {
 			t.Fatal(err)
-		}
-		for _, p := range i.funcs {
-			p.functionCompilation = functionCompilation{}
 		}
 		for _, name := range []string{"edges", "zero", "negative", "ifacePanic"} {
 			args := []value(nil)
@@ -2205,7 +2203,6 @@ func TestUnaryDescriptionExecution(t *testing.T) {
 							}
 						}
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				for _, c := range []struct {
 					name string
@@ -2264,9 +2261,6 @@ func TestUnaryDescriptionTypeMatrix(t *testing.T) {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("unary_matrix.go", source.String())
 		if err != nil {
 			t.Fatal(err)
-		}
-		for _, p := range i.funcs {
-			p.functionCompilation = functionCompilation{}
 		}
 		for j, name := range names {
 			v, err := i.RunFunc(name)
@@ -2586,7 +2580,7 @@ func BenchmarkPhiAssignment(b *testing.B) {
 
 func TestTypedInstructionDescription(t *testing.T) {
 	ctx := NewContext(DisableMemo | EnableInstructionDescriptions)
-	interp, err := ctx.LoadInterp("typed_instruction.go", `package main
+	compiler, interp, err := loadTestCompiler(ctx, "typed_instruction.go", `package main
 func branch(n int) int {
 	if n > 0 { return n + 1 }
 	return n - 1
@@ -2596,12 +2590,12 @@ func branch(n int) int {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	p := interp.funcs[interp.mainpkg.Func("branch")]
+	p := interp.funcs[compiler.MainPkg().Func("branch")]
 	if p == nil {
 		t.Fatal("missing branch function")
 	}
-	if len(p.Code) != len(p.Instrs) || len(p.Code) != len(p.ssaInstrs) {
-		t.Fatalf("typed code lengths = %d/%d/%d", len(p.Code), len(p.Instrs), len(p.ssaInstrs))
+	if len(p.Code) != len(p.Instrs) || len(p.Code) != len(compiler.testCompile(p).ssaInstrs) {
+		t.Fatalf("typed code lengths = %d/%d/%d", len(p.Code), len(p.Instrs), len(compiler.testCompile(p).ssaInstrs))
 	}
 	if len(p.Code) == 0 {
 		t.Fatal("empty typed code")
@@ -2654,7 +2648,7 @@ func TestInstructionFunctionReferences(t *testing.T) {
  `
 	for _, mode := range []Mode{EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|mode).LoadInterp("function_refs.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(DisableMemo|mode), "function_refs.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2663,25 +2657,26 @@ func TestInstructionFunctionReferences(t *testing.T) {
 			var closures []closureAux
 			var external reflect.Value
 			for _, p := range i.funcs {
+				compiled := compiler.testCompile(p)
 				for pc, d := range p.Code {
 					switch aux := d.Aux.(type) {
 					case closureAux:
 						if aux.Body == nil {
 							t.Fatal("missing closure body")
 						}
-						if aux.Body != i.funcs[p.ssaInstrs[pc].(*ssa.MakeClosure).Fn.(*ssa.Function)] {
+						if aux.Body != i.funcs[compiled.ssaInstrs[pc].(*ssa.MakeClosure).Fn.(*ssa.Function)] {
 							t.Fatal("wrong closure body")
 						}
 						closures = append(closures, aux)
 					case bodyCallAux:
-						call := p.ssaInstrs[pc].(*ssa.Call)
+						call := compiled.ssaInstrs[pc].(*ssa.Call)
 						fn := call.Call.Value.(*ssa.Function)
 						if aux.Body == nil || aux.Body != i.funcs[fn] {
 							t.Fatalf("wrong target %s", fn)
 						}
 						bodies[fn.Name()] = aux.Body
 					case externalCallAux:
-						call := p.ssaInstrs[pc].(*ssa.Call)
+						call := compiled.ssaInstrs[pc].(*ssa.Call)
 						if call.Call.StaticCallee().Name() == "ToUpper" {
 							external = aux.External
 						}
@@ -2696,9 +2691,6 @@ func TestInstructionFunctionReferences(t *testing.T) {
 			}
 			if !external.IsValid() {
 				t.Fatal("missing external target")
-			}
-			for _, p := range i.funcs {
-				p.functionCompilation = functionCompilation{}
 			}
 			for name, want := range map[string]int{"first": 5, "second": 6, "recursive": 4} {
 				got := bodies[name].callFunctionByReflect(reflect.TypeFor[func(int) int](), []reflect.Value{reflect.ValueOf(4)}, nil)
@@ -2778,13 +2770,12 @@ func TestDescriptionStaticCallExecution(t *testing.T) {
 						_, specialized := d.Aux.(dynamicCallAux)
 						specialized = specialized && mode&EnableInstructionExecution == 0
 						if aux, ok := d.Aux.(bodyCallAux); ok && aux.Body.Recover == nil && mode&EnableInstructionExecution == 0 {
-							specialized = makeCallSpecializerInstr(i, aux.Body, aux.Arguments, aux.ExtractResults) != nil
+							specialized = makeCallSpecializerInstr(i, aux.Body, aux.Arguments, aux.ExtractResults, d.Result) != nil
 						}
-						if (strings.Contains(name, "makeInstruction") || strings.Contains(name, "makeBodyCallInstruction")) != (mode&EnableInstructionExecution != 0) && !specialized {
+						if (strings.Contains(name, "makeInstruction") || strings.Contains(name, "makeBodyCallInstruction") || strings.Contains(name, "makeOneArgStackCall")) != (mode&EnableInstructionExecution != 0) && !specialized {
 							t.Fatalf("unexpected executor %s", name)
 						}
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				if mode != 0 && (calls == 0 || closures == 0) {
 					t.Fatal("missing call/closure coverage")
@@ -2814,7 +2805,9 @@ func TestDescriptionPreservesDirectCall(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		i, err := NewInterp(ctx, pkg)
+		compiler := ctx.NewCompiler(pkg)
+		compiler.keepCompileRecords = true
+		i, err := compiler.NewInterp()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2826,7 +2819,7 @@ func TestDescriptionPreservesDirectCall(t *testing.T) {
 			for pc, d := range p.Code {
 				if d.Op == obj.OpCall {
 					aux := instructionCallMetadata(d.Aux)
-					wantDirect := p.ssaInstrs[pc].(*ssa.Call).Call.StaticCallee().Name() == "Value"
+					wantDirect := compiler.testCompile(p).ssaInstrs[pc].(*ssa.Call).Call.StaticCallee().Name() == "Value"
 					if _, direct := d.Aux.(directCallAux); direct != wantDirect {
 						t.Fatal("wrong call aux type")
 					}
@@ -2844,17 +2837,17 @@ func TestDescriptionPreservesDirectCall(t *testing.T) {
 			}
 		}
 		p := i.funcs[pkg.Func("Run")]
-		for _, block := range p.Fn.Blocks {
+		for _, block := range compiler.testCompile(p).Fn.Blocks {
 			for _, instr := range block.Instrs {
 				call, ok := instr.(*ssa.Call)
 				if !ok || call.Call.StaticCallee().Name() != "Value" {
 					continue
 				}
-				if _, direct := describeCall(p, &call.Call, nil, nil).(directCallAux); !direct {
+				if _, direct := describeCall(compiler.testCompile(p), &call.Call, nil, nil).(directCallAux); !direct {
 					t.Fatal("description did not resolve registered adapter")
 				}
-				aux := describeCall(p, &call.Call, nil, call).(directCallAux)
-				if aux.DeferStack != descriptionRegister(p, call) || aux.DeferStack < 0 {
+				aux := describeCall(compiler.testCompile(p), &call.Call, nil, call).(directCallAux)
+				if aux.DeferStack != descriptionRegister(compiler.testCompile(p), call) || aux.DeferStack < 0 {
 					t.Fatal("direct adapter lost defer-stack register")
 				}
 			}
@@ -2939,9 +2932,6 @@ func TestDescriptionDirectCallResults(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer i.UnsafeRelease()
-				for _, p := range i.funcs {
-					p.functionCompilation = functionCompilation{}
-				}
 				if got, err := i.RunFunc("Run"); err != nil || got != 89 {
 					t.Fatalf("result=%v,%v want 89", got, err)
 				}
@@ -3067,7 +3057,7 @@ func TestDescriptionCallFallbacks(t *testing.T) {
 		}
 	}
 	ctx := NewContext(DisableMemo | EnableInstructionExecution)
-	i, err := ctx.LoadInterp("call_recover_shapes.go", `package main
+	compiler, i, err := loadTestCompiler(ctx, "call_recover_shapes.go", `package main
  func zero(p *int){defer func(){*p+=1}()}
  func many(x int)(int,int){defer func(){}();return x,x+1}
  func run()int{x:=0;zero(&x);a,b:=many(2);return x+a+b}`)
@@ -3079,7 +3069,7 @@ func TestDescriptionCallFallbacks(t *testing.T) {
 		t.Fatalf("run=%v,%v", got, err)
 	}
 	fn := &ssa.Function{Signature: types.NewSignatureType(nil, nil, nil, types.NewTuple(), types.NewTuple(), false)}
-	if _, ok := describeCall(i.funcs[i.mainpkg.Func("run")], &ssa.CallCommon{Value: fn}, nil, nil).(externalCallAux); ok {
+	if _, ok := describeCall(compiler.testCompile(i.funcs[compiler.MainPkg().Func("run")]), &ssa.CallCommon{Value: fn}, nil, nil).(externalCallAux); ok {
 		t.Fatal("unallocated external resolved")
 	}
 }
@@ -3133,7 +3123,6 @@ func TestDescriptionGoDeferExecution(t *testing.T) {
 							supported++
 						}
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				if mode != 0 && supported == 0 {
 					t.Fatal("no static go/defer descriptions")
@@ -3210,7 +3199,7 @@ func TestDescriptionRangeDefer(t *testing.T) {
 	for _, mode := range []Mode{0, EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | EnableInstructionExecution} {
 		for _, extra := range []Mode{0, EnableCachedReg, ExperimentalSupportGC | EnableGCExecutionPlan} {
 			t.Run(fmt.Sprintf("mode=%v/extra=%v", mode, extra), func(t *testing.T) {
-				i, err := NewContext(DisableMemo|mode|extra).LoadInterp("range_defer.go", source)
+				compiler, i, err := loadTestCompiler(NewContext(DisableMemo|mode|extra), "range_defer.go", source)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -3218,13 +3207,14 @@ func TestDescriptionRangeDefer(t *testing.T) {
 				kinds := map[obj.CallKind]bool{}
 				external, body := false, false
 				for _, p := range i.funcs {
+					compiled := compiler.testCompile(p)
 					for pc, d := range p.Code {
-						instr, ok := p.ssaInstrs[pc].(*ssa.Defer)
+						instr, ok := compiled.ssaInstrs[pc].(*ssa.Defer)
 						if !ok || instr.DeferStack == nil {
 							continue
 						}
 						base := instructionCallMetadata(d.Aux)
-						if base.DeferStack < 0 || base.DeferStack != descriptionRegister(p, instr.DeferStack) {
+						if base.DeferStack < 0 || base.DeferStack != descriptionRegister(compiled, instr.DeferStack) {
 							t.Fatal("missing enclosing defer stack")
 						}
 						kinds[base.Kind] = true
@@ -3235,13 +3225,13 @@ func TestDescriptionRangeDefer(t *testing.T) {
 							body = true
 						}
 						// Missing token must reject execution for every target kind.
-						encoded, exists := p.index[instr.DeferStack]
+						encoded, exists := compiled.index[instr.DeferStack]
 						if !exists {
 							t.Fatal("unallocated token")
 						}
-						delete(p.index, instr.DeferStack)
-						missing := describeInstruction(p, instr, nil, nil)
-						p.index[instr.DeferStack] = encoded
+						delete(compiled.index, instr.DeferStack)
+						missing := describeInstruction(compiled, instr, nil, nil)
+						compiled.index[instr.DeferStack] = encoded
 						if _, ok := missing.Aux.(callAux); !ok || makeInstruction(i, missing) != nil {
 							t.Fatal("missing token selected an unexpected executor")
 						}
@@ -3249,9 +3239,6 @@ func TestDescriptionRangeDefer(t *testing.T) {
 				}
 				if mode != 0 && (!kinds[callBuiltin] || !kinds[callStatic] || !kinds[callDynamic] || !kinds[callInvoke] || !external || !body) {
 					t.Fatalf("missing target kinds %v external=%v body=%v", kinds, external, body)
-				}
-				for _, p := range i.funcs {
-					p.functionCompilation = functionCompilation{}
 				}
 				if got, err := i.RunFunc("Run"); err != nil || got != 64297531 {
 					t.Fatalf("Run=%v,%v", got, err)
@@ -3314,7 +3301,6 @@ func TestDescriptionDynamicCalls(t *testing.T) {
 							}
 						}
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				if mode != 0 && (!ops[obj.OpCall] || !ops[obj.OpGo] || !ops[obj.OpDefer]) {
 					t.Fatalf("missing dynamic ops %v", ops)
@@ -3343,7 +3329,7 @@ func TestDescriptionImmediateClosures(t *testing.T) {
  ch:=make(chan int,1);go func(){ch<-x}();r+=<-ch
  return
  }`
-	i, err := NewContext(DisableMemo|EnableInstructionExecution).LoadInterp("immediate.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionExecution), "immediate.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3352,7 +3338,7 @@ func TestDescriptionImmediateClosures(t *testing.T) {
 	for _, p := range i.funcs {
 		for pc, d := range p.Code {
 			var call *ssa.CallCommon
-			switch instr := p.ssaInstrs[pc].(type) {
+			switch instr := compiler.testCompile(p).ssaInstrs[pc].(type) {
 			case *ssa.Call:
 				call = &instr.Call
 			case *ssa.Go:
@@ -3370,7 +3356,6 @@ func TestDescriptionImmediateClosures(t *testing.T) {
 			}
 			seen[d.Op] = true
 		}
-		p.functionCompilation = functionCompilation{}
 	}
 	if !seen[obj.OpCall] || !seen[obj.OpGo] || !seen[obj.OpDefer] {
 		t.Fatalf("missing immediate ops %v", seen)
@@ -3435,7 +3420,6 @@ func Run() int {
 						t.Fatalf("missing builtin executor for %s", aux.Name)
 					}
 				}
-				p.functionCompilation = functionCompilation{}
 			}
 			for _, name := range []string{"append", "copy", "len", "cap", "delete", "close", "real", "imag"} {
 				if !found[name] {
@@ -3589,7 +3573,6 @@ func Run() int {
 					}
 				}
 			}
-			p.functionCompilation = functionCompilation{}
 		}
 		if mode != 0 && !found {
 			t.Fatal("no builtin descriptions")
@@ -3605,12 +3588,12 @@ func Run() int {
 }
 
 func TestInstructionBuiltinBranchCoverage(t *testing.T) {
-	i, err := NewContext(DisableMemo).LoadInterp("builtin_frame.go", "package p; func Run(){}")
+	pkg, i, err := loadTestSource(NewContext(DisableMemo), "builtin_frame.go", "package p; func Run(){}")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
+	p := i.funcs[pkg.Func("Run")]
 	for _, tc := range []struct {
 		name string
 		args []value
@@ -3722,7 +3705,6 @@ func Run() int {
 					}
 				}
 			}
-			p.functionCompilation = functionCompilation{}
 		}
 		if mode != 0 && !found {
 			t.Fatal("missing generic Offsetof")
@@ -3745,7 +3727,10 @@ func Run(n int) { var p *byte; _ = unsafe.Slice(p, n) }
 		ctx := NewContext(DisableMemo | mode)
 		called := false
 		ctx.SetPanic(func(info *PanicInfo) {
-			if _, ok := info.funcInstr.(*ssa.Function); ok {
+			if fn, ok := info.funcInstr.(functionInfo); ok {
+				if fn.Name() != "Run" || fn.String() != "p.Run" || !fn.Pos().IsValid() {
+					t.Errorf("function-level callback target = %v at %v", fn, info.Position())
+				}
 				return
 			}
 			called = true
@@ -3869,7 +3854,6 @@ func Run() int {
 						}
 					}
 				}
-				p.functionCompilation = functionCompilation{}
 			}
 			if mode != 0 && (!found["min"] || !found["max"]) {
 				t.Fatal("missing min/max descriptions")
@@ -4011,7 +3995,6 @@ func Run() int {
 							ops[d.Op] = true
 						}
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				if mode != 0 && (!ops[obj.OpCall] || !ops[obj.OpGo] || !ops[obj.OpDefer]) {
 					t.Fatalf("missing invoke ops %v", ops)
@@ -4102,7 +4085,6 @@ func Run() int {
 							}
 						}
 					}
-					p.functionCompilation = functionCompilation{}
 				}
 				if mode != 0 && !privateFound {
 					t.Fatal("missing private invoke")
@@ -4149,9 +4131,6 @@ func Run() int {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			for _, p := range i.funcs {
-				p.functionCompilation = functionCompilation{}
-			}
 			for n := 0; n < 3; n++ {
 				if got, err := i.RunFunc("Run"); err != nil || got != 16 {
 					t.Fatalf("Run=%v,%v want 16", got, err)
@@ -4195,9 +4174,6 @@ func Run() int {
 					t.Fatal(err)
 				}
 				defer i.UnsafeRelease()
-				for _, p := range i.funcs {
-					p.functionCompilation = functionCompilation{}
-				}
 				for n := 0; n < 3; n++ {
 					if got, err := i.RunFunc("Run"); err != nil || got != 32 {
 						t.Fatalf("Run=%v,%v want 32", got, err)
@@ -4217,7 +4193,7 @@ func TestInstructionInvokeLookupFallbacks(t *testing.T) {
 	for _, mapped := range []bool{false, true} {
 		for _, missing := range []bool{false, true} {
 			t.Run(fmt.Sprintf("mapped=%v/missing=%v", mapped, missing), func(t *testing.T) {
-				i, err := NewContext(DisableMemo).LoadInterp("lookup.go", "package lookup\n\nfunc Run() {}\n")
+				pkg, i, err := loadTestSource(NewContext(DisableMemo), "lookup.go", "package lookup\n\nfunc Run() {}\n")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -4232,7 +4208,7 @@ func TestInstructionInvokeLookupFallbacks(t *testing.T) {
 				}
 				aux := invokeCallAux{callAux: callAux{callSiteAux: callSiteAux{Target: 0}}, Method: name}
 				run := makeInstruction(i, typedInstruction{Op: obj.OpCall, Result: 1, Aux: aux})
-				fr := &frame{pfn: i.funcs[i.mainpkg.Func("Run")], stack: []value{receiver, nil}, ipc: 1}
+				fr := &frame{pfn: i.funcs[pkg.Func("Run")], stack: []value{receiver, nil}, ipc: 1}
 				for n := 0; n < 2; n++ {
 					func() {
 						defer func() {
@@ -4256,7 +4232,7 @@ func TestInstructionInvokeLookupFallbacks(t *testing.T) {
 }
 
 func TestDescriptionClosureMissingMetadata(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableInstructionDescriptions).LoadInterp("binding.go", `package binding
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableInstructionDescriptions), "binding.go", `package binding
 
 func Run() int {
 	x := 1
@@ -4269,7 +4245,8 @@ func Run() int {
 	defer i.UnsafeRelease()
 	found := false
 	for _, p := range i.funcs {
-		for _, block := range p.Fn.Blocks {
+		compiled := compiler.testCompile(p)
+		for _, block := range compiled.Fn.Blocks {
 			for _, instr := range block.Instrs {
 				call, ok := instr.(*ssa.Call)
 				if !ok {
@@ -4281,17 +4258,17 @@ func Run() int {
 				}
 				found = true
 				binding := closure.Bindings[0]
-				saved := p.index[binding]
-				delete(p.index, binding)
-				aux := describeCall(p, &call.Call, nil, nil)
-				p.index[binding] = saved
+				saved := compiled.index[binding]
+				delete(compiled.index, binding)
+				aux := describeCall(compiled, &call.Call, nil, nil)
+				compiled.index[binding] = saved
 				if _, ok := aux.(callAux); !ok {
 					t.Fatal("missing binding selected an unexpected executor")
 				}
 				fn := closure.Fn.(*ssa.Function)
 				body := i.funcs[fn]
 				delete(i.funcs, fn)
-				aux = describeCall(p, &call.Call, nil, nil)
+				aux = describeCall(compiled, &call.Call, nil, nil)
 				i.funcs[fn] = body
 				if _, ok := aux.(callAux); !ok {
 					t.Fatal("missing body selected an unexpected executor")
@@ -4343,7 +4320,6 @@ func Run() int {
 						}
 					}
 				}
-				p.functionCompilation = functionCompilation{}
 			}
 			if mode != 0 && !foundCaptures {
 				t.Fatal("missing multi-capture closure")
@@ -4512,10 +4488,8 @@ func TestInstructionRuntimeRegisterSelection(t *testing.T) {
 			t.Fatalf("bound=%t: registers=%v", bound, fr.stack)
 		}
 	}
-	p := &function{functionCompilation: functionCompilation{descriptionIndex: map[ssa.Value]register{&ssa.Parameter{}: 0}}}
-	p.UnsafeRelease()
-	if p.descriptionIndex != nil {
-		t.Fatal("UnsafeRelease retained description registers")
+	if _, ok := reflect.TypeFor[function]().FieldByName("descriptionIndex"); ok {
+		t.Fatal("runtime function retains compile-time description registers")
 	}
 }
 
@@ -4549,7 +4523,7 @@ func Run() (result int) {
 				if mode&EnableInstructionExecution != 0 {
 					for pc, d := range p.Code {
 						if makeInstruction(i, d) == nil {
-							t.Fatalf("missing executor at %s:%d", p.Fn, pc)
+							t.Fatalf("missing executor at %s:%d", p.metadata.name, pc)
 						}
 					}
 				}
@@ -4578,7 +4552,7 @@ func TestInstructionRejectsStackLowering(t *testing.T) {
 			t.Fatalf("panic=%v", got)
 		}
 	}()
-	makeInstr(&Interp{ctx: NewContext(EnableInstructionExecution)}, nil, nil)
+	makeInstr(nil, &Interp{ctx: NewContext(EnableInstructionExecution)}, nil, nil)
 }
 
 func TestInstructionExclusiveGCAndDebug(t *testing.T) {
@@ -4691,23 +4665,23 @@ func Run() int {
 }
 
 // checkInstructionLayout validates the instruction backend's own frame contract.
-func checkInstructionLayout(t *testing.T, p *function, gc bool) {
+func checkInstructionLayout(t *testing.T, p *function, compiled *compileFunction, gc bool) {
 	t.Helper()
 	check := func(r register) {
 		t.Helper()
 		if r < -1 || int(r) >= len(p.stack) {
-			t.Fatalf("%s: register %d outside frame of %d slots", p.Fn, r, len(p.stack))
+			t.Fatalf("%s: register %d outside frame of %d slots", p.metadata.name, r, len(p.stack))
 		}
 	}
-	if len(p.Code) != len(p.Instrs) || len(p.ssaInstrs) != len(p.Instrs) {
-		t.Fatalf("%s: instruction/source alignment mismatch", p.Fn)
+	if len(p.Code) != len(p.Instrs) || len(compiled.ssaInstrs) != len(p.Instrs) {
+		t.Fatalf("%s: instruction/source alignment mismatch", p.metadata.name)
 	}
 	if gc && p.hasGCRegs && (len(p.gcRegs) != len(p.Instrs) || len(p.gcReady) != len(p.Instrs)) {
-		t.Fatalf("%s: GC metadata does not cover every PC", p.Fn)
+		t.Fatalf("%s: GC metadata does not cover every PC", p.metadata.name)
 	}
 	for _, d := range p.Code {
 		if !d.RuntimeBound {
-			t.Fatalf("%s: unbound instruction", p.Fn)
+			t.Fatalf("%s: unbound instruction", p.metadata.name)
 		}
 		check(d.Result)
 		check(d.RuntimeResult)
@@ -4741,7 +4715,7 @@ func checkInstructionLayout(t *testing.T, p *function, gc bool) {
 	}
 	for _, pc := range p.Blocks {
 		if pc < 0 || pc >= len(p.Instrs) {
-			t.Fatalf("%s: block PC %d out of range", p.Fn, pc)
+			t.Fatalf("%s: block PC %d out of range", p.metadata.name, pc)
 		}
 	}
 }
@@ -4819,23 +4793,24 @@ func Run(n int) int {
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableInstructionExecution | EnableCachedReg, EnableInstructionExecution | ExperimentalSupportGC} {
 		ctx := NewContext(DisableMemo | mode)
 		ctx.SetLeastCallForEnablePool(0)
-		i, err := ctx.LoadInterp("review_calls.go", source)
+		compiler, i, err := loadTestCompiler(ctx, "review_calls.go", source)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if mode&EnableInstructionExecution != 0 {
 			var elided int
 			for _, fn := range i.funcs {
-				elided += len(fn.elidedExtract)
-				for _, instr := range fn.ssaInstrs {
+				compiled := compiler.testCompile(fn)
+				elided += len(compiled.elidedExtract)
+				for _, instr := range compiled.ssaInstrs {
 					if ex, ok := instr.(*ssa.Extract); ok {
-						if _, found := fn.elidedExtract[ex]; found {
-							t.Fatalf("elided Extract still executes in %s", fn.Fn)
+						if _, found := compiled.elidedExtract[ex]; found {
+							t.Fatalf("elided Extract still executes in %s", fn.metadata.name)
 						}
 					}
 				}
-				if len(fn.elidedTuples) > 0 && fn.childFrameReg != fn.elidedTuples[0] {
-					t.Fatalf("%s has no reusable tuple slot", fn.Fn)
+				if len(compiled.elidedTuples) > 0 && fn.childFrameReg != compiled.elidedTuples[0] {
+					t.Fatalf("%s has no reusable tuple slot", fn.metadata.name)
 				}
 			}
 			if elided == 0 {
@@ -4869,14 +4844,14 @@ func Run() int {a,b:=one(5);c,d:=two(a,b);return c+d}`
 	}
 	defer i.UnsafeRelease()
 	for _, fn := range i.funcs {
-		switch fn.Fn.Name() {
+		switch fn.metadata.shortName {
 		case "one", "two":
 			args := []register{0}
-			if fn.Fn.Name() == "two" {
+			if fn.metadata.shortName == "two" {
 				args = append(args, 1)
 			}
 			if makeInstructionBodyCallSpecializer(fn, args, []register{2, 3}) == nil {
-				t.Fatalf("missing specializer for %s", fn.Fn)
+				t.Fatalf("missing specializer for %s", fn.metadata.name)
 			}
 			if makeInstructionBodyCallSpecializer(fn, args, []register{2, -1}) != nil {
 				t.Fatal("specialized discarded result")
@@ -4888,11 +4863,11 @@ func Run() int {a,b:=one(5);c,d:=two(a,b);return c+d}`
 			run(caller)
 			spare, ok := caller.stack[4].(*frame)
 			if !ok || spare.caller != nil || caller.callee != nil {
-				t.Fatalf("%s did not cache a detached child", fn.Fn)
+				t.Fatalf("%s did not cache a detached child", fn.metadata.name)
 			}
 			run(caller)
 			if caller.stack[4] != spare {
-				t.Fatalf("%s did not reuse its child", fn.Fn)
+				t.Fatalf("%s did not reuse its child", fn.metadata.name)
 			}
 		case "recovering":
 			if makeInstructionBodyCallSpecializer(fn, []register{0}, []register{2, 3}) != nil {
@@ -4972,12 +4947,12 @@ func nilAfterValid() {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			ctx := NewContext(DisableMemo | EnableInstructionExecution | mode)
 			ctx.SetLeastCallForEnablePool(0)
-			i, err := ctx.LoadInterp("pr598_fields.go", source)
+			pkg, i, err := loadTestSource(ctx, "pr598_fields.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			p := i.funcs[i.mainpkg.Func("update")]
+			p := i.funcs[pkg.Func("update")]
 			cachedFields := 0
 			for _, d := range p.Code {
 				if d.Op != obj.OpFieldAddr {
@@ -5056,14 +5031,14 @@ type record struct { padding byte; hidden int }
 func Run(p *record) *int { return &p.hidden }
 `
 	ctx := NewContext(DisableMemo | EnableInstructionExecution | EnableCachedReg)
-	i, err := ctx.LoadInterp("pr598_field_addr_description.go", source)
+	compiler, i, err := loadTestCompiler(ctx, "pr598_field_addr_description.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
+	p := i.funcs[compiler.MainPkg().Func("Run")]
 	var field *ssa.FieldAddr
-	for _, instr := range p.ssaInstrs {
+	for _, instr := range compiler.testCompile(p).ssaInstrs {
 		if v, ok := instr.(*ssa.FieldAddr); ok {
 			field = v
 			break
@@ -5073,9 +5048,9 @@ func Run(p *record) *int { return &p.hidden }
 		t.Fatal("missing FieldAddr")
 	}
 	beforeStack, beforeCache := len(p.stack), len(p.cacheRegs)
-	want := describeInstruction(p, field, field.Operands(nil), nil)
+	want := describeInstruction(compiler.testCompile(p), field, field.Operands(nil), nil)
 	for n := 0; n < 100; n++ {
-		got := describeInstruction(p, field, field.Operands(nil), nil)
+		got := describeInstruction(compiler.testCompile(p), field, field.Operands(nil), nil)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("description %d changed: %#v != %#v", n, got, want)
 		}
@@ -5163,7 +5138,7 @@ func TestPR598SliceAssertLazyInstruction(t *testing.T) {
 						d.Result, d.Args = 99, nil
 					}
 					execute := makeInstruction(nil, d)
-					// A nil function makes any normal-path InstrForPC lookup panic.
+					// A nil function makes a runtime function lookup panic.
 					fr := &frame{stack: tc.in}
 					execute(fr)
 					if got := fr.stack[tc.d.Result]; !reflect.DeepEqual(got, tc.want) {
@@ -5209,12 +5184,16 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 						t.Error("missing panic error")
 					}
 					info.Error = replacement
-				case *ssa.Function:
+				case functionInfo:
+					fn := info.Parent()
+					if fn.String() != "main."+fn.Name() || !fn.Pos().IsValid() || info.Position().Filename != "pr598_slice_assert.go" {
+						t.Errorf("function-level callback target = %v at %v", fn, info.Position())
+					}
 				default:
 					t.Errorf("panic callback identity = %T", info.funcInstr)
 				}
 			})
-			i, err := ctx.LoadInterp("pr598_slice_assert.go", source)
+			compiler, i, err := loadTestCompiler(ctx, "pr598_slice_assert.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -5237,9 +5216,9 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 				if len(seen) != 1 {
 					t.Fatalf("%s callbacks = %d, want 1", tc.name, len(seen))
 				}
-				p := i.funcs[i.mainpkg.Func(tc.name)]
+				p := i.funcs[compiler.MainPkg().Func(tc.name)]
 				found := false
-				for _, block := range p.Fn.Blocks {
+				for _, block := range compiler.testCompile(p).Fn.Blocks {
 					for _, instr := range block.Instrs {
 						if instr == seen[0] {
 							found = true
@@ -5543,7 +5522,7 @@ func Goroutine(n int)int {ch:=make(chan int,1);f:=func(){ch<-n};go f();return <-
 `
 	for _, mode := range []Mode{EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionExecution | ExperimentalSupportGC | EnableGCExecutionPlan} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			i, err := NewContext(DisableMemo|mode).LoadInterp("direct_closure.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(DisableMemo|mode), "direct_closure.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -5560,9 +5539,10 @@ func Goroutine(n int)int {ch:=make(chan int,1);f:=func(){ch<-n};go f();return <-
 			}
 			direct, retained := 0, 0
 			for _, p := range i.funcs {
-				for _, b := range p.Fn.Blocks {
+				compiled := compiler.testCompile(p)
+				for _, b := range compiled.Fn.Blocks {
 					for _, instr := range b.Instrs {
-						if c, ok := instr.(*ssa.MakeClosure); ok && p.Fn.Name() == "Direct" {
+						if c, ok := instr.(*ssa.MakeClosure); ok && p.metadata.shortName == "Direct" {
 							if !skipCallOnlyClosure(c) {
 								t.Fatal("direct closure not eligible")
 							}
@@ -5570,9 +5550,9 @@ func Goroutine(n int)int {ch:=make(chan int,1);f:=func(){ch<-n};go f();return <-
 						}
 					}
 				}
-				for _, instr := range p.ssaInstrs {
+				for _, instr := range compiled.ssaInstrs {
 					if _, ok := instr.(*ssa.MakeClosure); ok {
-						if p.Fn.Name() == "Direct" {
+						if p.metadata.shortName == "Direct" {
 							t.Fatal("direct closure materialized")
 						}
 						retained++
@@ -5621,7 +5601,7 @@ func TestDirectClosureDebugObservability(t *testing.T) {
 				seen = true
 			}
 		})
-		i, err := ctx.LoadInterp("closure_debug.go", `package main
+		compiler, i, err := loadTestCompiler(ctx, "closure_debug.go", `package main
 func Run(n int)int { f:=func()int{return n};return f() }`)
 		if err != nil {
 			t.Fatal(err)
@@ -5633,7 +5613,7 @@ func Run(n int)int { f:=func()int{return n};return f() }`)
 		// DebugRef makes the function value observable to debug callbacks.
 		retained := false
 		for _, p := range i.funcs {
-			for _, instr := range p.ssaInstrs {
+			for _, instr := range compiler.testCompile(p).ssaInstrs {
 				if _, ok := instr.(*ssa.MakeClosure); ok {
 					retained = true
 				}
@@ -5672,7 +5652,7 @@ func Both()int {n:=new(int);*n=7;f:=func(g any)int{return *n};return f(f)}
 		for _, gc := range []Mode{0, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 			mode := backend | gc
 			t.Run(fmt.Sprint(mode), func(t *testing.T) {
-				i, err := NewContext(DisableMemo|mode).LoadInterp("loop_closure.go", source)
+				compiler, i, err := loadTestCompiler(NewContext(DisableMemo|mode), "loop_closure.go", source)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -5687,15 +5667,15 @@ func Both()int {n:=new(int);*n=7;f:=func(g any)int{return *n};return f(f)}
 					}
 				}
 				for _, p := range i.funcs {
-					if p.Fn.Name() == "Both" || p.Fn.Name() == "Phi" {
+					if p.metadata.shortName == "Both" || p.metadata.shortName == "Phi" {
 						found := false
-						for _, instr := range p.ssaInstrs {
+						for _, instr := range compiler.testCompile(p).ssaInstrs {
 							if _, ok := instr.(*ssa.MakeClosure); ok {
 								found = true
 							}
 						}
 						if !found {
-							t.Fatalf("%s lost observable closure", p.Fn)
+							t.Fatalf("%s lost observable closure", p.metadata.name)
 						}
 					}
 				}
@@ -5734,7 +5714,7 @@ func Escape()(r int) { f:=func(){r++}; saved=f;defer f();return }
 	for _, backend := range []Mode{EnableInstructionDescriptions, EnableInstructionExecution} {
 		for _, gc := range []Mode{0, ExperimentalSupportGC, ExperimentalSupportGC | EnableGCExecutionPlan} {
 			t.Run(fmt.Sprint(backend|gc), func(t *testing.T) {
-				i, err := NewContext(DisableMemo|backend|gc).LoadInterp("defer_closure.go", source)
+				compiler, i, err := loadTestCompiler(NewContext(DisableMemo|backend|gc), "defer_closure.go", source)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -5749,16 +5729,17 @@ func Escape()(r int) { f:=func(){r++}; saved=f;defer f();return }
 					}
 				}
 				for _, p := range i.funcs {
-					if p.Fn.Name() == "Snapshot" || p.Fn.Name() == "Loop" || p.Fn.Name() == "Recover" || p.Fn.Name() == "Mixed" {
-						for _, instr := range p.ssaInstrs {
+					compiled := compiler.testCompile(p)
+					if p.metadata.shortName == "Snapshot" || p.metadata.shortName == "Loop" || p.metadata.shortName == "Recover" || p.metadata.shortName == "Mixed" {
+						for _, instr := range compiled.ssaInstrs {
 							if _, ok := instr.(*ssa.MakeClosure); ok {
-								t.Fatalf("%s materializes defer-only closure", p.Fn)
+								t.Fatalf("%s materializes defer-only closure", p.metadata.name)
 							}
 						}
 					}
-					if p.Fn.Name() == "Escape" || p.Fn.Name() == "GoDefer" {
+					if p.metadata.shortName == "Escape" || p.metadata.shortName == "GoDefer" {
 						found := false
-						for _, instr := range p.ssaInstrs {
+						for _, instr := range compiled.ssaInstrs {
 							if _, ok := instr.(*ssa.MakeClosure); ok {
 								found = true
 							}
@@ -5810,7 +5791,7 @@ func Run(n int)(r int) {f:=func(){r=n};defer f();return}`
 				seen = true
 			}
 		})
-		i, err := ctx.LoadInterp("defer_debug.go", source)
+		compiler, i, err := loadTestCompiler(ctx, "defer_debug.go", source)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -5823,7 +5804,7 @@ func Run(n int)(r int) {f:=func(){r=n};defer f();return}`
 		}
 		retained := false
 		for _, p := range i.funcs {
-			for _, instr := range p.ssaInstrs {
+			for _, instr := range compiler.testCompile(p).ssaInstrs {
 				if _, ok := instr.(*ssa.MakeClosure); ok {
 					retained = true
 				}
@@ -5975,7 +5956,7 @@ func Escaping(n int)func()int{return func()int{return n}}
 func Run()int{return Direct(7)+Deferred(8)+Escaping(9)()}
 `
 	for _, mode := range []Mode{EnableInstructionDescriptions, EnableInstructionExecution, EnableInstructionDescriptions | ExperimentalSupportGC, EnableInstructionExecution | ExperimentalSupportGC | EnableGCExecutionPlan} {
-		i, err := NewContext(DisableMemo|mode).LoadInterp("closure_slots.go", source)
+		compiler, i, err := loadTestCompiler(NewContext(DisableMemo|mode), "closure_slots.go", source)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -5985,27 +5966,28 @@ func Run()int{return Direct(7)+Deferred(8)+Escaping(9)()}
 		}
 		elided, retained := 0, 0
 		for _, p := range i.funcs {
-			for _, block := range p.Fn.Blocks {
+			compiled := compiler.testCompile(p)
+			for _, block := range compiled.Fn.Blocks {
 				for _, instr := range block.Instrs {
 					c, ok := instr.(*ssa.MakeClosure)
 					if !ok {
 						continue
 					}
-					_, allocated := p.index[c]
+					_, allocated := compiled.index[c]
 					if skipCallOnlyClosure(c) {
 						elided++
-						if allocated || descriptionRegister(p, c) != -1 {
-							t.Fatalf("%s: elided closure owns frame slot", p.Fn)
+						if allocated || descriptionRegister(compiled, c) != -1 {
+							t.Fatalf("%s: elided closure owns frame slot", p.metadata.name)
 						}
 						for _, binding := range c.Bindings {
-							if _, ok := p.index[binding]; !ok {
-								t.Fatalf("%s: capture not allocated", p.Fn)
+							if _, ok := compiled.index[binding]; !ok {
+								t.Fatalf("%s: capture not allocated", p.metadata.name)
 							}
 						}
 					} else {
 						retained++
 						if !allocated {
-							t.Fatalf("%s: observable closure has no slot", p.Fn)
+							t.Fatalf("%s: observable closure has no slot", p.metadata.name)
 						}
 					}
 				}
@@ -6043,16 +6025,17 @@ func TestInstructionCoverageConversionsAndDiagnostics(t *testing.T) {
 			t.Fatal("accepted missing direct call target")
 		}
 	}
-	i, err := NewContext(EnableInstructionExecution).LoadInterp("lazy_position.go", `package main;func Run()int{return 7}`)
+	compiler, i, err := loadTestCompiler(NewContext(EnableInstructionExecution), "lazy_position.go", `package main;func Run()int{return 7}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
 	for _, p := range i.funcs {
-		if p.Fn.Name() == "Run" {
+		compiled := compiler.testCompile(p)
+		if p.metadata.shortName == "Run" {
 			source := p.Code[0].Source
-			want := p.InstrForPC(0)
-			if source.Pos() != want.Pos() || source.FunctionName() != p.Fn.String() || !strings.HasPrefix(source.String(), "bytecode ") {
+			want := compiled.ssaInstrs[0]
+			if source.Pos() != want.Pos() || source.FunctionName() != compiled.Fn.String() || !strings.HasPrefix(source.String(), "bytecode ") {
 				t.Fatal("native source mismatch")
 			}
 
@@ -6158,9 +6141,6 @@ func Run(n int)[]int {x:=[]int{1,2};return x[:n]}`)
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	for _, p := range i.funcs {
-		p.ssaInstrs = nil
-	}
 	if _, err := i.RunFunc("Run", 1); err != nil {
 		t.Fatal(err)
 	}
@@ -6243,13 +6223,16 @@ func Run(p *int) int {
 			ctx := NewContext(EnableInstructionExecution | DisableMemo)
 			panicEvents := 0
 			ctx.SetPanic(func(info *PanicInfo) {
-				if _, ok := info.funcInstr.(*ssa.Function); ok {
+				if fn, ok := info.funcInstr.(functionInfo); ok {
+					if global || fn.String() != "main.Run" || info.Position().Line != 2 {
+						t.Errorf("unexpected function-level callback: %v at %v", fn, info.Position())
+					}
 					return
 				}
 				panicEvents++
 				source, ok := info.funcInstr.(*obj.Source)
 				if !ok {
-					t.Errorf("panic source = %T, want *bytecodeSource", info.funcInstr)
+					t.Errorf("panic source = %T, want *obj.Source", info.funcInstr)
 					return
 				}
 				if pos := info.Position(); pos.Filename != "unary_native_source.go" || pos.Line != 3 {
@@ -6275,7 +6258,6 @@ func Run(p *int) int {
 						p, sourceInfo = fn, d.Source
 					}
 				}
-				fn.ssaInstrs = nil
 			}
 			if p == nil {
 				t.Fatal("missing unary dereference")
@@ -6319,9 +6301,6 @@ func Run() bool {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	for _, p := range i.funcs {
-		p.ssaInstrs = nil
-	}
 	if got, err := i.RunFunc("Run"); err != nil || got != true {
 		t.Fatalf("Run = %v, %v", got, err)
 	}
@@ -6363,16 +6342,17 @@ func TestNativeCallbackFunctionNames(t *testing.T) {
 }
 
 func TestInstructionFunctionNameCache(t *testing.T) {
-	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("name_cache.go", `package main;func Run(n int)int{return n+1}`)
+	compiler, i, err := loadTestCompiler(NewContext(EnableInstructionExecution|DisableMemo), "name_cache.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
 	for _, p := range i.funcs {
-		if p.Fn.Name() == "Run" {
-			want := p.Fn.String()
-			if p.funcName != want {
-				t.Fatalf("cached name=%q want %q", p.funcName, want)
+		compiled := compiler.testCompile(p)
+		if p.metadata.shortName == "Run" {
+			want := compiled.Fn.String()
+			if p.metadata.name != want {
+				t.Fatalf("cached name: runtime=%q, want %q", p.metadata.name, want)
 			}
 			for _, d := range p.Code {
 				if d.Source.Function != want {
@@ -6383,7 +6363,7 @@ func TestInstructionFunctionNameCache(t *testing.T) {
 				}
 			}
 			p.UnsafeRelease()
-			if p.funcName != "" {
+			if p.metadata.name != "" {
 				t.Fatal("function name cache retained after release")
 			}
 			return
@@ -6461,7 +6441,7 @@ func TestInstructionConstructionAllocations(t *testing.T) {
 }
 
 func TestInstructionPlannerIncompleteMetadata(t *testing.T) {
-	i, err := NewContext(EnableInstructionExecution|DisableMemo).LoadInterp("planner_edges.go", `package main
+	compiler, i, err := loadTestCompiler(NewContext(EnableInstructionExecution|DisableMemo), "planner_edges.go", `package main
 import "unsafe"
 func offset[T any](x struct{ A byte; B T })uintptr{return unsafe.Offsetof(x.B)}
 func Dynamic(f func()int)int{return f()}
@@ -6474,7 +6454,7 @@ func Run()int{a,b:=pair();return a+b}`)
 	defer i.UnsafeRelease()
 	var p *function
 	for _, fn := range i.funcs {
-		if fn.Fn.Name() == "Run" {
+		if fn.metadata.shortName == "Run" {
 			p = fn
 		}
 	}
@@ -6483,7 +6463,7 @@ func Run()int{a,b:=pair();return a+b}`)
 	}
 	x := &ssa.Parameter{}
 	for _, encoded := range []uint32{uint32(kindConst) << 30, 0xffffff} {
-		fake := &function{functionCompilation: functionCompilation{index: map[ssa.Value]uint32{x: encoded}}, Interp: i}
+		fake := &compileFunction{fn: &function{Interp: i}, index: map[ssa.Value]uint32{x: encoded}}
 		if k, v := descriptionOperand(fake, x); k != kindInvalid || v != nil {
 			t.Fatalf("operand=%v,%v", k, v)
 		}
@@ -6499,14 +6479,14 @@ func Run()int{a,b:=pair();return a+b}`)
 		t.Fatal("runtime arguments alias plan")
 	}
 	foundPair := false
-	for _, block := range p.Fn.Blocks {
+	for _, block := range compiler.testCompile(p).Fn.Blocks {
 		for _, instr := range block.Instrs {
 			if call, ok := instr.(*ssa.Call); ok && call.Call.StaticCallee() != nil && call.Call.StaticCallee().Name() == "pair" {
 				foundPair = true
 				copyCall := *call
 				refs := copyCall.Referrers()
 				*refs = append(append([]ssa.Instruction(nil), *refs...), &ssa.Return{})
-				got := describeCallResults(p, &copyCall)
+				got := describeCallResults(compiler.testCompile(p), &copyCall)
 				if got != nil {
 					t.Fatalf("non-extract tuple use=%v", got)
 				}
@@ -6518,7 +6498,8 @@ func Run()int{a,b:=pair();return a+b}`)
 	}
 	var foundOffset, foundDynamic bool
 	for _, fn := range i.funcs {
-		for _, block := range fn.Fn.Blocks {
+		compiled := compiler.testCompile(fn)
+		for _, block := range compiled.Fn.Blocks {
 			for _, instr := range block.Instrs {
 				call, ok := instr.(*ssa.Call)
 				if !ok {
@@ -6526,14 +6507,14 @@ func Run()int{a,b:=pair();return a+b}`)
 				}
 				if builtin, ok := call.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "Offsetof" {
 					foundOffset = true
-					aux := describeCall(fn, &ssa.CallCommon{Value: builtin, Args: []ssa.Value{ssa.NewConst(constant.MakeInt64(0), types.Typ[types.Int])}}, nil, nil).(builtinCallAux)
+					aux := describeCall(compiled, &ssa.CallCommon{Value: builtin, Args: []ssa.Value{ssa.NewConst(constant.MakeInt64(0), types.Typ[types.Int])}}, nil, nil).(builtinCallAux)
 					if aux.Error == "" {
 						t.Fatal("Offsetof with missing source accepted")
 					}
 				}
-				if fn.Fn.Name() == "Dynamic" {
+				if fn.metadata.shortName == "Dynamic" {
 					foundDynamic = true
-					fake := &function{Interp: i}
+					fake := &compileFunction{fn: &function{Interp: i}}
 					aux, ok := describeCall(fake, &call.Call, nil, nil).(callAux)
 					if !ok || aux.Target != -1 || aux.Kind != callDynamic {
 						t.Fatalf("incomplete dynamic call=%+v", aux)
@@ -6545,7 +6526,7 @@ func Run()int{a,b:=pair();return a+b}`)
 	if !foundOffset || !foundDynamic {
 		t.Fatalf("offset=%v dynamic=%v", foundOffset, foundDynamic)
 	}
-	if got := (&PanicInfo{Frame: &frame{pfn: p}}).FunctionName(); got != p.Fn.String() {
+	if got := (&PanicInfo{Frame: &frame{pfn: p}}).FunctionName(); got != compiler.testCompile(p).Fn.String() {
 		t.Fatalf("fallback name=%q", got)
 	}
 }
@@ -6558,7 +6539,7 @@ func TestInstructionNativeErrorBranches(t *testing.T) {
 	defer i.UnsafeRelease()
 	var p *function
 	for _, fn := range i.funcs {
-		if fn.Fn.Name() == "Run" {
+		if fn.metadata.shortName == "Run" {
 			p = fn
 		}
 	}
@@ -6776,7 +6757,7 @@ func TestBytecodeDispatchIntegerShapes(t *testing.T) {
 				}
 				reference := &frame{stack: []value{pair[0], pair[1], nil}}
 				makeInstruction(nil, d)(reference)
-				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
+				p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
 				fr := &frame{pfn: p, stack: []value{pair[0], pair[1], nil}}
 				runBytecodeDispatch(fr)
 				if !reflect.DeepEqual(fr.stack[2], reference.stack[2]) {
@@ -6794,7 +6775,7 @@ func TestBytecodeDispatchBoundOperands(t *testing.T) {
 		t.Fatalf("entry=%+v ok=%v", entry, ok)
 	}
 	// Execution uses the lowered operands after planning metadata is released.
-	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
+	p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{entry, {op: dispatchReturn, aux: []register(nil)}}}}}
 	fr := &frame{pfn: p, stack: []value{11, 31, nil}}
 	runBytecodeDispatch(fr)
 	if fr.stack[2] != 42 {
@@ -6821,7 +6802,7 @@ func TestBytecodeDispatchFusedComparisons(t *testing.T) {
 				t.Fatalf("not fused: %v", op)
 			}
 			run := func(code []dispatchInstruction) []value {
-				p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: code}, Blocks: []int{0, 2, 3}}}
+				p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: code}, Blocks: []int{0, 2, 3}}}
 				fr := &frame{pfn: p, stack: []value{inputs[0], inputs[1], nil}}
 				runBytecodeDispatch(fr)
 				return fr.stack
@@ -6894,7 +6875,7 @@ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();return Run(2)}
 		t.Fatal("missing child panic position")
 	}
 	// A direct operation can panic before crossing a host boundary.
-	p := &function{Interp: &Interp{}, functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{{op: dispatchAdd, result: 2, x: 0, y: 1}}}}}
+	p := &function{Interp: &Interp{}, functionCode: functionCode{bytecodeExecution: bytecodeExecution{dispatch: []dispatchInstruction{{op: dispatchAdd, result: 2, x: 0, y: 1}}}}}
 	fr := &frame{pfn: p, stack: []value{"wrong", 1, nil}}
 	func() {
 		defer func() {
@@ -6935,7 +6916,7 @@ func Unsafe(x int)int{return divide(x)}
 				for pc, d := range p.Code {
 					if aux, ok := d.Aux.(bodyCallAux); ok && d.Op == obj.OpCall && aux.Body != nil {
 						entry := p.dispatch[pc]
-						if aux.Body.Fn.Name() == "divide" && entry.op != dispatchRuntime {
+						if aux.Body.metadata.shortName == "divide" && entry.op != dispatchRuntime {
 							t.Fatal("inlined possibly panicking division")
 						}
 						if entry.op != dispatchRuntime {
@@ -7018,10 +6999,10 @@ func TestBytecodeNumericSlots(t *testing.T) {
 		}
 		if mode == EnableBytecodeDispatch {
 			for _, p := range i.funcs {
-				switch p.Fn.Name() {
+				switch p.metadata.shortName {
 				case "Int", "Narrow", "Float", "Double", "Complex", "SmallComplex", "Bool", "Swap", "Divide", "Named":
 					if p.numeric == nil {
-						t.Errorf("%s has no numeric plan", p.Fn.Name())
+						t.Errorf("%s has no numeric plan", p.metadata.shortName)
 					}
 				case "Object":
 					if p.numeric == nil {
@@ -7151,11 +7132,11 @@ func Scalar(n int)int{return n+1}`
 	}
 	defer i.UnsafeRelease()
 	for _, p := range i.funcs {
-		if p.Fn.Name() != "Mixed" && p.Fn.Name() != "Scalar" {
+		if p.metadata.shortName != "Mixed" && p.metadata.shortName != "Scalar" {
 			continue
 		}
 		if p.numeric == nil {
-			t.Fatalf("%s no numeric plan", p.Fn.Name())
+			t.Fatalf("%s no numeric plan", p.metadata.shortName)
 		}
 		plan := p.numeric
 		next := register(0)
@@ -7237,9 +7218,9 @@ func Named(n int)N{x:=N(n);return (x+3)*2-1}
 		}
 		if mode&EnableBytecodeDispatch != 0 {
 			for _, p := range i.funcs {
-				if p.Fn.Name() == "Run" || p.Fn.Name() == "MixedPhi" || p.Fn.Name() == "Channel" {
+				if p.metadata.shortName == "Run" || p.metadata.shortName == "MixedPhi" || p.metadata.shortName == "Channel" {
 					if p.numeric == nil {
-						t.Fatalf("%s missing mixed plan", p.Fn.Name())
+						t.Fatalf("%s missing mixed plan", p.metadata.shortName)
 					}
 				}
 			}
@@ -7337,14 +7318,14 @@ func TestBytecodeNumericLeafCalls(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, p := range i.funcs {
-			switch p.Fn.Name() {
+			switch p.metadata.shortName {
 			case "leaf", "pair", "wide":
 				if p.numeric == nil || !p.numeric.leaf {
-					t.Fatalf("%s missing leaf plan", p.Fn.Name())
+					t.Fatalf("%s missing leaf plan", p.metadata.shortName)
 				}
 			case "div", "shift":
 				if p.numeric != nil && p.numeric.leaf {
-					t.Fatalf("%s requires a frame", p.Fn.Name())
+					t.Fatalf("%s requires a frame", p.metadata.shortName)
 				}
 			}
 		}
@@ -7501,7 +7482,7 @@ func TestBytecodeDispatchObjectInstructions(t *testing.T) {
 			for _, p := range i.funcs {
 				for pc, d := range p.dispatch {
 					if d.execute != nil || d.op == dispatchHost {
-						t.Fatalf("%s pc %d retained closure fallback", p.Fn.Name(), pc)
+						t.Fatalf("%s pc %d retained closure fallback", p.metadata.shortName, pc)
 					}
 				}
 			}
@@ -7725,7 +7706,7 @@ func TestDispatchDescriptionValidation(t *testing.T) {
 
 func TestNumericImportParametersOnly(t *testing.T) {
 	plan := &numericPlan{initial: []uint64{7, 0, 13, 0}, offsets: []register{0, 1, 2, 3}, widths: []uint8{1, 1, 1, 1}, registers: []register{0, 1, 2, 3}}
-	p := &function{functionExecution: functionExecution{bytecodeExecution: bytecodeExecution{numeric: plan}}}
+	p := &function{functionCode: functionCode{bytecodeExecution: bytecodeExecution{numeric: plan}}}
 	p.nres, p.narg = 1, 1
 	p.stack = make([]value, 4)
 	fr := &frame{pfn: p, stack: []value{"stale-result", int(42), "stale-constant", "stale-local"}}
@@ -7749,7 +7730,7 @@ func TestNumericReturnOperandLimit(t *testing.T) {
 		}
 		var body *function
 		for _, p := range i.funcs {
-			if p.Fn.Name() == "Result" {
+			if p.metadata.shortName == "Result" {
 				body = p
 				break
 			}
@@ -7776,7 +7757,7 @@ func TestNumericReturnOperandLimit(t *testing.T) {
 			}
 			d.Aux = a
 		}
-		finishNumericPlan(body)
+		bindNumericPlan(body, *body.export.numeric)
 		for _, n := range body.numeric.code {
 			if n.op == obj.OpReturn && len(n.aux.([]register)) != 1 {
 				t.Fatalf("untrimmed results: %v", n.aux)
@@ -7842,7 +7823,7 @@ func TestBytecodeChildCacheDepth(t *testing.T) {
 	defer i.UnsafeRelease()
 	var body *function
 	for _, p := range i.funcs {
-		if p.Fn.Name() == "Run" {
+		if p.metadata.shortName == "Run" {
 			body = p
 		}
 	}
@@ -7925,10 +7906,10 @@ func TestBytecodeBoundedBranchCalls(t *testing.T) {
 	}
 	defer i.UnsafeRelease()
 	for _, p := range i.funcs {
-		if p.Fn.Name() == "branch" && (p.numeric == nil || !p.numeric.leaf) {
+		if p.metadata.shortName == "branch" && (p.numeric == nil || !p.numeric.leaf) {
 			t.Fatal("missing bounded branch plan")
 		}
-		if p.Fn.Name() == "loop" && p.numeric != nil && p.numeric.leaf {
+		if p.metadata.shortName == "loop" && p.numeric != nil && p.numeric.leaf {
 			t.Fatal("loop must retain frame")
 		}
 	}
@@ -7963,14 +7944,14 @@ func TestBytecodeBranchLeafEdges(t *testing.T) {
 		}
 		if mode == EnableBytecodeDispatch {
 			for _, p := range i.funcs {
-				switch p.Fn.Name() {
+				switch p.metadata.shortName {
 				case "Phi", "Calls":
 					if p.numeric == nil || p.numeric.leaf {
-						t.Fatalf("%s must use full frame", p.Fn.Name())
+						t.Fatalf("%s must use full frame", p.metadata.shortName)
 					}
 				case "Constant", "Nested", "Float":
 					if p.numeric == nil || !p.numeric.leaf {
-						t.Fatalf("%s missing leaf plan", p.Fn.Name())
+						t.Fatalf("%s missing leaf plan", p.metadata.shortName)
 					}
 				}
 			}
@@ -8006,7 +7987,7 @@ func TestBytecodeFramePoolUnique(t *testing.T) {
 	}
 	var body *function
 	for _, p := range i.funcs {
-		if p.Fn.Name() == "Rec" {
+		if p.metadata.shortName == "Rec" {
 			body = p
 		}
 	}
@@ -8031,7 +8012,7 @@ func TestBytecodeFramePoolUnique(t *testing.T) {
 	}
 	// Root frames returned through the host path may retain one idle child.
 	for _, p := range i.funcs {
-		if p.Fn.Name() != "Run" {
+		if p.metadata.shortName != "Run" {
 			continue
 		}
 		fr := p.pool.Get().(*frame)
@@ -8126,11 +8107,11 @@ func TestNumericRejectedCallLayout(t *testing.T) {
 	}
 	found := false
 	for _, p := range i.funcs {
-		if p.Fn.Name() != "Run" || p.numeric == nil {
+		if p.metadata.shortName != "Run" || p.numeric == nil {
 			continue
 		}
 		for _, n := range p.numeric.code {
-			if n.call != nil && n.call.body.Fn.Name() == "pair" {
+			if n.call != nil && n.call.body.metadata.shortName == "pair" {
 				found = true
 				if n.call.layout.Load() != rejectedNumericCallLayout {
 					t.Fatal("missing rejected layout cache")
@@ -8435,7 +8416,7 @@ func TestBytecodeNilMemoryDiagnostic(t *testing.T) {
 		if mode == EnableBytecodeDispatch {
 			found := false
 			for _, p := range i.funcs {
-				if p.Fn.Name() == "Read" && p.numeric != nil {
+				if p.metadata.shortName == "Read" && p.numeric != nil {
 					for _, n := range p.numeric.code {
 						if n.memory != nil {
 							found = true
@@ -8461,7 +8442,7 @@ func TestBytecodeMemoPlugin(t *testing.T) {
 			return
 		}
 		installs++
-		p := installer.(*function)
+		p := installer.(*compileFunction).fn
 		for pc := range p.Instrs {
 			original := p.Instrs[pc]
 			p.Instrs[pc] = func(fr *frame) { steps++; original(fr) }
@@ -8474,7 +8455,7 @@ func TestBytecodeMemoPlugin(t *testing.T) {
 			before := installs
 			ctx := NewContext(mode)
 			ctx.SetLeastCallForEnablePool(pool)
-			i, err := ctx.LoadInterp("bytecode_memo.go", src)
+			pkg, i, err := loadTestSource(ctx, "bytecode_memo.go", src)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -8482,7 +8463,7 @@ func TestBytecodeMemoPlugin(t *testing.T) {
 			if (installs > before) != enabled {
 				t.Fatalf("mode=%v installs=%d", mode, installs-before)
 			}
-			body := i.funcs[i.mainpkg.Func("fib")]
+			body := i.funcs[pkg.Func("fib")]
 			if enabled && (body.memoFlags == 0 || body.numeric != nil) {
 				t.Fatal("memo wrapper not preserved")
 			}
@@ -8518,11 +8499,11 @@ func Run(n int)int{return fib(n)}`
 	for _, pool := range []int{0, 100000} {
 		ctx := NewContext(EnableBytecodeDispatch)
 		ctx.SetLeastCallForEnablePool(pool)
-		i, err := ctx.LoadInterp("memo_entry_leaf.go", src)
+		pkg, i, err := loadTestSource(ctx, "memo_entry_leaf.go", src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := i.funcs[i.mainpkg.Func("fib")]
+		body := i.funcs[pkg.Func("fib")]
 		if body.Code[0].Op != obj.OpCall || body.dispatch[0].execute == nil || body.memoFlags == 0 {
 			t.Fatal("memo entry call wrapper was replaced")
 		}
@@ -8558,11 +8539,11 @@ func TestBytecodeMemoLinearRecursion(t *testing.T) {
 	})
 	const src = `package main;func sum(n int)int{if n==0{return 0};return n+sum(n-1)};func Run(n int)int{return sum(n)}`
 	for _, mode := range []Mode{0, EnableBytecodeDispatch, EnableBytecodeDispatch | DisableMemo} {
-		i, err := NewContext(mode).LoadInterp("linear_memo.go", src)
+		pkg, i, err := loadTestSource(NewContext(mode), "linear_memo.go", src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := i.funcs[i.mainpkg.Func("sum")]
+		body := i.funcs[pkg.Func("sum")]
 		if mode == 0 {
 			if body.memoFlags == 0 {
 				t.Fatal("stack eligibility changed")
@@ -8575,5 +8556,19 @@ func TestBytecodeMemoLinearRecursion(t *testing.T) {
 			t.Fatal(got, err)
 		}
 		i.UnsafeRelease()
+	}
+}
+
+func TestInstructionDescriptionSourceWithoutRuntimeBinding(t *testing.T) {
+	ctx := NewContext(0)
+	pkg, err := ctx.LoadFile("source.go", `package main; func Run() int { return 42 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := pkg.Func("Run")
+	instr := fn.Blocks[0].Instrs[0]
+	d := describeInstruction(&compileFunction{Fn: fn}, instr, nil, nil)
+	if d.Source.Function != fn.String() {
+		t.Fatalf("instruction source function = %q; want %q", d.Source.Function, fn.String())
 	}
 }

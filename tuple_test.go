@@ -101,13 +101,14 @@ func TestTupleClosures(t *testing.T) {
 }
 
 func TestFrameCleanup(t *testing.T) {
-	interp := loadFrame(t, EnableCachedReg)
-	p := interp.funcs[interp.mainpkg.Func("Work")]
-	if len(p.Fn.Locals) != 1 || p.Fn.Locals[0].Heap || len(p.cacheRegs) == 0 {
+	interp, c := loadFrameCompiler(t, EnableCachedReg)
+	p := testMainFunc(interp, "Work")
+	compiled := c.testCompile(p)
+	if len(compiled.Fn.Locals) != 1 || compiled.Fn.Locals[0].Heap || len(p.cacheRegs) == 0 {
 		t.Fatal("fixture needs one reusable local and a hidden cache")
 	}
-	argReg := p.regIndex(p.Fn.Params[0])
-	localReg := p.regIndex(p.Fn.Locals[0])
+	argReg := compiled.regIndex(compiled.Fn.Params[0])
+	localReg := compiled.regIndex(compiled.Fn.Locals[0])
 	var active *frame
 	first := p.Instrs[0]
 	p.Instrs[0] = func(fr *frame) {
@@ -144,9 +145,10 @@ func TestFrameCleanup(t *testing.T) {
 }
 
 func TestFrameSkipNonRefClear(t *testing.T) {
-	interp := loadFrame(t, 0)
-	p := interp.funcs[interp.mainpkg.Func("Add")]
-	argReg := p.regIndex(p.Fn.Params[0])
+	interp, c := loadFrameCompiler(t, 0)
+	p := testMainFunc(interp, "Add")
+	compiled := c.testCompile(p)
+	argReg := compiled.regIndex(compiled.Fn.Params[0])
 	var active *frame
 	first := p.Instrs[0]
 	p.Instrs[0] = func(fr *frame) {
@@ -172,7 +174,7 @@ func TestFrameSkipNonRefClear(t *testing.T) {
 
 func TestFrameReusesChild(t *testing.T) {
 	interp := loadTuple(t)
-	p := interp.funcs[interp.mainpkg.Func("Pair")]
+	p := testMainFunc(interp, "Pair")
 	first := p.Instrs[0]
 	var calls []*frame
 	p.Instrs[0] = func(fr *frame) {
@@ -206,9 +208,10 @@ func TestFrameReusesChild(t *testing.T) {
 }
 
 func TestFrameElidedTupleCleanup(t *testing.T) {
-	interp := loadTuple(t)
-	callee := interp.funcs[interp.mainpkg.Func("RefPair")]
-	parent := interp.funcs[interp.mainpkg.Func("RefCalls")]
+	interp, c := loadTupleCompiler(t)
+	callee := testMainFunc(interp, "RefPair")
+	parent := testMainFunc(interp, "RefCalls")
+	elidedTuples := c.testCompile(parent).elidedTuples
 	if callee.frameCacheSafe || parent.childFrameReg < 0 {
 		t.Fatal("fixture needs a reference-bearing child and an elided tuple")
 	}
@@ -221,7 +224,7 @@ func TestFrameElidedTupleCleanup(t *testing.T) {
 		if got := runFrame(t, interp, "RefCalls", n); got != 4*n+4 {
 			t.Fatalf("RefCalls(%d) = %v", n, got)
 		}
-		for _, reg := range parent.elidedTuples {
+		for _, reg := range elidedTuples {
 			if active.stack[reg] != nil {
 				t.Fatal("reference-bearing child retained in an elided tuple slot")
 			}
@@ -267,9 +270,9 @@ func TestCallSpecializerRegistry(t *testing.T) {
 	shape := callSpecializerShape{2, 2}
 	original := callSpecializers[shape]
 	called := false
-	registerCallSpecializer(shape, func(interp *Interp, fn *function, args, dests []register) func(*frame) {
+	registerCallSpecializer(shape, func(interp *Interp, fn *function, args, dests []register, result register) func(*frame) {
 		called = true
-		return original(interp, fn, args, dests)
+		return original(interp, fn, args, dests, result)
 	})
 	defer registerCallSpecializer(shape, original)
 	interp := loadTuple(t)
@@ -370,14 +373,20 @@ func TestFramePanicStack(t *testing.T) {
 
 func loadTuple(t *testing.T) *Interp {
 	t.Helper()
+	interp, _ := loadTupleCompiler(t)
+	return interp
+}
+
+func loadTupleCompiler(t *testing.T) (*Interp, *Compiler) {
+	t.Helper()
 	ctx := NewContext(SupportMultipleInterp)
 	ctx.SetLeastCallForEnablePool(0)
-	interp, err := ctx.LoadInterp("tuple.go", tupleSource)
+	c, interp, err := loadTestCompiler(ctx, "tuple.go", tupleSource)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(interp.UnsafeRelease)
-	return interp
+	return interp, c
 }
 
 func runTuple(t *testing.T, interp *Interp, name string, n int) Tuple {
@@ -391,14 +400,20 @@ func runTuple(t *testing.T, interp *Interp, name string, n int) Tuple {
 
 func loadFrame(t testing.TB, mode Mode) *Interp {
 	t.Helper()
+	interp, _ := loadFrameCompiler(t, mode)
+	return interp
+}
+
+func loadFrameCompiler(t testing.TB, mode Mode) (*Interp, *Compiler) {
+	t.Helper()
 	ctx := NewContext(SupportMultipleInterp | mode)
 	ctx.SetLeastCallForEnablePool(0)
-	interp, err := ctx.LoadInterp("frame.go", frameSource)
+	c, interp, err := loadTestCompiler(ctx, "frame.go", frameSource)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(interp.UnsafeRelease)
-	return interp
+	return interp, c
 }
 
 func runFrame(t testing.TB, interp *Interp, name string, args ...interface{}) interface{} {

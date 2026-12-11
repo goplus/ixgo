@@ -62,8 +62,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
 	// These options change register layouts or recovery protocols at compilation.
-	const structural = DisableRecover | EnableCachedReg | ExperimentalSupportGC
-	if ctx.Mode&structural != Mode(p.Mode)&structural {
+	if ctx.Mode&bytecodeStructuralMode != Mode(p.Mode)&bytecodeStructuralMode {
 		return nil, fmt.Errorf("ixgo bytecode: incompatible execution mode")
 	}
 	if ctx.Mode&OptionLoadRutimeImethod != 0 {
@@ -139,7 +138,8 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	} else {
 		rctx = reflectx.NewContext()
 	}
-	i := &Interp{ctx: ctx, rctx: rctx, mainpkg: packages[p.Main], globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
+	i := &Interp{ctx: ctx, rctx: rctx, globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), funcs: make(map[*ssa.Function]*function), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
+	i.fileSet = fset
 	d := &bytecodeDecoder{skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
@@ -201,9 +201,9 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			}
 			sf.Pkg.Members[f.Member] = sf
 		}
-		fn := &function{Interp: i, functionCompilation: functionCompilation{Fn: sf}, functionExecution: functionExecution{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
+		fn := &function{Interp: i, functionCode: functionCode{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
 		base += len(f.Code) + 2
-		fn.metadata = functionMetadata{name: f.NameMetadata, entry: f.Entry, entryPos: f.EntryPos, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
+		fn.metadata = functionMetadata{shortName: f.Name, signature: sig, name: f.NameMetadata, entry: f.Entry, entryPos: f.EntryPos, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
 		for _, r := range f.ClearRanges {
 			if r[0] < 0 || r[1] < r[0] || int(r[1]) > len(f.Stack) {
 				return nil, fmt.Errorf("ixgo bytecode: invalid cleanup range")
@@ -411,6 +411,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, d.err
 	}
 	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
+	i.bindMainMembers(packages[p.Main])
 	return i, nil
 }
 

@@ -196,12 +196,12 @@ import (
 `
 
 var func_head_op = `
-func makeBinOpSHL(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func makeBinOpSHL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.Interp.preToType(instr.Y.Type())
+	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
+	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
 	xkind := xtyp.Kind()
 	ykind := ytyp.Kind()
 `

@@ -81,14 +81,44 @@ func TestSampleRan() bool {
 	_ = testing.Verbose()
 }
 
+func loadTestCompiler(ctx *Context, filename string, src interface{}) (*Compiler, *Interp, error) {
+	pkg, err := ctx.LoadFile(filename, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	compiler := ctx.NewCompiler(pkg)
+	compiler.keepCompileRecords = true
+	i, err := compiler.NewInterp()
+	return compiler, i, err
+}
+
+func loadTestSource(ctx *Context, filename string, src interface{}) (*ssa.Package, *Interp, error) {
+	c, i, err := loadTestCompiler(ctx, filename, src)
+	if c == nil {
+		return nil, i, err
+	}
+	return c.MainPkg(), i, err
+}
+
+// testCompile finds the original compile record for a function in this fixture.
+func (c *Compiler) testCompile(p *function) *compileFunction {
+	for _, record := range c.funcs {
+		if record != nil && record.fn == p {
+			return record
+		}
+	}
+	return nil
+}
+
+// testMainFunc finds a compiled top-level function in package main fixtures.
+func testMainFunc(i *Interp, name string) *function {
+	return i.entries[name].fn
+}
+
 func loadMain(t *testing.T, src string) (*Context, *ssa.Package, *Interp) {
 	t.Helper()
 	ctx := NewContext(0)
-	pkg, err := ctx.LoadFile("main.go", src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	interp, err := NewInterp(ctx, pkg)
+	pkg, interp, err := loadTestSource(ctx, "main.go", src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +133,28 @@ type T int
 func Add(a, b int) int { return a + b }
 func main() {}
 `
-	ctx, pkg, interp := loadMain(t, src)
-	if interp.MainPkg() == nil {
+	ctx := NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := ctx.NewCompiler(pkg)
+	for _, key := range []string{"Add", "V", "C", "T", "main.Add"} {
+		m, ok := compiler.GetSymbol(key)
+		if !ok || m != pkg.Members[strings.TrimPrefix(key, "main.")] {
+			t.Fatalf("GetSymbol(%q) before compilation = %v, %v", key, m, ok)
+		}
+	}
+	for _, key := range []string{"missing.Add", "a.b.c", "missing"} {
+		if _, ok := compiler.GetSymbol(key); ok {
+			t.Fatalf("unexpected symbol %q", key)
+		}
+	}
+	interp, err := compiler.NewInterp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compiler.MainPkg() != pkg {
 		t.Fatal("MainPkg")
 	}
 	if _, ok := interp.GetFunc("Add"); !ok {
@@ -142,30 +192,6 @@ func main() {}
 	}
 	if _, ok := interp.GetType("V"); ok {
 		t.Fatal("GetType var")
-	}
-	if _, _, ok := interp.GetSymbol("Add"); !ok {
-		t.Fatal("GetSymbol Add")
-	}
-	if _, _, ok := interp.GetSymbol("V"); !ok {
-		t.Fatal("GetSymbol V")
-	}
-	if _, _, ok := interp.GetSymbol("C"); !ok {
-		t.Fatal("GetSymbol C")
-	}
-	if _, _, ok := interp.GetSymbol("T"); !ok {
-		t.Fatal("GetSymbol T")
-	}
-	if _, _, ok := interp.GetSymbol("main.Add"); !ok {
-		t.Fatal("GetSymbol main.Add")
-	}
-	if _, _, ok := interp.GetSymbol("missing.Add"); ok {
-		t.Fatal("GetSymbol missing pkg")
-	}
-	if _, _, ok := interp.GetSymbol("a.b.c"); ok {
-		t.Fatal("GetSymbol too many")
-	}
-	if _, _, ok := interp.GetSymbol("missing"); ok {
-		t.Fatal("GetSymbol missing")
 	}
 
 	ret, err := ctx.RunFunc(pkg, "Add", 2, 3)
@@ -759,10 +785,7 @@ func main() {
 		t.Fatal(err)
 	}
 	defer interp.UnsafeRelease()
-	// Offsetof execution must not consult source or function compiler metadata.
-	for _, p := range interp.funcs {
-		p.functionCompilation = functionCompilation{}
-	}
+	// Offsetof execution must not consult source files after compilation.
 	for _, sp := range ctx.pkgs {
 		sp.Files = nil
 	}
@@ -851,7 +874,7 @@ func main() {}
 	}
 	// Force the legacy one-argument decoder; frontend-rewritten calls use the
 	// multi-argument protocol in ordinary execution.
-	if got := interp.makeBuiltinByStack(&function{Interp: interp}, builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
+	if got := interp.makeBuiltinByStack(builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
 		t.Fatal("missing fallback instruction")
 	}
 	_ = fn
@@ -1135,8 +1158,6 @@ func main() {
 	})
 	_ = interp.IcallAlloc()
 	for _, pfn := range interp.funcs {
-		_ = pfn.InstrForPC(0)
-		_ = pfn.InstrForPC(-1)
 		_ = pfn.PosForPC(0)
 		_ = pfn.PositionForPC(0)
 		pfn.UnsafeRelease()
@@ -1644,5 +1665,15 @@ func TestPanicInfoFileSet(t *testing.T) {
 	}
 	if decl.Filename != "panic_fileset.go" || decl.Line != 2 {
 		t.Fatalf("function declaration = %v, want panic_fileset.go:2", decl)
+	}
+}
+
+func TestRegisterPatchRejectsInvalidSource(t *testing.T) {
+	ctx := NewContext(0)
+	if err := ctx.RegisterPatch("example.com/broken", `package broken; func (`); err == nil {
+		t.Fatal("RegisterPatch accepted malformed source")
+	}
+	if ctx.SourcePackage("example.com/broken@patch") != nil {
+		t.Fatal("RegisterPatch registered malformed source")
 	}
 }

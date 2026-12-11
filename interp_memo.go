@@ -117,7 +117,7 @@ type memoReceiverUpdate struct {
 	HasOperand bool
 }
 
-func memoReturnPCs(p *function) []int {
+func memoReturnPCs(p *compileFunction) []int {
 	var pcs []int
 	for pc, instr := range p.ssaInstrs {
 		if _, ok := instr.(*ssa.Return); ok {
@@ -128,10 +128,10 @@ func memoReturnPCs(p *function) []int {
 }
 
 // Wrap entry and Return handlers. Direct dispatch preserves these wrappers.
-func installInterpreterMemo(p *function) {
+func installInterpreterMemo(p *compileFunction) {
 	d := &memoDescription{Kind: interpreterMemoScalar, Returns: memoReturnPCs(p)}
-	p.memoDescription = d
-	installInterpreterMemoPCs(p, d.Returns)
+	p.fn.memoDescription = d
+	installInterpreterMemoPCs(p.fn, d.Returns)
 }
 
 func installInterpreterMemoPCs(p *function, returns []int) {
@@ -183,10 +183,10 @@ type interpreterAccumulatorMemo struct {
 	disabled bool
 }
 
-func installInterpreterAccumulator(p *function, output int, state bool) {
+func installInterpreterAccumulator(p *compileFunction, output int, state bool) {
 	d := &memoDescription{Kind: interpreterMemoAccumulator, Returns: memoReturnPCs(p), Output: output, State: state}
-	p.memoDescription = d
-	installInterpreterAccumulatorPCs(p, output, state, d.Returns)
+	p.fn.memoDescription = d
+	installInterpreterAccumulatorPCs(p.fn, output, state, d.Returns)
 }
 
 func installInterpreterAccumulatorPCs(p *function, output int, state bool, returns []int) {
@@ -316,10 +316,10 @@ func composeReceiverParent(fr *frame, transforms []receiverTransform) {
 	}
 }
 
-func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
+func installInterpreterReceiver(p *compileFunction, plan *MemoReceiverPlan) {
 	runtimePlan := &memoReceiverPlan{Receiver: cloneMemoReceiverState(plan.Receiver), Functions: make(map[*function]bool, len(plan.Functions))}
 	for fn := range plan.Functions {
-		bound := p.Interp.funcs[fn]
+		bound := p.fn.Interp.funcs[fn]
 		if bound == nil {
 			return
 		}
@@ -341,8 +341,8 @@ func installInterpreterReceiver(p *function, plan *MemoReceiverPlan) {
 		}
 		d.Updates = append(d.Updates, u)
 	}
-	p.memoDescription = d
-	installInterpreterReceiverPCs(p, runtimePlan, d.Updates, d.Returns)
+	p.fn.memoDescription = d
+	installInterpreterReceiverPCs(p.fn, runtimePlan, d.Updates, d.Returns)
 }
 
 func cloneMemoReceiverState(src *MemoReceiverState) *MemoReceiverState {
@@ -591,8 +591,8 @@ func compatibleReceiverPlan(p, q *memoReceiverPlan) bool {
 }
 
 // InstallScalarMemo installs scalar result memoization.
-func (p *function) InstallScalarMemo() {
-	if instructionSupported && p.Interp.ctx.Mode&EnableBytecodeDispatch != 0 {
+func (p *compileFunction) InstallScalarMemo() {
+	if instructionSupported && p.fn.Interp.ctx.Mode&EnableBytecodeDispatch != 0 {
 		// Dispatch conservatively skips functions with fewer than two static self-call sites;
 		// loop-shaped recursive calls may still contain repeated subproblems.
 		calls := 0
@@ -612,17 +612,17 @@ func (p *function) InstallScalarMemo() {
 
 // InstallReceiverMemo installs receiver-state memoization for an analyzed plan.
 // Plans with unresolved functions are skipped, leaving ordinary execution active.
-func (p *function) InstallReceiverMemo(plan *MemoReceiverPlan) {
+func (p *compileFunction) InstallReceiverMemo(plan *MemoReceiverPlan) {
 	installInterpreterReceiver(p, plan)
 }
 
 // InstallAccumulatorMemo installs accumulator or full-state memoization.
-func (p *function) InstallAccumulatorMemo(output int, state bool) {
+func (p *compileFunction) InstallAccumulatorMemo(output int, state bool) {
 	installInterpreterAccumulator(p, output, state)
 }
 
-func applyMemoPlugin(p *function, fn *ssa.Function) {
+func applyMemoPlugin(p *compileFunction) {
 	if memoPlugin != nil {
-		memoPlugin(p, fn)
+		memoPlugin(p, p.Fn)
 	}
 }

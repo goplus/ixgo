@@ -171,19 +171,19 @@ import (
 `
 
 var func_head_op = `
-func $NAME(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func $NAME(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 `
 
 var func_head_cmp = `
-func $NAME(pfn *function, instr *ssa.BinOp) func(fr *frame) {
+func $NAME(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
 	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.Interp.preToType(instr.X.Type())
+	typ := pfn.fn.Interp.preToType(instr.X.Type())
 `
 
 func get_func_case1_div() string {

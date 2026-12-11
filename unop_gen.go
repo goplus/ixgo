@@ -114,10 +114,10 @@ import (
 `
 
 var func_head_op = `
-func $NAME(pfn *function, instr *ssa.UnOp) func(fr *frame) {
+func $NAME(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 `
 
 var func_case1 = `case reflect.Int:

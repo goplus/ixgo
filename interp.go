@@ -49,7 +49,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/format"
 	"go/token"
 	"go/types"
@@ -84,7 +83,6 @@ func init() {
 type Interp struct {
 	ctx          *Context
 	rctx         *reflectx.Context
-	mainpkg      *ssa.Package                            // the SSA main package
 	record       *TypesRecord                            // lookup type and ToType
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
@@ -106,14 +104,11 @@ type Interp struct {
 	execution    *ExecutionTracker                       // optional execution tracking session
 	interpExt
 	bytecodeOrigin
+	namedBindings
 }
 
 func isRuntimeGCFunction(fn *ssa.Function) bool {
 	return fn != nil && fn.Name() == "GC" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime"
-}
-
-func (i *Interp) MainPkg() *ssa.Package {
-	return i.mainpkg
 }
 
 func (i *Interp) installed(path string) (pkg *Package, ok bool) {
@@ -126,9 +121,8 @@ func (i *Interp) loadFunction(fn *ssa.Function) *function {
 		return pfn
 	}
 	pfn := &function{
-		Interp:              i,
-		functionCompilation: functionCompilation{Fn: fn, index: make(map[ssa.Value]uint32)},
-		functionExecution:   functionExecution{narg: len(fn.Params), nenv: len(fn.FreeVars)},
+		Interp:       i,
+		functionCode: functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars)},
 	}
 	if res := fn.Signature.Results(); res != nil {
 		pfn.nres = res.Len()
@@ -163,7 +157,7 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
 	typ := fn.Type().(*types.Signature).Recv().Type()
-	if f := i.mainpkg.Prog.LookupMethod(typ, fn.Pkg(), fn.Name()); f != nil {
+	if f := i.record.prog.LookupMethod(typ, fn.Pkg(), fn.Name()); f != nil {
 		pfn := i.loadFunction(f)
 		return func(args []reflect.Value) []reflect.Value {
 			return pfn.callFunctionByReflect(mtyp, args, nil)
@@ -193,15 +187,15 @@ type _defer struct {
 
 type frame struct {
 	pfn       *function
+	stack     []value // result args env datas
+	ipc       int32
+	block     int32 // zero-based block ID; -1 denotes a root frame
+	pred      int32 // zero-based predecessor block ID used by Phi
 	caller    *frame
 	callee    *frame
 	_defer    *_defer
 	_panic    *_panic
-	block     int32   // zero-based block ID; -1 denotes a root frame
-	stack     []value // result args env datas
 	phiVals   []value // temporary values for parallel phi assignments
-	ipc       int32
-	pred      int32 // zero-based predecessor block ID used by Phi
 	deferid   uint64
 	extension *frameExtension
 }
@@ -278,7 +272,7 @@ type gcLivenessPoint struct {
 	instr int
 }
 
-func (pfn *function) compileGCLiveness() *gcLivenessPlan {
+func (pfn *compileFunction) compileGCLiveness() *gcLivenessPlan {
 	plan := &gcLivenessPlan{points: make([]gcLivenessPoint, len(pfn.ssaInstrs))}
 	for _, encoded := range pfn.index {
 		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
@@ -422,9 +416,7 @@ func (pfn *function) compileGCLiveness() *gcLivenessPlan {
 		}
 		plan.points[pc] = point
 	}
-	pfn.initClosureCaptures()
-	plan.captures = pfn.closureCaptures
-	plan.byResult = pfn.closureByResult
+	plan.captures, plan.byResult = pfn.describeClosureCaptures()
 	return plan
 }
 
@@ -470,30 +462,24 @@ func (plan *gcLivenessPlan) regsAt(pc int) []register {
 
 const maxEagerGCLivenessPCs = 1024
 
-// initGCLiveness precomputes small-function cleanup sets at load time.
-// In the default mode, large functions build the execution plan lazily on
-// their first GC query. Small functions keep their completed plan so later
-// direct queries remain valid. EnableGCExecutionPlan builds SSA-free plans at
-// load time; large functions still materialize per-PC cleanup sets on first use.
-func (pfn *function) initGCLiveness() {
-	if !pfn.hasGCRegs {
+// initGCLiveness lowers SSA liveness before releasing compilation state.
+// Large functions materialize per-PC cleanup sets on first use.
+func (pfn *compileFunction) initGCLiveness(eager bool) {
+	f := pfn.fn
+	if !f.hasGCRegs {
 		return
 	}
-	if pfn.Interp.ctx.Mode&EnableGCExecutionPlan != 0 {
-		pfn.gcPlan = pfn.compileGCLiveness()
-	}
-	pfn.gcRegs = make([][]register, len(pfn.ssaInstrs))
-	pfn.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
-	if len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
+	f.gcPlan = pfn.compileGCLiveness()
+	f.gcRegs = make([][]register, len(pfn.ssaInstrs))
+	f.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
+	if !eager || len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
 		return
 	}
 	for pc := range pfn.ssaInstrs {
-		pfn.gcRegs[pc] = pfn.gcRegsAt(pc)
-		pfn.gcReady[pc].Store(true)
+		f.gcRegs[pc] = f.gcPlan.regsAt(pc)
+		f.gcReady[pc].Store(true)
 	}
-	if pfn.Interp.ctx.Mode&EnableGCExecutionPlan != 0 {
-		pfn.gcPlan = nil
-	}
+	f.gcPlan = nil
 }
 
 func (pfn *function) gcRegsForPC(pc int) []register {
@@ -503,7 +489,7 @@ func (pfn *function) gcRegsForPC(pc int) []register {
 	pfn.gcMu.Lock()
 	defer pfn.gcMu.Unlock()
 	if !pfn.gcReady[pc].Load() {
-		pfn.gcRegs[pc] = pfn.gcRegsAt(pc)
+		pfn.gcRegs[pc] = pfn.gcPlan.regsAt(pc)
 		pfn.gcReady[pc].Store(true)
 	}
 	return pfn.gcRegs[pc]
@@ -518,20 +504,6 @@ func isGCRegisterKind(kind reflect.Kind) bool {
 	}
 }
 
-func (pfn *function) gcRegsAt(pc int) []register {
-	if pfn.gcPlan == nil {
-		return pfn.gcRegsLazy(pc)
-	}
-	return pfn.gcPlan.regsAt(pc)
-}
-
-// gcRegsLazy builds the same SSA-free plan used by EnableGCExecutionPlan on
-// the first query. The mode only changes when the plan is constructed.
-func (pfn *function) gcRegsLazy(pc int) []register {
-	pfn.gcLiveOnce.Do(func() { pfn.gcPlan = pfn.compileGCLiveness() })
-	return pfn.gcPlan.regsAt(pc)
-}
-
 // keepLiveClosureBindings keeps registers captured by a still-live MakeClosure.
 // Bindings can be Allocs, another MakeClosure, or any other SSA value; they
 // are not operands of later uses of the closure, so the operand scan would
@@ -540,12 +512,6 @@ func (pfn *function) gcRegsLazy(pc int) []register {
 // Nested closures are propagated with a worklist: a live outer closure may
 // revive an inner MakeClosure register, which is then enqueued so its own
 // bindings are kept. dead only flips true→false, so the worklist finishes.
-// The MakeClosure list is built once in initClosureCaptures.
-func (pfn *function) keepLiveClosureBindings(dead map[int]bool) {
-	pfn.initClosureCaptures()
-	keepLiveClosureBindings(dead, pfn.closureCaptures, pfn.closureByResult)
-}
-
 func keepLiveClosureBindings(dead map[int]bool, caps []closureCapture, byResult map[int]int) {
 	if len(caps) == 0 {
 		return
@@ -574,18 +540,8 @@ func keepLiveClosureBindings(dead map[int]bool, caps []closureCapture, byResult 
 	}
 }
 
-// initClosureCaptures walks the function once and records each MakeClosure
-// and the registers it captures. keepLiveClosureBindings calls this; a non-nil
-// empty slice means "already scanned, no closures".
-func (pfn *function) initClosureCaptures() {
-	if pfn.closureCaptures != nil {
-		return
-	}
-	caps := make([]closureCapture, 0)
-	if pfn.Fn == nil {
-		pfn.closureCaptures = caps
-		return
-	}
+func (pfn *compileFunction) describeClosureCaptures() ([]closureCapture, map[int]int) {
+	var caps []closureCapture
 	byResult := make(map[int]int)
 	for _, block := range pfn.Fn.Blocks {
 		for _, instr := range block.Instrs {
@@ -602,14 +558,13 @@ func (pfn *function) initClosureCaptures() {
 				if b == nil {
 					continue
 				}
-				c.binds = append(c.binds, int(pfn.regIndex(b)))
+				c.binds = append(c.binds, int(pfn.index[b]&0xffffff))
 			}
 			byResult[c.result] = len(caps)
 			caps = append(caps, c)
 		}
 	}
-	pfn.closureCaptures = caps
-	pfn.closureByResult = byResult
+	return caps, byResult
 }
 
 // rootFrame creates a caller/root frame that must not be treated as an executable block.
@@ -891,12 +846,6 @@ func (fr *frame) runDefers() {
 	}
 }
 
-// lookupMethod returns the method set for type typ, which may be one
-// of the interpreter's fake types.
-func lookupMethod(i *Interp, typ types.Type, meth *types.Func) *ssa.Function {
-	return i.mainpkg.Prog.LookupMethod(typ, meth.Pkg(), meth.Name())
-}
-
 func SetValue(v reflect.Value, x reflect.Value) {
 	switch v.Kind() {
 	case reflect.Bool:
@@ -1132,6 +1081,7 @@ func (i *Interp) callFunctionDiscardsResult(caller *frame, pfn *function, args [
 
 // Stack calls unwind through a callback entry or runDefers.
 func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 0, so arguments start at stack[0].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
@@ -1141,9 +1091,10 @@ func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register,
 }
 
 func (i *Interp) callFunctionByStack1(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 1; arguments start at stack[nres].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
-		fr.stack[i+1] = caller.reg(ia[i])
+		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
 	fr.run()
 	caller.setReg(ir, fr.stack[0])
@@ -1178,8 +1129,9 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1188,15 +1140,17 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 }
 
 func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 1; arguments start at stack[nres].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
-		fr.stack[i+1] = caller.reg(ia[i])
+		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1213,8 +1167,9 @@ func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir 
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1247,8 +1202,9 @@ func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *functio
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1455,8 +1411,9 @@ func (fr *frame) run() {
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1497,22 +1454,27 @@ func doRecover(caller *frame) value {
 //
 
 func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
-	return newInterp(ctx, mainpkg, nil)
+	return ctx.NewCompiler(mainpkg).NewInterp()
 }
 
-func newInterp(ctx *Context, mainpkg *ssa.Package, globals map[string]interface{}) (*Interp, error) {
-	var rctx *reflectx.Context
-	if ctx.Mode&SupportMultipleInterp == 0 {
-		reflectx.ResetAll()
-		rctx = reflectx.Default
-		rctx.Reset()
-	} else {
-		rctx = reflectx.NewContext()
+func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
+	if err := c.beginCompile(); err != nil {
+		return nil, err
+	}
+	ctx := c.ctx
+	rctx := c.rctx
+	if rctx == nil {
+		if ctx.Mode&SupportMultipleInterp == 0 {
+			reflectx.ResetAll()
+			rctx = reflectx.Default
+			rctx.Reset()
+		} else {
+			rctx = reflectx.NewContext()
+		}
 	}
 	i := &Interp{
 		ctx:          ctx,
 		rctx:         rctx,
-		mainpkg:      mainpkg,
 		globals:      make(map[string]value),
 		chkinit:      make(map[string]bool),
 		goroutines:   1,
@@ -1523,8 +1485,7 @@ func newInterp(ctx *Context, mainpkg *ssa.Package, globals map[string]interface{
 		mainid:       GoroutineID(),
 		execution:    ctx.execution,
 	}
-	compiler := NewCompiler(ctx, mainpkg, rctx)
-	if err := compiler.CompileInto(i, globals); err != nil {
+	if err := c.compileInto(i, globals); err != nil {
 		return i, err
 	}
 	return i, nil
@@ -1588,6 +1549,7 @@ func (i *Interp) toType(typ types.Type) reflect.Type {
 }
 
 func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
+	entry, ok := i.entries[name]
 	fr := rootFrame()
 	defer func() {
 		if i.ctx.Mode&DisableRecover != 0 {
@@ -1617,19 +1579,16 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 			}
 			err = FatalError{stack: debugStack(pfr), Value: p}
 			if i.ctx.panicFunc != nil {
-				sf := i.mainpkg.Func(name)
-				var source funcInstr = sf
-				if i.hasLoadedBytecode() {
-					if fn := i.funcs[sf]; fn != nil {
-						source = functionInfo{fn}
-					}
+				var source funcInstr
+				if entry.fn != nil {
+					source = functionInfo{entry.fn}
 				}
 				i.ctx.handlePanic(fr, source, err)
 			}
 		}
 	}()
-	if fn := i.mainpkg.Func(name); fn != nil {
-		r = i.call(fr, i.loadFunction(fn), args, nil)
+	if ok {
+		r = i.callFunction(fr, entry.fn, args, nil)
 	} else {
 		err = fmt.Errorf("no function %v", name)
 	}
@@ -1637,8 +1596,8 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 }
 
 func (i *Interp) sourceFileSet() *token.FileSet {
-	if i.mainpkg != nil && i.mainpkg.Prog != nil {
-		return i.mainpkg.Prog.Fset
+	if i.fileSet != nil {
+		return i.fileSet
 	}
 	return i.ctx.FileSet
 }
@@ -1719,99 +1678,6 @@ func (i *Interp) RunMain() (exitCode int, err error) {
 	}
 	if atomic.LoadInt32(&i.exited) == 1 {
 		exitCode = i.exitCode
-	}
-	return
-}
-
-func (i *Interp) GetFunc(key string) (interface{}, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	fn, ok := m.(*ssa.Function)
-	if !ok {
-		return nil, false
-	}
-	return i.funcs[fn].makeFunction(i.toType(fn.Type()), nil).Interface(), true
-}
-
-func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	v, ok := m.(*ssa.Global)
-	if !ok {
-		return nil, false
-	}
-	p, ok := i.globals[v.String()]
-	return p, ok
-}
-
-func (i *Interp) GetConst(key string) (constant.Value, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	v, ok := m.(*ssa.NamedConst)
-	if !ok {
-		return nil, false
-	}
-	return v.Value.Value, true
-}
-
-func (i *Interp) GetType(key string) (reflect.Type, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	t, ok := m.(*ssa.Type)
-	if !ok {
-		return nil, false
-	}
-	return i.toType(t.Type()), true
-}
-
-func (i *Interp) GetSymbol(key string) (m ssa.Member, v interface{}, ok bool) {
-	defer func() {
-		if v := recover(); v != nil {
-			ok = false
-		}
-	}()
-	ar := strings.Split(key, ".")
-	var pkg *ssa.Package
-	switch len(ar) {
-	case 1:
-		pkg = i.mainpkg
-	case 2:
-		pkgs := i.mainpkg.Prog.AllPackages()
-		for _, p := range pkgs {
-			if p.Pkg.Path() == ar[0] || p.Pkg.Name() == ar[0] {
-				pkg = p
-				break
-			}
-		}
-		if pkg == nil {
-			return
-		}
-		key = ar[1]
-	default:
-		return
-	}
-	m, ok = pkg.Members[key]
-	if !ok {
-		return
-	}
-	switch p := m.(type) {
-	case *ssa.NamedConst:
-		v = p.Value.Value
-	case *ssa.Global:
-		v, ok = globalToValue(i, p)
-	case *ssa.Function:
-		typ := i.toType(p.Type())
-		v = i.funcs[p].makeFunction(typ, nil)
-	case *ssa.Type:
-		v = i.toType(p.Type())
 	}
 	return
 }

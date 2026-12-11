@@ -7,9 +7,10 @@ type callSpecializerShape struct {
 	nargs, nres int
 }
 
-type callSpecializerFactory func(*Interp, *function, []register, []register) func(*frame)
+type callSpecializerFactory func(*Interp, *function, []register, []register, register) func(*frame)
 
 var callSpecializers = map[callSpecializerShape]callSpecializerFactory{
+	{1, 1}: bindOneArgOneResultCall,
 	{1, 2}: makeOneArgTwoResultCall,
 	{2, 2}: makeTwoArgTwoResultCall,
 }
@@ -22,7 +23,7 @@ func registerCallSpecializer(shape callSpecializerShape, factory callSpecializer
 	callSpecializers[shape] = factory
 }
 
-func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []register) func(*frame) {
+func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []register, _ register) func(*frame) {
 	arg, result0, result1 := args[0], dests[0], dests[1]
 	return func(fr *frame) {
 		child := fn.allocFrameFromCaller(fr)
@@ -42,7 +43,7 @@ func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []registe
 	}
 }
 
-func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []register) func(*frame) {
+func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []register, _ register) func(*frame) {
 	arg0, arg1, result0, result1 := args[0], args[1], dests[0], dests[1]
 	return func(fr *frame) {
 		child := fn.allocFrameFromCaller(fr)
@@ -61,4 +62,51 @@ func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []registe
 		fr.setReg(result1, child.stack[1])
 		fn.deleteFrameToCaller(fr, child)
 	}
+}
+
+func bindOneArgOneResultCall(_ *Interp, fn *function, args, _ []register, result register) func(*frame) {
+	return makeOneArgStackCall(fn, args[0], result)
+}
+
+// makeOneArgStackCall handles a callee with one result and one argument slot.
+// It uses the caller's shared spare frame when the caller and callee satisfy
+// the frame-cache preconditions; otherwise it follows the normal pool path.
+func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
+	return func(fr *frame) {
+		if fr.pfn != nil && fr.pfn.childFrameReg >= 0 && fn.frameCacheSafe {
+			runOneArgStackCall(fr, fn, arg, result)
+			return
+		}
+		child := fn.allocFrame(fr)
+		child.stack[fn.nres] = fr.stack[arg]
+		if instructionSupported && fn.hasBytecodeDispatch() {
+			runBytecodeDispatch(child)
+		} else {
+			instrs := fn.Instrs
+			for child.ipc != -1 {
+				instr := instrs[child.ipc]
+				child.ipc++
+				instr(child)
+			}
+		}
+		fr.stack[result] = child.stack[0]
+		fn.deleteFrame(fr, child)
+	}
+}
+
+func runOneArgStackCall(fr *frame, fn *function, arg, result register) {
+	child := fn.allocFrameFromCaller(fr)
+	child.stack[fn.nres] = fr.stack[arg]
+	if instructionSupported && fn.hasBytecodeDispatch() {
+		runBytecodeDispatch(child)
+	} else {
+		instrs := fn.Instrs
+		for child.ipc != -1 {
+			instr := instrs[child.ipc]
+			child.ipc++
+			instr(child)
+		}
+	}
+	fr.stack[result] = child.stack[0]
+	fn.deleteFrameToCaller(fr, child)
 }

@@ -10,25 +10,25 @@ const instructionSupported = false
 // in the instruction-tagged build.
 type typedInstruction struct{}
 
-func describeCallResults(*function, ssa.Value) []register { return nil }
-func bindRuntimeRegisters(*typedInstruction)              {}
+func describeCallResults(*compileFunction, ssa.Value) []register { return nil }
+func bindRuntimeRegisters(*typedInstruction)                     {}
 
-func describeInstruction(*function, ssa.Instruction, []*ssa.Value, []register) typedInstruction {
+func describeInstruction(*compileFunction, ssa.Instruction, []*ssa.Value, []register) typedInstruction {
 	return typedInstruction{}
 }
 
 func makeInstruction(*Interp, typedInstruction) func(*frame) { return nil }
 
-func planInstructionLayout(*function, *visitor) {}
+func planInstructionLayout(*compileFunction, *visitor) {}
 
-func compileInstruction(*function, ssa.Instruction) (typedInstruction, func(*frame)) {
+func compileInstruction(*compileFunction, ssa.Instruction) (typedInstruction, func(*frame)) {
 	panic("instruction backend requires the instruction build tag")
 }
 
 type dispatchInstruction struct{}
 
-func finishDispatch(*function)   {}
-func runBytecodeDispatch(*frame) { panic("instruction backend requires the instruction build tag") }
+func finishDispatch(*compileFunction) {}
+func runBytecodeDispatch(*frame)      { panic("instruction backend requires the instruction build tag") }
 
 type numericPlan struct{}
 
@@ -36,11 +36,16 @@ type numericFrameStorage struct{}
 
 type bytecodeExecution struct{}
 
+func captureBytecodeExport(*compileFunction, []register, []int) {}
+
 func (*function) hasBytecodeDispatch() bool    { return false }
 func (*function) clearBytecodeExecution()      {}
 func (*function) setBytecodeRecover(int32)     {}
 func (*function) bytecodeRecoverOffset() int32 { return 0 }
 
 type bytecodeOrigin struct{}
+
+func (*bytecodeOrigin) beginSourceBytecodeCompile()                    {}
+func (*bytecodeOrigin) finishSourceBytecodeCompile(string, bool, Mode) {}
 
 func (o *bytecodeOrigin) hasLoadedBytecode() bool { return false }

@@ -1312,6 +1312,9 @@ func makeBodyCallInstruction(interp *Interp, body *function, result register, ar
 		case 0:
 			return func(fr *frame) { interp.callFunctionByStackNoRecover0(fr, body, result, args) }
 		case 1:
+			if len(args) == 1 && args[0] >= 0 && result >= 0 {
+				return makeOneArgStackCall(body, args[0], result)
+			}
 			return func(fr *frame) { interp.callFunctionByStackNoRecover1(fr, body, result, args) }
 		default:
 			return func(fr *frame) { interp.callFunctionByStackNoRecoverN(fr, body, result, args, dests) }
@@ -1343,9 +1346,9 @@ func makeInstructionBodyCallSpecializer(body *function, args, dests []register) 
 	}
 	return func(fr *frame) {
 		child := body.allocFrameFromCaller(fr)
-		child.stack[2] = fr.reg(arg0)
+		child.stack[body.nres] = fr.reg(arg0)
 		if arg1 >= 0 {
-			child.stack[3] = fr.reg(arg1)
+			child.stack[body.nres+1] = fr.reg(arg1)
 		}
 		if len(child.pfn.dispatch) != 0 {
 			runBytecodeDispatch(child)

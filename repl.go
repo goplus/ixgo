@@ -45,8 +45,9 @@ func main(){}
 */
 
 type Repl struct {
-	ctx        *Context                  // interp context
-	builtin    *ast.File                 // builtin func
+	ctx        *Context  // interp context
+	builtin    *ast.File // builtin func
+	compiler   *Compiler
 	interp     *Interp                   // last interp
 	fsInit     *fnState                  // func init
 	fsMain     *fnState                  // func main
@@ -139,8 +140,69 @@ func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
 	return tok, r.lastEval, err
 }
 
+// Compiler returns the compiler for the current REPL interpreter, or nil
+// before the session has an interpreter.
+func (r *Repl) Compiler() *Compiler {
+	return r.compiler
+}
+
 func (r *Repl) Interp() *Interp {
 	return r.interp
+}
+
+// InspectSymbol returns a member and its value in the current REPL session.
+// For a global variable the value is its address. A source member can be
+// returned with ok == false when its runtime value is unavailable.
+func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
+	c, i := r.compiler, r.interp
+	if c == nil || i == nil {
+		return nil, nil, false
+	}
+	m, ok := c.GetSymbol(key)
+	if !ok {
+		return nil, nil, false
+	}
+	local := m.Package() == c.MainPkg()
+	var v interface{}
+	switch p := m.(type) {
+	case *ssa.NamedConst:
+		if local {
+			v, ok = i.GetConst(p.Name())
+		} else {
+			v = p.Value.Value
+		}
+	case *ssa.Global:
+		if local {
+			v, ok = i.GetVarAddr(p.Name())
+		} else {
+			v, ok = globalToValue(i, p)
+		}
+	case *ssa.Type:
+		if uninstantiatedType(p.Type()) {
+			return m, nil, false
+		}
+		if local {
+			v, ok = i.GetType(p.Name())
+		} else {
+			v = i.toType(p.Type())
+		}
+	case *ssa.Function:
+		if p.Signature.TypeParams().Len() != 0 {
+			return m, nil, false
+		}
+		if local {
+			v, ok = i.GetFunc(p.Name())
+		} else if fn := i.funcs[p]; fn != nil {
+			v = fn.makeFunction(i.toType(p.Type()), nil).Interface()
+		} else if ext, found := findExternFunc(i, p); found {
+			v = ext.Interface()
+		} else {
+			ok = false
+		}
+	default:
+		ok = false
+	}
+	return m, v, ok
 }
 
 func (r *Repl) Source() string {
@@ -296,7 +358,8 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		}
 		return err
 	}
-	i, err := newInterp(r.ctx, pkg, r.globalMap)
+	compiler := r.ctx.NewCompiler(pkg)
+	i, err := compiler.newInterp(r.globalMap)
 	if err != nil {
 		return err
 	}
@@ -327,11 +390,12 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		}
 	}
 	if evalConst {
-		m := i.mainpkg.Members["__ixgo_repl_const__"]
+		m := pkg.Members["__ixgo_repl_const__"]
 		c, _ := m.(*ssa.NamedConst)
 		r.lastEval = []*Eval{&Eval{c.Value.Value, i.toType(c.Type())}}
 		return nil
 	}
+	r.compiler = compiler
 	r.interp = i
 	r.fsInit = rinit
 	r.fsMain = rmain

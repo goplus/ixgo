@@ -23,10 +23,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func makeUnOpNOT(pfn *function, instr *ssa.UnOp) func(fr *frame) {
+func makeUnOpNOT(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.Interp.preToType(instr.Type())
+	typ := pfn.fn.Interp.preToType(instr.Type())
 	if typ.PkgPath() == "" {
 		if kx == kindConst {
 			v := !vx.(bool)
@@ -52,7 +52,7 @@ func makeUnOpNOT(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 	}
 }
 
-func makeUnOpMUL(pfn *function, instr *ssa.UnOp) func(fr *frame) {
+func makeUnOpMUL(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
 	// Range over *[N]T with only an index (or no variables) does not evaluate
 	// *p when len is constant. x/tools still emits an unused deref as the
 	// range operand; skip only that trailing load, unless the operand itself
@@ -82,15 +82,15 @@ func makeUnOpMUL(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 	}
 }
 
-func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
+func makeUnOpARROW(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
 	ir := pfn.regIndex(instr)
 	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.Interp.preToType(instr.X.Type()).Elem()
+	typ := pfn.fn.Interp.preToType(instr.X.Type()).Elem()
 	if kx == kindGlobal {
 		x := reflect.ValueOf(vx)
 		if instr.CommaOk {
 			return func(fr *frame) {
-				if pfn.Interp.gcEnabled {
+				if fr.pfn.Interp.gcEnabled {
 					fr.gcFrames()
 				}
 				v, ok := x.Recv()
@@ -101,7 +101,7 @@ func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 			}
 		}
 		return func(fr *frame) {
-			if pfn.Interp.gcEnabled {
+			if fr.pfn.Interp.gcEnabled {
 				fr.gcFrames()
 			}
 			v, ok := x.Recv()
@@ -114,7 +114,7 @@ func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 	if instr.CommaOk {
 		return func(fr *frame) {
 			x := reflect.ValueOf(fr.reg(ix))
-			if pfn.Interp.gcEnabled {
+			if fr.pfn.Interp.gcEnabled {
 				fr.gcFrames()
 			}
 			v, ok := x.Recv()
@@ -126,7 +126,7 @@ func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 	}
 	return func(fr *frame) {
 		x := reflect.ValueOf(fr.reg(ix))
-		if pfn.Interp.gcEnabled {
+		if fr.pfn.Interp.gcEnabled {
 			fr.gcFrames()
 		}
 		v, ok := x.Recv()

@@ -16,6 +16,8 @@ func BenchmarkFrameCalls(b *testing.B) {
 		{"empty", nil, nil},
 		{"add", []Value{41}, 42},
 		{"arithmetic", []Value{1000}, 499500},
+		{"singleLoop", []Value{1000}, 500500},
+		{"singleLoopNoCache", []Value{1000}, 500500},
 		{"pairLoop", []Value{1000}, 1000000},
 		{"pair2Loop", []Value{1000}, 999000},
 		{"fibish", []Value{20}, Tuple{2584, 8362}},
@@ -30,6 +32,12 @@ func BenchmarkFrameCalls(b *testing.B) {
 			b.Cleanup(interp.UnsafeRelease)
 			if got, err := interp.RunFunc(tc.name, tc.args...); err != nil || !reflect.DeepEqual(got, tc.want) {
 				b.Fatalf("got %v, %v; want %v", got, err, tc.want)
+			}
+			if tc.name == "singleLoop" && testMainFunc(interp, tc.name).childFrameReg < 0 {
+				b.Fatal("singleLoop did not compile with a caller frame cache")
+			}
+			if tc.name == "singleLoopNoCache" && testMainFunc(interp, tc.name).childFrameReg >= 0 {
+				b.Fatal("singleLoopNoCache unexpectedly has a caller frame cache")
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -51,6 +59,20 @@ func arithmetic(n int) int {
 	for i := 0; i < n; i++ { s += i }
 	return s
 }
+func singleLoop(n int) int {
+ s := 0
+ for i := 0; i < n; i++ { s += add(i) }
+ a, b := pair(s) // Reserve the caller's shared frame slot for the add calls.
+ return a + b - s - 1
+}
+func singleLoopNoCache(n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		s += add(i)
+	}
+	return s
+}
+
 func pairLoop(n int) int {
 	s := 0
 	for i := 0; i < n; i++ {

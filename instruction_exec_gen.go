@@ -253,7 +253,7 @@ func isShortAssign(stmt ast.Stmt, names, fun, arg string) bool {
 func rewriteStatement(file string, fn *ast.FuncDecl, stmt ast.Stmt, unary bool) {
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
-		if !ok || exprString(call.Fun) != "pfn.Interp.preToType" {
+		if !ok || exprString(call.Fun) != "pfn.fn.Interp.preToType" {
 			return true
 		}
 		if len(call.Args) != 1 {

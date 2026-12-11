@@ -18,7 +18,9 @@ package ixgo_test
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
+	"reflect"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -47,6 +49,86 @@ func TestReplExpr(t *testing.T) {
 		}
 		if fmt.Sprint(v) != result[i] {
 			t.Fatalf("expr:%v dump:%v src:%v", expr, v, repl.Source())
+		}
+	}
+}
+
+func TestReplCompilerSymbol(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	if r.Compiler() != nil {
+		t.Fatal("unexpected compiler before first evaluation")
+	}
+	for _, expr := range []string{"var N = 2", "N += 3"} {
+		if _, _, err := r.Eval(expr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, v, ok := r.InspectSymbol("N")
+	if !ok || m != r.Compiler().MainPkg().Members["N"] || *v.(*int) != 5 {
+		t.Fatalf("InspectSymbol(N) = %v, %v, %v", m, v, ok)
+	}
+}
+
+func TestReplInspectLocalAndImportedSymbols(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	const path = "example.com/inspect"
+	if err := ctx.AddImportFile(path, "inspect.go", `package inspect
+const Answer = 42
+var Counter = 7
+type Number int
+func Double(n int) int { return 2 * n }
+func Host(n int) int
+`); err != nil {
+		t.Fatal(err)
+	}
+	ctx.RegisterExternal(path+".Host", func(n int) int { return n + 1 })
+	r := ixgo.NewRepl(ctx)
+	assertMissing := func(key string) {
+		t.Helper()
+		if m, v, ok := r.InspectSymbol(key); m != nil || v != nil || ok {
+			t.Fatalf("InspectSymbol(%q) = %v, %v, %t; want missing", key, m, v, ok)
+		}
+	}
+	assertMissing("Local")
+	for _, src := range []string{`import "example.com/inspect"`, `const Local = 42`, `type Number = int`, `func Double(n int) int { return 2*n }`, `func Identity[T any](x T) T { return x }`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	assertMissing("inspect.Missing")
+	for _, tc := range []struct {
+		key  string
+		want any
+	}{
+		{"Local", int64(42)}, {path + ".Answer", int64(42)},
+		{"Number", "int"}, {"inspect.Number", "inspect.Number"},
+		{"Double", 42}, {"inspect.Double", 42}, {"inspect.Host", 22},
+		{"inspect.Counter", 7},
+	} {
+		m, v, ok := r.InspectSymbol(tc.key)
+		if !ok || m == nil {
+			t.Errorf("InspectSymbol(%q) = %v, %v, %t", tc.key, m, v, ok)
+			continue
+		}
+		switch x := v.(type) {
+		case constant.Value:
+			v = constant.Val(x)
+		case reflect.Type:
+			v = x.String()
+		case func(int) int:
+			v = x(21)
+		case *int:
+			v = *x
+		}
+		if !reflect.DeepEqual(v, tc.want) {
+			t.Errorf("InspectSymbol(%q) value = %v; want %v", tc.key, v, tc.want)
+		}
+	}
+	// Host remains a source declaration after its external binding is removed.
+	ctx.RegisterExternal(path+".Host", nil)
+	for _, key := range []string{"Identity", "inspect.Host"} {
+		if m, v, ok := r.InspectSymbol(key); m == nil || v != nil || ok {
+			t.Errorf("InspectSymbol(%q) = %v, %v, %t; want source only", key, m, v, ok)
 		}
 	}
 }
@@ -157,7 +239,7 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 	ixgo.RegisterPackage(&ixgo.Package{
 		Name:   "replinit",
 		Path:   "test/replinit",
-		Source: "package replinit\nvar Value = 0\nfunc init() { Value = 42 }\n",
+		Source: "package replinit\nconst C = 7\ntype T int\nfunc Add(n int) int { return Value+n }\nvar Value = 0\nfunc init() { Value = 42 }\n",
 	})
 	repl := ixgo.NewRepl(ixgo.NewContext(0))
 	for _, expr := range []string{
@@ -174,6 +256,21 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 		if expr == `replinit.Value` && fmt.Sprint(got) != `[42 int]` {
 			t.Fatalf("expr:%v dump:%v", expr, got)
 		}
+	}
+	for _, key := range []string{"replinit.Value", "test/replinit.Value"} {
+		_, addr, ok := repl.InspectSymbol(key)
+		if !ok || *addr.(*int) != 42 {
+			t.Fatalf("InspectSymbol(%q) = %v, %v", key, addr, ok)
+		}
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.Add"); !ok || v.(func(int) int)(1) != 43 {
+		t.Fatalf("InspectSymbol(replinit.Add) = %v, %v", v, ok)
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.C"); !ok || constant.Val(v.(constant.Value)) != int64(7) {
+		t.Fatalf("InspectSymbol(replinit.C) = %v, %v", v, ok)
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.T"); !ok || v.(reflect.Type).Kind() != reflect.Int {
+		t.Fatalf("InspectSymbol(replinit.T) = %v, %v", v, ok)
 	}
 }
 
@@ -541,5 +638,32 @@ func TestReplLiteral(t *testing.T) {
 		if fmt.Sprint(v) != result[i] {
 			t.Fatalf("expr:%v dump:%v src:%v", expr, v, repl.Source())
 		}
+	}
+}
+
+func TestReplInspectGenericType(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	if err := ctx.AddImportFile("example.com/boxes", "boxes.go", `package boxes; type Box[T any] struct{ Value T }`); err != nil {
+		t.Fatal(err)
+	}
+	r := ixgo.NewRepl(ctx)
+	for _, src := range []string{`import "example.com/boxes"`, `type Box[T any] struct{ Value T }`, `type Alias[T any] = Box[T]`, `type IntBox = Box[int]`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	for _, key := range []string{"Box", "Alias", "boxes.Box"} {
+		if m, v, ok := r.InspectSymbol(key); m == nil || v != nil || ok {
+			t.Fatalf("InspectSymbol(%q) = %v, %v, %t", key, m, v, ok)
+		}
+	}
+	if typ, ok := r.Interp().GetType("Box"); typ != nil || ok {
+		t.Fatalf("GetType(Box) = %v, %t", typ, ok)
+	}
+	if _, v, ok := r.InspectSymbol("IntBox"); !ok || v.(reflect.Type).Field(0).Type.Kind() != reflect.Int {
+		t.Fatalf("InspectSymbol(IntBox) = %v, %t", v, ok)
+	}
+	if _, _, err := r.Eval(`var n = IntBox{Value: 42}.Value`); err != nil {
+		t.Fatal(err)
 	}
 }

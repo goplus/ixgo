@@ -15,7 +15,7 @@ import (
 
 // planInstructionLayout reserves frame slots directly from SSA. It does not
 // build stack instructions or depend on their elision decisions.
-func planInstructionLayout(pfn *function, visit *visitor) {
+func planInstructionLayout(pfn *compileFunction, visit *visitor) {
 	var buf [32]*ssa.Value
 	for _, block := range pfn.Fn.Blocks {
 		for _, instr := range block.Instrs {
@@ -45,27 +45,22 @@ func planInstructionLayout(pfn *function, visit *visitor) {
 				}
 			}
 			switch v := instr.(type) {
-			case *ssa.Call:
-				if builtin, ok := v.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "ssa:deferstack" {
-					pfn.hasDeferStack = true
-				}
 			case *ssa.RunDefers:
 				pfn.hasRunDefers = true
 			case *ssa.FieldAddr:
-				if pfn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
+				if pfn.fn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.fn.Interp.ctx.Mode&EnableCachedReg != 0 {
 					if pfn.fieldAddrCache == nil {
 						pfn.fieldAddrCache = make(map[*ssa.FieldAddr]register)
 					}
-					pfn.fieldAddrCache[v] = pfn.newCacheReg()
+					pfn.fieldAddrCache[v] = pfn.fn.newCacheReg()
 				}
 			case *ssa.Defer:
 				if v.DeferStack != nil {
-					pfn.hasDeferStack = true
 					owner := deferStackOwner(pfn.Fn)
 					if owner == nil {
 						panic("range-over-func defer has no enclosing source function")
 					}
-					if body := pfn.Interp.funcs[owner]; body != nil {
+					if body := visit.compiler.funcs[owner]; body != nil {
 						body.needInject = true
 					}
 				}
@@ -94,7 +89,7 @@ func planInstructionLayout(pfn *function, visit *visitor) {
 	}
 }
 
-func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction, func(*frame)) {
+func compileInstruction(pfn *compileFunction, instr ssa.Instruction) (typedInstruction, func(*frame)) {
 	if closure, ok := instr.(*ssa.MakeClosure); ok && skipCallOnlyClosure(closure) {
 		return typedInstruction{}, nil
 	}
@@ -116,7 +111,7 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 		recordPackageInitStore(pfn, store)
 	}
 	if call, ok := instr.(*ssa.Call); ok {
-		if fn, ok := call.Call.Value.(*ssa.Function); ok && skipMissingInit(pfn.Interp, fn) {
+		if fn, ok := call.Call.Value.(*ssa.Function); ok && skipMissingInit(pfn.fn.Interp, fn) {
 			return typedInstruction{}, nil
 		}
 	}
@@ -137,14 +132,14 @@ func compileInstruction(pfn *function, instr ssa.Instruction) (typedInstruction,
 	}
 	d := describeInstruction(pfn, instr, operands, dests)
 	bindRuntimeRegisters(&d)
-	execute := bindInstruction(pfn.Interp, d)
+	execute := bindInstruction(pfn.fn.Interp, d)
 	if execute == nil {
 		panic(fmt.Errorf("instruction backend: unsupported %T: %s", instr, instr))
 	}
 	return d, execute
 }
 
-func descriptionRegister(pfn *function, v ssa.Value) register {
+func descriptionRegister(pfn *compileFunction, v ssa.Value) register {
 	if v == nil {
 		return -1
 	}
@@ -165,29 +160,29 @@ func descriptionRegister(pfn *function, v ssa.Value) register {
 
 // descriptionOperand reads metadata without changing the register map or the
 // stack template. Static operands are resolved from SSA values directly.
-func descriptionOperand(pfn *function, v ssa.Value) (kind, value) {
+func descriptionOperand(pfn *compileFunction, v ssa.Value) (kind, value) {
 	encoded, ok := pfn.index[v]
 	if !ok {
 		return kindInvalid, nil
 	}
 	k := kind(encoded >> 30)
 	if k == kindConst || k == kindGlobal {
-		value, ok := staticToValue(pfn.Interp, v)
+		value, ok := staticToValue(pfn.fn.Interp, v)
 		if !ok {
 			return kindInvalid, nil
 		}
 		return k, value
 	}
 	r := register(encoded & 0xffffff)
-	if int(r) >= len(pfn.stack) {
+	if int(r) >= len(pfn.fn.stack) {
 		return kindInvalid, nil
 	}
-	return k, pfn.stack[r]
+	return k, pfn.fn.stack[r]
 }
 
 // describeCallResults independently plans tuple-result destinations for bytecode.
 // It reads SSA referrers and the description register plan without changing stack lowering state.
-func describeCallResults(pfn *function, instr ssa.Value) []register {
+func describeCallResults(pfn *compileFunction, instr ssa.Value) []register {
 	call, ok := instr.(*ssa.Call)
 	if !ok {
 		return nil
@@ -195,7 +190,7 @@ func describeCallResults(pfn *function, instr ssa.Value) []register {
 	// Direct adapters write one complete result value through DirectCallContext.
 	// Keep their tuple register even when all Extract values have destinations.
 	if fn, ok := call.Call.Value.(*ssa.Function); ok {
-		if _, ok := staticDirectAdapter(pfn.Interp, fn); ok {
+		if _, ok := staticDirectAdapter(pfn.fn.Interp, fn); ok {
 			return nil
 		}
 	}
@@ -341,13 +336,15 @@ func bindRuntimeRegisters(d *typedInstruction) {
 	}
 }
 
-func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) typedInstruction {
+func describeInstruction(pfn *compileFunction, instr ssa.Instruction, operands []*ssa.Value, elidedResults []register) typedInstruction {
 	d := typedInstruction{Result: -1, RuntimeResult: -1}
 	if instr != nil && instr.Block() != nil && pfn.Fn != nil {
-		if pfn.funcName == "" {
-			pfn.funcName = pfn.Fn.String()
+		if pfn.fn != nil {
+			d.Source.Function = pfn.fn.metadata.name
 		}
-		d.Source.Function = pfn.funcName
+		if d.Source.Function == "" {
+			d.Source.Function = pfn.Fn.String()
+		}
 		if ref, ok := instr.(*ssa.DebugRef); ok {
 			if ref.Expr != nil {
 				d.Source.Position = ref.Expr.Pos()
@@ -383,7 +380,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 	switch v := instr.(type) {
 	case *ssa.BinOp:
 		d.Op = obj.OpBinOp
-		aux := binaryOpAux{Op: v.Op, Type: pfn.Interp.preToType(v.X.Type()), RightType: pfn.Interp.preToType(v.Y.Type())}
+		aux := binaryOpAux{Op: v.Op, Type: pfn.fn.Interp.preToType(v.X.Type()), RightType: pfn.fn.Interp.preToType(v.Y.Type())}
 		for j, operand := range []ssa.Value{v.X, v.Y} {
 			k, v := descriptionOperand(pfn, operand)
 			if k == kindConst {
@@ -394,7 +391,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		d.Aux = aux
 	case *ssa.UnOp:
 		d.Op = obj.OpUnOp
-		aux := unaryOpAux{Op: v.Op, CommaOk: v.CommaOk, Type: pfn.Interp.preToType(v.X.Type())}
+		aux := unaryOpAux{Op: v.Op, CommaOk: v.CommaOk, Type: pfn.fn.Interp.preToType(v.X.Type())}
 		k, value := descriptionOperand(pfn, v.X)
 		aux.Constant, aux.Global = k == kindConst, k == kindGlobal
 		if aux.Constant || aux.Global {
@@ -426,12 +423,12 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 	case *ssa.MakeClosure:
 		d.Op = obj.OpMakeClosure
 		fn := v.Fn.(*ssa.Function)
-		signature := pfn.Interp.preToType(fn.Type())
+		signature := pfn.fn.Interp.preToType(fn.Type())
 		bindings := make([]register, len(v.Bindings))
 		for i, binding := range v.Bindings {
 			bindings[i] = descriptionRegister(pfn, binding)
 		}
-		d.Aux = closureAux{Body: pfn.Interp.funcs[fn], Signature: signature, Bindings: bindings}
+		d.Aux = closureAux{Body: pfn.fn.Interp.funcs[fn], Signature: signature, Bindings: bindings}
 	case *ssa.Call:
 		d.Op = obj.OpCall
 		if elidedResults != nil {
@@ -461,49 +458,49 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		d.Aux = describeConversion(pfn, v.X, v.Type())
 	case *ssa.Alloc:
 		d.Op = obj.OpAlloc
-		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type()), Heap: v.Heap}
+		d.Aux = creationAux{Target: pfn.fn.Interp.preToType(v.Type()), Heap: v.Heap}
 	case *ssa.MakeSlice:
 		d.Op = obj.OpMakeSlice
-		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type())}
+		d.Aux = creationAux{Target: pfn.fn.Interp.preToType(v.Type())}
 	case *ssa.MakeMap:
 		d.Op = obj.OpMakeMap
-		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type())}
+		d.Aux = creationAux{Target: pfn.fn.Interp.preToType(v.Type())}
 	case *ssa.MakeChan:
 		d.Op = obj.OpMakeChan
-		d.Aux = creationAux{Target: pfn.Interp.preToType(v.Type())}
+		d.Aux = creationAux{Target: pfn.fn.Interp.preToType(v.Type())}
 	case *ssa.Field:
 		d.Op = obj.OpField
 		d.Aux = describeField(pfn, v.X, v.Field)
 	case *ssa.FieldAddr:
 		d.Op = obj.OpFieldAddr
 		aux := describeField(pfn, v.X, v.Field)
-		if pfn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.Interp.ctx.Mode&EnableCachedReg != 0 {
+		if pfn.fn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.fn.Interp.ctx.Mode&EnableCachedReg != 0 {
 			aux.ReceiverCache, aux.Cached = pfn.fieldAddrCache[v]
 		}
 		d.Aux = aux
 	case *ssa.Lookup:
 		d.Op = obj.OpLookup
-		source := pfn.Interp.preToType(v.X.Type())
+		source := pfn.fn.Interp.preToType(v.X.Type())
 		aux := lookupAux{Source: source, CommaOk: v.CommaOk}
 		if source.Kind() == reflect.Map {
 			aux.Key, aux.Element = source.Key(), source.Elem()
 		} else {
-			aux.Key, aux.Element = pfn.Interp.preToType(v.Index.Type()), reflect.TypeOf(byte(0))
+			aux.Key, aux.Element = pfn.fn.Interp.preToType(v.Index.Type()), reflect.TypeOf(byte(0))
 		}
 		d.Aux = aux
 	case *ssa.Index:
 		d.Op = obj.OpIndex
-		d.Aux = indexAux{Source: pfn.Interp.preToType(v.X.Type()), Target: pfn.Interp.preToType(v.Type())}
+		d.Aux = indexAux{Source: pfn.fn.Interp.preToType(v.X.Type()), Target: pfn.fn.Interp.preToType(v.Type())}
 	case *ssa.IndexAddr:
 		d.Op = obj.OpIndexAddr
-		d.Aux = indexAux{Source: pfn.Interp.preToType(v.X.Type()), Target: pfn.Interp.preToType(v.Type())}
+		d.Aux = indexAux{Source: pfn.fn.Interp.preToType(v.X.Type()), Target: pfn.fn.Interp.preToType(v.Type())}
 	case *ssa.Slice:
 		d.Op = obj.OpSlice
 		_, allocation := v.X.(*ssa.Alloc)
-		d.Aux = sliceAux{Source: pfn.Interp.preToType(v.X.Type()), Target: pfn.Interp.preToType(v.Type()), Low: v.Low != nil, High: v.High != nil, Max: v.Max != nil, MakeSliceCheck: allocation}
+		d.Aux = sliceAux{Source: pfn.fn.Interp.preToType(v.X.Type()), Target: pfn.fn.Interp.preToType(v.Type()), Low: v.Low != nil, High: v.High != nil, Max: v.Max != nil, MakeSliceCheck: allocation}
 	case *ssa.Range:
 		d.Op = obj.OpRange
-		source := pfn.Interp.preToType(v.X.Type())
+		source := pfn.fn.Interp.preToType(v.X.Type())
 		aux := rangeAux{Source: source}
 		if source.Kind() == reflect.Map {
 			aux.Key, aux.Element = source.Key(), source.Elem()
@@ -515,36 +512,36 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 		d.Op = obj.OpSelect
 		aux := selectAux{Blocking: v.Blocking, States: make([]selectStateAux, len(v.States))}
 		for i, state := range v.States {
-			chanType := pfn.Interp.preToType(state.Chan.Type())
+			chanType := pfn.fn.Interp.preToType(state.Chan.Type())
 			dir := reflect.SelectRecv
 			if state.Dir == types.SendOnly {
 				dir = reflect.SelectSend
 			}
 			var sendType reflect.Type
 			if state.Send != nil {
-				sendType = pfn.Interp.preToType(state.Send.Type())
+				sendType = pfn.fn.Interp.preToType(state.Send.Type())
 			}
 			aux.States[i] = selectStateAux{Chan: chanType, Send: sendType, Dir: dir}
 		}
 		d.Aux = aux
 	case *ssa.Send:
 		d.Op = obj.OpSend
-		d.Aux = sendAux{Chan: pfn.Interp.preToType(v.Chan.Type()), Value: pfn.Interp.preToType(v.X.Type())}
+		d.Aux = sendAux{Chan: pfn.fn.Interp.preToType(v.Chan.Type()), Value: pfn.fn.Interp.preToType(v.X.Type())}
 	case *ssa.Store:
 		d.Op = obj.OpStore
-		d.Aux = storeAux{Address: pfn.Interp.preToType(v.Addr.Type()), Value: pfn.Interp.preToType(v.Val.Type())}
+		d.Aux = storeAux{Address: pfn.fn.Interp.preToType(v.Addr.Type()), Value: pfn.fn.Interp.preToType(v.Val.Type())}
 	case *ssa.MapUpdate:
 		d.Op = obj.OpMapUpdate
-		d.Aux = mapUpdateAux{Map: pfn.Interp.preToType(v.Map.Type()), Key: pfn.Interp.preToType(v.Key.Type()), Value: pfn.Interp.preToType(v.Value.Type())}
+		d.Aux = mapUpdateAux{Map: pfn.fn.Interp.preToType(v.Map.Type()), Key: pfn.fn.Interp.preToType(v.Key.Type()), Value: pfn.fn.Interp.preToType(v.Value.Type())}
 	case *ssa.Panic:
 		d.Op = obj.OpPanic
-		d.Aux = panicAux{Value: pfn.Interp.preToType(v.X.Type())}
+		d.Aux = panicAux{Value: pfn.fn.Interp.preToType(v.X.Type())}
 	case *ssa.TypeAssert:
 		d.Op = obj.OpTypeAssert
 		d.Aux = typeAssertAux{
 			AssertedType: v.AssertedType,
-			Source:       pfn.Interp.preToType(v.X.Type()),
-			Target:       pfn.Interp.preToType(v.AssertedType),
+			Source:       pfn.fn.Interp.preToType(v.X.Type()),
+			Target:       pfn.fn.Interp.preToType(v.AssertedType),
 			CommaOk:      v.CommaOk,
 		}
 	case *ssa.Extract:
@@ -588,7 +585,7 @@ func describeInstruction(pfn *function, instr ssa.Instruction, operands []*ssa.V
 	return d
 }
 
-func describeCallSite(pfn *function, call *ssa.CallCommon) callSiteAux {
+func describeCallSite(pfn *compileFunction, call *ssa.CallCommon) callSiteAux {
 	aux := callSiteAux{DeferStack: -1, Kind: callDynamic, Target: descriptionRegister(pfn, call.Value), Arguments: make([]register, len(call.Args))}
 	for i, arg := range call.Args {
 		aux.Arguments[i] = descriptionRegister(pfn, arg)
@@ -601,7 +598,7 @@ func describeCallSite(pfn *function, call *ssa.CallCommon) callSiteAux {
 	if !call.IsInvoke() && sig.Recv() != nil {
 		sig = wrapMethodType(sig)
 	}
-	aux.Signature = pfn.Interp.preToType(sig)
+	aux.Signature = pfn.fn.Interp.preToType(sig)
 	if call.IsInvoke() {
 		aux.Kind, aux.Name = callInvoke, call.Method.Id()
 	} else if _, ok := call.Value.(*ssa.Function); ok {
@@ -612,7 +609,7 @@ func describeCallSite(pfn *function, call *ssa.CallCommon) callSiteAux {
 
 // describeCall records runtime targets and dynamic function-value registers.
 // Builtin argument layout and unsafe constants are computed independently here.
-func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferStack ssa.Value) instructionAux {
+func describeCall(pfn *compileFunction, call *ssa.CallCommon, dests []register, deferStack ssa.Value) instructionAux {
 	base := callAux{callSiteAux: describeCallSite(pfn, call), ExtractResults: dests}
 	if deferStack != nil {
 		base.DeferStack = descriptionRegister(pfn, deferStack)
@@ -622,7 +619,7 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferSt
 		}
 	}
 	if closure, ok := call.Value.(*ssa.MakeClosure); ok {
-		body := pfn.Interp.funcs[closure.Fn.(*ssa.Function)]
+		body := pfn.fn.Interp.funcs[closure.Fn.(*ssa.Function)]
 		bindings := make([]register, len(closure.Bindings))
 		for n, value := range closure.Bindings {
 			bindings[n] = descriptionRegister(pfn, value)
@@ -640,7 +637,7 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferSt
 	}
 	if base.Kind == callBuiltin {
 		name := call.Value.(*ssa.Builtin).Name()
-		aux := builtinCallAux{callAux: base, InterfaceArgs: builtinInterfaceArgs(pfn.Interp, name, call.Args)}
+		aux := builtinCallAux{callAux: base, InterfaceArgs: builtinInterfaceArgs(pfn.fn.Interp, name, call.Args)}
 		switch name {
 		case "Sizeof", "Alignof":
 			typ := call.Args[0].Type()
@@ -649,9 +646,9 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferSt
 				typ = typ.Underlying().(*types.Pointer).Elem()
 			}
 			if name == "Sizeof" {
-				aux.Constant = uintptr(pfn.Interp.ctx.sizes.Sizeof(typ))
+				aux.Constant = uintptr(pfn.fn.Interp.ctx.sizes.Sizeof(typ))
 			} else {
-				aux.Constant = uintptr(pfn.Interp.ctx.sizes.Alignof(typ))
+				aux.Constant = uintptr(pfn.fn.Interp.ctx.sizes.Alignof(typ))
 			}
 		case "Offsetof":
 			var offset int64
@@ -661,12 +658,12 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferSt
 				for _, arg := range call.Args[1:] {
 					index, _ := constant.Int64Val(arg.(*ssa.Const).Value)
 					st := typ.Underlying().(*types.Struct)
-					offset += structOffsetsof(pfn.Interp.ctx.sizes, st)[int(index)]
+					offset += structOffsetsof(pfn.fn.Interp.ctx.sizes, st)[int(index)]
 					typ = st.Field(int(index)).Type()
 				}
 			} else {
 				var err error
-				offset, err = builtinOffsetof(pfn.Interp.ctx, call.Pos(), call.Args)
+				offset, err = builtinOffsetof(pfn.fn.Interp.ctx, call.Pos(), call.Args)
 				if err != nil {
 					aux.Error = err.Error()
 				}
@@ -682,12 +679,12 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferSt
 		return base
 	}
 	fn := call.Value.(*ssa.Function)
-	if adapter, ok := staticDirectAdapter(pfn.Interp, fn); ok {
+	if adapter, ok := staticDirectAdapter(pfn.fn.Interp, fn); ok {
 		return directCallAux{callAux: base, Adapter: adapter}
 	}
 
 	if fn.Blocks != nil {
-		if body := pfn.Interp.funcs[fn]; body != nil {
+		if body := pfn.fn.Interp.funcs[fn]; body != nil {
 			return bodyCallAux{callAux: base, Body: body}
 		}
 	} else if kind, value := descriptionOperand(pfn, fn); kind == kindFunction && value != nil {
@@ -699,8 +696,8 @@ func describeCall(pfn *function, call *ssa.CallCommon, dests []register, deferSt
 	return base
 }
 
-func describeField(pfn *function, source ssa.Value, index int) fieldAux {
-	typ := pfn.Interp.preToType(source.Type())
+func describeField(pfn *compileFunction, source ssa.Value, index int) fieldAux {
+	typ := pfn.fn.Interp.preToType(source.Type())
 	record := typ
 	if record.Kind() == reflect.Pointer {
 		record = record.Elem()
@@ -709,37 +706,29 @@ func describeField(pfn *function, source ssa.Value, index int) fieldAux {
 	return fieldAux{Index: index, Source: typ, Field: field.Type, Offset: field.Offset}
 }
 
-func describeConversion(pfn *function, source ssa.Value, target types.Type) conversionAux {
+func describeConversion(pfn *compileFunction, source ssa.Value, target types.Type) conversionAux {
 	return conversionAux{
-		Source: pfn.Interp.preToType(source.Type()),
-		Target: pfn.Interp.preToType(target),
+		Source: pfn.fn.Interp.preToType(source.Type()),
+		Target: pfn.fn.Interp.preToType(target),
 	}
 }
 
-// finishNumericPlan captures SSA inputs before entering the runtime binder.
-func finishNumericPlan(p *function) {
-	if !numericBindingEnabled(p) {
-		return
-	}
-	bindNumericPlan(p, describeNumericBinding(p))
-}
-
-func describeNumericBinding(p *function) numericBindingInput {
+func describeNumericBinding(p *compileFunction) numericBindingInput {
 	input := numericBindingInput{
 		types:      numericRegisterTypes(p),
 		results:    numericResultTypes(p),
-		boundaries: make([]numericBoundary, len(p.Code)),
+		boundaries: make([]numericBoundary, len(p.fn.Code)),
 	}
-	for pc := range p.Code {
-		if numericNeedsHostBoundary(&p.Code[pc]) {
-			input.boundaries[pc].reads, input.boundaries[pc].writes = numericHostRegisters(p, pc, &p.Code[pc])
+	for pc := range p.fn.Code {
+		if numericNeedsHostBoundary(&p.fn.Code[pc]) {
+			input.boundaries[pc].reads, input.boundaries[pc].writes = numericHostRegisters(p, pc, &p.fn.Code[pc])
 		}
 	}
 	return input
 }
 
 // numericRegisterTypes is the SSA boundary for the raw numeric layout.
-func numericRegisterTypes(p *function) map[register]reflect.Type {
+func numericRegisterTypes(p *compileFunction) map[register]reflect.Type {
 	out := make(map[register]reflect.Type)
 	for v, index := range p.index {
 		if v == nil {
@@ -748,10 +737,10 @@ func numericRegisterTypes(p *function) map[register]reflect.Type {
 		if _, ok := v.Type().Underlying().(*types.Basic); !ok {
 			continue
 		}
-		out[register(index&0xffffff)] = p.Interp.preToType(v.Type())
+		out[register(index&0xffffff)] = p.fn.Interp.preToType(v.Type())
 	}
-	for j := 0; j < p.nres; j++ {
-		out[register(j)] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
+	for j := 0; j < p.fn.nres; j++ {
+		out[register(j)] = p.fn.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
 	}
 	return out
 }
@@ -780,7 +769,7 @@ func numericNeedsHostBoundary(d *typedInstruction) bool {
 }
 
 // numericHostRegisters resolves host boundaries while SSA operands are available.
-func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writes []register) {
+func numericHostRegisters(p *compileFunction, pc int, d *typedInstruction) (reads, writes []register) {
 	seen := make(map[register]bool)
 	var add func(ssa.Value)
 	add = func(v ssa.Value) {
@@ -853,19 +842,23 @@ func numericHostRegisters(p *function, pc int, d *typedInstruction) (reads, writ
 	return
 }
 
-func numericResultTypes(p *function) []reflect.Type {
-	result := make([]reflect.Type, p.nres)
+func numericResultTypes(p *compileFunction) []reflect.Type {
+	result := make([]reflect.Type, p.fn.nres)
 	for j := range result {
-		result[j] = p.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
+		result[j] = p.fn.Interp.preToType(p.Fn.Signature.Results().At(j).Type())
 	}
 	return result
 }
 
 // finishDispatch keeps SSA input capture on the compiler side of the boundary.
-func finishDispatch(p *function) {
-	if p.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
+func finishDispatch(p *compileFunction) {
+	if p.fn.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
 		return
 	}
-	bindDispatch(p)
-	finishNumericPlan(p)
+	bindDispatch(p.fn)
+	if numericBindingEnabled(p.fn) {
+		input := describeNumericBinding(p)
+		p.fn.export.numeric = &input
+		bindNumericPlan(p.fn, input)
+	}
 }
