@@ -117,7 +117,10 @@ func TestBytecodePublicSymbols(t *testing.T) {
 		t.Fatal("type record retained the source compiler's method resolver or cache")
 	}
 	// Export uses the linked package and member snapshot after compilation.
-	c.MainPkg().Members = nil
+	pkg := c.MainPkg()
+	members := pkg.Members
+	pkg.Members = nil
+	t.Cleanup(func() { pkg.Members = members })
 	b, err := i.ExportBytecode()
 	if err != nil {
 		t.Fatal(err)

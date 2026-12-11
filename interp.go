@@ -153,7 +153,17 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 }
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
-	if pfn := i.methods[fn]; pfn != nil {
+	pfn := i.methods[fn]
+	if pfn == nil && len(i.methods) != 0 {
+		// A caller may supply an equivalent method descriptor. Resolve the
+		// declaration using the receiver and method identity, as SSA did.
+		if recv := fn.Signature().Recv(); recv != nil {
+			if sel := types.NewMethodSet(recv.Type()).Lookup(fn.Pkg(), fn.Name()); sel != nil {
+				pfn = i.methods[sel.Obj().(*types.Func)]
+			}
+		}
+	}
+	if pfn != nil {
 		return func(args []reflect.Value) []reflect.Value {
 			return pfn.callFunctionByReflect(mtyp, args, nil)
 		}

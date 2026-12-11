@@ -63,6 +63,7 @@ func (c *functionIndex) functionRecord(i *Interp, fn *ssa.Function) *compileFunc
 	c.freeFuncs = c.freeFuncs[1:]
 	nres := fn.Signature.Results().Len()
 	p := &function{Interp: i, functionCode: functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars), nres: nres, stack: make([]value, nres)}}
+	// An existing nil record marks an external function with no body to lower.
 	*f = compileFunction{functions: c, fn: p, Fn: fn, started: seen}
 	c.funcs[fn] = f
 	i.funcs = append(i.funcs, p)
@@ -307,8 +308,9 @@ func (c *Compiler) bindMainMembers(i *Interp, pkg *ssa.Package) {
 	}
 }
 
-// loadPackageTypes binds reflection methods for concrete main-package types,
-// including types first requested through GetType after compilation.
+// loadPackageTypes converts concrete main-package types while the compile-time
+// finder can reserve reflection targets. The visitor lowers those targets even
+// for types first accessed through GetType after compilation.
 func (c *Compiler) loadPackageTypes(r *TypesRecord) {
 	checked := make(map[types.Type]bool)
 	for _, v := range c.mainpkg.Members {

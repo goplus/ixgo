@@ -1945,3 +1945,66 @@ func TestGetTypeBindsReflectionOnlyPrivateMethod(t *testing.T) {
 		t.Fatalf("hidden.Add(2) = %d, want 42", got)
 	}
 }
+
+func TestFindMethodResolvesEquivalentDeclaration(t *testing.T) {
+	ctx := NewContext(SupportMultipleInterp)
+	pkg, err := ctx.LoadFile("method.go", `package main
+ type T int
+ func (t T) Add(n int) int { return int(t)+n }
+ `)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := NewInterp(ctx, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	typ, ok := i.GetType("T")
+	if !ok {
+		t.Fatal("missing T")
+	}
+	m := pkg.Pkg.Scope().Lookup("T").Type().(*types.Named).Method(0)
+	sig := m.Type().(*types.Signature)
+	// A caller can construct a method descriptor from the receiver, package and name.
+	query := types.NewFunc(m.Pos(), m.Pkg(), m.Name(), sig)
+	v := reflect.New(typ).Elem()
+	v.SetInt(40)
+	call := i.FindMethod(reflect.TypeFor[func(int) int](), query)
+	if got := call([]reflect.Value{v, reflect.ValueOf(2)})[0].Int(); got != 42 {
+		t.Fatalf("Add = %d, want 42", got)
+	}
+}
+
+func TestStackSingleArgMethodReusesCallerFrame(t *testing.T) {
+	ctx := NewContext(DisableMemo | SupportMultipleInterp)
+	ctx.SetLeastCallForEnablePool(0)
+	i, err := ctx.LoadInterp("invoke_cache.go", `package main
+type T int
+func (t T) Add(n int) int { return int(t) + n }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	typ, _ := i.GetType("T")
+	fn, ok := i.findMethod(typ, "Add")
+	if !ok || !fn.frameCacheSafe {
+		t.Fatal("expected a cacheable interpreted method")
+	}
+	v := reflect.New(typ).Elem()
+	v.SetInt(40)
+	caller := &frame{pfn: &function{}, stack: []value{v.Interface(), 2, nil, nil}}
+	caller.pfn.childFrameReg = 3
+	run := bindSingleArgMethod(fn, 0, 1, 2)
+	run(caller)
+	spare, ok := caller.stack[3].(*frame)
+	if !ok || caller.callee != nil || caller.stack[2] != 42 {
+		t.Fatal("method did not return its result and cache its frame")
+	}
+	caller.stack[1] = 3
+	run(caller)
+	if caller.stack[3] != spare || caller.callee != nil || caller.stack[2] != 43 {
+		t.Fatal("method did not reuse its cached frame")
+	}
+}

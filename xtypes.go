@@ -461,6 +461,13 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 	return typ, nested
 }
 
+func (r *TypesRecord) methodSet(t types.Type) *types.MethodSet {
+	if r.methodSets == nil {
+		r.methodSets = new(typeutil.MethodSetCache)
+	}
+	return r.methodSets.MethodSet(t)
+}
+
 // extractMethodSet builds the combined method list for T. For each method in
 // the pointer-receiver set, it prefers the value-receiver selection when one
 // exists at an equal or shallower embedding depth (shorter Index), since that
@@ -468,15 +475,12 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 // Methods are matched by Object.Id so unexported methods from different
 // packages remain distinct (Go issue24693 / ixgo#515).
 func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection, pcount int, mcount int) {
-	if r.methodSets == nil {
-		r.methodSets = new(typeutil.MethodSetCache)
-	}
-	pmset := r.methodSets.MethodSet(types.NewPointer(T))
+	pmset := r.methodSet(types.NewPointer(T))
 	pcount = pmset.Len()
 	if pcount == 0 {
 		return
 	}
-	mset := r.methodSets.MethodSet(T)
+	mset := r.methodSet(T)
 	mcount = mset.Len()
 	if !typesutil.SupportsGenericMethods {
 		methods = make([]*types.Selection, pcount)

@@ -100,9 +100,9 @@ func (r *TypesRecord) typeId(typ types.Type, t reflect.Type) string {
 	return name
 }
 
-// EnterInstance begins type conversion for a generic instance with matching
-// type parameters and arguments. Pair each call with LeaveInstance.
-func (r *TypesRecord) EnterInstance(tp *types.TypeParamList, args []types.Type) {
+// enterInstance begins conversion for a generic instance. tp and args must
+// have the same length and order. Pair each call with leaveInstance.
+func (r *TypesRecord) enterInstance(tp *types.TypeParamList, args []types.Type) {
 	r.ninst++
 	r.ncache = &typeutil.Map{}
 	for i := 0; i < tp.Len(); i++ {
@@ -113,8 +113,8 @@ func (r *TypesRecord) EnterInstance(tp *types.TypeParamList, args []types.Type) 
 	r.fntargs = r.parseFuncTypeArgs(args)
 }
 
-// LeaveInstance ends type conversion for the current generic instance.
-func (r *TypesRecord) LeaveInstance() {
+// leaveInstance ends type conversion for the current generic instance.
+func (r *TypesRecord) leaveInstance() {
 	r.ninst--
 	r.fntargs, r.ncache = r.nstack.Pop()
 }

@@ -93,7 +93,7 @@ func (visit *visitor) program() {
 			return
 		}
 		mmap := make(map[string]*function)
-		mset := visit.intp.record.methodSets.MethodSet(T)
+		mset := visit.intp.record.methodSet(T)
 		checkXGo := visit.intp.record.checkXGo
 		for i, n := 0, mset.Len(); i < n; i++ {
 			sel := mset.At(i)
@@ -300,8 +300,8 @@ func (visit *visitor) function(fn *ssa.Function) {
 	pfn.started = true
 	pfn.index = make(map[ssa.Value]uint32)
 	if len(fn.TypeArgs()) != 0 {
-		visit.intp.record.EnterInstance(fn.TypeParams(), fn.TypeArgs())
-		defer visit.intp.record.LeaveInstance()
+		visit.intp.record.enterInstance(fn.TypeParams(), fn.TypeArgs())
+		defer visit.intp.record.leaveInstance()
 	}
 	visit.intp.loadType(fn.Type())
 	for _, alloc := range fn.Locals {

@@ -1717,13 +1717,24 @@ func (i *Interp) findMethod(typ reflect.Type, mname string) (fn *function, ok bo
 // bindSingleArgMethod fixes the receiver, argument and result slots while
 // retaining the regular frame runner for recovery, tracing and exit checks.
 func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) {
+	firstParam := fn.nres
 	return func(fr *frame) {
-		child := fn.allocFrame(fr)
-		child.stack[1] = fr.reg(recv)
-		child.stack[2] = fr.reg(arg)
+		var child *frame
+		useSpare := fn.frameCacheSafe && fr.pfn != nil && fr.pfn.childFrameReg >= 0
+		if useSpare {
+			child = fn.allocFrameFromCaller(fr)
+		} else {
+			child = fn.allocFrame(fr)
+		}
+		child.stack[firstParam] = fr.reg(recv)
+		child.stack[firstParam+1] = fr.reg(arg)
 		child.run()
 		fr.setReg(result, child.stack[0])
-		fn.deleteFrame(fr, child)
+		if useSpare {
+			fn.deleteFrameToCaller(fr, child)
+		} else {
+			fn.deleteFrame(fr, child)
+		}
 	}
 }
 
