@@ -597,9 +597,9 @@ func executeDispatchRuntimeCall(fr *frame, p *dispatchRuntimeCall) {
 		}
 		if p.special {
 			child := p.body.allocFrameFromCaller(fr)
-			child.stack[2] = fr.reg(p.args[0])
+			child.stack[p.body.nres] = fr.reg(p.args[0])
 			if len(p.args) == 2 && p.args[1] >= 0 {
-				child.stack[3] = fr.reg(p.args[1])
+				child.stack[p.body.nres+1] = fr.reg(p.args[1])
 			}
 			if len(child.pfn.dispatch) != 0 {
 				runBytecodeDispatch(child)

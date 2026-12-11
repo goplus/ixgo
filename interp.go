@@ -1092,7 +1092,7 @@ func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register,
 func (i *Interp) callFunctionByStack1(caller *frame, pfn *function, ir register, ia []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
-		fr.stack[i+1] = caller.reg(ia[i])
+		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
 	fr.run()
 	caller.setReg(ir, fr.stack[0])
@@ -1140,7 +1140,7 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir register, ia []register) {
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
-		fr.stack[i+1] = caller.reg(ia[i])
+		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)

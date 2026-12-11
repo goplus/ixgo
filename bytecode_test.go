@@ -4329,6 +4329,25 @@ func TestBytecodeExportSourceCompileState(t *testing.T) {
 	if b, err := i.ExportBytecode(); b != nil || err == nil || !strings.Contains(err.Error(), "at compile time") {
 		t.Fatalf("ExportBytecode after recompilation: %v, %v", b, err)
 	}
+
+	ctx = NewContext(EnableBytecodeDispatch | EnableCachedReg)
+	pkg, err = ctx.LoadFile("mode_snapshot.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = ctx.LoadInterp("mode_snapshot.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	ctx.Mode &^= EnableCachedReg
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Mode(b.program.Mode) & EnableCachedReg; got == 0 {
+		t.Fatalf("export lost compile-time EnableCachedReg: mode=%#x", b.program.Mode)
+	}
 }
 
 func TestSingleResultSpecializationBackends(t *testing.T) {
