@@ -28,10 +28,3 @@ const (
 func hasTypesNotUsedError(msg string) bool {
 	return strings.HasPrefix(msg, errDeclaredNotUsed+":") || strings.HasSuffix(msg, errImportedNotUsed)
 }
-
-func isTypesDeclaredNotUsed(msg string) (string, bool) {
-	if strings.HasPrefix(msg, errDeclaredNotUsed+":") {
-		return msg[len(errDeclaredNotUsed)+2:], true
-	}
-	return "", false
-}

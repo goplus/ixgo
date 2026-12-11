@@ -297,6 +297,90 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	return nil
 }
 
+// NewInterpWithPrevious compiles the next revision of a package in the same
+// eval session and shares storage for matching globals. Those globals must
+// retain their types. A nil previous starts with fresh storage.
+func (c *Compiler) NewInterpWithPrevious(previous *Interp) (*Interp, error) {
+	if previous == nil {
+		return c.NewInterp()
+	}
+	return c.newInterp(previous.globals)
+}
+
+// CompiledFunc returns the callable binding of an SSA function in an evaluator.
+// Use the interpreter produced by this compiler.
+func (c *Compiler) CompiledFunc(i *Interp, fn *ssa.Function) (Value, bool) {
+	if fn.Signature.TypeParams().Len() != 0 {
+		return nil, false
+	}
+	if f := c.replFunctions[fn]; f != nil && f.Interp == i {
+		return f.makeFunction(i.toType(fn.Type()), nil).Interface(), true
+	}
+	if ext, ok := findExternFunc(i, fn); ok {
+		return ext.Interface(), true
+	}
+	return nil, false
+}
+
+// FunctionState holds the execution state of an incremental package function.
+type FunctionState struct {
+	fr *frame
+	pc int
+}
+
+// RunIncremental runs a compiled zero-argument, zero-result package function.
+// Compile in eval mode. If previous is supplied, it must come from the prior
+// version of the same function with a compatible frame layout. Execution
+// resumes rewind instructions before that version’s final instruction.
+func (c *Compiler) RunIncremental(pkg *ssa.Package, name string, previous *FunctionState, rewind int) (state *FunctionState, err error) {
+	defer func() {
+		switch p := recover().(type) {
+		case nil:
+		case exitPanic:
+			err = ExitError(int(p))
+		default:
+			err = fmt.Errorf("%v", p)
+		}
+	}()
+	fn := pkg.Func(name)
+	if fn == nil {
+		return nil, fmt.Errorf("no function %v", name)
+	}
+	pfn := c.replFunctions[fn]
+	if pfn == nil || pfn.narg != 0 || pfn.nres != 0 || pfn.nenv != 0 {
+		return nil, fmt.Errorf("no executable function %v", name)
+	}
+	i := pfn.Interp
+	fr := pfn.allocFrame(rootFrame())
+	if previous != nil {
+		if previous.fr == nil || rewind < 0 || rewind > previous.pc || previous.pc-rewind >= len(pfn.Instrs) {
+			return nil, fmt.Errorf("invalid resume position for %v", name)
+		}
+		// init/main have no call slots; skip their leading tracking state.
+		dst, src := fr.stack, previous.fr.stack
+		if i.execution != nil {
+			dst = dst[int(fr.pfn.executionReg())+1:]
+		}
+		if previous.fr.pfn.Interp.execution != nil {
+			src = src[int(previous.fr.pfn.executionReg())+1:]
+		}
+		copy(dst, src)
+		fr.ipc = int32(previous.pc - rewind)
+	}
+	if tracker := i.execution; tracker != nil {
+		tracker.enter(fr)
+		defer tracker.leave(fr)
+	}
+	var pc int
+	for fr.ipc != -1 {
+		fn := fr.pfn.Instrs[fr.ipc]
+		pc = int(fr.ipc)
+		fr.ipc++
+		fn(fr)
+	}
+	return &FunctionState{fr: fr, pc: pc}, nil
+}
+
 // bindMainMembers records the executable package-level entry points.
 func (c *Compiler) bindMainMembers(i *Interp, pkg *ssa.Package) {
 	i.entries = make(map[string]namedEntry)

@@ -523,22 +523,6 @@ func main() { helper() }`,
 	}
 }
 
-func TestReplAPI(t *testing.T) {
-	r := NewRepl(NewContext(0))
-	r.SetFileName("repl.go")
-	if _, _, err := r.Eval("1+2"); err != nil {
-		t.Fatal(err)
-	}
-	if r.Interp() == nil {
-		t.Fatal("Interp")
-	}
-	if r.Source() == "" {
-		t.Fatal("Source")
-	}
-	_ = (&Eval{constant.MakeFloat64(1.5), reflect.TypeOf(float64(0))}).String()
-	_ = (&Eval{constant.MakeInt64(1), reflect.TypeOf(0)}).String()
-}
-
 func TestCallExternalAndRelease(t *testing.T) {
 	_, _, interp := loadMain(t, `package main
 func main() {}
@@ -1880,27 +1864,6 @@ func New() any { return Wrapped{source[int]{40}} }
 	}
 }
 
-func TestReplKeepsImportedFunctionBindings(t *testing.T) {
-	ctx := NewContext(SupportMultipleInterp)
-	if err := ctx.AddImportFile("example.com/repllib", "lib.go", `package repllib
-var n = 40
-func Add(x int) int { return n+x }
-`); err != nil {
-		t.Fatal(err)
-	}
-	r := NewRepl(ctx)
-	for _, expr := range []string{`import "example.com/repllib"`, `var result = repllib.Add(2)`} {
-		if _, _, err := r.Eval(expr); err != nil {
-			t.Fatalf("Eval(%q): %v", expr, err)
-		}
-		m, v, ok := r.InspectSymbol("repllib.Add")
-		fn, isFunc := v.(func(int) int)
-		if !ok || !isFunc || fn(2) != 42 {
-			t.Fatalf("InspectSymbol after %q = %v, %T, %t", expr, m, v, ok)
-		}
-	}
-}
-
 func TestStackInterfaceSingleArgMethodRecovery(t *testing.T) {
 	ctx := NewContext(DisableMemo)
 	ctx.SetLeastCallForEnablePool(0)
@@ -2016,5 +1979,53 @@ func (t T) Add(n int) int { return int(t) + n }
 	run(caller)
 	if caller.stack[3] != spare || caller.callee != nil || caller.stack[2] != 43 {
 		t.Fatal("method did not reuse its cached frame")
+	}
+}
+
+func TestSetGlobal(t *testing.T) {
+	i, err := NewContext(0).LoadInterp("globals.go", `package main
+var N int
+var P *int
+var Any any
+const C = 1
+func Read() int { return N }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, _ := i.GetVarAddr("N")
+	for _, tc := range []struct {
+		name  string
+		value Value
+	}{
+		{"N", 42}, {"P", addr}, {"Any", "hello"},
+	} {
+		if err := i.SetGlobal(tc.name, tc.value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := i.RunFunc("Read"); err != nil || got != 42 || *addr.(*int) != 42 {
+		t.Fatalf("Read = %v, %v; same address reads %v", got, err, *addr.(*int))
+	}
+	p, _ := i.GetVarAddr("P")
+	anyAddr, _ := i.GetVarAddr("Any")
+	if *p.(**int) != addr || *anyAddr.(*any) != "hello" {
+		t.Fatal("pointer or interface assignment failed")
+	}
+	if err := i.SetGlobal("P", nil); err != nil || *p.(**int) != nil {
+		t.Fatalf("clearing P: %v", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		value Value
+	}{
+		{"N", int64(1)}, {"N", nil}, {"C", 2}, {"missing", 2},
+	} {
+		if err := i.SetGlobal(tc.name, tc.value); err == nil {
+			t.Errorf("SetGlobal(%q, %v) succeeded", tc.name, tc.value)
+		}
+	}
+	if *addr.(*int) != 42 {
+		t.Fatal("invalid assignment changed N")
 	}
 }

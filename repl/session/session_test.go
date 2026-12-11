@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package ixgo_test
+package session_test
 
 import (
 	"fmt"
@@ -27,11 +27,12 @@ import (
 	_ "github.com/goplus/ixgo/pkg/fmt"
 	_ "github.com/goplus/ixgo/pkg/log"
 	_ "github.com/goplus/ixgo/pkg/runtime"
+	"github.com/goplus/ixgo/repl/session"
 )
 
 func TestReplExpr(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`a := 1`,
 		`b := 2`,
@@ -54,7 +55,7 @@ func TestReplExpr(t *testing.T) {
 }
 
 func TestReplCompilerSymbol(t *testing.T) {
-	r := ixgo.NewRepl(ixgo.NewContext(0))
+	r := session.New(ixgo.NewContext(0))
 	if r.Compiler() != nil {
 		t.Fatal("unexpected compiler before first evaluation")
 	}
@@ -82,7 +83,7 @@ func Host(n int) int
 		t.Fatal(err)
 	}
 	ctx.RegisterExternal(path+".Host", func(n int) int { return n + 1 })
-	r := ixgo.NewRepl(ctx)
+	r := session.New(ctx)
 	assertMissing := func(key string) {
 		t.Helper()
 		if m, v, ok := r.InspectSymbol(key); m != nil || v != nil || ok {
@@ -134,7 +135,7 @@ func Host(n int) int
 }
 
 func TestReplRuntimeVersionThenLogPrintln(t *testing.T) {
-	r := ixgo.NewRepl(ixgo.NewContext(0))
+	r := session.New(ixgo.NewContext(0))
 	for _, expr := range []string{
 		`a := 100`,
 		`import "runtime"`,
@@ -152,7 +153,7 @@ func TestReplRuntimeVersionThenLogPrintln(t *testing.T) {
 }
 
 func TestReplImportPreservesMainGlobals(t *testing.T) {
-	repl := ixgo.NewRepl(ixgo.NewContext(0))
+	repl := session.New(ixgo.NewContext(0))
 	list := []string{
 		`var a = 1`,
 		`import "runtime"`,
@@ -186,7 +187,7 @@ func TestReplImportPreservesMainGlobals(t *testing.T) {
 
 func TestReplImports(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`a := 1`,
 		`b := 2`,
@@ -213,7 +214,7 @@ func TestReplImports(t *testing.T) {
 }
 
 func TestReplBlankImportThenNamedImport(t *testing.T) {
-	repl := ixgo.NewRepl(ixgo.NewContext(0))
+	repl := session.New(ixgo.NewContext(0))
 	list := []string{
 		`import _ "fmt"`,
 		`import fmt "fmt"`,
@@ -241,7 +242,7 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 		Path:   "test/replinit",
 		Source: "package replinit\nconst C = 7\ntype T int\nfunc Add(n int) int { return Value+n }\nvar Value = 0\nfunc init() { Value = 42 }\n",
 	})
-	repl := ixgo.NewRepl(ixgo.NewContext(0))
+	repl := session.New(ixgo.NewContext(0))
 	for _, expr := range []string{
 		`import "test/replinit"`,
 		`replinit.Value`,
@@ -275,7 +276,7 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 }
 
 func TestReplInvalidImportDoesNotPoisonState(t *testing.T) {
-	repl := ixgo.NewRepl(ixgo.NewContext(0))
+	repl := session.New(ixgo.NewContext(0))
 	if _, _, err := repl.Eval(`import "test/repl-import-does-not-exist"`); err == nil {
 		t.Fatal("expected invalid import to fail")
 	}
@@ -293,7 +294,7 @@ func TestReplInvalidImportDoesNotPoisonState(t *testing.T) {
 
 func TestReplClosure(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`a := 1`,
 		`b := 2`,
@@ -324,7 +325,7 @@ func TestReplClosure(t *testing.T) {
 
 func TestReplVar(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`a := 1`,
 		`b := 2`,
@@ -359,7 +360,7 @@ func TestReplVar(t *testing.T) {
 
 func TestReplType(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`type T struct {
 	X int
@@ -399,7 +400,7 @@ func TestReplType(t *testing.T) {
 
 func TestReplFunc(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`a := "hello"`,
 		`import "fmt"`,
@@ -434,7 +435,7 @@ func TestReplFunc(t *testing.T) {
 
 func TestReplTok(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`a := "hello"`,
 		`import "fmt"`,
@@ -466,7 +467,7 @@ func TestReplTok(t *testing.T) {
 
 func TestReplInit(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`var i int = 10`,
 		`var j int = 20`,
@@ -501,7 +502,7 @@ func TestReplInit(t *testing.T) {
 
 func TestReplFunLit(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`var a int`,
 		`func(x int){ a = x }(100)`,
@@ -528,7 +529,7 @@ func TestReplFunLit(t *testing.T) {
 
 func TestReplFor(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`import "fmt"`,
 		`for i := 0; i < 3; i++ { fmt.Println(i) }`,
@@ -544,7 +545,7 @@ func TestReplFor(t *testing.T) {
 
 func TestReplIf(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`import "fmt"`,
 		`a := 2`,
@@ -561,7 +562,7 @@ func TestReplIf(t *testing.T) {
 
 func TestReplSwitch(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`import "fmt"`,
 		`a := 2`,
@@ -583,7 +584,7 @@ func TestReplSwitch(t *testing.T) {
 
 func TestReplSelect(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`import "fmt"`,
 		`a := 1`,
@@ -607,7 +608,7 @@ func TestReplSelect(t *testing.T) {
 
 func TestReplLiteral(t *testing.T) {
 	ctx := ixgo.NewContext(0)
-	repl := ixgo.NewRepl(ctx)
+	repl := session.New(ctx)
 	list := []string{
 		`100`,
 		`100.0*200`,
@@ -646,7 +647,7 @@ func TestReplInspectGenericType(t *testing.T) {
 	if err := ctx.AddImportFile("example.com/boxes", "boxes.go", `package boxes; type Box[T any] struct{ Value T }`); err != nil {
 		t.Fatal(err)
 	}
-	r := ixgo.NewRepl(ctx)
+	r := session.New(ctx)
 	for _, src := range []string{`import "example.com/boxes"`, `type Box[T any] struct{ Value T }`, `type Alias[T any] = Box[T]`, `type IntBox = Box[int]`} {
 		if _, _, err := r.Eval(src); err != nil {
 			t.Fatalf("Eval(%q): %v", src, err)
@@ -665,5 +666,144 @@ func TestReplInspectGenericType(t *testing.T) {
 	}
 	if _, _, err := r.Eval(`var n = IntBox{Value: 42}.Value`); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReplAPI(t *testing.T) {
+	r := session.New(ixgo.NewContext(0))
+	r.SetFileName("repl.go")
+	if _, _, err := r.Eval("1+2"); err != nil {
+		t.Fatal(err)
+	}
+	if r.Interp() == nil {
+		t.Fatal("Interp")
+	}
+	if r.Source() == "" {
+		t.Fatal("Source")
+	}
+	_ = (&session.Eval{Value: constant.MakeFloat64(1.5), Type: reflect.TypeOf(float64(0))}).String()
+	_ = (&session.Eval{Value: constant.MakeInt64(1), Type: reflect.TypeOf(0)}).String()
+}
+
+func TestReplKeepsImportedFunctionBindings(t *testing.T) {
+	ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+	if err := ctx.AddImportFile("example.com/repllib", "lib.go", `package repllib
+var n = 40
+func Add(x int) int { return n+x }
+`); err != nil {
+		t.Fatal(err)
+	}
+	r := session.New(ctx)
+	for _, expr := range []string{`import "example.com/repllib"`, `var result = repllib.Add(2)`} {
+		if _, _, err := r.Eval(expr); err != nil {
+			t.Fatalf("Eval(%q): %v", expr, err)
+		}
+		m, v, ok := r.InspectSymbol("repllib.Add")
+		fn, isFunc := v.(func(int) int)
+		if !ok || !isFunc || fn(2) != 42 {
+			t.Fatalf("InspectSymbol after %q = %v, %T, %t", expr, m, v, ok)
+		}
+	}
+}
+
+func TestExecutionTrackerReplPreservesValues(t *testing.T) {
+	for _, mode := range []ixgo.Mode{0, ixgo.EnableCachedReg} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			ctx := ixgo.NewContext(mode)
+			var events []ixgo.ExecutionPosition
+			tracker := ixgo.NewExecutionTracker(func(e ixgo.ExecutionPosition) { events = append(events, e) })
+			t.Cleanup(tracker.Close)
+			repl := session.New(ctx)
+			repl.SetFileName("execution_repl.go")
+			for _, step := range []struct {
+				source       string
+				want         string
+				wantPosition bool
+				disabled     bool
+			}{
+				{`a := 1`, `[]`, true, false},
+				{`b := 2`, `[]`, true, false},
+				{`a+b`, `[3 int]`, true, false},
+				{`func add(n int) int { return n + 10 }`, `[]`, false, false},
+				{`add(a+b)`, `[13 int]`, true, false},
+				{`a += 4`, `[]`, true, false},
+				{`add(a+b)`, `[17 int]`, true, false},
+				{`a += 1`, `[]`, false, true},
+				{`add(a+b)`, `[18 int]`, false, true},
+				{`b += 1`, `[]`, true, false},
+				{`add(a+b)`, `[19 int]`, true, false},
+			} {
+				// Eval recompiles; the tracker keeps one sequence across interpreters.
+				if step.disabled {
+					ctx.SetExecutionTracker(nil)
+				} else {
+					ctx.SetExecutionTracker(tracker)
+				}
+				before := len(events)
+				_, values, err := repl.Eval(step.source)
+				if err != nil {
+					t.Fatalf("Eval(%q): %v", step.source, err)
+				}
+				if got := fmt.Sprint(values); got != step.want {
+					t.Fatalf("Eval(%q) = %s, want %s", step.source, got, step.want)
+				}
+				events := events[before:]
+				if step.disabled && len(events) != 0 {
+					t.Errorf("Eval(%q) emitted events while tracking was disabled: %v", step.source, events)
+				}
+				if step.wantPosition && len(events) < 2 {
+					t.Errorf("Eval(%q) emitted no position/clear pair: %v", step.source, events)
+				}
+				if len(events) > 0 && !events[len(events)-1].Clear {
+					t.Errorf("Eval(%q) left its final position visible: %v", step.source, events)
+				}
+			}
+		})
+	}
+}
+
+func TestReplSessionsKeepSeparateResults(t *testing.T) {
+	first := session.New(ixgo.NewContext(ixgo.SupportMultipleInterp))
+	second := session.New(ixgo.NewContext(ixgo.SupportMultipleInterp))
+	for _, step := range []struct {
+		r            *session.Repl
+		source, want string
+	}{
+		{first, `n := 40`, `[]`},
+		{second, `n := 10`, `[]`},
+		{first, `n + 2`, `[42 int]`},
+		{second, `n + 3`, `[13 int]`},
+		{first, `func pair() (int, string) { return 42, "ok" }`, `[]`},
+		{first, `pair()`, `[42 int ok string]`},
+		{first, `a, b := pair()`, `[]`},
+		{first, `a`, `[42 int]`},
+		{first, `b`, `[ok string]`},
+	} {
+		_, got, err := step.r.Eval(step.source)
+		if err != nil || fmt.Sprint(got) != step.want {
+			t.Fatalf("Eval(%q) = %v, %v; want %s", step.source, got, err, step.want)
+		}
+	}
+}
+
+func TestReplPreservesGlobalStorage(t *testing.T) {
+	r := session.New(ixgo.NewContext(0))
+	for _, expr := range []string{`var N = 1`, `p := &N`, `read := func() int { return *p }`} {
+		if _, _, err := r.Eval(expr); err != nil {
+			t.Fatalf("Eval(%q): %v", expr, err)
+		}
+	}
+	addr, ok := r.Interp().GetVarAddr("N")
+	if !ok {
+		t.Fatal("missing global N")
+	}
+	*addr.(*int) = 42
+	for _, expr := range []string{`read()`, `N`} {
+		if _, got, err := r.Eval(expr); err != nil || fmt.Sprint(got) != "[42 int]" {
+			t.Fatalf("Eval(%q) = %v, %v; want [42 int]", expr, got, err)
+		}
+	}
+	if current, _ := r.Interp().GetVarAddr("N"); current != addr {
+		t.Fatal("evaluation replaced the global storage address")
 	}
 }

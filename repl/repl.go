@@ -27,6 +27,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/internal/constant"
+	"github.com/goplus/ixgo/repl/session"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -43,18 +44,22 @@ type UI interface {
 }
 
 type REPL struct {
-	*ixgo.Repl
+	*session.Repl
 	term UI
 	more string
 }
 
+func init() {
+	ixgo.RegisterCustomBuiltin("__ixgo_repl_info__", func(interface{}) {})
+}
+
 func NewREPL(mode ixgo.Mode) *REPL {
 	r := &REPL{}
-	ixgo.RegisterCustomBuiltin("__ixgo_repl_info__", func(v interface{}) {
+	ctx := ixgo.NewContext(mode)
+	ctx.RegisterExternal("github.com/goplus/ixgo/builtin.Builtin___ixgo_repl_info__", func(v interface{}) {
 		r.Printf("%v %T\n", v, v)
 	})
-	ctx := ixgo.NewContext(mode)
-	r.Repl = ixgo.NewRepl(ctx)
+	r.Repl = session.New(ctx)
 	return r
 }
 

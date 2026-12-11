@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-package ixgo
+// Package session implements incremental Go and XGo evaluation.
+package session
 
 import (
 	"fmt"
@@ -30,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/goplus/ixgo"
 	xconst "github.com/goplus/ixgo/internal/constant"
 	"golang.org/x/tools/go/ssa"
 )
@@ -45,13 +47,12 @@ func main(){}
 */
 
 type Repl struct {
-	ctx        *Context  // interp context
-	builtin    *ast.File // builtin func
-	compiler   *Compiler
-	interp     *Interp                   // last interp
-	fsInit     *fnState                  // func init
-	fsMain     *fnState                  // func main
-	globalMap  map[string]interface{}    // keep repl global map
+	ctx        *ixgo.Context // interp context
+	builtin    *ast.File     // builtin func
+	compiler   *ixgo.Compiler
+	interp     *ixgo.Interp              // last interp
+	fsInit     *ixgo.FunctionState       // func init
+	fsMain     *ixgo.FunctionState       // func main
 	importPkgs map[string]*types.Package // checked imports
 	fileName   string                    // file.go or file.gop
 	source     string                    // all source
@@ -86,44 +87,37 @@ func toEval(i []interface{}) (eval []*Eval) {
 	return
 }
 
-func toResultEval(interp *Interp, vs []interface{}, rs *types.Tuple) (eval []*Eval) {
+func toResultEval(interp *ixgo.Interp, vs []interface{}, rs *types.Tuple) (eval []*Eval) {
 	for i, v := range vs {
-		eval = append(eval, &Eval{v, interp.toType(rs.At(i).Type())})
+		eval = append(eval, &Eval{v, interp.ReflectType(rs.At(i).Type())})
 	}
 	return
 }
 
-// NewRepl creates a REPL.
-func NewRepl(ctx *Context) *Repl {
+func init() {
+	ixgo.RegisterCustomBuiltin("__ixgo_repl_used__", func(interface{}) {})
+	ixgo.RegisterCustomBuiltin("__ixgo_repl_eval__", func(...interface{}) {})
+}
+
+// New creates an evaluation session. Use a dedicated context for each session.
+func New(ctx *ixgo.Context) *Repl {
 	r := &Repl{
 		ctx:        ctx,
-		globalMap:  make(map[string]interface{}),
 		importPkgs: make(map[string]*types.Package),
 	}
 	ctx.SetEvalMode(true)
-	RegisterCustomBuiltin("__ixgo_repl_used__", func(v interface{}) {})
-	RegisterCustomBuiltin("__ixgo_repl_eval__", func(v ...interface{}) {
+	ctx.RegisterExternal("github.com/goplus/ixgo/builtin.Builtin___ixgo_repl_eval__", func(v ...interface{}) {
 		r.lastEval = toEval(v)
 	})
-	// reset runtime.GC to default
+	// Reset runtime.GC to default.
 	ctx.RegisterExternal("runtime.GC", runtime.GC)
-	ctx.evalCallFn = func(interp *Interp, call *ssa.Call, res ...interface{}) {
-		for _, ref := range *call.Referrers() {
-			// Debug metadata does not consume a result in the user's code.
-			if _, debug := ref.(*ssa.DebugRef); !debug {
-				return
-			}
-		}
-		v := call.Call.Value
-		if un, ok := v.(*ssa.UnOp); ok {
-			v = un.X
-		}
-		if strings.Contains(v.Name(), "__ixgo_repl_") {
+	ctx.SetEvalCallHook(func(interp *ixgo.Interp, info *ixgo.EvalCallInfo, res ...interface{}) {
+		if strings.Contains(info.Name, "__ixgo_repl_") {
 			return
 		}
-		r.lastEval = toResultEval(interp, res, call.Call.Signature().Results())
-	}
-	if f, err := ParseBuiltin(r.ctx.FileSet, "main"); err == nil {
+		r.lastEval = toResultEval(interp, res, info.Results)
+	})
+	if f, err := ixgo.ParseBuiltin(r.ctx.FileSet, "main"); err == nil {
 		r.builtin = f
 	}
 	return r
@@ -142,11 +136,11 @@ func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
 
 // Compiler returns the compiler for the current REPL interpreter, or nil
 // before the session has an interpreter.
-func (r *Repl) Compiler() *Compiler {
+func (r *Repl) Compiler() *ixgo.Compiler {
 	return r.compiler
 }
 
-func (r *Repl) Interp() *Interp {
+func (r *Repl) Interp() *ixgo.Interp {
 	return r.interp
 }
 
@@ -175,7 +169,7 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 		if local {
 			v, ok = i.GetVarAddr(p.Name())
 		} else {
-			v, ok = globalToValue(i, p)
+			v, ok = i.LookupGlobal(p.Pkg.Pkg.Path(), p.Name())
 		}
 	case *ssa.Type:
 		if uninstantiatedType(p.Type()) {
@@ -184,7 +178,7 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 		if local {
 			v, ok = i.GetType(p.Name())
 		} else {
-			v = i.toType(p.Type())
+			v = i.ReflectType(p.Type())
 		}
 	case *ssa.Function:
 		if p.Signature.TypeParams().Len() != 0 {
@@ -192,12 +186,8 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 		}
 		if local {
 			v, ok = i.GetFunc(p.Name())
-		} else if fn := c.replFunctions[p]; fn != nil {
-			v = fn.makeFunction(i.toType(p.Type()), nil).Interface()
-		} else if ext, found := findExternFunc(i, p); found {
-			v = ext.Interface()
 		} else {
-			ok = false
+			v, ok = c.CompiledFunc(i, p)
 		}
 	default:
 		ok = false
@@ -324,7 +314,6 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 			}
 			if v, ok := isTypesDeclaredNotUsed(e.Msg); ok {
 				fixed = append(fixed, "__ixgo_repl_used__(&"+v+")")
-				// fixed = append(fixed, "__ixgo_repl_eval__("+v+")")
 			} else if strings.HasSuffix(e.Msg, errIsNotUsed) {
 				if _, ok := extractConstant([]byte(e.Msg[:len(e.Msg)-len(errIsNotUsed)])); ok {
 					expr = "const __ixgo_repl_const__ = " + orgExpr
@@ -359,15 +348,12 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		return err
 	}
 	compiler := r.ctx.NewCompiler(pkg)
-	i, err := compiler.newInterp(r.globalMap)
+	i, err := compiler.NewInterpWithPrevious(r.interp)
 	if err != nil {
 		return err
 	}
-	rinit, err := r.runFuncEx(compiler, i, pkg, "init", r.fsInit)
-	if err == nil {
-		rinit.pc--
-	}
-	rmain, err := r.runFuncEx(compiler, i, pkg, "main", r.fsMain)
+	rinit, _ := compiler.RunIncremental(pkg, "init", r.fsInit, 1)
+	rmain, err := compiler.RunIncremental(pkg, "main", r.fsMain, 0)
 	if err != nil {
 		return err
 	}
@@ -376,12 +362,12 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 			if _, ok := r.importPkgs[im.Path()]; !ok {
 				// Direct-call adapters execute against the already initialized host
 				// package. Re-running its source init mixes host and interpreter values.
-				if hasDirectCalls(im.Path()) || r.ctx.SourcePackage(im.Path()) == nil {
+				if ixgo.HasDirectCalls(im.Path()) || r.ctx.SourcePackage(im.Path()) == nil {
 					r.importPkgs[im.Path()] = im
 					continue
 				}
 				if sp := pkg.Prog.ImportedPackage(im.Path()); sp != nil {
-					if _, err := r.runFuncEx(compiler, i, sp, "init", nil); err != nil {
+					if _, err := compiler.RunIncremental(sp, "init", nil, 0); err != nil {
 						return err
 					}
 				}
@@ -392,16 +378,13 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	if evalConst {
 		m := pkg.Members["__ixgo_repl_const__"]
 		c, _ := m.(*ssa.NamedConst)
-		r.lastEval = []*Eval{&Eval{c.Value.Value, i.toType(c.Type())}}
+		r.lastEval = []*Eval{&Eval{c.Value.Value, i.ReflectType(c.Type())}}
 		return nil
 	}
 	r.compiler = compiler
 	r.interp = i
 	r.fsInit = rinit
 	r.fsMain = rmain
-	for k, v := range i.globals {
-		r.globalMap[k] = v
-	}
 	if evalImport {
 		r.imports = append(r.imports, newImports...)
 		return nil
@@ -460,7 +443,7 @@ func (r *Repl) check(filename string, src interface{}) (errors []error, err erro
 		return nil, err
 	}
 	tc := &types.Config{
-		Importer:                 NewImporter(r.ctx),
+		Importer:                 ixgo.NewImporter(r.ctx),
 		DisableUnusedImportCheck: true,
 	}
 	tc.Error = func(err error) {
@@ -483,56 +466,6 @@ func (r *Repl) firstToken(src string) token.Token {
 	s.Init(file, []byte(src), nil, 0)
 	_, tok, _ := s.Scan()
 	return tok
-}
-
-type fnState struct {
-	fr *frame
-	pc int
-}
-
-func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string, fs *fnState) (rfs *fnState, err error) {
-	defer func() {
-		switch p := recover().(type) {
-		case nil:
-		case exitPanic:
-			err = ExitError(int(p))
-		default:
-			err = fmt.Errorf("%v", p)
-		}
-	}()
-	fn := pkg.Func(fnname)
-	if fn == nil {
-		return nil, fmt.Errorf("no function %v", fnname)
-	}
-	pfn := c.replFunctions[fn]
-	if pfn == nil {
-		return nil, fmt.Errorf("no executable function %v", fnname)
-	}
-	fr := pfn.allocFrame(rootFrame())
-	if fs != nil {
-		// init/main have no call slots; skip their leading tracking state.
-		dst, src := fr.stack, fs.fr.stack
-		if i.execution != nil {
-			dst = dst[int(fr.pfn.executionReg())+1:]
-		}
-		if fs.fr.pfn.Interp.execution != nil {
-			src = src[int(fs.fr.pfn.executionReg())+1:]
-		}
-		copy(dst, src)
-		fr.ipc = int32(fs.pc)
-	}
-	if tracker := i.execution; tracker != nil {
-		tracker.enter(fr)
-		defer tracker.leave(fr)
-	}
-	var pc int
-	for fr.ipc != -1 {
-		fn := fr.pfn.Instrs[fr.ipc]
-		pc = int(fr.ipc)
-		fr.ipc++
-		fn(fr)
-	}
-	return &fnState{fr: fr, pc: pc}, nil
 }
 
 type tokenLit struct {
@@ -606,4 +539,21 @@ func extractConstant(src []byte) (constant *tokenLit, ok bool) {
 		}
 	}
 	return
+}
+
+func uninstantiatedType(t types.Type) bool {
+	generic, ok := t.(interface {
+		TypeParams() *types.TypeParamList
+		TypeArgs() *types.TypeList
+	})
+	return ok && generic.TypeParams().Len() > generic.TypeArgs().Len()
+}
+
+const errDeclaredNotUsed = "declared and not used"
+
+func isTypesDeclaredNotUsed(msg string) (string, bool) {
+	if strings.HasPrefix(msg, errDeclaredNotUsed+":") {
+		return msg[len(errDeclaredNotUsed)+2:], true
+	}
+	return "", false
 }

@@ -908,61 +908,6 @@ func TestExecutionTrackerDisabledPreservesExistingHooks(t *testing.T) {
 	}
 }
 
-func TestExecutionTrackerReplPreservesValues(t *testing.T) {
-	for _, mode := range []Mode{0, EnableCachedReg} {
-		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			ctx, tracker, recorder := newExecutionTest(t, mode)
-			repl := NewRepl(ctx)
-			repl.SetFileName("execution_repl.go")
-			for _, step := range []struct {
-				source       string
-				want         string
-				wantPosition bool
-				disabled     bool
-			}{
-				{`a := 1`, `[]`, true, false},
-				{`b := 2`, `[]`, true, false},
-				{`a+b`, `[3 int]`, true, false},
-				{`func add(n int) int { return n + 10 }`, `[]`, false, false},
-				{`add(a+b)`, `[13 int]`, true, false},
-				{`a += 4`, `[]`, true, false},
-				{`add(a+b)`, `[17 int]`, true, false},
-				{`a += 1`, `[]`, false, true},
-				{`add(a+b)`, `[18 int]`, false, true},
-				{`b += 1`, `[]`, true, false},
-				{`add(a+b)`, `[19 int]`, true, false},
-			} {
-				// Eval recompiles; the tracker keeps one sequence across interpreters.
-				if step.disabled {
-					ctx.SetExecutionTracker(nil)
-				} else {
-					ctx.SetExecutionTracker(tracker)
-				}
-				before, _ := recorder.snapshot()
-				_, values, err := repl.Eval(step.source)
-				if err != nil {
-					t.Fatalf("Eval(%q): %v", step.source, err)
-				}
-				if got := fmt.Sprint(values); got != step.want {
-					t.Fatalf("Eval(%q) = %s, want %s", step.source, got, step.want)
-				}
-				after, _ := recorder.snapshot()
-				events := after[len(before):]
-				if step.disabled && len(events) != 0 {
-					t.Errorf("Eval(%q) emitted events while tracking was disabled: %v", step.source, events)
-				}
-				if step.wantPosition && len(events) < 2 {
-					t.Errorf("Eval(%q) emitted no position/clear pair: %v", step.source, events)
-				}
-				if len(events) > 0 && !events[len(events)-1].Clear {
-					t.Errorf("Eval(%q) left its final position visible: %v", step.source, events)
-				}
-				recorder.check(t)
-			}
-		})
-	}
-}
-
 func TestExecutionTrackerGoexitInHostGoroutine(t *testing.T) {
 	ctx, _, recorder := newExecutionTest(t, 0)
 	cleaned := make(chan int, 1)

@@ -6682,7 +6682,7 @@ func TestBytecodeDispatchHooks(t *testing.T) {
 	}
 }
 
-func TestBytecodeDispatchDebugAndREPL(t *testing.T) {
+func TestBytecodeDispatchDebug(t *testing.T) {
 	ctx, tracker, recorder := newExecutionTest(t, EnableBytecodeDispatch|DisableMemo)
 	defer tracker.Close()
 	debugCalls := 0
@@ -6698,13 +6698,6 @@ func TestBytecodeDispatchDebugAndREPL(t *testing.T) {
 	recorder.mu.Unlock()
 	if events == 0 {
 		t.Fatal("missing execution events")
-	}
-	repl := NewRepl(NewContext(EnableBytecodeDispatch | DisableMemo))
-	for _, tc := range []struct{ source, want string }{{"a := 1", "[]"}, {"b := 2", "[]"}, {"a+b", "[3 int]"}, {"a += 4", "[]"}, {"a+b", "[7 int]"}, {"func inc(n int)int{return n+1}", "[]"}, {"inc(a)", "[6 int]"}, {"for j:=0;j<2;j++{a=inc(a)}", "[]"}, {"inc(a)", "[8 int]"}} {
-		_, v, err := repl.Eval(tc.source)
-		if err != nil || fmt.Sprint(v) != tc.want {
-			t.Fatalf("Eval(%q)=%v,%v want %s", tc.source, v, err, tc.want)
-		}
 	}
 }
 

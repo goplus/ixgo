@@ -1576,6 +1576,22 @@ func (i *Interp) toType(typ types.Type) reflect.Type {
 	return rt
 }
 
+// ReflectType returns the runtime representation of a Go type.
+func (i *Interp) ReflectType(t types.Type) reflect.Type {
+	return i.toType(t)
+}
+
+// LookupGlobal returns the address of a package variable available to the interpreter.
+func (i *Interp) LookupGlobal(path, name string) (Value, bool) {
+	if pkg, ok := i.installed(path); ok {
+		if ext, ok := pkg.Vars[name]; ok {
+			return ext.Interface(), true
+		}
+	}
+	v, ok := i.globals[path+"."+name]
+	return v, ok
+}
+
 func (i *Interp) GetFunc(key string) (interface{}, bool) {
 	e, ok := i.entries[key]
 	if !ok {
@@ -1590,6 +1606,32 @@ func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
 	}
 	p, ok := i.globals[i.mainTypes.Path()+"."+key]
 	return p, ok
+}
+
+// SetGlobal assigns value to an existing main-package variable. Callers must
+// synchronize with any other access to the variable.
+func (i *Interp) SetGlobal(name string, value Value) error {
+	addr, ok := i.GetVarAddr(name)
+	if !ok {
+		return fmt.Errorf("ixgo: no global variable %q", name)
+	}
+	storage := reflect.ValueOf(addr)
+	if storage.Kind() != reflect.Pointer || storage.IsNil() || !storage.Elem().CanSet() {
+		return fmt.Errorf("ixgo: no writable storage for global variable %q", name)
+	}
+	dst := storage.Elem()
+	src := reflect.ValueOf(value)
+	if !src.IsValid() {
+		switch dst.Kind() {
+		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
+			dst.SetZero()
+			return nil
+		}
+	} else if src.Type().AssignableTo(dst.Type()) {
+		dst.Set(src)
+		return nil
+	}
+	return fmt.Errorf("ixgo: cannot assign %T to global variable %q of type %v", value, name, dst.Type())
 }
 
 func (i *Interp) GetConst(key string) (constant.Value, bool) {

@@ -73,6 +73,11 @@ func RegisterDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) 
 	}
 }
 
+// HasDirectCalls reports whether the package has registered direct-call bindings.
+func HasDirectCalls(pkgPath string) bool {
+	return hasDirectCalls(pkgPath)
+}
+
 func hasDirectCalls(pkgPath string) bool {
 	_, ok := directCallPackages.Load(pkgPath)
 	return ok
