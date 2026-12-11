@@ -154,17 +154,12 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
 	pfn := i.methods[fn]
-	if pfn == nil && len(i.methods) != 0 {
-		// A caller may supply an equivalent method descriptor. Resolve the
-		// declaration using the receiver and method identity, as SSA did.
-		if recv := fn.Signature().Recv(); recv != nil {
-			if sel := i.record.methodSet(recv.Type()).Lookup(fn.Pkg(), fn.Name()); sel != nil {
-				pfn = i.methods[sel.Obj().(*types.Func)]
-			}
+	if pfn == nil {
+		if instructionSupported && i.hasLoadedBytecode() {
+			pfn = i.lookupBytecodeMethod(fn)
+		} else if len(i.methods) != 0 || len(i.msets) != 0 {
+			pfn = i.findSourceMethod(fn)
 		}
-	}
-	if instructionSupported && pfn == nil {
-		pfn = i.lookupBytecodeMethod(fn)
 	}
 	if pfn != nil {
 		return func(args []reflect.Value) []reflect.Value {
@@ -184,6 +179,32 @@ func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Va
 		}
 	}
 	panic(fmt.Sprintf("Not found method %v", fn))
+}
+
+// findSourceMethod resolves a host-supplied descriptor to an existing binding.
+func (i *Interp) findSourceMethod(fn *types.Func) *function {
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return nil
+	}
+	t := recv.Type()
+	sel := i.record.methodSet(t).Lookup(fn.Pkg(), fn.Name())
+	if sel == nil {
+		return nil
+	}
+	decl := sel.Obj().(*types.Func)
+	if len(sel.Index()) == 1 && types.Identical(t, decl.Signature().Recv().Type()) {
+		return i.methods[decl]
+	}
+	// Promotions and pointer adaptations require the selected receiver's wrapper.
+	rt := i.preloadTypes[t]
+	if rt == nil {
+		i.typesMutex.RLock()
+		rt, _, _ = i.record.lookupCache(t)
+		i.typesMutex.RUnlock()
+	}
+	pfn, _ := i.findMethod(rt, fn.Name())
+	return pfn
 }
 
 type _defer struct {

@@ -93,12 +93,13 @@ type compileMethodFinder struct {
 func (f compileMethodFinder) FindMethod(mtyp reflect.Type, method *types.Func) func([]reflect.Value) []reflect.Value {
 	i := f.interp
 	if i.methods[method] == nil {
-		recv := method.Type().(*types.Signature).Recv().Type()
-		if fn := f.prog.LookupMethod(recv, method.Pkg(), method.Name()); fn != nil {
-			if i.methods == nil {
-				i.methods = make(map[*types.Func]*function)
+		if recv := method.Signature().Recv(); recv != nil {
+			if fn := f.prog.LookupMethod(recv.Type(), method.Pkg(), method.Name()); fn != nil {
+				if i.methods == nil {
+					i.methods = make(map[*types.Func]*function)
+				}
+				i.methods[method] = f.functions.functionRecord(i, fn).fn
 			}
-			i.methods[method] = f.functions.functionRecord(i, fn).fn
 		}
 	}
 	return i.FindMethod(mtyp, method)

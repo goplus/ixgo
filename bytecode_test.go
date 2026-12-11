@@ -4453,46 +4453,50 @@ func TestBytecodeFindMethodAfterRoundTrip(t *testing.T) {
 	}
 	defer loaded.UnsafeRelease()
 
-	for _, tc := range []struct {
-		typ, method string
-		pointer     bool
+	for _, target := range []struct {
+		name     string
+		interp   *Interp
+		packages []*types.Package
 	}{
-		{"T", "Add", false}, {"T", "Inc", true}, {"Wrapped", "Add", false},
+		{"source", i, []*types.Package{i.mainTypes}},
+		{"bytecode", loaded, []*types.Package{loaded.mainTypes, i.mainTypes}},
 	} {
-		t.Run(tc.typ+"/"+tc.method, func(t *testing.T) {
-			rt, ok := loaded.GetType(tc.typ)
-			if !ok {
-				t.Fatal("missing receiver type")
-			}
-			v := reflect.New(rt).Elem()
-			if tc.typ == "Wrapped" {
-				v.Field(0).SetInt(40)
-			} else {
-				v.SetInt(40)
-			}
-			if tc.pointer {
-				v = v.Addr()
-			}
-			for _, pkg := range []*types.Package{loaded.mainTypes, i.mainTypes} {
-				recv := pkg.Scope().Lookup(tc.typ).Type()
-				if tc.pointer {
-					recv = types.NewPointer(recv)
+		for _, tc := range []struct {
+			typ, method string
+			pointer     bool
+		}{
+			{"T", "Add", false}, {"T", "Add", true}, {"T", "Inc", true},
+			{"Wrapped", "Add", false}, {"Wrapped", "Inc", true},
+		} {
+			t.Run(fmt.Sprintf("%s/%s/%s/pointer=%t", target.name, tc.typ, tc.method, tc.pointer), func(t *testing.T) {
+				rt, ok := target.interp.GetType(tc.typ)
+				if !ok {
+					t.Fatal("missing receiver type")
 				}
-				sel := types.NewMethodSet(recv).Lookup(pkg, tc.method)
-				if sel == nil {
-					t.Fatal("missing method selection")
+				for _, pkg := range target.packages {
+					v := reflect.New(rt).Elem()
+					if tc.typ == "Wrapped" {
+						v.Field(0).SetInt(40)
+					} else {
+						v.SetInt(40)
+					}
+					recv := pkg.Scope().Lookup(tc.typ).Type()
+					if tc.pointer {
+						v = v.Addr()
+						recv = types.NewPointer(recv)
+					}
+					sel := types.NewMethodSet(recv).Lookup(pkg, tc.method)
+					if sel == nil {
+						t.Fatal("missing method selection")
+					}
+					// The descriptor carries the selection receiver, including for promotion.
+					method := types.NewFunc(token.NoPos, pkg, tc.method, sel.Type().(*types.Signature))
+					mtyp := reflect.FuncOf([]reflect.Type{v.Type(), reflect.TypeFor[int]()}, []reflect.Type{reflect.TypeFor[int]()}, false)
+					if got := target.interp.FindMethod(mtyp, method)([]reflect.Value{v, reflect.ValueOf(2)})[0].Int(); got != 42 {
+						t.Fatalf("FindMethod(%s) = %d, want 42", method, got)
+					}
 				}
-				// Describe the selection receiver explicitly, including for promotion.
-				sig := sel.Type().(*types.Signature)
-				method := types.NewFunc(token.NoPos, pkg, tc.method, sig)
-				mtyp := reflect.FuncOf([]reflect.Type{v.Type(), reflect.TypeFor[int]()}, []reflect.Type{reflect.TypeFor[int]()}, false)
-				if tc.pointer {
-					v.Elem().SetInt(40)
-				}
-				if got := loaded.FindMethod(mtyp, method)([]reflect.Value{v, reflect.ValueOf(2)})[0].Int(); got != 42 {
-					t.Fatalf("FindMethod(%s) = %d, want 42", method, got)
-				}
-			}
-		})
+			})
+		}
 	}
 }
