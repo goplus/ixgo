@@ -319,7 +319,7 @@ func composeReceiverParent(fr *frame, transforms []receiverTransform) {
 func installInterpreterReceiver(p *compileFunction, plan *MemoReceiverPlan) {
 	runtimePlan := &memoReceiverPlan{Receiver: cloneMemoReceiverState(plan.Receiver), Functions: make(map[*function]bool, len(plan.Functions))}
 	for fn := range plan.Functions {
-		bound := p.fn.Interp.funcs[fn]
+		bound := p.functions.functionBinding(fn)
 		if bound == nil {
 			return
 		}

@@ -253,7 +253,9 @@ func (p *function) deleteFrame(caller *frame, fr *frame) {
 	if p.memoFlags != 0 && fr.extension != nil {
 		fr.extension.reset()
 	}
-	p.Interp.trackDeferFrame(caller)
+	if caller.deferid != 0 {
+		p.Interp.trackDeferFrame(caller)
+	}
 	if caller.callee == fr {
 		caller.callee = nil
 	}
@@ -482,7 +484,7 @@ func (p *compileFunction) regInstr(v ssa.Value) uint32 {
 		vk = kindFunction
 		if v.Blocks != nil {
 			typ := f.Interp.preToType(v.Type())
-			pfn := f.Interp.loadFunction(v)
+			pfn := p.functions.functionRecord(f.Interp, v).fn
 			vs = pfn.makeFunction(typ, nil).Interface()
 		} else {
 			ext, ok := findExternFunc(f.Interp, v)
@@ -904,7 +906,7 @@ func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Inst
 		for i, v := range instr.Bindings {
 			ib[i] = pfn.regIndex(v)
 		}
-		body := interp.loadFunction(fn)
+		body := pfn.functions.functionRecord(interp, fn).fn
 		return func(fr *frame) {
 			var bindings []value
 			for _, reg := range ib {
@@ -1308,7 +1310,7 @@ func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Inst
 		}
 	case *ssa.Go:
 		iv, ia, ib := getCallIndex(pfn, &instr.Call)
-		desc := interp.describeCall(&instr.Call, iv, ia, ib)
+		desc := c.describeCall(interp, &instr.Call, iv, ia, ib)
 		interfaceArgs := builtinInterfaceArgs(interp, desc.builtinName(), instr.Call.Args)
 		return func(fr *frame) {
 			fn, args := desc.prepare(interp, fr)
@@ -1553,7 +1555,7 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 	case *ssa.Builtin:
 		return interp.makeBuiltinByStack(fn, call.Args, ir, ia, instr.Pos())
 	case *ssa.MakeClosure:
-		ifn := interp.loadFunction(fn.Fn.(*ssa.Function))
+		ifn := pfn.functions.functionRecord(interp, fn.Fn.(*ssa.Function)).fn
 		ia = append(ia, ib...)
 		dests := elideCallExtracts(pfn, instr, ifn.nres)
 		if ifn.Recover == nil {
@@ -1613,7 +1615,7 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 				interp.callExternalByStack(fr, ext, ir, ia, dests)
 			}
 		}
-		ifn := interp.loadFunction(fn)
+		ifn := pfn.functions.functionRecord(interp, fn).fn
 		dests := elideCallExtracts(pfn, instr, ifn.nres)
 		if ifn.Recover == nil {
 			if run := makeCallSpecializerInstr(interp, ifn, ia, dests, ir); run != nil {
@@ -1903,7 +1905,7 @@ func deferStackOwner(fn *ssa.Function) *ssa.Function {
 
 func makeDefer(c *Compiler, interp *Interp, pfn *compileFunction, instr *ssa.Defer) func(fr *frame) {
 	iv, ia, ib := getCallIndex(pfn, &instr.Call)
-	desc := interp.describeCall(&instr.Call, iv, ia, ib)
+	desc := c.describeCall(interp, &instr.Call, iv, ia, ib)
 	interfaceArgs := builtinInterfaceArgs(interp, desc.builtinName(), instr.Call.Args)
 	if instr.DeferStack == nil {
 		return func(fr *frame) {
@@ -1954,7 +1956,7 @@ type callDescription struct {
 	args     []register
 }
 
-func (i *Interp) describeCall(call *ssa.CallCommon, iv register, ia, ib []register) callDescription {
+func (c *Compiler) describeCall(i *Interp, call *ssa.CallCommon, iv register, ia, ib []register) callDescription {
 	d := callDescription{receiver: iv, args: ia}
 	if call.Method != nil {
 		d.method = call.Method.Name()
@@ -1965,7 +1967,7 @@ func (i *Interp) describeCall(call *ssa.CallCommon, iv register, ia, ib []regist
 		d.target = &builtinDescription{name: f.Name()}
 	case *ssa.Function:
 		if f.Blocks != nil {
-			d.target = i.loadFunction(f)
+			d.target = c.functionRecord(i, f).fn
 		} else if ext, ok := findExternFunc(i, f); ok {
 			d.target = ext
 		} else if f.Pkg != nil && f.Name() == "init" {
@@ -1974,7 +1976,7 @@ func (i *Interp) describeCall(call *ssa.CallCommon, iv register, ia, ib []regist
 			panic(fmt.Errorf("no code for function: %v", f))
 		}
 	case *ssa.MakeClosure:
-		d.closure, d.bindings = i.loadFunction(f.Fn.(*ssa.Function)), ib
+		d.closure, d.bindings = c.functionRecord(i, f.Fn.(*ssa.Function)).fn, ib
 	}
 	return d
 }

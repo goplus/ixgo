@@ -699,8 +699,8 @@ func f(n int,a,p *int) {if n==0 {*p *= *a;return};f(n-1,a,p);f(n-1,a,p)}
 
 func receiverFunctions(i *Interp) []*function {
 	var out []*function
-	for fn, p := range i.funcs {
-		if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "main" && fn.Signature.Recv() != nil {
+	for _, p := range i.funcs {
+		if sig := p.metadata.signature; sig != nil && sig.Recv() != nil && (strings.HasPrefix(p.metadata.name, "(main.") || strings.HasPrefix(p.metadata.name, "(*main.")) {
 			out = append(out, p)
 		}
 	}
@@ -1899,7 +1899,7 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 }
 
 func TestReceiverMemoRejectsUnresolvedFunction(t *testing.T) {
-	p := &function{Interp: &Interp{funcs: make(map[*ssa.Function]*function)}}
+	p := &function{Interp: &Interp{}}
 	plan := &MemoReceiverPlan{Receiver: &MemoReceiverState{}, Functions: map[*ssa.Function]bool{new(ssa.Function): true}}
 	(&compileFunction{fn: p}).InstallReceiverMemo(plan)
 	if p.memoDescription != nil || p.memoFlags != 0 {

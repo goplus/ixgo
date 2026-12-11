@@ -428,7 +428,7 @@ func describeInstruction(pfn *compileFunction, instr ssa.Instruction, operands [
 		for i, binding := range v.Bindings {
 			bindings[i] = descriptionRegister(pfn, binding)
 		}
-		d.Aux = closureAux{Body: pfn.fn.Interp.funcs[fn], Signature: signature, Bindings: bindings}
+		d.Aux = closureAux{Body: pfn.functions.functionBinding(fn), Signature: signature, Bindings: bindings}
 	case *ssa.Call:
 		d.Op = obj.OpCall
 		if elidedResults != nil {
@@ -619,7 +619,7 @@ func describeCall(pfn *compileFunction, call *ssa.CallCommon, dests []register, 
 		}
 	}
 	if closure, ok := call.Value.(*ssa.MakeClosure); ok {
-		body := pfn.fn.Interp.funcs[closure.Fn.(*ssa.Function)]
+		body := pfn.functions.functionBinding(closure.Fn.(*ssa.Function))
 		bindings := make([]register, len(closure.Bindings))
 		for n, value := range closure.Bindings {
 			bindings[n] = descriptionRegister(pfn, value)
@@ -684,7 +684,7 @@ func describeCall(pfn *compileFunction, call *ssa.CallCommon, dests []register, 
 	}
 
 	if fn.Blocks != nil {
-		if body := pfn.fn.Interp.funcs[fn]; body != nil {
+		if body := pfn.functions.functionBinding(fn); body != nil {
 			return bodyCallAux{callAux: base, Body: body}
 		}
 	} else if kind, value := descriptionOperand(pfn, fn); kind == kindFunction && value != nil {

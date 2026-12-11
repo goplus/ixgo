@@ -36,6 +36,8 @@ type numericFrameStorage struct{}
 
 type bytecodeExecution struct{}
 
+func (*Compiler) bindBytecodeMembers() {}
+
 func captureBytecodeExport(*compileFunction, []register, []int) {}
 
 func (*function) hasBytecodeDispatch() bool    { return false }

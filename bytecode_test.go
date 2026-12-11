@@ -74,10 +74,7 @@ func TestBytecodeRoundTrip(t *testing.T) {
 				wantFunctions[functionIdentity{f.NameMetadata, f.Name, f.Entry}]++
 			}
 			gotFunctions := make(map[functionIdentity]int)
-			for fn, f := range j.funcs {
-				if len(fn.Blocks) != 0 {
-					t.Fatal("loaded function has SSA body")
-				}
+			for _, f := range j.funcs {
 				gotFunctions[functionIdentity{f.metadata.name, f.metadata.shortName, f.metadata.entry}]++
 			}
 			if !reflect.DeepEqual(gotFunctions, wantFunctions) {
@@ -1101,7 +1098,7 @@ func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[compiler.MainPkg().Func("Run")]
+	p := testMainFunc(i, "Run")
 	input := describeNumericBinding(compiler.testCompile(p))
 	if p.numeric == nil {
 		t.Fatal("missing initial numeric plan")
@@ -1126,7 +1123,7 @@ func TestNumericBindingRequiresCompleteInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[compiler.MainPkg().Func("Run")]
+	p := testMainFunc(i, "Run")
 	input := describeNumericBinding(compiler.testCompile(p))
 	input.boundaries = nil
 	bindNumericPlan(p, input)

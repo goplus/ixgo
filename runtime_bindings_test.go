@@ -3,9 +3,12 @@ package ixgo
 import (
 	"go/constant"
 	"go/token"
+	"go/types"
+	"reflect"
 	"testing"
 
 	"github.com/goplus/reflectx"
+	"golang.org/x/tools/go/ssa"
 )
 
 // Runtime lookups must remain independent of the compiler's member table.
@@ -128,6 +131,104 @@ func TestCompilerSingleUseAndCleanup(t *testing.T) {
 			}
 		} else if v, err := i.RunFunc("F"); v != 1 || err != nil {
 			t.Fatalf("F after rejected reuse = %v, %v", v, err)
+		}
+	}
+}
+
+func TestCompilerSharesRuntimeFunctionIdentity(t *testing.T) {
+	c, i, err := loadTestCompiler(NewContext(DisableMemo), "identity.go", `package main
+func Run(n int) int { return Counter(1).Step(n) }
+type Counter int
+func (c Counter) Step(n int) int {
+	if n == 0 { return int(c) }
+	return c.Step(n-1)+1
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	run := testMainFunc(i, "Run")
+	method := c.MainPkg().Pkg.Scope().Lookup("Counter").Type().(*types.Named).Method(0)
+	body := i.methods[method]
+	if body == nil || body.Interp != i || i.record.finder != i {
+		t.Fatal("runtime retained an unbound method or its compilation finder")
+	}
+	if findFuncByEntry(i, body.base) != body {
+		t.Fatal("PC lookup did not return the reflected method target")
+	}
+	for _, f := range []*function{run, body} {
+		found := false
+		for _, inst := range c.testCompile(f).ssaInstrs {
+			if call, ok := inst.(*ssa.Call); ok && c.functionBinding(call.Common().StaticCallee()) == body {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s does not share the reflected method target", f.metadata.name)
+		}
+	}
+	if got, err := i.RunFunc("Run", 41); err != nil || got != 42 {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+	typ, _ := i.GetType("Counter")
+	recv := reflect.New(typ).Elem()
+	recv.SetInt(1)
+	call := i.FindMethod(i.toType(method.Type()), method)
+	if got := call([]reflect.Value{recv, reflect.ValueOf(41)})[0].Int(); got != 42 {
+		t.Fatalf("reflected call = %d", got)
+	}
+}
+
+func TestCompilerBindsReflectionOnlyGenericMethod(t *testing.T) {
+	c, i, err := loadTestCompiler(NewContext(DisableMemo|SupportMultipleInterp), "reflect_identity.go", `package main
+type source[T ~int] struct{ n T }
+func (s source[T]) Add(n T) T { return s.n+n }
+type Wrapped struct{ source[int] }
+func New() any { return Wrapped{source[int]{40}} }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	wrapped := c.MainPkg().Pkg.Scope().Lookup("Wrapped").Type().Underlying().(*types.Struct)
+	receiver := wrapped.Field(0).Type().(*types.Named)
+	method := receiver.Method(0)
+	body := i.methods[method]
+	if body == nil || len(body.Instrs) == 0 || c.functionBinding(c.MainPkg().Prog.LookupMethod(receiver, method.Pkg(), method.Name())) != body {
+		t.Fatal("reflection-only generic method did not bind its executable body")
+	}
+	v, err := i.RunFunc("New")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rv := reflect.ValueOf(v)
+	m, ok := reflectx.MethodByName(rv.Type(), "Add")
+	if !ok {
+		t.Fatalf("missing promoted Add on %v", rv.Type())
+	}
+	if got := m.Func.Call([]reflect.Value{rv, reflect.ValueOf(2)})[0].Int(); got != 42 {
+		t.Fatalf("promoted Add = %d, want 42", got)
+	}
+}
+
+func TestReplKeepsImportedFunctionBindings(t *testing.T) {
+	ctx := NewContext(SupportMultipleInterp)
+	if err := ctx.AddImportFile("example.com/repllib", "lib.go", `package repllib
+var n = 40
+func Add(x int) int { return n+x }
+`); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRepl(ctx)
+	for _, expr := range []string{`import "example.com/repllib"`, `var result = repllib.Add(2)`} {
+		if _, _, err := r.Eval(expr); err != nil {
+			t.Fatalf("Eval(%q): %v", expr, err)
+		}
+		m, v, ok := r.InspectSymbol("repllib.Add")
+		fn, isFunc := v.(func(int) int)
+		if !ok || !isFunc || fn(2) != 42 {
+			t.Fatalf("InspectSymbol after %q = %v, %T, %t", expr, m, v, ok)
 		}
 	}
 }

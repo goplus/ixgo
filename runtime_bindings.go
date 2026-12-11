@@ -22,13 +22,13 @@ type namedBindings struct {
 
 // Keep type conversion lazy: not every declaration (e.g. a generic type)
 // has a concrete runtime type when the package is linked.
-func (i *Interp) bindMainMembers(pkg *ssa.Package) {
+func (c *Compiler) bindMainMembers(i *Interp, pkg *ssa.Package) {
 	i.entries = make(map[string]namedEntry)
 	i.mainTypes = pkg.Pkg
 	for name, m := range pkg.Members {
 		switch m := m.(type) {
 		case *ssa.Function:
-			if fn := i.funcs[m]; fn != nil {
+			if fn := c.functionBinding(m); fn != nil {
 				i.entries[name] = namedEntry{fn, m.Type()}
 			}
 

@@ -3,6 +3,7 @@ package ixgo
 import (
 	"fmt"
 	"go/ast"
+	"go/types"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -16,20 +17,29 @@ import (
 // The compiled functions keep their existing Interp ownership so the stack
 // backend does not add a runtime indirection to instruction execution.
 type Compiler struct {
-	ctx                *Context
-	mainpkg            *ssa.Package
-	rctx               *reflectx.Context
-	funcs              map[*ssa.Function]*compileFunction // nil records mark visited functions without a body to lower
-	freeFuncs          []compileFunction
+	ctx     *Context
+	mainpkg *ssa.Package
+	rctx    *reflectx.Context
+	*functionIndex
+	replFunctions      map[*ssa.Function]*function
 	used               atomic.Bool
 	keepCompileRecords bool // for tests that inspect lowering
 }
 
+// functionIndex belongs to Compiler. The method finder borrows it during
+// type conversion without retaining Compiler itself.
+type functionIndex struct {
+	funcs     map[*ssa.Function]*compileFunction // nil marks a visited external function
+	freeFuncs []compileFunction
+}
+
 type compileFunction struct {
+	functions     *functionIndex
 	fn            *function
 	Fn            *ssa.Function
 	index         map[ssa.Value]uint32
 	ssaInstrs     []ssa.Instruction
+	started       bool
 	hasRunDefers  bool
 	needInject    bool
 	elidedTuples  []register
@@ -40,15 +50,52 @@ type compileFunction struct {
 	fieldAddrCache map[*ssa.FieldAddr]register
 }
 
-func (c *Compiler) beginFunction(i *Interp, fn *ssa.Function) *compileFunction {
+// functionRecord reserves one executable identity before lowering starts.
+func (c *functionIndex) functionRecord(i *Interp, fn *ssa.Function) *compileFunction {
+	f, seen := c.funcs[fn]
+	if f != nil {
+		return f
+	}
 	if len(c.freeFuncs) == 0 {
 		c.freeFuncs = make([]compileFunction, 4)
 	}
-	f := &c.freeFuncs[0]
+	f = &c.freeFuncs[0]
 	c.freeFuncs = c.freeFuncs[1:]
-	*f = compileFunction{fn: i.loadFunction(fn), Fn: fn, index: make(map[ssa.Value]uint32)}
+	nres := fn.Signature.Results().Len()
+	p := &function{Interp: i, functionCode: functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars), nres: nres, stack: make([]value, nres)}}
+	*f = compileFunction{functions: c, fn: p, Fn: fn, started: seen}
 	c.funcs[fn] = f
+	i.funcs = append(i.funcs, p)
 	return f
+}
+
+func (c *functionIndex) functionBinding(fn *ssa.Function) *function {
+	if c != nil {
+		if f := c.funcs[fn]; f != nil {
+			return f.fn
+		}
+	}
+	return nil
+}
+
+type compileMethodFinder struct {
+	functions *functionIndex
+	interp    *Interp
+	prog      *ssa.Program
+}
+
+func (f compileMethodFinder) FindMethod(mtyp reflect.Type, method *types.Func) func([]reflect.Value) []reflect.Value {
+	i := f.interp
+	if i.methods[method] == nil {
+		recv := method.Type().(*types.Signature).Recv().Type()
+		if fn := f.prog.LookupMethod(recv, method.Pkg(), method.Name()); fn != nil {
+			if i.methods == nil {
+				i.methods = make(map[*types.Func]*function)
+			}
+			i.methods[method] = f.functions.functionRecord(i, fn).fn
+		}
+	}
+	return i.FindMethod(mtyp, method)
 }
 
 // NewCompiler creates a compiler for mainpkg. The compiler is single-use.
@@ -135,7 +182,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	defer ctx.loadPkgMu.Unlock()
 	i.beginSourceBytecodeCompile()
 	dispatch := ctx.Mode&EnableBytecodeDispatch != 0
-	c.funcs = make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))
+	c.functionIndex = &functionIndex{funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
 	defer func() {
 		c.freeFuncs = nil
 		c.rctx = nil
@@ -156,7 +203,11 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		})
 	}
 
-	i.record = NewTypesRecord(ctx, i.rctx, mainpkg.Prog, ctx.Loader, i, ctx.nestedMap)
+	i.funcs = make([]*function, 0, len(mainpkg.Members)+8)
+	i.methods = nil
+	clear(i.msets)
+	i.record = NewTypesRecord(ctx, i.rctx, prog, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap)
+	defer func() { i.record.finder = i }()
 	i.record.Load(mainpkg)
 
 	var pkgs []*ssa.Package
@@ -219,7 +270,18 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 			return fmt.Errorf("duplicated definition of symbol %v, from %v and %v", targetName, link.PkgPath, link.Linkname.PkgPath)
 		}
 	}
-	i.bindMainMembers(mainpkg)
+	c.bindMainMembers(i, mainpkg)
+	if ctx.evalMode {
+		c.replFunctions = make(map[*ssa.Function]*function, len(c.funcs))
+		for fn, f := range c.funcs {
+			if f != nil && f.started {
+				c.replFunctions[fn] = f.fn
+			}
+		}
+	}
+	if dispatch {
+		c.bindBytecodeMembers()
+	}
 	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, ctx.Mode&bytecodeStructuralMode)
 	return nil
 }

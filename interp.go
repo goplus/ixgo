@@ -87,7 +87,7 @@ type Interp struct {
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
 	preloadTypes map[types.Type]reflect.Type             // preload types.Type -> reflect.Type
-	funcs        map[*ssa.Function]*function             // ssa.Function -> *function
+	methods      map[*types.Func]*function               // declaration methods for reflection
 	msets        map[reflect.Type](map[string]*function) // user defined type method sets
 	chexit       chan int                                // call os.Exit code by chan for runtime.Goexit
 	cherror      chan PanicError                         // call by go func error for context
@@ -105,6 +105,7 @@ type Interp struct {
 	interpExt
 	bytecodeOrigin
 	namedBindings
+	funcs []*function // executable functions for PC lookup
 }
 
 func isRuntimeGCFunction(fn *ssa.Function) bool {
@@ -114,22 +115,6 @@ func isRuntimeGCFunction(fn *ssa.Function) bool {
 func (i *Interp) installed(path string) (pkg *Package, ok bool) {
 	pkg, ok = i.ctx.Loader.Installed(path)
 	return
-}
-
-func (i *Interp) loadFunction(fn *ssa.Function) *function {
-	if pfn, ok := i.funcs[fn]; ok {
-		return pfn
-	}
-	pfn := &function{
-		Interp:       i,
-		functionCode: functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars)},
-	}
-	if res := fn.Signature.Results(); res != nil {
-		pfn.nres = res.Len()
-		pfn.stack = make([]value, pfn.nres)
-	}
-	i.funcs[fn] = pfn
-	return pfn
 }
 
 func (i *Interp) findType(rt reflect.Type, local bool) (types.Type, bool) {
@@ -156,9 +141,7 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 }
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
-	typ := fn.Type().(*types.Signature).Recv().Type()
-	if f := i.record.prog.LookupMethod(typ, fn.Pkg(), fn.Name()); f != nil {
-		pfn := i.loadFunction(f)
+	if pfn := i.methods[fn]; pfn != nil {
 		return func(args []reflect.Value) []reflect.Value {
 			return pfn.callFunctionByReflect(mtyp, args, nil)
 		}
@@ -1479,7 +1462,6 @@ func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
 		chkinit:      make(map[string]bool),
 		goroutines:   1,
 		preloadTypes: make(map[types.Type]reflect.Type),
-		funcs:        make(map[*ssa.Function]*function),
 		msets:        make(map[reflect.Type](map[string]*function)),
 		chexit:       make(chan int),
 		mainid:       GoroutineID(),
