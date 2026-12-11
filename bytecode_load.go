@@ -62,8 +62,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
 	// These options change register layouts or recovery protocols at compilation.
-	const structural = DisableRecover | EnableCachedReg | ExperimentalSupportGC
-	if ctx.Mode&structural != Mode(p.Mode)&structural {
+	if ctx.Mode&bytecodeStructuralMode != Mode(p.Mode)&bytecodeStructuralMode {
 		return nil, fmt.Errorf("ixgo bytecode: incompatible execution mode")
 	}
 	if ctx.Mode&OptionLoadRutimeImethod != 0 {

@@ -109,7 +109,9 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	// Complete their bodies before assigning persistent function IDs.
 	prog := i.record.prog
 	packages := prog.AllPackages()
-	compiler := NewCompiler(i.ctx, nil, i.rctx)
+	exportCtx := *i.ctx
+	exportCtx.Mode = (i.ctx.Mode &^ bytecodeStructuralMode) | i.compiledMode | EnableBytecodeDispatch
+	compiler := NewCompiler(&exportCtx, nil, i.rctx)
 	compiler.funcs = make(map[*ssa.Function]*compileFunction, len(i.funcs))
 	visit := visitor{compiler: compiler, intp: i, prog: prog, pkgs: make(map[*ssa.Package]bool), base: fnBase}
 	for _, pkg := range packages {

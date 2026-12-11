@@ -1346,9 +1346,9 @@ func makeInstructionBodyCallSpecializer(body *function, args, dests []register) 
 	}
 	return func(fr *frame) {
 		child := body.allocFrameFromCaller(fr)
-		child.stack[2] = fr.reg(arg0)
+		child.stack[body.nres] = fr.reg(arg0)
 		if arg1 >= 0 {
-			child.stack[3] = fr.reg(arg1)
+			child.stack[body.nres+1] = fr.reg(arg1)
 		}
 		if len(child.pfn.dispatch) != 0 {
 			runBytecodeDispatch(child)

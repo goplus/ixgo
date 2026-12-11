@@ -49,6 +49,10 @@ import (
 // Mode is a bitmask of options affecting the interpreter.
 type Mode uint
 
+// bytecodeStructuralMode contains options that change bytecode layout or
+// recovery protocol and therefore must match between compilation and loading.
+const bytecodeStructuralMode Mode = DisableRecover | EnableCachedReg | ExperimentalSupportGC
+
 const (
 	DisableRecover                 Mode                     = 1 << iota // Disable recover() in target programs; show interpreter crash instead.
 	DisableCustomBuiltin                                                // Disable load custom builtin func

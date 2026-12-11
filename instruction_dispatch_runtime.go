@@ -585,7 +585,7 @@ func bindDispatchRuntimeBody(p *dispatchRuntimeCall) {
 	}
 	p.recover = p.body.Recover != nil
 	p.oneArg = !p.recover && p.body.nres == 1 && len(p.args) == 1 && p.args[0] >= 0 && p.result >= 0
-	p.special = !p.recover && p.body.nres == 2 && len(p.dests) == 2 && p.dests[0] >= 0 && p.dests[1] >= 0 && (len(p.args) == 1 || len(p.args) == 2)
+	p.special = !p.recover && p.body.nres == 2 && len(p.dests) == 2 && p.dests[0] >= 0 && p.dests[1] >= 0 && len(p.args) >= 1 && p.args[0] >= 0 && (len(p.args) == 1 || len(p.args) == 2)
 }
 
 func executeDispatchRuntimeCall(fr *frame, p *dispatchRuntimeCall) {

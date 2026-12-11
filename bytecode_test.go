@@ -4330,23 +4330,30 @@ func TestBytecodeExportSourceCompileState(t *testing.T) {
 		t.Fatalf("ExportBytecode after recompilation: %v, %v", b, err)
 	}
 
-	ctx = NewContext(EnableBytecodeDispatch | EnableCachedReg)
-	pkg, err = ctx.LoadFile("mode_snapshot.go", src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	i, err = ctx.LoadInterp("mode_snapshot.go", src)
+	snapCtx := NewContext(EnableBytecodeDispatch | EnableCachedReg)
+	i, err = snapCtx.LoadInterp("mode_snapshot.go", src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	ctx.Mode &^= EnableCachedReg
+	snapCtx.Mode &^= EnableCachedReg
 	b, err := i.ExportBytecode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := Mode(b.program.Mode) & EnableCachedReg; got == 0 {
-		t.Fatalf("export lost compile-time EnableCachedReg: mode=%#x", b.program.Mode)
+	if got := Mode(b.program.Mode); got != EnableCachedReg {
+		t.Fatalf("exported structural mode = %#x; want %#x", got, EnableCachedReg)
+	}
+	loaded, err := b.Load(NewContext(EnableBytecodeDispatch | EnableCachedReg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+	if got, err := loaded.RunFunc("Run"); err != nil || got != 42 {
+		t.Fatalf("loaded Run = %v, %v", got, err)
+	}
+	if _, err := b.Load(NewContext(EnableBytecodeDispatch)); err == nil || !strings.Contains(err.Error(), "incompatible execution mode") {
+		t.Fatalf("Load with incompatible mode: %v", err)
 	}
 }
 

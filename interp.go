@@ -1081,6 +1081,7 @@ func (i *Interp) callFunctionDiscardsResult(caller *frame, pfn *function, args [
 
 // Stack calls unwind through a callback entry or runDefers.
 func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 0, so arguments start at stack[0].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
@@ -1090,6 +1091,7 @@ func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register,
 }
 
 func (i *Interp) callFunctionByStack1(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 1; arguments start at stack[nres].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
@@ -1138,6 +1140,7 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 }
 
 func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 1; arguments start at stack[nres].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])

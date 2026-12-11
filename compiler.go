@@ -220,6 +220,6 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	i.bindMainMembers(mainpkg)
-	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, ctx.Mode&(DisableRecover|EnableCachedReg|ExperimentalSupportGC))
+	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, ctx.Mode&bytecodeStructuralMode)
 	return nil
 }
