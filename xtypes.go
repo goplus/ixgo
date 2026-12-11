@@ -147,25 +147,24 @@ func toMockType(typ types.Type) reflect.Type {
 }
 
 var xtypeTypes = [...]reflect.Type{
-	types.Bool:          reflect.TypeOf(false),
-	types.Int:           reflect.TypeOf(0),
-	types.Int8:          reflect.TypeOf(int8(0)),
-	types.Int16:         reflect.TypeOf(int16(0)),
-	types.Int32:         reflect.TypeOf(int32(0)),
-	types.Int64:         reflect.TypeOf(int64(0)),
-	types.Uint:          reflect.TypeOf(uint(0)),
-	types.Uint8:         reflect.TypeOf(uint8(0)),
-	types.Uint16:        reflect.TypeOf(uint16(0)),
-	types.Uint32:        reflect.TypeOf(uint32(0)),
-	types.Uint64:        reflect.TypeOf(uint64(0)),
-	types.Uintptr:       reflect.TypeOf(uintptr(0)),
-	types.Float32:       reflect.TypeOf(float32(0)),
-	types.Float64:       reflect.TypeOf(float64(0)),
-	types.Complex64:     reflect.TypeOf(complex64(0)),
-	types.Complex128:    reflect.TypeOf(complex128(0)),
-	types.String:        reflect.TypeOf(""),
-	types.UnsafePointer: reflect.TypeOf(unsafe.Pointer(nil)),
-
+	types.Bool:           reflect.TypeOf(false),
+	types.Int:            reflect.TypeOf(0),
+	types.Int8:           reflect.TypeOf(int8(0)),
+	types.Int16:          reflect.TypeOf(int16(0)),
+	types.Int32:          reflect.TypeOf(int32(0)),
+	types.Int64:          reflect.TypeOf(int64(0)),
+	types.Uint:           reflect.TypeOf(uint(0)),
+	types.Uint8:          reflect.TypeOf(uint8(0)),
+	types.Uint16:         reflect.TypeOf(uint16(0)),
+	types.Uint32:         reflect.TypeOf(uint32(0)),
+	types.Uint64:         reflect.TypeOf(uint64(0)),
+	types.Uintptr:        reflect.TypeOf(uintptr(0)),
+	types.Float32:        reflect.TypeOf(float32(0)),
+	types.Float64:        reflect.TypeOf(float64(0)),
+	types.Complex64:      reflect.TypeOf(complex64(0)),
+	types.Complex128:     reflect.TypeOf(complex128(0)),
+	types.String:         reflect.TypeOf(""),
+	types.UnsafePointer:  reflect.TypeOf(unsafe.Pointer(nil)),
 	types.UntypedBool:    reflect.TypeOf(false),
 	types.UntypedInt:     reflect.TypeOf(0),
 	types.UntypedRune:    reflect.TypeOf('a'),
@@ -181,7 +180,7 @@ type FindMethod interface {
 // TypesRecord converts go/types types to runtime types and records their identity.
 type TypesRecord struct {
 	rctx          *reflectx.Context // reflectx context
-	methodSets    atomic.Pointer[typeutil.MethodSetCache]
+	methodSets    *typeutil.MethodSetCache
 	loader        Loader
 	finder        FindMethod
 	rcache        map[reflect.Type]types.Type
@@ -273,7 +272,6 @@ func (cache *methodPathPrefixes) encode(index []int) string {
 
 func (r *TypesRecord) Release() {
 	r.loader = nil
-	r.methodSets.Store(nil)
 	r.rcache = nil
 	r.tcache = nil
 	r.ncache = nil
@@ -282,8 +280,7 @@ func (r *TypesRecord) Release() {
 	r.nestedPos = nil
 }
 
-// NewTypesRecord creates a runtime type converter. The record borrows a
-// non-nil methodSets cache, or creates its own cache on first use.
+// NewTypesRecord creates a runtime type converter using the supplied method-set cache.
 func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
@@ -293,18 +290,17 @@ func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache,
 		// Each type spec has a distinct Pos; last write wins if they collide.
 		nestedPos[named.Obj().Pos()] = n
 	}
-	r := &TypesRecord{
-		rctx:      rctx,
-		loader:    loader,
-		finder:    finder,
-		rcache:    make(map[reflect.Type]types.Type),
-		tcache:    &typeutil.Map{},
-		nested:    nested,
-		nestedPos: nestedPos,
-		checkXGo:  checkXGo,
+	return &TypesRecord{
+		rctx:       rctx,
+		methodSets: methodSets,
+		loader:     loader,
+		finder:     finder,
+		rcache:     make(map[reflect.Type]types.Type),
+		tcache:     &typeutil.Map{},
+		nested:     nested,
+		nestedPos:  nestedPos,
+		checkXGo:   checkXGo,
 	}
-	r.methodSets.Store(methodSets)
-	return r
 }
 
 func (r *TypesRecord) LookupLocalTypes(rt reflect.Type) (typ types.Type, ok bool) {
@@ -462,17 +458,6 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 	return typ, nested
 }
 
-func (r *TypesRecord) methodSet(t types.Type) *types.MethodSet {
-	cache := r.methodSets.Load()
-	if cache == nil {
-		cache = new(typeutil.MethodSetCache)
-		if !r.methodSets.CompareAndSwap(nil, cache) {
-			cache = r.methodSets.Load()
-		}
-	}
-	return cache.MethodSet(t)
-}
-
 // extractMethodSet builds the combined method list for T. For each method in
 // the pointer-receiver set, it prefers the value-receiver selection when one
 // exists at an equal or shallower embedding depth (shorter Index), since that
@@ -480,12 +465,12 @@ func (r *TypesRecord) methodSet(t types.Type) *types.MethodSet {
 // Methods are matched by Object.Id so unexported methods from different
 // packages remain distinct (Go issue24693 / ixgo#515).
 func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection, pcount int, mcount int) {
-	pmset := r.methodSet(types.NewPointer(T))
+	pmset := r.methodSets.MethodSet(types.NewPointer(T))
 	pcount = pmset.Len()
 	if pcount == 0 {
 		return
 	}
-	mset := r.methodSet(T)
+	mset := r.methodSets.MethodSet(T)
 	mcount = mset.Len()
 	if !typesutil.SupportsGenericMethods {
 		methods = make([]*types.Selection, pcount)

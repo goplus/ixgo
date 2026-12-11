@@ -213,11 +213,9 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	i.funcs = make([]*function, 0, len(mainpkg.Members)+8)
 	i.methods = nil
 	clear(i.msets)
-	// Share the builder's warmed method sets only during lowering. The
-	// cache is embedded in prog, so drop the pointer before returning.
+	// Reuse the program's method-set cache for compilation and runtime.
 	i.record = NewTypesRecord(i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
 	defer func() {
-		i.record.methodSets.Store(nil)
 		i.record.finder = i
 	}()
 	c.loadPackageTypes(i.record)
