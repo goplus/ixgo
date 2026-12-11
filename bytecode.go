@@ -479,6 +479,7 @@ func bytecodeCompatibility(p *bc.Program) error {
 // Execution state and initialized globals are deliberately excluded.
 type bytecodeOrigin struct {
 	loadedBytecode   *Bytecode
+	loadedMethods    map[string]*function // shared with the bytecode method finder; immutable after linking
 	exportMainPath   string
 	exportPackages   []bc.Package
 	exportMembers    []bytecodeExportMember
@@ -488,6 +489,8 @@ type bytecodeOrigin struct {
 }
 
 func (o *bytecodeOrigin) beginSourceBytecodeCompile() {
+	o.loadedBytecode = nil
+	o.loadedMethods = nil
 	o.exportMainPath = ""
 	o.exportPackages = nil
 	o.exportMembers = nil

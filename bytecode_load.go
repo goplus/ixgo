@@ -409,6 +409,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, d.err
 	}
 	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
+	i.loadedMethods = finder.methods
 	i.funcs = d.functions
 	return i, nil
 }
@@ -450,6 +451,15 @@ type bytecodeMethodFinder struct {
 func bytecodeMethodKey(t types.Type, name string) string {
 	return types.TypeString(t, func(p *types.Package) string { return p.Path() }) + "." + name
 }
+func (o *bytecodeOrigin) lookupBytecodeMethod(method *types.Func) *function {
+	if len(o.loadedMethods) != 0 {
+		if recv := method.Signature().Recv(); recv != nil {
+			return o.loadedMethods[bytecodeMethodKey(recv.Type(), method.Name())]
+		}
+	}
+	return nil
+}
+
 func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) func([]reflect.Value) []reflect.Value {
 	recv := method.Type().(*types.Signature).Recv()
 	if recv != nil {

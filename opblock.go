@@ -1727,13 +1727,16 @@ func (i *Interp) findMethod(typ reflect.Type, mname string) (fn *function, ok bo
 // bindSingleArgMethod fixes the receiver, argument and result slots while
 // retaining the regular frame runner for recovery, tracing and exit checks.
 func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) {
+	if fn.nres != 1 || fn.narg != 2 {
+		panic("ixgo: single-argument method requires one result and two parameter slots")
+	}
 	return func(fr *frame) {
 		if fn.frameCacheSafe && fr.pfn != nil && fr.pfn.childFrameReg >= 0 {
 			runSingleArgMethodFromCaller(fr, fn, recv, arg, result)
 			return
 		}
 		child := fn.allocFrame(fr)
-		slots := child.stack[:fn.nres+2]
+		slots := child.stack[:3]
 		slots[1] = fr.stack[recv]
 		slots[2] = fr.stack[arg]
 		child.run()
@@ -1744,7 +1747,7 @@ func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) 
 
 func runSingleArgMethodFromCaller(fr *frame, fn *function, recv, arg, result register) {
 	child := fn.allocFrameFromCaller(fr)
-	slots := child.stack[:fn.nres+2]
+	slots := child.stack[:3]
 	slots[1] = fr.stack[recv]
 	slots[2] = fr.stack[arg]
 	child.run()

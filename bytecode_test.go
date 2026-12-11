@@ -4426,3 +4426,73 @@ func Run(n int) int { a,b := pair(n); return inc(a)+inc(b) }
 		})
 	}
 }
+
+func TestBytecodeFindMethodAfterRoundTrip(t *testing.T) {
+	const mode = DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+	i, err := NewContext(mode).LoadInterp("find_method.go", `package main
+ type T int
+ func (t T) Add(n int) int { return int(t) + n }
+ func (t *T) Inc(n int) int { *t += T(n); return int(*t) }
+ type Wrapped struct{ T }
+ `)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := i.ExportBytecode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := NewContext(mode).LoadBytecode(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+
+	for _, tc := range []struct {
+		typ, method string
+		pointer     bool
+	}{
+		{"T", "Add", false}, {"T", "Inc", true}, {"Wrapped", "Add", false},
+	} {
+		t.Run(tc.typ+"/"+tc.method, func(t *testing.T) {
+			rt, ok := loaded.GetType(tc.typ)
+			if !ok {
+				t.Fatal("missing receiver type")
+			}
+			v := reflect.New(rt).Elem()
+			if tc.typ == "Wrapped" {
+				v.Field(0).SetInt(40)
+			} else {
+				v.SetInt(40)
+			}
+			if tc.pointer {
+				v = v.Addr()
+			}
+			for _, pkg := range []*types.Package{loaded.mainTypes, i.mainTypes} {
+				recv := pkg.Scope().Lookup(tc.typ).Type()
+				if tc.pointer {
+					recv = types.NewPointer(recv)
+				}
+				sel := types.NewMethodSet(recv).Lookup(pkg, tc.method)
+				if sel == nil {
+					t.Fatal("missing method selection")
+				}
+				// Describe the selection receiver explicitly, including for promotion.
+				sig := sel.Type().(*types.Signature)
+				method := types.NewFunc(token.NoPos, pkg, tc.method, sig)
+				mtyp := reflect.FuncOf([]reflect.Type{v.Type(), reflect.TypeFor[int]()}, []reflect.Type{reflect.TypeFor[int]()}, false)
+				if tc.pointer {
+					v.Elem().SetInt(40)
+				}
+				if got := loaded.FindMethod(mtyp, method)([]reflect.Value{v, reflect.ValueOf(2)})[0].Int(); got != 42 {
+					t.Fatalf("FindMethod(%s) = %d, want 42", method, got)
+				}
+			}
+		})
+	}
+}

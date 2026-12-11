@@ -282,8 +282,8 @@ func (r *TypesRecord) Release() {
 	r.nestedPos = nil
 }
 
-// NewTypesRecord creates a runtime type converter. If methodSets is nil,
-// the record creates its own cache on first use.
+// NewTypesRecord creates a runtime type converter. The record borrows a
+// non-nil methodSets cache, or creates its own cache on first use.
 func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {

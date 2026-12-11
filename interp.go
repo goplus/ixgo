@@ -99,7 +99,7 @@ type Interp struct {
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
 	preloadTypes map[types.Type]reflect.Type             // preload types.Type -> reflect.Type
-	methods      map[*types.Func]*function               // declaration methods for reflection
+	methods      map[*types.Func]*function               // reflection declarations; read-only after compilation
 	msets        map[reflect.Type](map[string]*function) // user defined type method sets
 	chexit       chan int                                // call os.Exit code by chan for runtime.Goexit
 	cherror      chan PanicError                         // call by go func error for context
@@ -162,6 +162,9 @@ func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Va
 				pfn = i.methods[sel.Obj().(*types.Func)]
 			}
 		}
+	}
+	if instructionSupported && pfn == nil {
+		pfn = i.lookupBytecodeMethod(fn)
 	}
 	if pfn != nil {
 		return func(args []reflect.Value) []reflect.Value {

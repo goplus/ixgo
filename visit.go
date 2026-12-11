@@ -148,9 +148,8 @@ func (visit *visitor) program() {
 		pending := false
 		for fn, f := range visit.compiler.funcs {
 			if f != nil && !f.started && !hasTypeParam(fn.Type()) {
-				before := f.started
 				visit.function(fn)
-				if !before && !f.started {
+				if !f.started {
 					panic(fmt.Errorf("function %v was not lowered", fn))
 				}
 				pending = true
