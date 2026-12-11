@@ -7,7 +7,7 @@ package ixgo
 
 import (
 	"fmt"
-	"golang.org/x/tools/go/ssa"
+	"go/types"
 	"math"
 	"os"
 	"reflect"
@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func testValueBits(v reflect.Value) uint64 {
@@ -700,7 +702,11 @@ func f(n int,a,p *int) {if n==0 {*p *= *a;return};f(n-1,a,p);f(n-1,a,p)}
 func receiverFunctions(i *Interp) []*function {
 	var out []*function
 	for _, p := range i.funcs {
-		if sig := p.metadata.signature; sig != nil && sig.Recv() != nil && (strings.HasPrefix(p.metadata.name, "(main.") || strings.HasPrefix(p.metadata.name, "(*main.")) {
+		sig := p.metadata.signature
+		if sig == nil || sig.Recv() == nil {
+			continue
+		}
+		if named, ok := types.Unalias(deref(sig.Recv().Type())).(*types.Named); ok && named.Obj().Pkg() == i.mainTypes {
 			out = append(out, p)
 		}
 	}

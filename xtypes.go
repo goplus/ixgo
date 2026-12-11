@@ -181,7 +181,7 @@ type FindMethod interface {
 // TypesRecord converts go/types types to runtime types and records their identity.
 type TypesRecord struct {
 	rctx          *reflectx.Context // reflectx context
-	methodSets    *typeutil.MethodSetCache
+	methodSets    atomic.Pointer[typeutil.MethodSetCache]
 	loader        Loader
 	finder        FindMethod
 	rcache        map[reflect.Type]types.Type
@@ -273,7 +273,7 @@ func (cache *methodPathPrefixes) encode(index []int) string {
 
 func (r *TypesRecord) Release() {
 	r.loader = nil
-	r.methodSets = nil
+	r.methodSets.Store(nil)
 	r.rcache = nil
 	r.tcache = nil
 	r.ncache = nil
@@ -293,17 +293,18 @@ func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache,
 		// Each type spec has a distinct Pos; last write wins if they collide.
 		nestedPos[named.Obj().Pos()] = n
 	}
-	return &TypesRecord{
-		rctx:       rctx,
-		methodSets: methodSets,
-		loader:     loader,
-		finder:     finder,
-		rcache:     make(map[reflect.Type]types.Type),
-		tcache:     &typeutil.Map{},
-		nested:     nested,
-		nestedPos:  nestedPos,
-		checkXGo:   checkXGo,
+	r := &TypesRecord{
+		rctx:      rctx,
+		loader:    loader,
+		finder:    finder,
+		rcache:    make(map[reflect.Type]types.Type),
+		tcache:    &typeutil.Map{},
+		nested:    nested,
+		nestedPos: nestedPos,
+		checkXGo:  checkXGo,
 	}
+	r.methodSets.Store(methodSets)
+	return r
 }
 
 func (r *TypesRecord) LookupLocalTypes(rt reflect.Type) (typ types.Type, ok bool) {
@@ -462,10 +463,14 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 }
 
 func (r *TypesRecord) methodSet(t types.Type) *types.MethodSet {
-	if r.methodSets == nil {
-		r.methodSets = new(typeutil.MethodSetCache)
+	cache := r.methodSets.Load()
+	if cache == nil {
+		cache = new(typeutil.MethodSetCache)
+		if !r.methodSets.CompareAndSwap(nil, cache) {
+			cache = r.methodSets.Load()
+		}
 	}
-	return r.methodSets.MethodSet(t)
+	return cache.MethodSet(t)
 }
 
 // extractMethodSet builds the combined method list for T. For each method in

@@ -114,6 +114,7 @@ type function struct {
 // functionCode holds compiler-produced executable code and immutable runtime metadata.
 // Source diagnostics may retain SSA identities.
 // Compilation fills the frame layout and metadata before execution begins.
+// Result slots occupy [0, nres); parameters start at nres.
 type functionCode struct {
 	Instrs           []func(*frame)
 	Recover          []func(*frame)
@@ -268,21 +269,30 @@ func (p *function) deleteFrame(caller *frame, fr *frame) {
 		caller.callee = nil
 	}
 	if atomic.LoadInt32(&p.cached) == 1 {
-		for _, regs := range p.clearRanges {
-			clear(fr.stack[regs.start:regs.end])
-		}
-		// SSA marks escaping locals Heap, so these can be zeroed in place.
-		for _, reg := range p.localRefs {
-			// Alloc may not have run yet.
-			if local := fr.stack[reg]; local != nil {
-				reflect.ValueOf(local).Elem().SetZero()
-			}
+		if !p.frameCacheSafe {
+			p.clearFrameLocals(fr)
 		}
 		clear(fr.phiVals)
 		fr.caller, fr.callee = nil, nil
 		fr._defer, fr._panic = nil, nil
 		fr.deferid = 0
 		p.pool.Put(fr)
+	}
+}
+
+// clearFrameLocals handles frames whose slots need cleanup before reuse.
+//
+//go:noinline
+func (p *function) clearFrameLocals(fr *frame) {
+	for _, regs := range p.clearRanges {
+		clear(fr.stack[regs.start:regs.end])
+	}
+	// SSA marks escaping locals Heap, so these can be zeroed in place.
+	for _, reg := range p.localRefs {
+		// Alloc may not have run yet.
+		if local := fr.stack[reg]; local != nil {
+			reflect.ValueOf(local).Elem().SetZero()
+		}
 	}
 }
 
@@ -1318,7 +1328,7 @@ func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Inst
 		}
 	case *ssa.Go:
 		iv, ia, ib := getCallIndex(pfn, &instr.Call)
-		desc := c.describeCall(interp, &instr.Call, iv, ia, ib)
+		desc := pfn.functions.describeCall(interp, &instr.Call, iv, ia, ib)
 		interfaceArgs := builtinInterfaceArgs(interp, desc.builtinName(), instr.Call.Args)
 		return func(fr *frame) {
 			fn, args := desc.prepare(interp, fr)
@@ -1338,7 +1348,7 @@ func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Inst
 			}()
 		}
 	case *ssa.Defer:
-		return makeDefer(c, interp, pfn, instr)
+		return makeDefer(interp, pfn, instr)
 	case *ssa.Send:
 		ic := pfn.regIndex(instr.Chan)
 		ix := pfn.regIndex(instr.X)
@@ -1717,30 +1727,41 @@ func (i *Interp) findMethod(typ reflect.Type, mname string) (fn *function, ok bo
 // bindSingleArgMethod fixes the receiver, argument and result slots while
 // retaining the regular frame runner for recovery, tracing and exit checks.
 func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) {
-	firstParam := fn.nres
 	return func(fr *frame) {
-		var child *frame
-		useSpare := fn.frameCacheSafe && fr.pfn != nil && fr.pfn.childFrameReg >= 0
-		if useSpare {
-			child = fn.allocFrameFromCaller(fr)
-		} else {
-			child = fn.allocFrame(fr)
+		if fn.frameCacheSafe && fr.pfn != nil && fr.pfn.childFrameReg >= 0 {
+			runSingleArgMethodFromCaller(fr, fn, recv, arg, result)
+			return
 		}
-		child.stack[firstParam] = fr.reg(recv)
-		child.stack[firstParam+1] = fr.reg(arg)
+		child := fn.allocFrame(fr)
+		slots := child.stack[:3]
+		slots[1] = fr.stack[recv]
+		slots[2] = fr.stack[arg]
 		child.run()
-		fr.setReg(result, child.stack[0])
-		if useSpare {
-			fn.deleteFrameToCaller(fr, child)
-		} else {
-			fn.deleteFrame(fr, child)
-		}
+		fr.stack[result] = slots[0]
+		fn.deleteFrame(fr, child)
 	}
+}
+
+func runSingleArgMethodFromCaller(fr *frame, fn *function, recv, arg, result register) {
+	child := fn.allocFrameFromCaller(fr)
+	slots := child.stack[:3]
+	slots[1] = fr.stack[recv]
+	slots[2] = fr.stack[arg]
+	child.run()
+	fr.stack[result] = slots[0]
+	fn.deleteFrameToCaller(fr, child)
 }
 
 func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, ir register, iv register, ia []register, dests []register) func(fr *frame) {
 	mname := call.Method.Name()
 	ia = append([]register{iv}, ia...)
+	// A call site commonly sees one concrete receiver. Keep its first
+	// binding available without hashing the type on every invocation.
+	type methodBinding struct {
+		typ  reflect.Type
+		call func(*frame)
+	}
+	var first atomic.Pointer[methodBinding]
 	var methods sync.Map // map[reflect.Type]func(*frame)
 	return func(fr *frame) {
 		v := fr.reg(iv)
@@ -1748,6 +1769,10 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 			panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
 		}
 		rtype := reflect.TypeOf(v)
+		if binding := first.Load(); binding != nil && binding.typ == rtype {
+			binding.call(fr)
+			return
+		}
 		if method, ok := methods.Load(rtype); ok {
 			method.(func(*frame))(fr)
 			return
@@ -1806,7 +1831,11 @@ func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, 
 			}
 		}
 		actual, _ := methods.LoadOrStore(rtype, method)
-		actual.(func(*frame))(fr)
+		bound := actual.(func(*frame))
+		if first.Load() == nil {
+			first.CompareAndSwap(nil, &methodBinding{rtype, bound})
+		}
+		bound(fr)
 	}
 }
 
@@ -1939,9 +1968,9 @@ func deferStackOwner(fn *ssa.Function) *ssa.Function {
 	return fn
 }
 
-func makeDefer(c *Compiler, interp *Interp, pfn *compileFunction, instr *ssa.Defer) func(fr *frame) {
+func makeDefer(interp *Interp, pfn *compileFunction, instr *ssa.Defer) func(fr *frame) {
 	iv, ia, ib := getCallIndex(pfn, &instr.Call)
-	desc := c.describeCall(interp, &instr.Call, iv, ia, ib)
+	desc := pfn.functions.describeCall(interp, &instr.Call, iv, ia, ib)
 	interfaceArgs := builtinInterfaceArgs(interp, desc.builtinName(), instr.Call.Args)
 	if instr.DeferStack == nil {
 		return func(fr *frame) {
@@ -1958,7 +1987,7 @@ func makeDefer(c *Compiler, interp *Interp, pfn *compileFunction, instr *ssa.Def
 	if ownerFn == nil {
 		panic("range-over-func defer has no enclosing source function")
 	}
-	if ofn := c.funcs[ownerFn]; ofn != nil {
+	if ofn := pfn.functions.funcs[ownerFn]; ofn != nil {
 		ofn.needInject = true
 	}
 	id := pfn.regIndex(instr.DeferStack)
@@ -1992,7 +2021,7 @@ type callDescription struct {
 	args     []register
 }
 
-func (c *Compiler) describeCall(i *Interp, call *ssa.CallCommon, iv register, ia, ib []register) callDescription {
+func (c *functionIndex) describeCall(i *Interp, call *ssa.CallCommon, iv register, ia, ib []register) callDescription {
 	d := callDescription{receiver: iv, args: ia}
 	if call.Method != nil {
 		d.method = call.Method.Name()

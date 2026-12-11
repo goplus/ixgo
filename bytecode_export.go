@@ -368,28 +368,28 @@ func (c *Compiler) bindBytecodeMembers(i *Interp, packages []*ssa.Package) {
 	for fn, r := range c.funcs {
 		if r != nil && fn.Pkg != nil {
 			r.fn.export.pkg = fn.Pkg.Pkg.Path()
+			if fn.Pkg.Func(fn.Name()) == fn {
+				r.fn.export.member = fn.Name()
+			}
 		}
 	}
 	for _, pkg := range packages {
-		host := pkg.Func("init") == nil || pkg.Func("init").Blocks == nil
-		i.exportPackages = append(i.exportPackages, bc.Package{pkg.Pkg.Path(), pkg.Pkg.Name(), host})
+		init := pkg.Func("init")
+		host := init == nil || init.Blocks == nil
+		path := pkg.Pkg.Path()
+		i.exportPackages = append(i.exportPackages, bc.Package{path, pkg.Pkg.Name(), host})
+		if host {
+			continue
+		}
 		for name, m := range pkg.Members {
 			switch m := m.(type) {
-			case *ssa.Function:
-				if f := c.functionBinding(m); f != nil {
-					f.export.member = name
-				}
 			case *ssa.Global:
-				if !host {
-					i.exportMembers = append(i.exportMembers, bytecodeExportMember{pkg.Pkg.Path(), name, bc.MemberGlobal, deref(m.Type()), ""})
-				}
+				i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberGlobal, deref(m.Type()), ""})
 			case *ssa.NamedConst:
-				if !host {
-					i.exportMembers = append(i.exportMembers, bytecodeExportMember{pkg.Pkg.Path(), name, bc.MemberConstant, m.Type(), m.Value.Value.ExactString()})
-				}
+				i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberConstant, m.Type(), m.Value.Value.ExactString()})
 			case *ssa.Type:
-				if !host && !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
-					i.exportMembers = append(i.exportMembers, bytecodeExportMember{pkg.Pkg.Path(), name, bc.MemberType, m.Type(), ""})
+				if !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
+					i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberType, m.Type(), ""})
 				}
 			}
 		}

@@ -117,7 +117,7 @@ type Interp struct {
 	interpExt
 	bytecodeOrigin
 	namedBindings
-	funcs []*function // executable functions for PC lookup
+	funcs []*function // reserved function identities, including PC lookup targets
 }
 
 func isRuntimeGCFunction(fn *ssa.Function) bool {
@@ -158,7 +158,7 @@ func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Va
 		// A caller may supply an equivalent method descriptor. Resolve the
 		// declaration using the receiver and method identity, as SSA did.
 		if recv := fn.Signature().Recv(); recv != nil {
-			if sel := types.NewMethodSet(recv.Type()).Lookup(fn.Pkg(), fn.Name()); sel != nil {
+			if sel := i.record.methodSet(recv.Type()).Lookup(fn.Pkg(), fn.Name()); sel != nil {
 				pfn = i.methods[sel.Obj().(*types.Func)]
 			}
 		}

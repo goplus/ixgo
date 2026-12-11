@@ -1970,6 +1970,16 @@ func TestFindMethodResolvesEquivalentDeclaration(t *testing.T) {
 	query := types.NewFunc(m.Pos(), m.Pkg(), m.Name(), sig)
 	v := reflect.New(typ).Elem()
 	v.SetInt(40)
+	t.Run("concurrent first lookup", func(t *testing.T) {
+		for n := 0; n < 8; n++ {
+			t.Run(fmt.Sprint(n), func(t *testing.T) {
+				t.Parallel()
+				if i.FindMethod(reflect.TypeFor[func(int) int](), query) == nil {
+					t.Fatal("missing equivalent method")
+				}
+			})
+		}
+	})
 	call := i.FindMethod(reflect.TypeFor[func(int) int](), query)
 	if got := call([]reflect.Value{v, reflect.ValueOf(2)})[0].Int(); got != 42 {
 		t.Fatalf("Add = %d, want 42", got)

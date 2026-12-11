@@ -1911,7 +1911,12 @@ func main() { done := make(chan bool, 1); go work(done); <-done }
 }
 
 func TestExecutionDescriptionFallbacks(t *testing.T) {
-	_, pkg, interp := loadMain(t, "package main\nfunc Root() {}\n")
+	c, interp, err := loadTestCompiler(NewContext(0), "fallback.go", "package main\nfunc Root() {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.UnsafeRelease()
+	pkg := c.MainPkg()
 	for _, tc := range []struct {
 		name      string
 		wantPanic bool
@@ -1930,7 +1935,7 @@ func TestExecutionDescriptionFallbacks(t *testing.T) {
 					}
 				}()
 			}
-			desc := (&Compiler{}).describeCall(interp, call, 0, nil, nil)
+			desc := c.functionIndex.describeCall(interp, call, 0, nil, nil)
 			fnValue, args := desc.prepare(interp, &frame{})
 			if got := interp.call(rootFrame(), fnValue, args, nil); got != nil {
 				t.Fatalf("init result = %v", got)

@@ -50,7 +50,7 @@ type compileFunction struct {
 	fieldAddrCache map[*ssa.FieldAddr]register
 }
 
-// functionRecord reserves one executable identity before lowering starts.
+// functionRecord reserves one executable identity in the active compile index.
 func (c *functionIndex) functionRecord(i *Interp, fn *ssa.Function) *compileFunction {
 	f, seen := c.funcs[fn]
 	if f != nil {
@@ -211,7 +211,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	// cache is embedded in prog, so drop the pointer before returning.
 	i.record = NewTypesRecord(i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
 	defer func() {
-		i.record.methodSets = nil
+		i.record.methodSets.Store(nil)
 		i.record.finder = i
 	}()
 	c.loadPackageTypes(i.record)

@@ -113,7 +113,7 @@ func TestBytecodePublicSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i.record.methodSets != nil || i.record.finder != i {
+	if i.record.methodSets.Load() != nil || i.record.finder != i {
 		t.Fatal("type record retained the source compiler's method resolver or cache")
 	}
 	// Export uses the linked package and member snapshot after compilation.
@@ -4263,7 +4263,7 @@ func TestBytecodeDispatchDefersGCRows(t *testing.T) {
 		t.Fatalf("GC-disabled export failed or emitted GC metadata: %v", err)
 	}
 	assertLazy()
-	// Model a pending reflected method enabling GC after the main compilation.
+	// Enable GC export so it materializes the previously lazy liveness data.
 	i.gcEnabled = true
 	b, err := i.ExportBytecode()
 	if err != nil {
