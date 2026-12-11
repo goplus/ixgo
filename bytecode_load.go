@@ -139,7 +139,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		d.externals[x.Symbol] = x
 	}
 	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
-	i.record = newTypesRecord(rctx, nil, ctx.Loader, finder, nil, ctx.Mode&CheckGopOverloadFunc != 0)
+	i.record = NewTypesRecord(rctx, nil, ctx.Loader, finder, nil, ctx.Mode&CheckGopOverloadFunc != 0)
 	if err := bindBytecodeHostTypes(i, p, td); err != nil {
 		return nil, err
 	}

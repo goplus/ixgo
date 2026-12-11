@@ -300,8 +300,8 @@ func (visit *visitor) function(fn *ssa.Function) {
 	pfn.started = true
 	pfn.index = make(map[ssa.Value]uint32)
 	if len(fn.TypeArgs()) != 0 {
-		visit.intp.record.enterInstance(fn.TypeParams(), fn.TypeArgs())
-		defer visit.intp.record.leaveInstance()
+		visit.intp.record.EnterInstance(fn.TypeParams(), fn.TypeArgs())
+		defer visit.intp.record.LeaveInstance()
 	}
 	visit.intp.loadType(fn.Type())
 	for _, alloc := range fn.Locals {

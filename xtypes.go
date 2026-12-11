@@ -282,7 +282,9 @@ func (r *TypesRecord) Release() {
 	r.nestedPos = nil
 }
 
-func newTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
+// NewTypesRecord creates a runtime type converter. If methodSets is nil,
+// the record creates its own cache on first use.
+func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
 		if named == nil || named.Obj() == nil {

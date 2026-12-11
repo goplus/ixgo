@@ -1441,7 +1441,7 @@ func TestBytecodeTypesRoundTrip(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			record := NewTypesRecord(ctx, reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
 			rt, _ := record.ToType(node)
 			if rt.Name() != "Node" || rt.PkgPath() != p.Path() || rt.Field(0).Type.Elem() != rt || rt.Field(1).Tag != `json:"hidden"` {
 				t.Fatalf("unexpected reflect type %v", rt)
@@ -1534,7 +1534,7 @@ func TestBytecodeTypesLocalIdentity(t *testing.T) {
 			if err := ctx.Loader.SetImport(pkg.Path(), pkg, nil); err != nil {
 				t.Fatal(err)
 			}
-			record := NewTypesRecord(ctx, reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
 			var named []*types.Named
 			var reflected []reflect.Type
 			for _, id := range ids {

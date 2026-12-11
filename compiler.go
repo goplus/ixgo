@@ -208,12 +208,12 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	clear(i.msets)
 	// Share the builder's warmed method sets only during lowering. The
 	// cache is embedded in prog, so drop the pointer before returning.
-	i.record = newTypesRecord(i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
+	i.record = NewTypesRecord(i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
 	defer func() {
 		i.record.methodSets = nil
 		i.record.finder = i
 	}()
-	i.record.Load(mainpkg)
+	c.loadPackageTypes(i.record)
 
 	var pkgs []*ssa.Package
 	var links []*load.LinkSym
@@ -292,16 +292,26 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	return nil
 }
 
-// NewTypesRecord creates a runtime type converter. The program parameter is
-// retained for API compatibility; the converter owns its method-set cache.
-func NewTypesRecord(ctx *Context, rctx *reflectx.Context, _ *ssa.Program, loader Loader, finder FindMethod, nested map[*types.Named]int) *TypesRecord {
-	return newTypesRecord(rctx, nil, loader, finder, nested, ctx.Mode&CheckGopOverloadFunc != 0)
+// Keep type conversion lazy: not every declaration (e.g. a generic type)
+// has a concrete runtime type when the package is linked.
+func (c *Compiler) bindMainMembers(i *Interp, pkg *ssa.Package) {
+	i.entries = make(map[string]namedEntry)
+	i.mainTypes = pkg.Pkg
+	for name, m := range pkg.Members {
+		switch m := m.(type) {
+		case *ssa.Function:
+			if fn := c.functionBinding(m); fn != nil {
+				i.entries[name] = namedEntry{fn, m.Type()}
+			}
+		}
+	}
 }
 
-// Load converts the concrete member types of an SSA package.
-func (r *TypesRecord) Load(pkg *ssa.Package) {
+// loadPackageTypes binds reflection methods for concrete main-package types,
+// including types first requested through GetType after compilation.
+func (c *Compiler) loadPackageTypes(r *TypesRecord) {
 	checked := make(map[types.Type]bool)
-	for _, v := range pkg.Members {
+	for _, v := range c.mainpkg.Members {
 		typ := v.Type()
 		if checked[typ] {
 			continue
@@ -313,11 +323,3 @@ func (r *TypesRecord) Load(pkg *ssa.Package) {
 		r.ToType(typ)
 	}
 }
-
-// EnterInstance begins type conversion for a generic function instance.
-func (r *TypesRecord) EnterInstance(fn *ssa.Function) {
-	r.enterInstance(fn.TypeParams(), fn.TypeArgs())
-}
-
-// LeaveInstance ends type conversion for the current generic function instance.
-func (r *TypesRecord) LeaveInstance(_ *ssa.Function) { r.leaveInstance() }
