@@ -188,7 +188,7 @@ func (i *Interp) findSourceMethod(fn *types.Func) *function {
 		return nil
 	}
 	t := recv.Type()
-	sel := i.record.methodSet(t).Lookup(fn.Pkg(), fn.Name())
+	sel := i.record.methodSets.MethodSet(t).Lookup(fn.Pkg(), fn.Name())
 	if sel == nil {
 		return nil
 	}

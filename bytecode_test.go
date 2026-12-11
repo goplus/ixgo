@@ -113,8 +113,8 @@ func TestBytecodePublicSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i.record.methodSets.Load() != nil || i.record.finder != i {
-		t.Fatal("type record retained the source compiler's method resolver or cache")
+	if i.record.finder != i || i.record.methodSets != &c.MainPkg().Prog.MethodSets {
+		t.Fatal("type record did not retain the program method cache")
 	}
 	// Export uses the linked package and member snapshot after compilation.
 	pkg := c.MainPkg()

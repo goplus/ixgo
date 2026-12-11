@@ -93,7 +93,7 @@ func (visit *visitor) program() {
 			return
 		}
 		mmap := make(map[string]*function)
-		mset := visit.intp.record.methodSet(T)
+		mset := visit.intp.record.methodSets.MethodSet(T)
 		checkXGo := visit.intp.record.checkXGo
 		for i, n := 0, mset.Len(); i < n; i++ {
 			sel := mset.At(i)
