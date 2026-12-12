@@ -173,7 +173,8 @@ func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
 }
 
 // Compiler returns the compiler for the current REPL interpreter, or nil
-// before the session has an interpreter.
+// before the session has an interpreter. The single-use compiler has already
+// compiled this revision and can be used to query its source symbols.
 func (r *Repl) Compiler() *ixgo.EvalCompiler {
 	return r.compiler
 }

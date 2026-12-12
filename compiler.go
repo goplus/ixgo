@@ -271,7 +271,8 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}, collec
 		}
 	}
 	c.bindMainMembers(i, mainpkg)
-	// Collect optional bindings before the temporary compile records are cleared.
+	// The collector runs with loadPkgMu held while the compile records are live.
+	// It may read those records but must not call package loading or compilation.
 	if collect != nil {
 		if err := collect(c.functionIndex); err != nil {
 			return err

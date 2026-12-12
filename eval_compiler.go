@@ -169,11 +169,16 @@ type FunctionState struct {
 	pc int
 }
 
-// RunIncremental runs a compiled zero-argument, zero-result package function.
-// If previous is supplied, it must come from the prior version of the same
-// function with a compatible frame layout. Execution resumes rewind
-// instructions before that version’s final instruction. The new register
-// window must preserve the old register prefix and may grow.
+// RunIncremental executes a REPL-style fragment compiled as a package function
+// with no arguments or results. Use Interp.RunFunc for a complete function call
+// with normal exit checks, defer/recover handling, and frame cleanup.
+//
+// A non-nil previous must come from the prior revision of the same function.
+// Revisions must preserve the layout and types of the old register prefix;
+// they may append registers. Execution resumes rewind instructions before
+// the prior revision's final instruction. The resume point must be valid with
+// a fresh frame's block and predecessor state; only the register values and
+// instruction position are restored.
 func (c *EvalCompiler) RunIncremental(pkg *ssa.Package, name string, previous *FunctionState, rewind int) (state *FunctionState, err error) {
 	return c.runIncremental(pkg, name, previous, rewind, nil)
 }
