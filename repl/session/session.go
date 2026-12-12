@@ -51,7 +51,6 @@ type Repl struct {
 	builtin    *ast.File     // builtin func
 	compiler   *ixgo.Compiler
 	interp     *ixgo.Interp              // last interp
-	fsInit     *ixgo.FunctionState       // func init
 	fsMain     *ixgo.FunctionState       // func main
 	importPkgs map[string]*types.Package // checked imports
 	fileName   string                    // file.go or file.gop
@@ -168,8 +167,10 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 	case *ssa.Global:
 		if local {
 			v, ok = i.GetVarAddr(p.Name())
-		} else {
+		} else if p.Pkg != nil && p.Pkg.Pkg != nil {
 			v, ok = i.LookupGlobal(p.Pkg.Pkg.Path(), p.Name())
+		} else {
+			ok = false
 		}
 	case *ssa.Type:
 		if uninstantiatedType(p.Type()) {
@@ -201,7 +202,9 @@ func (r *Repl) Source() string {
 
 func (r *Repl) buildSource(expr string, tok token.Token) string {
 	v0 := strings.Join(r.imports, "\n")
-	v1 := strings.Join(r.globals, "\n")
+	// Package initialization evaluates this marker after the saved variable
+	// initializers and before those in the new declaration.
+	v1 := strings.Join(r.globals, "\n") + "\nvar _ = __ixgo_repl_init_boundary__()"
 	v2 := strings.Join(r.infuncs, "\n")
 	switch tok {
 	case token.IMPORT:
@@ -214,6 +217,7 @@ func (r *Repl) buildSource(expr string, tok token.Token) string {
 	return fmt.Sprintf(`package main
 %v
 %v
+func __ixgo_repl_init_boundary__() int { return 0 }
 func main() {
 	%v
 }
@@ -352,8 +356,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	if err != nil {
 		return err
 	}
-	rinit, err := compiler.RunIncremental(pkg, "init", r.fsInit, 1)
-	if err != nil {
+	if err := compiler.RunIncrementalInit(r.compiler); err != nil {
 		return err
 	}
 	rmain, err := compiler.RunIncremental(pkg, "main", r.fsMain, 0)
@@ -386,7 +389,6 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	}
 	r.compiler = compiler
 	r.interp = i
-	r.fsInit = rinit
 	r.fsMain = rmain
 	if evalImport {
 		r.imports = append(r.imports, newImports...)

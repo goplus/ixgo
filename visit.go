@@ -410,26 +410,6 @@ func (visit *visitor) function(fn *ssa.Function) {
 				descriptions[index] = describeInstruction(pfn, instr, instr.Operands(buf[:0]), dests)
 				bindRuntimeRegisters(&descriptions[index])
 			}
-			if visit.intp.ctx.evalMode && fn.String() == "main.init" {
-				if visit.intp.ctx.evalInit == nil {
-					visit.intp.ctx.evalInit = make(map[string]bool)
-				}
-				if call, ok := instr.(*ssa.Call); ok {
-					key := call.String()
-					if strings.HasPrefix(key, "init#") {
-						completed := visit.intp.ctx.evalInit
-						if completed[key] {
-							ifn = func(fr *frame) {}
-						} else {
-							run := ifn
-							ifn = func(fr *frame) {
-								run(fr)
-								completed[key] = true
-							}
-						}
-					}
-				}
-			}
 			if intp, hook := visit.intp, visit.intp.ctx.evalCallFn; hook != nil {
 				if call, ok := instr.(*ssa.Call); ok {
 					record := false

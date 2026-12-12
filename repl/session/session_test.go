@@ -884,17 +884,56 @@ func TestReplInitFailureKeepsSessionUsable(t *testing.T) {
 		}
 	}
 	previous := r.Interp()
-	src := `func init() { panic("initializer failed") }`
-	if _, _, err := r.Eval(src); err == nil || !strings.Contains(err.Error(), "initializer failed") {
-		t.Fatalf("Eval(%q): got %v, want initializer error", src, err)
+	for _, src := range []string{
+		`var next = func() int { panic("initializer failed") }()`,
+		`func init() { panic("initializer failed") }`,
+	} {
+		if _, _, err := r.Eval(src); err == nil || !strings.Contains(err.Error(), "initializer failed") {
+			t.Fatalf("Eval(%q): got %v, want initializer error", src, err)
+		}
+		if r.Interp() != previous {
+			t.Fatal("failed evaluation replaced the previous interpreter")
+		}
 	}
-	if r.Interp() != previous {
-		t.Fatal("failed evaluation replaced the previous interpreter")
+	if _, _, err := r.Eval(`var next = count`); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, err := r.Eval(`next`); err != nil || fmt.Sprint(got) != "[42 int]" {
+		t.Fatalf("Eval(next) = %v, %v; want [42 int]", got, err)
 	}
 	if _, _, err := r.Eval(`func init() { count++ }`); err != nil {
 		t.Fatal(err)
 	}
 	if _, got, err := r.Eval(`count`); err != nil || fmt.Sprint(got) != "[43 int]" {
 		t.Fatalf("Eval(count) = %v, %v; want [43 int]", got, err)
+	}
+}
+
+func TestReplInitAfterDeclaration(t *testing.T) {
+	checkReplInitAfterDeclaration(t, 0)
+}
+
+func checkReplInitAfterDeclaration(t *testing.T, mode ixgo.Mode) {
+	t.Helper()
+	r := session.New(ixgo.NewContext(mode))
+	for _, tc := range []struct{ source, want string }{
+		{`var calls int`, `[]`},
+		{`func next() int { calls++; return 40 + calls }`, `[]`},
+		{`var first = next()`, `[]`},
+		{`var initCalls int`, `[]`},
+		{`func init() { initCalls++ }`, `[]`},
+		{`var a = 1`, `[]`},
+		{`var b = next()`, `[]`},
+		{`var c = (a == 1 && b == 42) || false`, `[]`},
+		{`first`, `[41 int]`},
+		{`a`, `[1 int]`},
+		{`b`, `[42 int]`},
+		{`c`, `[true bool]`},
+		{`calls`, `[2 int]`},
+		{`initCalls`, `[1 int]`},
+	} {
+		if _, got, err := r.Eval(tc.source); err != nil || fmt.Sprint(got) != tc.want {
+			t.Fatalf("Eval(%q) = %v, %v; want %s", tc.source, got, err, tc.want)
+		}
 	}
 }

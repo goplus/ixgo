@@ -22,6 +22,7 @@ type Compiler struct {
 	rctx    *reflectx.Context
 	*functionIndex
 	replFunctions      map[*ssa.Function]*function
+	evalInit           *evalInitLayout
 	used               atomic.Bool
 	keepCompileRecords bool // for tests that inspect lowering
 }
@@ -289,6 +290,9 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 				c.replFunctions[fn] = f.fn
 			}
 		}
+		if f := c.recordFor(mainpkg.Func("init")); f != nil && f.started {
+			c.evalInit = buildEvalInitLayout(f)
+		}
 	}
 	if dispatch {
 		c.bindBytecodeMembers(i, packages)
@@ -322,6 +326,54 @@ func (c *Compiler) CompiledFunc(i *Interp, fn *ssa.Function) (Value, bool) {
 	return nil, false
 }
 
+// evalInitLayout describes the source boundary and declared init calls in a
+// compiled package initializer. It stays on the compiler.
+type evalInitLayout struct {
+	start, block int
+	calls        []int
+}
+
+func buildEvalInitLayout(f *compileFunction) *evalInitLayout {
+	var layout *evalInitLayout
+	var calls []int
+	for pc, instr := range f.ssaInstrs {
+		call, ok := instr.(*ssa.Call)
+		if !ok {
+			continue
+		}
+		callee := call.Call.StaticCallee()
+		if callee == nil || callee.Pkg != f.Fn.Pkg {
+			continue
+		}
+		switch name := callee.Name(); {
+		case name == "__ixgo_repl_init_boundary__":
+			layout = &evalInitLayout{start: pc + 1, block: instr.Block().Index}
+		case strings.HasPrefix(name, "init#"):
+			calls = append(calls, pc)
+		}
+	}
+	if layout != nil {
+		layout.calls = calls
+	}
+	return layout
+}
+
+// RunIncrementalInit runs the package initializer for an append-only eval
+// session. The session inserts __ixgo_repl_init_boundary__ between old and
+// new variable declarations. Previous must be the last successfully evaluated
+// revision, with globals shared through NewInterpWithPrevious.
+func (c *Compiler) RunIncrementalInit(previous *Compiler) error {
+	if previous == nil {
+		_, err := c.RunIncremental(c.mainpkg, "init", nil, 0)
+		return err
+	}
+	if c.evalInit == nil || previous.evalInit == nil || len(c.evalInit.calls) < len(previous.evalInit.calls) {
+		return fmt.Errorf("invalid incremental package initializer layout")
+	}
+	_, err := c.runIncremental(c.mainpkg, "init", nil, 0, c.evalInit, len(previous.evalInit.calls))
+	return err
+}
+
 // FunctionState holds the execution state of an incremental package function.
 type FunctionState struct {
 	fr *frame
@@ -333,6 +385,10 @@ type FunctionState struct {
 // version of the same function with a compatible frame layout. Execution
 // resumes rewind instructions before that version’s final instruction.
 func (c *Compiler) RunIncremental(pkg *ssa.Package, name string, previous *FunctionState, rewind int) (state *FunctionState, err error) {
+	return c.runIncremental(pkg, name, previous, rewind, nil, 0)
+}
+
+func (c *Compiler) runIncremental(pkg *ssa.Package, name string, previous *FunctionState, rewind int, initLayout *evalInitLayout, skip int) (state *FunctionState, err error) {
 	defer func() {
 		switch p := recover().(type) {
 		case nil:
@@ -352,11 +408,14 @@ func (c *Compiler) RunIncremental(pkg *ssa.Package, name string, previous *Funct
 	}
 	i := pfn.Interp
 	fr := pfn.allocFrame(rootFrame())
-	if previous != nil {
+	if initLayout != nil {
+		fr.ipc = int32(initLayout.start)
+		fr.block = int32(initLayout.block)
+	} else if previous != nil {
 		if previous.fr == nil || rewind < 0 || rewind > previous.pc || previous.pc-rewind >= len(pfn.Instrs) {
 			return nil, fmt.Errorf("invalid resume position for %v", name)
 		}
-		// init/main have no call slots; skip their leading tracking state.
+		// Restore user registers after the optional execution-tracking slot.
 		dst, src := fr.stack, previous.fr.stack
 		if i.execution != nil {
 			dst = dst[int(fr.pfn.executionReg())+1:]
@@ -371,8 +430,13 @@ func (c *Compiler) RunIncremental(pkg *ssa.Package, name string, previous *Funct
 		tracker.enter(fr)
 		defer tracker.leave(fr)
 	}
-	var pc int
+	var pc, skipped int
 	for fr.ipc != -1 {
+		if skipped < skip && int(fr.ipc) == initLayout.calls[skipped] {
+			skipped++
+			fr.ipc++
+			continue
+		}
 		fn := fr.pfn.Instrs[fr.ipc]
 		pc = int(fr.ipc)
 		fr.ipc++

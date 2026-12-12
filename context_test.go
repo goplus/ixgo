@@ -2096,4 +2096,7 @@ func main() {}
 	if _, err := c.RunIncremental(pkg, "main", state, -1); err == nil {
 		t.Fatal("RunIncremental accepted a negative rewind")
 	}
+	if err := c.RunIncrementalInit(c); err == nil {
+		t.Fatal("RunIncrementalInit accepted a revision without an initialization boundary")
+	}
 }

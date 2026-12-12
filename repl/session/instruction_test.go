@@ -18,3 +18,8 @@ func TestBytecodeDispatchRepl(t *testing.T) {
 		}
 	}
 }
+
+func TestInstructionReplInitAfterDeclaration(t *testing.T) {
+	checkReplInitAfterDeclaration(t, ixgo.EnableInstructionExecution)
+	checkReplInitAfterDeclaration(t, ixgo.EnableBytecodeDispatch|ixgo.DisableMemo)
+}

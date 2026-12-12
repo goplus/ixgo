@@ -23,8 +23,9 @@ works before compilation. A key may be a main-package member name, a package-qua
 name, or a full import path followed by `.` and the member name.
 
 Call `compiler.NewInterp()` to create the interpreter. Use its `GetFunc`, `GetVarAddr`,
-`GetConst`, and `GetType` methods for main-package runtime values. In a REPL session,
-`InspectSymbol` also resolves values in imported packages.
+`GetConst`, and `GetType` methods for main-package runtime values. For an embedded REPL, use `session.New(ctx)` from `github.com/goplus/ixgo/repl/session`
+with a dedicated `Context` for each session. `InspectSymbol` also resolves values
+in imported packages.
 
 ### Platforms
 
