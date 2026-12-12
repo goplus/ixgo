@@ -425,44 +425,29 @@ func (visit *visitor) function(fn *ssa.Function) {
 					}
 				}
 			}
-			if intp, hook := visit.intp, visit.intp.ctx.evalCallFn; hook != nil {
+			if intp := visit.intp; intp.ctx.evalCallFn != nil {
 				if call, ok := instr.(*ssa.Call); ok {
-					record := false
-					if refs := call.Referrers(); refs != nil {
-						record = true
-						for _, ref := range *refs {
-							if _, debug := ref.(*ssa.DebugRef); !debug {
-								record = false
-								break
-							}
+					ir := pfn.regIndex(call)
+					results := call.Call.Signature().Results()
+					ofn := ifn
+					switch results.Len() {
+					case 0:
+						ifn = func(fr *frame) {
+							ofn(fr)
+							intp.ctx.evalCallFn(intp, call)
 						}
-					}
-					if record {
-						v := call.Call.Value
-						if un, ok := v.(*ssa.UnOp); ok {
-							v = un.X
+					case 1:
+						ifn = func(fr *frame) {
+							ofn(fr)
+							intp.ctx.evalCallFn(intp, call, fr.reg(ir))
 						}
-						ir := pfn.regIndex(call)
-						info := &EvalCallInfo{Name: v.Name(), Results: call.Call.Signature().Results()}
-						ofn := ifn
-						switch info.Results.Len() {
-						case 0:
-							ifn = func(fr *frame) {
-								ofn(fr)
-								hook(intp, info)
-							}
-						case 1:
-							ifn = func(fr *frame) {
-								ofn(fr)
-								hook(intp, info, fr.reg(ir))
-							}
-						default:
-							ifn = func(fr *frame) {
-								ofn(fr)
-								// Only report materialized tuple results.
-								if r, ok := fr.reg(ir).(tuple); ok {
-									hook(intp, info, r...)
-								}
+					default:
+						ifn = func(fr *frame) {
+							ofn(fr)
+							// Elided calls leave ir unset; evalCallFn only
+							// records calls with no referrers, which are not elided.
+							if r, ok := fr.reg(ir).(tuple); ok {
+								intp.ctx.evalCallFn(intp, call, r...)
 							}
 						}
 					}

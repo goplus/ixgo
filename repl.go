@@ -107,11 +107,25 @@ func NewRepl(ctx *Context) *Repl {
 	})
 	// reset runtime.GC to default
 	ctx.RegisterExternal("runtime.GC", runtime.GC)
-	ctx.evalCallFn = func(interp *Interp, info *EvalCallInfo, res ...interface{}) {
-		if strings.Contains(info.Name, "__ixgo_repl_") {
+	ctx.evalCallFn = func(interp *Interp, arg interface{}, res ...interface{}) {
+		call, ok := arg.(*ssa.Call)
+		if !ok || call == nil {
 			return
 		}
-		r.lastEval = toResultEval(interp, res, info.Results)
+		for _, ref := range *call.Referrers() {
+			// Debug metadata does not consume a result in the user's code.
+			if _, debug := ref.(*ssa.DebugRef); !debug {
+				return
+			}
+		}
+		v := call.Call.Value
+		if un, ok := v.(*ssa.UnOp); ok {
+			v = un.X
+		}
+		if strings.Contains(v.Name(), "__ixgo_repl_") {
+			return
+		}
+		r.lastEval = toResultEval(interp, res, call.Call.Signature().Results())
 	}
 	if f, err := ParseBuiltin(r.ctx.FileSet, "main"); err == nil {
 		r.builtin = f
