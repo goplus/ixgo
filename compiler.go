@@ -110,11 +110,6 @@ func NewCompiler(ctx *Context, mainpkg *ssa.Package, rctx *reflectx.Context) *Co
 	return &Compiler{ctx: ctx, mainpkg: mainpkg, rctx: rctx}
 }
 
-// NewCompiler creates a single-use compiler for mainpkg in this context.
-func (ctx *Context) NewCompiler(mainpkg *ssa.Package) *Compiler {
-	return NewCompiler(ctx, mainpkg, nil)
-}
-
 // NewInterp compiles the package and creates its runtime interpreter.
 func (c *Compiler) NewInterp() (*Interp, error) {
 	return c.newInterp(nil)
@@ -313,7 +308,7 @@ func (c *Compiler) bindMainMembers(i *Interp, pkg *ssa.Package) {
 
 // loadPackageTypes converts concrete main-package types while the compile-time
 // finder can reserve reflection targets. The visitor lowers those targets even
-// for types first accessed through GetType after compilation.
+// for types first accessed through GetSymbol after compilation.
 func (c *Compiler) loadPackageTypes(r *TypesRecord) {
 	checked := make(map[types.Type]bool)
 	for _, v := range c.mainpkg.Members {

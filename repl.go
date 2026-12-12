@@ -107,21 +107,11 @@ func NewRepl(ctx *Context) *Repl {
 	})
 	// reset runtime.GC to default
 	ctx.RegisterExternal("runtime.GC", runtime.GC)
-	ctx.evalCallFn = func(interp *Interp, call *ssa.Call, res ...interface{}) {
-		for _, ref := range *call.Referrers() {
-			// Debug metadata does not consume a result in the user's code.
-			if _, debug := ref.(*ssa.DebugRef); !debug {
-				return
-			}
-		}
-		v := call.Call.Value
-		if un, ok := v.(*ssa.UnOp); ok {
-			v = un.X
-		}
-		if strings.Contains(v.Name(), "__ixgo_repl_") {
+	ctx.evalCallFn = func(interp *Interp, info *EvalCallInfo, res ...interface{}) {
+		if strings.Contains(info.Name, "__ixgo_repl_") {
 			return
 		}
-		r.lastEval = toResultEval(interp, res, call.Call.Signature().Results())
+		r.lastEval = toResultEval(interp, res, info.Results)
 	}
 	if f, err := ParseBuiltin(r.ctx.FileSet, "main"); err == nil {
 		r.builtin = f
@@ -162,37 +152,26 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 	if !ok {
 		return nil, nil, false
 	}
-	local := m.Package() == c.MainPkg()
+	if m.Package() == c.MainPkg() {
+		v, ok := i.GetSymbol(m.Name())
+		return m, v, ok
+	}
 	var v interface{}
 	switch p := m.(type) {
 	case *ssa.NamedConst:
-		if local {
-			v, ok = i.GetConst(p.Name())
-		} else {
-			v = p.Value.Value
-		}
+		v = p.Value.Value
 	case *ssa.Global:
-		if local {
-			v, ok = i.GetVarAddr(p.Name())
-		} else {
-			v, ok = globalToValue(i, p)
-		}
+		v, ok = globalToValue(i, p)
 	case *ssa.Type:
 		if uninstantiatedType(p.Type()) {
 			return m, nil, false
 		}
-		if local {
-			v, ok = i.GetType(p.Name())
-		} else {
-			v = i.toType(p.Type())
-		}
+		v = i.toType(p.Type())
 	case *ssa.Function:
 		if p.Signature.TypeParams().Len() != 0 {
 			return m, nil, false
 		}
-		if local {
-			v, ok = i.GetFunc(p.Name())
-		} else if fn := c.replFunctions[p]; fn != nil {
+		if fn := c.replFunctions[p]; fn != nil {
 			v = fn.makeFunction(i.toType(p.Type()), nil).Interface()
 		} else if ext, found := findExternFunc(i, p); found {
 			v = ext.Interface()
@@ -358,7 +337,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		}
 		return err
 	}
-	compiler := r.ctx.NewCompiler(pkg)
+	compiler := NewCompiler(r.ctx, pkg, nil)
 	i, err := compiler.newInterp(r.globalMap)
 	if err != nil {
 		return err

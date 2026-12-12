@@ -92,34 +92,42 @@ type Loader interface {
 // MethodChecker returns a validator that reports whether method is valid for typ.
 type MethodChecker func(ctx *Context, prog *ssa.Program) func(typ reflect.Type, method reflectx.Method) bool
 
+// EvalCallInfo describes a discarded source call observed by an eval hook.
+type EvalCallInfo struct {
+	// Name is the compiler operand name. Indirect calls may have a temporary name.
+	Name string
+	// Results is the result tuple from the callee signature.
+	Results *types.Tuple
+}
+
 // Context ssa context
 type Context struct {
-	Loader        Loader                                                   // types loader
-	BuildContext  build.Context                                            // build context, default build.Default
-	RunContext    context.Context                                          // run context, default unset
-	Importer      types.Importer                                           // importer
-	output        io.Writer                                                // capture print/println output
-	FileSet       *token.FileSet                                           // file set
-	sizes         types.Sizes                                              // types unsafe sizes
-	Lookup        func(root, path string) (dir string, found bool)         // lookup external import
-	evalCallFn    func(interp *Interp, call *ssa.Call, res ...interface{}) // internal eval func for repl
-	debugFunc     func(*DebugInfo)                                         // debug func
-	entryFunc     func(*FuncInfo)                                          // hook func entry
-	leaveFunc     func(*FuncInfo)                                          // hook func leave
-	execution     *ExecutionTracker                                        // optional execution tracking session
-	panicFunc     func(*PanicInfo)                                         // panic func
-	pkgs          map[string]*SourcePackage                                // imports
-	override      sync.Map                                                 // map[string]reflect.Value, override function
-	evalInit      map[string]bool                                          // eval init check
-	nestedMap     map[*types.Named]int                                     // nested named index
-	rootp         atomic.Pointer[string]                                   // project root
-	callForPool   int                                                      // least call count for enable function pool
-	Mode          Mode                                                     // mode
-	BuilderMode   ssa.BuilderMode                                          // ssa builder mode
-	Builder       *SSABuilder                                              // ssa builder
-	evalMode      bool                                                     // eval mode
-	loadPkgMu     sync.Mutex                                               // load pkg mutex
-	MethodChecker MethodChecker                                            // method checker
+	Loader        Loader                                           // types loader
+	BuildContext  build.Context                                    // build context, default build.Default
+	RunContext    context.Context                                  // run context, default unset
+	Importer      types.Importer                                   // importer
+	output        io.Writer                                        // capture print/println output
+	FileSet       *token.FileSet                                   // file set
+	sizes         types.Sizes                                      // types unsafe sizes
+	Lookup        func(root, path string) (dir string, found bool) // lookup external import
+	evalCallFn    func(*Interp, *EvalCallInfo, ...interface{})     // discarded-call observer
+	debugFunc     func(*DebugInfo)                                 // debug func
+	entryFunc     func(*FuncInfo)                                  // hook func entry
+	leaveFunc     func(*FuncInfo)                                  // hook func leave
+	execution     *ExecutionTracker                                // optional execution tracking session
+	panicFunc     func(*PanicInfo)                                 // panic func
+	pkgs          map[string]*SourcePackage                        // imports
+	override      sync.Map                                         // map[string]reflect.Value, override function
+	evalInit      map[string]bool                                  // eval init check
+	nestedMap     map[*types.Named]int                             // nested named index
+	rootp         atomic.Pointer[string]                           // project root
+	callForPool   int                                              // least call count for enable function pool
+	Mode          Mode                                             // mode
+	BuilderMode   ssa.BuilderMode                                  // ssa builder mode
+	Builder       *SSABuilder                                      // ssa builder
+	evalMode      bool                                             // eval mode
+	loadPkgMu     sync.Mutex                                       // load pkg mutex
+	MethodChecker MethodChecker                                    // method checker
 }
 
 func (ctx *Context) setRoot(root string) {

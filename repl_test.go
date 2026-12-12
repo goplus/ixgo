@@ -53,6 +53,24 @@ func TestReplExpr(t *testing.T) {
 	}
 }
 
+func TestReplCallResults(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	for _, tc := range []struct{ input, want string }{
+		{`func one() int { return 42 }`, `[]`},
+		{`func pair() (int, string) { return 42, "ok" }`, `[]`},
+		{`one()`, `[42 int]`},
+		{`pair()`, `[42 int ok string]`},
+		{`n, word := pair()`, `[]`},
+		{`n`, `[42 int]`},
+		{`word`, `[ok string]`},
+	} {
+		_, values, err := r.Eval(tc.input)
+		if got := fmt.Sprint(values); err != nil || got != tc.want {
+			t.Fatalf("Eval(%q) = %s, %v; want %s", tc.input, got, err, tc.want)
+		}
+	}
+}
+
 func TestReplCompilerSymbol(t *testing.T) {
 	r := ixgo.NewRepl(ixgo.NewContext(0))
 	if r.Compiler() != nil {
@@ -657,8 +675,8 @@ func TestReplInspectGenericType(t *testing.T) {
 			t.Fatalf("InspectSymbol(%q) = %v, %v, %t", key, m, v, ok)
 		}
 	}
-	if typ, ok := r.Interp().GetType("Box"); typ != nil || ok {
-		t.Fatalf("GetType(Box) = %v, %t", typ, ok)
+	if typ, ok := r.Interp().GetSymbol("Box"); typ != nil || ok {
+		t.Fatalf("GetSymbol(Box) = %v, %t", typ, ok)
 	}
 	if _, v, ok := r.InspectSymbol("IntBox"); !ok || v.(reflect.Type).Field(0).Type.Kind() != reflect.Int {
 		t.Fatalf("InspectSymbol(IntBox) = %v, %t", v, ok)

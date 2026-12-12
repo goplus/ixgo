@@ -1892,7 +1892,7 @@ func main() { done := make(chan bool, 1); go work(done); <-done }
 			if _, err := interp.RunFunc("main"); err != nil {
 				t.Fatal(err)
 			}
-			addr, ok := interp.GetVarAddr("gotNames")
+			addr, ok := interp.GetSymbol("gotNames")
 			if !ok {
 				t.Fatal("missing gotNames global")
 			}
