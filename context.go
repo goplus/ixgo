@@ -110,7 +110,6 @@ type Context struct {
 	panicFunc     func(*PanicInfo)                                           // panic func
 	pkgs          map[string]*SourcePackage                                  // imports
 	override      sync.Map                                                   // map[string]reflect.Value, override function
-	evalInit      map[string]bool                                            // eval init check
 	nestedMap     map[*types.Named]int                                       // nested named index
 	rootp         atomic.Pointer[string]                                     // project root
 	callForPool   int                                                        // least call count for enable function pool

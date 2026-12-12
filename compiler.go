@@ -22,6 +22,7 @@ type Compiler struct {
 	rctx    *reflectx.Context
 	*functionIndex
 	replFunctions      map[*ssa.Function]*function
+	replInit           *replInitLayout
 	used               atomic.Bool
 	keepCompileRecords bool // for tests that inspect lowering
 }
@@ -278,6 +279,13 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	}
 	c.bindMainMembers(i, mainpkg)
 	if ctx.evalMode {
+		if mainpkg.Func(replInitMarker) != nil {
+			layout, err := describeReplInit(c.recordFor(mainpkg.Func("init")))
+			if err != nil {
+				return err
+			}
+			c.replInit = layout
+		}
 		c.replFunctions = make(map[*ssa.Function]*function, len(c.funcs))
 		for fn, f := range c.funcs {
 			if f != nil && f.started {
