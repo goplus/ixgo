@@ -1486,10 +1486,15 @@ func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
 	return ctx.NewCompiler(mainpkg).NewInterp()
 }
 
-func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
+// NewInterp compiles the package and creates its runtime interpreter.
+func (c *Compiler) NewInterp() (*Interp, error) {
 	if err := c.beginCompile(); err != nil {
 		return nil, err
 	}
+	return c.buildInterp(nil, nil)
+}
+
+func (c *Compiler) buildInterp(globals map[string]interface{}, collect func(*functionIndex) error) (*Interp, error) {
 	ctx := c.ctx
 	rctx := c.rctx
 	if rctx == nil {
@@ -1513,7 +1518,7 @@ func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
 		mainid:       GoroutineID(),
 		execution:    ctx.execution,
 	}
-	if err := c.compileInto(i, globals); err != nil {
+	if err := c.compileInto(i, globals, collect); err != nil {
 		return i, err
 	}
 	return i, nil

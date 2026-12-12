@@ -17,6 +17,7 @@
 package repl
 
 import (
+	"errors"
 	"fmt"
 	goconstant "go/constant"
 	"go/token"
@@ -208,6 +209,9 @@ func (r *REPL) Run(line string) error {
 	}
 	tok, eval, err := r.Eval(expr)
 	if err != nil {
+		if errors.Is(err, session.ErrEvalInProgress) || errors.Is(err, session.ErrEvalReentrant) {
+			return err
+		}
 		if checkMore(tok, err) {
 			r.more += "\n" + line
 			r.SetPrompt(ContinuePrompt)

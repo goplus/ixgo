@@ -19,6 +19,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -48,12 +49,21 @@ const/var/type/func
 func main(){}
 */
 
+const initBoundary = "__ixgo_repl_init_boundary__"
+
+// ErrEvalInProgress reports that another goroutine is evaluating an input.
+var ErrEvalInProgress = errors.New("REPL evaluation already in progress")
+
+// ErrEvalReentrant reports that a callback tried to evaluate another input in
+// the same session on the goroutine already evaluating it.
+var ErrEvalReentrant = errors.New("REPL evaluation cannot reenter the same session")
+
 // Repl holds the declarations and runtime state of an evaluation session.
 // Callers must serialize access to the session.
 type Repl struct {
 	ctx        *ixgo.Context // interp context
 	builtin    *ast.File     // builtin func
-	compiler   *ixgo.Compiler
+	compiler   *ixgo.EvalCompiler
 	interp     *ixgo.Interp              // last interp
 	fsMain     *ixgo.FunctionState       // func main
 	importPkgs map[string]*types.Package // checked imports
@@ -141,10 +151,16 @@ func (r *Repl) SetFileName(filename string) {
 }
 
 // Eval evaluates one input and returns results from its foreground goroutine.
-// Side effects that occur before an execution error are retained.
+// A callback must not call Eval on the same session while it is evaluating.
+// Eval rejects reentrant and concurrent calls with ErrEvalReentrant and
+// ErrEvalInProgress, respectively. Side effects before an error are retained.
 func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
-	if !r.evalOwner.CompareAndSwap(0, ixgo.GoroutineID()) {
-		return token.ILLEGAL, nil, fmt.Errorf("REPL evaluation already in progress")
+	gid := ixgo.GoroutineID()
+	if !r.evalOwner.CompareAndSwap(0, gid) {
+		if r.evalOwner.Load() == gid {
+			return token.ILLEGAL, nil, ErrEvalReentrant
+		}
+		return token.ILLEGAL, nil, ErrEvalInProgress
 	}
 	defer r.evalOwner.Store(0)
 	tok, err = r.scanInput(expr)
@@ -158,7 +174,7 @@ func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
 
 // Compiler returns the compiler for the current REPL interpreter, or nil
 // before the session has an interpreter.
-func (r *Repl) Compiler() *ixgo.Compiler {
+func (r *Repl) Compiler() *ixgo.EvalCompiler {
 	return r.compiler
 }
 
@@ -228,7 +244,7 @@ func (r *Repl) buildSource(expr string, tok token.Token) string {
 	v0 := strings.Join(r.imports, "\n")
 	// Package initialization evaluates this marker after the saved variable
 	// initializers and before those in the new declaration.
-	v1 := strings.Join(r.globals, "\n") + "\nvar _ = __ixgo_repl_init_boundary__()"
+	v1 := strings.Join(r.globals, "\n") + "\nvar _ = " + initBoundary + "()"
 	v2 := strings.Join(r.infuncs, "\n")
 	switch tok {
 	case token.IMPORT:
@@ -241,11 +257,11 @@ func (r *Repl) buildSource(expr string, tok token.Token) string {
 	return fmt.Sprintf(`package main
 %v
 %v
-func __ixgo_repl_init_boundary__() int { return 0 }
+func %s() int { return 0 }
 func main() {
 	%v
 }
-`, v0, v1, v2)
+`, v0, v1, initBoundary, v2)
 }
 
 func (r *Repl) eval(tok token.Token, expr string) (err error) {
@@ -375,7 +391,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		}
 		return err
 	}
-	compiler := r.ctx.NewCompiler(pkg)
+	compiler := r.ctx.NewEvalCompiler(pkg, initBoundary)
 	i, err := compiler.NewInterpWithPrevious(r.interp)
 	if err != nil {
 		return err
@@ -495,7 +511,7 @@ func (r *Repl) scanInput(src string) (token.Token, error) {
 	s.Init(file, []byte(src), nil, 0)
 	_, first, ident := s.Scan()
 	for tok := first; tok != token.EOF; _, tok, ident = s.Scan() {
-		if tok == token.IDENT && ident == "__ixgo_repl_init_boundary__" {
+		if tok == token.IDENT && ident == initBoundary {
 			return first, fmt.Errorf("%s is reserved by the REPL", ident)
 		}
 	}
