@@ -194,41 +194,26 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 	if !ok {
 		return nil, nil, false
 	}
-	local := m.Package() == c.MainPkg()
+	if m.Package() == c.MainPkg() {
+		v, ok := i.GetSymbol(m.Name())
+		return m, v, ok
+	}
 	var v interface{}
 	switch p := m.(type) {
 	case *ssa.NamedConst:
-		if local {
-			v, ok = i.GetConst(p.Name())
-		} else {
-			v = p.Value.Value
-		}
+		v = p.Value.Value
 	case *ssa.Global:
-		if local {
-			v, ok = i.GetVarAddr(p.Name())
-		} else if p.Pkg != nil && p.Pkg.Pkg != nil {
-			v, ok = i.LookupGlobal(p.Pkg.Pkg.Path(), p.Name())
-		} else {
-			ok = false
+		if p.Pkg == nil || p.Pkg.Pkg == nil {
+			return m, nil, false
 		}
+		v, ok = i.LookupGlobal(p.Pkg.Pkg.Path(), p.Name())
 	case *ssa.Type:
 		if uninstantiatedType(p.Type()) {
 			return m, nil, false
 		}
-		if local {
-			v, ok = i.GetType(p.Name())
-		} else {
-			v = i.ReflectType(p.Type())
-		}
+		v = i.ReflectType(p.Type())
 	case *ssa.Function:
-		if p.Signature.TypeParams().Len() != 0 {
-			return m, nil, false
-		}
-		if local {
-			v, ok = i.GetFunc(p.Name())
-		} else {
-			v, ok = c.CompiledFunc(i, p)
-		}
+		v, ok = c.CompiledFunc(i, p)
 	default:
 		ok = false
 	}
@@ -391,7 +376,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		}
 		return err
 	}
-	compiler := r.ctx.NewEvalCompiler(pkg, initBoundary)
+	compiler := ixgo.NewEvalCompiler(r.ctx, pkg, initBoundary)
 	i, err := compiler.NewInterpWithPrevious(r.interp)
 	if err != nil {
 		return err

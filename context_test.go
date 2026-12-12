@@ -87,7 +87,7 @@ func loadTestCompiler(ctx *Context, filename string, src interface{}) (*Compiler
 	if err != nil {
 		return nil, nil, err
 	}
-	compiler := ctx.NewCompiler(pkg)
+	compiler := NewCompiler(ctx, pkg, nil)
 	compiler.keepCompileRecords = true
 	i, err := compiler.NewInterp()
 	return compiler, i, err
@@ -131,6 +131,8 @@ func TestInterpPublicAPI(t *testing.T) {
 const C = 1
 var V = 2
 type T int
+type Box[T any] struct{ Value T }
+func Generic[T any](v T) T { return v }
 func Add(a, b int) int { return a + b }
 func main() {}
 `
@@ -139,7 +141,7 @@ func main() {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	compiler := ctx.NewCompiler(pkg)
+	compiler := NewCompiler(ctx, pkg, nil)
 	for _, key := range []string{"Add", "V", "C", "T", "main.Add"} {
 		m, ok := compiler.GetSymbol(key)
 		if !ok || m != pkg.Members[strings.TrimPrefix(key, "main.")] {
@@ -158,41 +160,22 @@ func main() {}
 	if compiler.MainPkg() != pkg {
 		t.Fatal("MainPkg")
 	}
-	if _, ok := interp.GetFunc("Add"); !ok {
-		t.Fatal("GetFunc Add")
+	if f, ok := interp.GetSymbol("Add"); !ok || f.(func(int, int) int)(2, 3) != 5 {
+		t.Fatalf("GetSymbol(Add) = %v, %t", f, ok)
 	}
-	if _, ok := interp.GetFunc("missing"); ok {
-		t.Fatal("GetFunc missing")
+	if p, ok := interp.GetSymbol("V"); !ok || p.(*int) == nil {
+		t.Fatalf("GetSymbol(V) = %v, %t", p, ok)
 	}
-	if _, ok := interp.GetFunc("V"); ok {
-		t.Fatal("GetFunc var")
+	if c, ok := interp.GetSymbol("C"); !ok || constant.Val(c.(constant.Value)) != int64(1) {
+		t.Fatalf("GetSymbol(C) = %v, %t", c, ok)
 	}
-	if p, ok := interp.GetVarAddr("V"); !ok || p == nil {
-		t.Fatal("GetVarAddr")
+	if typ, ok := interp.GetSymbol("T"); !ok || typ.(reflect.Type).Kind() != reflect.Int {
+		t.Fatalf("GetSymbol(T) = %v, %t", typ, ok)
 	}
-	if _, ok := interp.GetVarAddr("missing"); ok {
-		t.Fatal("GetVarAddr missing")
-	}
-	if _, ok := interp.GetVarAddr("Add"); ok {
-		t.Fatal("GetVarAddr func")
-	}
-	if c, ok := interp.GetConst("C"); !ok || constant.Val(c) != int64(1) {
-		t.Fatal("GetConst")
-	}
-	if _, ok := interp.GetConst("missing"); ok {
-		t.Fatal("GetConst missing")
-	}
-	if _, ok := interp.GetConst("V"); ok {
-		t.Fatal("GetConst var")
-	}
-	if typ, ok := interp.GetType("T"); !ok || typ == nil {
-		t.Fatal("GetType")
-	}
-	if _, ok := interp.GetType("missing"); ok {
-		t.Fatal("GetType missing")
-	}
-	if _, ok := interp.GetType("V"); ok {
-		t.Fatal("GetType var")
+	for _, key := range []string{"missing", "main.Add", "Generic", "Box"} {
+		if v, ok := interp.GetSymbol(key); v != nil || ok {
+			t.Fatalf("GetSymbol(%q) = %v, %t; want missing", key, v, ok)
+		}
 	}
 
 	ret, err := ctx.RunFunc(pkg, "Add", 2, 3)
@@ -1129,11 +1112,11 @@ func main() {
 	fn := named.Method(0)
 	mtyp := interp.toType(fn.Type())
 	call := interp.FindMethod(mtyp, fn)
-	typ, ok := interp.GetType("T")
+	typ, ok := interp.GetSymbol("T")
 	if !ok {
-		t.Fatal("GetType T")
+		t.Fatal("GetSymbol T")
 	}
-	out := call([]reflect.Value{reflect.New(typ).Elem()})
+	out := call([]reflect.Value{reflect.New(typ.(reflect.Type)).Elem()})
 	if len(out) != 1 || out[0].Int() != 1 {
 		t.Fatal("FindMethod", out)
 	}
@@ -1687,20 +1670,20 @@ func TestNamedBindingsIndependentOfMembers(t *testing.T) {
 	if err := i.RunInit(); err != nil {
 		t.Fatal(err)
 	}
-	v, ok := i.GetVarAddr("offset")
+	v, ok := i.GetSymbol("offset")
 	if !ok {
 		t.Fatal("missing offset")
 	}
 	*v.(*int) = 2
-	c, ok := i.GetConst("base")
-	if !ok || constant.Val(c) != int64(40) {
+	c, ok := i.GetSymbol("base")
+	if !ok || constant.Val(c.(constant.Value)) != int64(40) {
 		t.Fatalf("base: %v, %t", c, ok)
 	}
-	typ, ok := i.GetType("number")
-	if !ok || typ.String() != "int" {
+	typ, ok := i.GetSymbol("number")
+	if !ok || typ.(reflect.Type).String() != "int" {
 		t.Fatalf("number: %v, %t", typ, ok)
 	}
-	f, ok := i.GetFunc("add")
+	f, ok := i.GetSymbol("add")
 	if !ok || f.(func(int) int)(0) != 42 {
 		t.Fatal("invalid add binding")
 	}
@@ -1711,7 +1694,7 @@ func TestNamedBindingsIndependentOfMembers(t *testing.T) {
 
 func TestCompilerGetSymbolAmbiguousPackage(t *testing.T) {
 	ctx := NewContext(0)
-	if m, ok := ctx.NewCompiler(nil).GetSymbol("Value"); m != nil || ok {
+	if m, ok := NewCompiler(ctx, nil, nil).GetSymbol("Value"); m != nil || ok {
 		t.Fatalf("empty compiler returned %v, %t", m, ok)
 	}
 	for _, path := range []string{"example.com/one", "example.com/two"} {
@@ -1723,7 +1706,7 @@ func TestCompilerGetSymbolAmbiguousPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := ctx.NewCompiler(pkg)
+	c := NewCompiler(ctx, pkg, nil)
 	if m, ok := c.GetSymbol("shared.Value"); m != nil || ok {
 		t.Fatalf("ambiguous qualifier returned %v, %t", m, ok)
 	}
@@ -1769,17 +1752,10 @@ func TestCompilerSingleUseAndCleanup(t *testing.T) {
 			t.Fatal("CompileInto accepted a used compiler")
 		}
 		if fail {
-			if v, ok := i.GetVarAddr("V"); v != nil || ok {
-				t.Fatalf("GetVarAddr = %v, %t", v, ok)
-			}
-			if v, ok := i.GetConst("C"); v != nil || ok {
-				t.Fatalf("GetConst = %v, %t", v, ok)
-			}
-			if v, ok := i.GetType("T"); v != nil || ok {
-				t.Fatalf("GetType = %v, %t", v, ok)
-			}
-			if v, ok := i.GetFunc("F"); v != nil || ok {
-				t.Fatalf("GetFunc = %v, %t", v, ok)
+			for _, name := range []string{"V", "C", "T", "F"} {
+				if v, ok := i.GetSymbol(name); v != nil || ok {
+					t.Fatalf("GetSymbol(%q) = %v, %t", name, v, ok)
+				}
 			}
 		} else if v, err := i.RunFunc("F"); v != 1 || err != nil {
 			t.Fatalf("F after rejected reuse = %v, %v", v, err)
@@ -1823,8 +1799,8 @@ func (c Counter) Step(n int) int {
 	if got, err := i.RunFunc("Run", 41); err != nil || got != 42 {
 		t.Fatalf("Run = %v, %v", got, err)
 	}
-	typ, _ := i.GetType("Counter")
-	recv := reflect.New(typ).Elem()
+	typ, _ := i.GetSymbol("Counter")
+	recv := reflect.New(typ.(reflect.Type)).Elem()
 	recv.SetInt(1)
 	call := i.FindMethod(i.toType(method.Type()), method)
 	if got := call([]reflect.Value{recv, reflect.ValueOf(41)})[0].Int(); got != 42 {
@@ -1898,11 +1874,11 @@ func TestGetTypeBindsReflectionOnlyPrivateMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	typ, ok := i.GetType("hidden")
+	typ, ok := i.GetSymbol("hidden")
 	if !ok {
 		t.Fatal("missing hidden type")
 	}
-	v := reflect.New(typ).Elem()
+	v := reflect.New(typ.(reflect.Type)).Elem()
 	v.SetInt(40)
 	if got := v.MethodByName("Add").Call([]reflect.Value{reflect.ValueOf(2)})[0].Int(); got != 42 {
 		t.Fatalf("hidden.Add(2) = %d, want 42", got)
@@ -1923,7 +1899,7 @@ func TestFindMethodResolvesEquivalentDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	typ, ok := i.GetType("T")
+	typ, ok := i.GetSymbol("T")
 	if !ok {
 		t.Fatal("missing T")
 	}
@@ -1931,7 +1907,7 @@ func TestFindMethodResolvesEquivalentDeclaration(t *testing.T) {
 	sig := m.Type().(*types.Signature)
 	// A caller can construct a method descriptor from the receiver, package and name.
 	query := types.NewFunc(m.Pos(), m.Pkg(), m.Name(), sig)
-	v := reflect.New(typ).Elem()
+	v := reflect.New(typ.(reflect.Type)).Elem()
 	v.SetInt(40)
 	t.Run("concurrent first lookup", func(t *testing.T) {
 		for n := 0; n < 8; n++ {
@@ -1960,12 +1936,12 @@ func (t T) Add(n int) int { return int(t) + n }
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	typ, _ := i.GetType("T")
-	fn, ok := i.findMethod(typ, "Add")
+	typ, _ := i.GetSymbol("T")
+	fn, ok := i.findMethod(typ.(reflect.Type), "Add")
 	if !ok || !fn.frameCacheSafe {
 		t.Fatal("expected a cacheable interpreted method")
 	}
-	v := reflect.New(typ).Elem()
+	v := reflect.New(typ.(reflect.Type)).Elem()
 	v.SetInt(40)
 	caller := &frame{pfn: &function{}, stack: []value{v.Interface(), 2, nil, nil}}
 	caller.pfn.childFrameReg = 3
@@ -1993,7 +1969,7 @@ func Read() int { return N }
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr, _ := i.GetVarAddr("N")
+	addr, _ := i.GetSymbol("N")
 	for _, tc := range []struct {
 		name  string
 		value Value
@@ -2007,8 +1983,8 @@ func Read() int { return N }
 	if got, err := i.RunFunc("Read"); err != nil || got != 42 || *addr.(*int) != 42 {
 		t.Fatalf("Read = %v, %v; same address reads %v", got, err, *addr.(*int))
 	}
-	p, _ := i.GetVarAddr("P")
-	anyAddr, _ := i.GetVarAddr("Any")
+	p, _ := i.GetSymbol("P")
+	anyAddr, _ := i.GetSymbol("Any")
 	if *p.(**int) != addr || *anyAddr.(*any) != "hello" {
 		t.Fatal("pointer or interface assignment failed")
 	}

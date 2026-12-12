@@ -661,8 +661,8 @@ func TestReplInspectGenericType(t *testing.T) {
 			t.Fatalf("InspectSymbol(%q) = %v, %v, %t", key, m, v, ok)
 		}
 	}
-	if typ, ok := r.Interp().GetType("Box"); typ != nil || ok {
-		t.Fatalf("GetType(Box) = %v, %t", typ, ok)
+	if typ, ok := r.Interp().GetSymbol("Box"); typ != nil || ok {
+		t.Fatalf("GetSymbol(Box) = %v, %t", typ, ok)
 	}
 	if _, v, ok := r.InspectSymbol("IntBox"); !ok || v.(reflect.Type).Field(0).Type.Kind() != reflect.Int {
 		t.Fatalf("InspectSymbol(IntBox) = %v, %t", v, ok)
@@ -850,7 +850,7 @@ func TestReplPreservesGlobalStorage(t *testing.T) {
 			t.Fatalf("Eval(%q): %v", expr, err)
 		}
 	}
-	addr, ok := r.Interp().GetVarAddr("N")
+	addr, ok := r.Interp().GetSymbol("N")
 	if !ok {
 		t.Fatal("missing global N")
 	}
@@ -860,7 +860,7 @@ func TestReplPreservesGlobalStorage(t *testing.T) {
 			t.Fatalf("Eval(%q) = %v, %v; want [42 int]", expr, got, err)
 		}
 	}
-	if current, _ := r.Interp().GetVarAddr("N"); current != addr {
+	if current, _ := r.Interp().GetSymbol("N"); current != addr {
 		t.Fatal("evaluation replaced the global storage address")
 	}
 }

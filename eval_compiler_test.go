@@ -21,7 +21,7 @@ func main() {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := ctx.NewEvalCompiler(pkg, "")
+	c := NewEvalCompiler(ctx, pkg, "")
 	i, err := c.NewInterp()
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ var _ = customBoundary()
 		if err != nil {
 			return nil, err
 		}
-		c := ctx.NewEvalCompiler(pkg, "customBoundary")
+		c := NewEvalCompiler(ctx, pkg, "customBoundary")
 		_, err = c.NewInterp()
 		return c, err
 	}
@@ -117,7 +117,7 @@ func value() int { return Count }
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := ctx.NewEvalCompiler(firstPkg, marker)
+	first := NewEvalCompiler(ctx, firstPkg, marker)
 	i, err := first.NewInterp()
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func value() int { return Count }
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, ok := i.GetVarAddr("Count")
+	count, ok := i.GetSymbol("Count")
 	if !ok || *count.(*int) != 12 {
 		t.Fatalf("Count = %v, %t; want address of 12", count, ok)
 	}
@@ -146,7 +146,7 @@ func main() { Count++; Count += New }
 	if err != nil {
 		t.Fatal(err)
 	}
-	second := ctx.NewEvalCompiler(secondPkg, marker)
+	second := NewEvalCompiler(ctx, secondPkg, marker)
 	next, err := second.NewInterpWithPrevious(i)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func main() { Count++; Count += New }
 	if err := second.RunIncrementalInit(first); err != nil {
 		t.Fatal(err)
 	}
-	if addr, ok := next.GetVarAddr("Count"); !ok || addr != count {
+	if addr, ok := next.GetSymbol("Count"); !ok || addr != count {
 		t.Fatalf("Count address = %v, %t; want %v", addr, ok, count)
 	}
 	if _, err := second.RunIncremental(secondPkg, "main", state, 0); err != nil {
@@ -187,7 +187,7 @@ func main() {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	i, err := ctx.NewCompiler(pkg).NewInterp()
+	i, err := NewCompiler(ctx, pkg, nil).NewInterp()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestEvalCompilerRejectsIncompatibleResumeFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := ctx.NewEvalCompiler(pkg, "")
+	c := NewEvalCompiler(ctx, pkg, "")
 	if _, err := c.NewInterp(); err != nil {
 		t.Fatal(err)
 	}

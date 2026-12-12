@@ -20,8 +20,8 @@ type EvalCompiler struct {
 // NewEvalCompiler creates a compiler for one evaluation revision. boundary names
 // the package initializer marker; an empty name disables boundary collection.
 // To allow unused imports, call SetEvalMode before loading the package.
-func (ctx *Context) NewEvalCompiler(pkg *ssa.Package, boundary string) *EvalCompiler {
-	return &EvalCompiler{compiler: ctx.NewCompiler(pkg), boundary: boundary}
+func NewEvalCompiler(ctx *Context, pkg *ssa.Package, boundary string) *EvalCompiler {
+	return &EvalCompiler{compiler: NewCompiler(ctx, pkg, nil), boundary: boundary}
 }
 
 // MainPkg returns the source package being compiled.

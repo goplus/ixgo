@@ -497,7 +497,7 @@ func TestDirectFuncAbort(t *testing.T) {
 							interp.Abort()
 						}
 					}, func() { bodies++ })
-					fn, ok := interp.GetFunc(function.name)
+					fn, ok := interp.GetSymbol(function.name)
 					if !ok {
 						t.Fatalf("missing function %s", function.name)
 					}
@@ -541,7 +541,7 @@ func TestDirectFuncResults(t *testing.T) {
 	}, func() {})
 	runFunc(t, interp, "Multi")
 	retained = runFunc(t, interp, "Multi").(Tuple)
-	fn, ok := interp.GetFunc("Multi")
+	fn, ok := interp.GetSymbol("Multi")
 	if !ok {
 		t.Fatal("missing Multi function")
 	}

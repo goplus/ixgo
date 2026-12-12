@@ -49,7 +49,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/format"
 	"go/token"
 	"go/types"
@@ -1483,7 +1482,7 @@ func doRecover(caller *frame) value {
 //
 
 func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
-	return ctx.NewCompiler(mainpkg).NewInterp()
+	return NewCompiler(ctx, mainpkg, nil).NewInterp()
 }
 
 // NewInterp compiles the package and creates its runtime interpreter.
@@ -1598,15 +1597,30 @@ func (i *Interp) LookupGlobal(path, name string) (Value, bool) {
 	return v, ok
 }
 
-func (i *Interp) GetFunc(key string) (interface{}, bool) {
-	e, ok := i.entries[key]
-	if !ok {
+// GetSymbol looks up a runtime symbol by its unqualified name in the main
+// package. It returns a callable Go function, a variable address, a
+// constant.Value, or a reflect.Type. Uninstantiated generics have no binding.
+func (i *Interp) GetSymbol(name string) (Value, bool) {
+	if entry, ok := i.entries[name]; ok {
+		return entry.fn.makeFunction(i.toType(entry.signature), nil).Interface(), true
+	}
+	if i.mainTypes == nil {
 		return nil, false
 	}
-	return e.fn.makeFunction(i.toType(e.signature), nil).Interface(), true
+	switch obj := i.mainTypes.Scope().Lookup(name).(type) {
+	case *types.Var:
+		return i.globalAddr(name)
+	case *types.Const:
+		return obj.Val(), true
+	case *types.TypeName:
+		if !uninstantiatedType(obj.Type()) {
+			return i.toType(obj.Type()), true
+		}
+	}
+	return nil, false
 }
 
-func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
+func (i *Interp) globalAddr(key string) (interface{}, bool) {
 	if i.mainTypes == nil {
 		return nil, false
 	}
@@ -1618,7 +1632,7 @@ func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
 // assignable to its runtime type; nil clears a nilable variable. Callers must
 // synchronize with any other access to the variable.
 func (i *Interp) SetGlobal(name string, value Value) error {
-	addr, ok := i.GetVarAddr(name)
+	addr, ok := i.globalAddr(name)
 	if !ok {
 		return fmt.Errorf("ixgo: no global variable %q", name)
 	}
@@ -1639,28 +1653,6 @@ func (i *Interp) SetGlobal(name string, value Value) error {
 		return nil
 	}
 	return fmt.Errorf("ixgo: cannot assign %T to global variable %q of type %v", value, name, dst.Type())
-}
-
-func (i *Interp) GetConst(key string) (constant.Value, bool) {
-	if i.mainTypes == nil {
-		return nil, false
-	}
-	c, ok := i.mainTypes.Scope().Lookup(key).(*types.Const)
-	if !ok {
-		return nil, false
-	}
-	return c.Val(), true
-}
-
-func (i *Interp) GetType(key string) (reflect.Type, bool) {
-	if i.mainTypes == nil {
-		return nil, false
-	}
-	t, ok := i.mainTypes.Scope().Lookup(key).(*types.TypeName)
-	if !ok || uninstantiatedType(t.Type()) {
-		return nil, false
-	}
-	return i.toType(t.Type()), true
 }
 
 func uninstantiatedType(t types.Type) bool {
