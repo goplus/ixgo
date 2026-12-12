@@ -2028,4 +2028,72 @@ func Read() int { return N }
 	if *addr.(*int) != 42 {
 		t.Fatal("invalid assignment changed N")
 	}
+	t.Run("unwritable storage", func(t *testing.T) {
+		storage := i.globals["main.N"]
+		defer func() { i.globals["main.N"] = storage }()
+		i.globals["main.N"] = (*int)(nil)
+		if err := i.SetGlobal("N", 7); err == nil {
+			t.Fatal("SetGlobal accepted nil storage")
+		}
+	})
+}
+
+func TestLookupGlobalInstalledPackage(t *testing.T) {
+	const path = "test/lookupglobal"
+	n := 42
+	RegisterPackage(&Package{
+		Name: "lookupglobal", Path: path,
+		Vars: map[string]reflect.Value{"N": reflect.ValueOf(&n)},
+	})
+	i, err := NewContext(0).LoadInterp("main.go", "package main; import _ "+fmt.Sprintf("%q", path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr, ok := i.LookupGlobal(path, "N"); !ok || addr != &n {
+		t.Fatalf("LookupGlobal = %v, %t; want %p", addr, ok, &n)
+	}
+}
+
+func TestRunIncrementalErrors(t *testing.T) {
+	ctx := NewContext(0)
+	ctx.SetEvalMode(true)
+	ctx.RegisterExternal("main.stop", func() { panic(exitPanic(7)) })
+	pkg, err := ctx.LoadFile("incremental.go", `package main
+func stop()
+func exit() { stop() }
+func fail() { panic("failed") }
+func needsArg(n int) {}
+func generic[T any](v T) T { return v }
+func main() {}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ctx.NewCompiler(pkg)
+	i, err := c.NewInterp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := c.CompiledFunc(i, pkg.Func("generic")); ok || got != nil {
+		t.Fatalf("CompiledFunc(generic) = %v, %t; want no executable binding", got, ok)
+	}
+	for _, tc := range []struct{ name, want string }{
+		{"missing", "no function missing"},
+		{"needsArg", "no executable function needsArg"},
+		{"fail", "failed"},
+	} {
+		if state, err := c.RunIncremental(pkg, tc.name, nil, 0); state != nil || err == nil || err.Error() != tc.want {
+			t.Errorf("RunIncremental(%q) = %v, %v; want %q", tc.name, state, err, tc.want)
+		}
+	}
+	if state, err := c.RunIncremental(pkg, "exit", nil, 0); state != nil || err != ExitError(7) {
+		t.Errorf("RunIncremental(exit) = %v, %v; want exit status 7", state, err)
+	}
+	state, err := c.RunIncremental(pkg, "main", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RunIncremental(pkg, "main", state, -1); err == nil {
+		t.Fatal("RunIncremental accepted a negative rewind")
+	}
 }

@@ -105,18 +105,11 @@ func constToValue(i *Interp, c *ssa.Const) value {
 }
 
 func globalToValue(i *Interp, key *ssa.Global) (interface{}, bool) {
-	if key.Pkg != nil {
-		pkgpath := key.Pkg.Pkg.Path()
-		if pkg, ok := i.installed(pkgpath); ok {
-			if ext, ok := pkg.Vars[key.Name()]; ok {
-				return ext.Interface(), true
-			}
-		}
+	if key.Pkg != nil && key.Pkg.Pkg != nil {
+		return i.LookupGlobal(key.Pkg.Pkg.Path(), key.Name())
 	}
-	if v, ok := i.globals[key.String()]; ok {
-		return v, true
-	}
-	return nil, false
+	v, ok := i.globals[key.String()]
+	return v, ok
 }
 
 func staticToValue(i *Interp, value ssa.Value) (interface{}, bool) {

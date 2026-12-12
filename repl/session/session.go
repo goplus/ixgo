@@ -106,7 +106,7 @@ func New(ctx *ixgo.Context) *Repl {
 		importPkgs: make(map[string]*types.Package),
 	}
 	ctx.SetEvalMode(true)
-	ctx.RegisterExternal("github.com/goplus/ixgo/builtin.Builtin___ixgo_repl_eval__", func(v ...interface{}) {
+	ctx.RegisterExternalBuiltin("__ixgo_repl_eval__", func(v ...interface{}) {
 		r.lastEval = toEval(v)
 	})
 	// Reset runtime.GC to default.
@@ -352,7 +352,10 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	if err != nil {
 		return err
 	}
-	rinit, _ := compiler.RunIncremental(pkg, "init", r.fsInit, 1)
+	rinit, err := compiler.RunIncremental(pkg, "init", r.fsInit, 1)
+	if err != nil {
+		return err
+	}
 	rmain, err := compiler.RunIncremental(pkg, "main", r.fsMain, 0)
 	if err != nil {
 		return err

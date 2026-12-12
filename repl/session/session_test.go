@@ -21,6 +21,9 @@ import (
 	"go/constant"
 	"go/token"
 	"reflect"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -706,12 +709,65 @@ func Add(x int) int { return n+x }
 	}
 }
 
+// The tracker can deliver callbacks from different goroutines. Keep the latest
+// sequence per goroutine, including clears, when checking visible positions.
+type replExecutionRecorder struct {
+	mu     sync.Mutex
+	events []ixgo.ExecutionPosition
+	active map[uint64]token.Position
+	last   map[uint64]uint64
+	errors []string
+}
+
+func (r *replExecutionRecorder) record(e ixgo.ExecutionPosition) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e.Sequence <= r.last[e.GoroutineID] {
+		return
+	}
+	r.last[e.GoroutineID] = e.Sequence
+	if e.GoroutineID == 0 {
+		r.errors = append(r.errors, "event has no goroutine ID")
+	}
+	if e.Clear {
+		delete(r.active, e.GoroutineID)
+	} else {
+		if !e.Position.IsValid() {
+			r.errors = append(r.errors, "position event is invalid")
+		}
+		if prev, ok := r.active[e.GoroutineID]; ok && prev.Filename == e.Position.Filename && prev.Line == e.Position.Line {
+			r.errors = append(r.errors, "consecutive notifications for the same source line")
+		}
+		r.active[e.GoroutineID] = e.Position
+	}
+	r.events = append(r.events, e)
+}
+
+func (r *replExecutionRecorder) snapshot() []ixgo.ExecutionPosition {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.events)
+}
+
+func (r *replExecutionRecorder) check(t *testing.T) {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, err := range r.errors {
+		t.Error(err)
+	}
+	r.errors = nil
+	if len(r.active) != 0 {
+		t.Errorf("positions remain after evaluation: %v", r.active)
+	}
+}
+
 func TestExecutionTrackerReplPreservesValues(t *testing.T) {
 	for _, mode := range []ixgo.Mode{0, ixgo.EnableCachedReg} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			ctx := ixgo.NewContext(mode)
-			var events []ixgo.ExecutionPosition
-			tracker := ixgo.NewExecutionTracker(func(e ixgo.ExecutionPosition) { events = append(events, e) })
+			recorder := &replExecutionRecorder{active: make(map[uint64]token.Position), last: make(map[uint64]uint64)}
+			tracker := ixgo.NewExecutionTracker(recorder.record)
 			t.Cleanup(tracker.Close)
 			repl := session.New(ctx)
 			repl.SetFileName("execution_repl.go")
@@ -739,7 +795,7 @@ func TestExecutionTrackerReplPreservesValues(t *testing.T) {
 				} else {
 					ctx.SetExecutionTracker(tracker)
 				}
-				before := len(events)
+				before := len(recorder.snapshot())
 				_, values, err := repl.Eval(step.source)
 				if err != nil {
 					t.Fatalf("Eval(%q): %v", step.source, err)
@@ -747,7 +803,7 @@ func TestExecutionTrackerReplPreservesValues(t *testing.T) {
 				if got := fmt.Sprint(values); got != step.want {
 					t.Fatalf("Eval(%q) = %s, want %s", step.source, got, step.want)
 				}
-				events := events[before:]
+				events := recorder.snapshot()[before:]
 				if step.disabled && len(events) != 0 {
 					t.Errorf("Eval(%q) emitted events while tracking was disabled: %v", step.source, events)
 				}
@@ -757,6 +813,7 @@ func TestExecutionTrackerReplPreservesValues(t *testing.T) {
 				if len(events) > 0 && !events[len(events)-1].Clear {
 					t.Errorf("Eval(%q) left its final position visible: %v", step.source, events)
 				}
+				recorder.check(t)
 			}
 		})
 	}
@@ -805,5 +862,39 @@ func TestReplPreservesGlobalStorage(t *testing.T) {
 	}
 	if current, _ := r.Interp().GetVarAddr("N"); current != addr {
 		t.Fatal("evaluation replaced the global storage address")
+	}
+}
+
+func TestReplInitFailureKeepsSessionUsable(t *testing.T) {
+	r := session.New(ixgo.NewContext(0))
+	for _, src := range []string{
+		`var bad = func() int { panic("initializer failed") }()`,
+		`func init() { panic("initializer failed") }`,
+	} {
+		if _, _, err := r.Eval(src); err == nil || !strings.Contains(err.Error(), "initializer failed") {
+			t.Fatalf("Eval(%q): got %v, want initializer error", src, err)
+		}
+		if r.Interp() != nil {
+			t.Fatal("failed evaluation installed a new interpreter")
+		}
+	}
+	for _, src := range []string{`var count = 2`, `func init() { count += 40 }`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	previous := r.Interp()
+	src := `func init() { panic("initializer failed") }`
+	if _, _, err := r.Eval(src); err == nil || !strings.Contains(err.Error(), "initializer failed") {
+		t.Fatalf("Eval(%q): got %v, want initializer error", src, err)
+	}
+	if r.Interp() != previous {
+		t.Fatal("failed evaluation replaced the previous interpreter")
+	}
+	if _, _, err := r.Eval(`func init() { count++ }`); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, err := r.Eval(`count`); err != nil || fmt.Sprint(got) != "[43 int]" {
+		t.Fatalf("Eval(count) = %v, %v; want [43 int]", got, err)
 	}
 }

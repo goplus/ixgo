@@ -56,7 +56,7 @@ func init() {
 func NewREPL(mode ixgo.Mode) *REPL {
 	r := &REPL{}
 	ctx := ixgo.NewContext(mode)
-	ctx.RegisterExternal("github.com/goplus/ixgo/builtin.Builtin___ixgo_repl_info__", func(v interface{}) {
+	ctx.RegisterExternalBuiltin("__ixgo_repl_info__", func(v interface{}) {
 		r.Printf("%v %T\n", v, v)
 	})
 	r.Repl = session.New(ctx)

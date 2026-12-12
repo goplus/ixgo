@@ -417,10 +417,15 @@ func (visit *visitor) function(fn *ssa.Function) {
 				if call, ok := instr.(*ssa.Call); ok {
 					key := call.String()
 					if strings.HasPrefix(key, "init#") {
-						if visit.intp.ctx.evalInit[key] {
+						completed := visit.intp.ctx.evalInit
+						if completed[key] {
 							ifn = func(fr *frame) {}
 						} else {
-							visit.intp.ctx.evalInit[key] = true
+							run := ifn
+							ifn = func(fr *frame) {
+								run(fr)
+								completed[key] = true
+							}
 						}
 					}
 				}

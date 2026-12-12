@@ -94,7 +94,9 @@ type MethodChecker func(ctx *Context, prog *ssa.Program) func(typ reflect.Type, 
 
 // EvalCallInfo describes a discarded source call observed by an eval hook.
 type EvalCallInfo struct {
-	Name    string
+	// Name is the compiler operand name. Indirect calls may have a temporary name.
+	Name string
+	// Results is the result tuple from the callee signature.
 	Results *types.Tuple
 }
 
@@ -108,24 +110,24 @@ type Context struct {
 	FileSet       *token.FileSet                                   // file set
 	sizes         types.Sizes                                      // types unsafe sizes
 	Lookup        func(root, path string) (dir string, found bool) // lookup external import
-	evalCallFn    func(*Interp, *EvalCallInfo, ...interface{})
-	debugFunc     func(*DebugInfo)          // debug func
-	entryFunc     func(*FuncInfo)           // hook func entry
-	leaveFunc     func(*FuncInfo)           // hook func leave
-	execution     *ExecutionTracker         // optional execution tracking session
-	panicFunc     func(*PanicInfo)          // panic func
-	pkgs          map[string]*SourcePackage // imports
-	override      sync.Map                  // map[string]reflect.Value, override function
-	evalInit      map[string]bool           // eval init check
-	nestedMap     map[*types.Named]int      // nested named index
-	rootp         atomic.Pointer[string]    // project root
-	callForPool   int                       // least call count for enable function pool
-	Mode          Mode                      // mode
-	BuilderMode   ssa.BuilderMode           // ssa builder mode
-	Builder       *SSABuilder               // ssa builder
-	evalMode      bool                      // eval mode
-	loadPkgMu     sync.Mutex                // load pkg mutex
-	MethodChecker MethodChecker             // method checker
+	evalCallFn    func(*Interp, *EvalCallInfo, ...interface{})     // discarded-call observer
+	debugFunc     func(*DebugInfo)                                 // debug func
+	entryFunc     func(*FuncInfo)                                  // hook func entry
+	leaveFunc     func(*FuncInfo)                                  // hook func leave
+	execution     *ExecutionTracker                                // optional execution tracking session
+	panicFunc     func(*PanicInfo)                                 // panic func
+	pkgs          map[string]*SourcePackage                        // imports
+	override      sync.Map                                         // map[string]reflect.Value, override function
+	evalInit      map[string]bool                                  // completed eval init calls
+	nestedMap     map[*types.Named]int                             // nested named index
+	rootp         atomic.Pointer[string]                           // project root
+	callForPool   int                                              // least call count for enable function pool
+	Mode          Mode                                             // mode
+	BuilderMode   ssa.BuilderMode                                  // ssa builder mode
+	Builder       *SSABuilder                                      // ssa builder
+	evalMode      bool                                             // eval mode
+	loadPkgMu     sync.Mutex                                       // load pkg mutex
+	MethodChecker MethodChecker                                    // method checker
 }
 
 func (ctx *Context) setRoot(root string) {
@@ -1297,13 +1299,24 @@ func init() {
 	RegisterPackage(builtinPkg)
 }
 
+// RegisterExternalBuiltin binds a registered custom builtin in this context.
+// Pass nil to remove the binding.
+func (ctx *Context) RegisterExternalBuiltin(name string, fn interface{}) {
+	ctx.RegisterExternal(builtinPkg.Path+"."+customBuiltinName(name), fn)
+}
+
+func customBuiltinName(name string) string {
+	if !strings.HasPrefix(name, builtinPrefix) {
+		return builtinPrefix + name
+	}
+	return name
+}
+
 func RegisterCustomBuiltin(key string, fn interface{}) error {
 	v := reflect.ValueOf(fn)
 	switch v.Kind() {
 	case reflect.Func:
-		if !strings.HasPrefix(key, builtinPrefix) {
-			key = builtinPrefix + key
-		}
+		key = customBuiltinName(key)
 		builtinPkg.Funcs[key] = v
 		typ := v.Type()
 		for i := 0; i < typ.NumIn(); i++ {
