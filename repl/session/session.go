@@ -15,6 +15,7 @@
  */
 
 // Package session implements incremental Go and XGo evaluation.
+// The identifier __ixgo_repl_init_boundary__ is reserved.
 package session
 
 import (
@@ -30,6 +31,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/goplus/ixgo"
 	xconst "github.com/goplus/ixgo/internal/constant"
@@ -46,6 +48,8 @@ const/var/type/func
 func main(){}
 */
 
+// Repl holds the declarations and runtime state of an evaluation session.
+// Callers must serialize access to the session.
 type Repl struct {
 	ctx        *ixgo.Context // interp context
 	builtin    *ast.File     // builtin func
@@ -58,9 +62,11 @@ type Repl struct {
 	imports    []string                  // import lines
 	globals    []string                  // global var/func/type
 	infuncs    []string                  // in main func
-	lastEval   []*Eval                   // last __ixgo_repl_eval__
+	evalOwner  atomic.Uint64             // goroutine collecting this evaluation’s results
+	lastEval   []*Eval                   // accessed only by evalOwner
 }
 
+// Eval is one result produced by a session input.
 type Eval struct {
 	Value interface{} // constant.Value or interface{}
 	Type  reflect.Type
@@ -106,12 +112,14 @@ func New(ctx *ixgo.Context) *Repl {
 	}
 	ctx.SetEvalMode(true)
 	ctx.RegisterExternalBuiltin("__ixgo_repl_eval__", func(v ...interface{}) {
-		r.lastEval = toEval(v)
+		if r.collectingResults() {
+			r.lastEval = toEval(v)
+		}
 	})
 	// Reset runtime.GC to default.
 	ctx.RegisterExternal("runtime.GC", runtime.GC)
 	ctx.SetEvalCallHook(func(interp *ixgo.Interp, info *ixgo.EvalCallInfo, res ...interface{}) {
-		if strings.Contains(info.Name, "__ixgo_repl_") {
+		if strings.Contains(info.Name, "__ixgo_repl_") || !r.collectingResults() {
 			return
 		}
 		r.lastEval = toResultEval(interp, res, info.Results)
@@ -122,13 +130,28 @@ func New(ctx *ixgo.Context) *Repl {
 	return r
 }
 
+func (r *Repl) collectingResults() bool {
+	owner := r.evalOwner.Load()
+	return owner != 0 && owner == ixgo.GoroutineID()
+}
+
+// SetFileName sets the source filename used for parsing and diagnostics.
 func (r *Repl) SetFileName(filename string) {
 	r.fileName = filename
 }
 
+// Eval evaluates one input and returns results from its foreground goroutine.
+// Side effects that occur before an execution error are retained.
 func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
+	if !r.evalOwner.CompareAndSwap(0, ixgo.GoroutineID()) {
+		return token.ILLEGAL, nil, fmt.Errorf("REPL evaluation already in progress")
+	}
+	defer r.evalOwner.Store(0)
+	tok, err = r.scanInput(expr)
+	if err != nil {
+		return tok, nil, err
+	}
 	r.lastEval = nil
-	tok = r.firstToken(expr)
 	err = r.eval(tok, expr)
 	return tok, r.lastEval, err
 }
@@ -196,6 +219,7 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 	return m, v, ok
 }
 
+// Source returns the generated source from the last retained non-import input.
 func (r *Repl) Source() string {
 	return r.source
 }
@@ -465,12 +489,17 @@ func (r *Repl) check(filename string, src interface{}) (errors []error, err erro
 	return errors, nil
 }
 
-func (r *Repl) firstToken(src string) token.Token {
+func (r *Repl) scanInput(src string) (token.Token, error) {
 	var s scanner.Scanner
 	file := r.ctx.FileSet.AddFile("", -1, len(src))
 	s.Init(file, []byte(src), nil, 0)
-	_, tok, _ := s.Scan()
-	return tok
+	_, first, ident := s.Scan()
+	for tok := first; tok != token.EOF; _, tok, ident = s.Scan() {
+		if tok == token.IDENT && ident == "__ixgo_repl_init_boundary__" {
+			return first, fmt.Errorf("%s is reserved by the REPL", ident)
+		}
+	}
+	return first, nil
 }
 
 type tokenLit struct {

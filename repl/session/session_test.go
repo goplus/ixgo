@@ -886,7 +886,7 @@ func TestReplInitFailureKeepsSessionUsable(t *testing.T) {
 	previous := r.Interp()
 	for _, src := range []string{
 		`var next = func() int { panic("initializer failed") }()`,
-		`func init() { panic("initializer failed") }`,
+		`func init() { count++; panic("initializer failed") }`,
 	} {
 		if _, _, err := r.Eval(src); err == nil || !strings.Contains(err.Error(), "initializer failed") {
 			t.Fatalf("Eval(%q): got %v, want initializer error", src, err)
@@ -898,14 +898,14 @@ func TestReplInitFailureKeepsSessionUsable(t *testing.T) {
 	if _, _, err := r.Eval(`var next = count`); err != nil {
 		t.Fatal(err)
 	}
-	if _, got, err := r.Eval(`next`); err != nil || fmt.Sprint(got) != "[42 int]" {
-		t.Fatalf("Eval(next) = %v, %v; want [42 int]", got, err)
+	if _, got, err := r.Eval(`next`); err != nil || fmt.Sprint(got) != "[43 int]" {
+		t.Fatalf("Eval(next) = %v, %v; want [43 int]", got, err)
 	}
 	if _, _, err := r.Eval(`func init() { count++ }`); err != nil {
 		t.Fatal(err)
 	}
-	if _, got, err := r.Eval(`count`); err != nil || fmt.Sprint(got) != "[43 int]" {
-		t.Fatalf("Eval(count) = %v, %v; want [43 int]", got, err)
+	if _, got, err := r.Eval(`count`); err != nil || fmt.Sprint(got) != "[44 int]" {
+		t.Fatalf("Eval(count) = %v, %v; want [44 int]", got, err)
 	}
 }
 
@@ -935,5 +935,54 @@ func checkReplInitAfterDeclaration(t *testing.T, mode ixgo.Mode) {
 		if _, got, err := r.Eval(tc.source); err != nil || fmt.Sprint(got) != tc.want {
 			t.Fatalf("Eval(%q) = %v, %v; want %s", tc.source, got, err, tc.want)
 		}
+	}
+}
+
+func TestReplBackgroundResults(t *testing.T) {
+	r := session.New(ixgo.NewContext(0))
+	for _, src := range []string{
+		`func result() int { return 99 }`,
+		`func workers() int {
+			start := make(chan struct{})
+			done := make(chan struct{}, 2)
+			for i := 0; i < 2; i++ {
+				go func() {
+					<-start
+					for j := 0; j < 100; j++ { result(); __ixgo_repl_eval__(99) }
+					done <- struct{}{}
+				}()
+			}
+			close(start)
+			<-done
+			<-done
+			return 42
+		}`,
+	} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	// A consumed return value produces no foreground result. Background
+	// results must not appear in its place.
+	if _, got, err := r.Eval(`n := workers()`); err != nil || len(got) != 0 {
+		t.Fatalf("Eval(n := workers()) = %v, %v; want no results", got, err)
+	}
+	if _, got, err := r.Eval(`n`); err != nil || fmt.Sprint(got) != "[42 int]" {
+		t.Fatalf("Eval(n) = %v, %v; want [42 int]", got, err)
+	}
+}
+
+func TestReplReservedInitBoundary(t *testing.T) {
+	r := session.New(ixgo.NewContext(0))
+	for _, src := range []string{
+		`func __ixgo_repl_init_boundary__() int { return 1 }`,
+		`var _ = __ixgo_repl_init_boundary__()`,
+	} {
+		if _, _, err := r.Eval(src); err == nil || !strings.Contains(err.Error(), "reserved by the REPL") {
+			t.Fatalf("Eval(%q) = %v; want reserved identifier error", src, err)
+		}
+	}
+	if _, got, err := r.Eval(`"__ixgo_repl_init_boundary__"`); err != nil || len(got) != 1 {
+		t.Fatalf("evaluating a string containing the reserved identifier: %v, %v", got, err)
 	}
 }

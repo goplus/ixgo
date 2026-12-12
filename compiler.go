@@ -291,7 +291,11 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 			}
 		}
 		if f := c.recordFor(mainpkg.Func("init")); f != nil && f.started {
-			c.evalInit = buildEvalInitLayout(f)
+			layout, err := buildEvalInitLayout(f)
+			if err != nil {
+				return err
+			}
+			c.evalInit = layout
 		}
 	}
 	if dispatch {
@@ -330,12 +334,17 @@ func (c *Compiler) CompiledFunc(i *Interp, fn *ssa.Function) (Value, bool) {
 // compiled package initializer. It stays on the compiler.
 type evalInitLayout struct {
 	start, block int
-	calls        []int
+	calls        []evalInitCall
 }
 
-func buildEvalInitLayout(f *compileFunction) *evalInitLayout {
+type evalInitCall struct {
+	pc   int
+	name string
+}
+
+func buildEvalInitLayout(f *compileFunction) (*evalInitLayout, error) {
 	var layout *evalInitLayout
-	var calls []int
+	var calls []evalInitCall
 	for pc, instr := range f.ssaInstrs {
 		call, ok := instr.(*ssa.Call)
 		if !ok {
@@ -347,30 +356,49 @@ func buildEvalInitLayout(f *compileFunction) *evalInitLayout {
 		}
 		switch name := callee.Name(); {
 		case name == "__ixgo_repl_init_boundary__":
+			if layout != nil {
+				return nil, fmt.Errorf("multiple incremental initialization boundaries")
+			}
 			layout = &evalInitLayout{start: pc + 1, block: instr.Block().Index}
 		case strings.HasPrefix(name, "init#"):
-			calls = append(calls, pc)
+			calls = append(calls, evalInitCall{pc: pc, name: name})
 		}
 	}
 	if layout != nil {
 		layout.calls = calls
 	}
-	return layout
+	return layout, nil
 }
 
-// RunIncrementalInit runs the package initializer for an append-only eval
-// session. The session inserts __ixgo_repl_init_boundary__ between old and
-// new variable declarations. Previous must be the last successfully evaluated
-// revision, with globals shared through NewInterpWithPrevious.
+// RunIncrementalInit runs the package initializer for an append-only session
+// compiled in eval mode. For incremental revisions, define a no-op function
+// named __ixgo_repl_init_boundary__ returning int and call it once from a
+// package-level blank variable initializer between the old and new declarations.
+// Previous must be the last successful revision; share its global storage via
+// NewInterpWithPrevious. A nil previous runs the complete initializer.
 func (c *Compiler) RunIncrementalInit(previous *Compiler) error {
 	if previous == nil {
 		_, err := c.RunIncremental(c.mainpkg, "init", nil, 0)
 		return err
 	}
-	if c.evalInit == nil || previous.evalInit == nil || len(c.evalInit.calls) < len(previous.evalInit.calls) {
-		return fmt.Errorf("invalid incremental package initializer layout")
+	if c.evalInit == nil {
+		return fmt.Errorf("current revision is missing an incremental initialization boundary")
 	}
-	_, err := c.runIncremental(c.mainpkg, "init", nil, 0, c.evalInit, len(previous.evalInit.calls))
+	if previous.evalInit == nil {
+		return fmt.Errorf("previous revision is missing an incremental initialization boundary")
+	}
+	layout := *c.evalInit
+	n := len(previous.evalInit.calls)
+	if len(layout.calls) < n {
+		return fmt.Errorf("incremental init call count decreased from %d to %d", n, len(layout.calls))
+	}
+	layout.calls = layout.calls[:n]
+	for j, call := range layout.calls {
+		if call.name != previous.evalInit.calls[j].name || call.pc < layout.start {
+			return fmt.Errorf("incremental init call %d changed or precedes the boundary", j+1)
+		}
+	}
+	_, err := c.runIncremental(c.mainpkg, "init", nil, 0, &layout)
 	return err
 }
 
@@ -385,10 +413,10 @@ type FunctionState struct {
 // version of the same function with a compatible frame layout. Execution
 // resumes rewind instructions before that version’s final instruction.
 func (c *Compiler) RunIncremental(pkg *ssa.Package, name string, previous *FunctionState, rewind int) (state *FunctionState, err error) {
-	return c.runIncremental(pkg, name, previous, rewind, nil, 0)
+	return c.runIncremental(pkg, name, previous, rewind, nil)
 }
 
-func (c *Compiler) runIncremental(pkg *ssa.Package, name string, previous *FunctionState, rewind int, initLayout *evalInitLayout, skip int) (state *FunctionState, err error) {
+func (c *Compiler) runIncremental(pkg *ssa.Package, name string, previous *FunctionState, rewind int, initLayout *evalInitLayout) (state *FunctionState, err error) {
 	defer func() {
 		switch p := recover().(type) {
 		case nil:
@@ -408,7 +436,9 @@ func (c *Compiler) runIncremental(pkg *ssa.Package, name string, previous *Funct
 	}
 	i := pfn.Interp
 	fr := pfn.allocFrame(rootFrame())
+	var skip []evalInitCall
 	if initLayout != nil {
+		skip = initLayout.calls
 		fr.ipc = int32(initLayout.start)
 		fr.block = int32(initLayout.block)
 	} else if previous != nil {
@@ -432,7 +462,7 @@ func (c *Compiler) runIncremental(pkg *ssa.Package, name string, previous *Funct
 	}
 	var pc, skipped int
 	for fr.ipc != -1 {
-		if skipped < skip && int(fr.ipc) == initLayout.calls[skipped] {
+		if skipped < len(skip) && int(fr.ipc) == skip[skipped].pc {
 			skipped++
 			fr.ipc++
 			continue
@@ -441,6 +471,9 @@ func (c *Compiler) runIncremental(pkg *ssa.Package, name string, previous *Funct
 		pc = int(fr.ipc)
 		fr.ipc++
 		fn(fr)
+	}
+	if skipped != len(skip) {
+		return nil, fmt.Errorf("initializer layout changed: skipped %d of %d calls", skipped, len(skip))
 	}
 	return &FunctionState{fr: fr, pc: pc}, nil
 }

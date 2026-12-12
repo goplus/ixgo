@@ -56,7 +56,7 @@ jobs:
       run: ixgo test -v ./cmd/ixgotest/_data/iter
 
     - name: Test ixgo linkname
-      run: go test -race -v -tags linknamefix -ldflags="-checklinkname=0" .
+      run: go test -race -v -tags linknamefix -ldflags="-checklinkname=0" . ./repl/...
 
     - name: Test xgobuild linkname
       run: go test -race -v -tags linknamefix -ldflags="-checklinkname=0" ./xgobuild
@@ -292,7 +292,7 @@ jobs:
       run: |
         export GOROOT="$HOME/${{ matrix.go-tag }}"
         export PATH="$GOROOT/bin:$PATH"
-        go test -v -race -tags goplus.ifacefuncval .
+        go test -v -race -tags goplus.ifacefuncval . ./repl/...
         go test -v -race -tags goplus.ifacefuncval ./xgobuild
         go test -v -race -tags goplus.ifacefuncval ./transform/...
         go install -tags goplus.ifacefuncval -v ./cmd/ixgo

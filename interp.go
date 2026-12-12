@@ -1581,7 +1581,8 @@ func (i *Interp) ReflectType(t types.Type) reflect.Type {
 	return i.toType(t)
 }
 
-// LookupGlobal returns the address of a package variable available to the interpreter.
+// LookupGlobal returns a variable address by import path and name. An
+// installed host package binding takes precedence over interpreted storage.
 func (i *Interp) LookupGlobal(path, name string) (Value, bool) {
 	if pkg, ok := i.installed(path); ok {
 		if ext, ok := pkg.Vars[name]; ok {
@@ -1608,7 +1609,8 @@ func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
 	return p, ok
 }
 
-// SetGlobal assigns value to an existing main-package variable. Callers must
+// SetGlobal assigns to an existing main-package variable. The value must be
+// assignable to its runtime type; nil clears a nilable variable. Callers must
 // synchronize with any other access to the variable.
 func (i *Interp) SetGlobal(name string, value Value) error {
 	addr, ok := i.GetVarAddr(name)

@@ -2100,3 +2100,46 @@ func main() {}
 		t.Fatal("RunIncrementalInit accepted a revision without an initialization boundary")
 	}
 }
+
+func TestIncrementalInitLayoutErrors(t *testing.T) {
+	const marker = `
+func __ixgo_repl_init_boundary__() int { return 0 }
+var _ = __ixgo_repl_init_boundary__()
+`
+	build := func(src string) (*Compiler, error) {
+		ctx := NewContext(0)
+		ctx.SetEvalMode(true)
+		pkg, err := ctx.LoadFile("incremental.go", "package main\n"+src)
+		if err != nil {
+			return nil, err
+		}
+		c := ctx.NewCompiler(pkg)
+		_, err = c.NewInterp()
+		return c, err
+	}
+	if _, err := build(marker + "var _ = __ixgo_repl_init_boundary__()\n"); err == nil || !strings.Contains(err.Error(), "multiple incremental initialization boundaries") {
+		t.Fatalf("duplicate boundary: %v", err)
+	}
+	for _, tc := range []struct{ name, prev, current, want string }{
+		{"missing current", marker, "", "current revision is missing"},
+		{"missing previous", "", marker, "previous revision is missing"},
+		{"removed init", marker + "func init() {}", marker, "count decreased from 1 to 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous, err := build(tc.prev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := previous.RunIncrementalInit(nil); err != nil {
+				t.Fatal(err)
+			}
+			current, err := build(tc.current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := current.RunIncrementalInit(previous); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("RunIncrementalInit = %v; want %q", err, tc.want)
+			}
+		})
+	}
+}
