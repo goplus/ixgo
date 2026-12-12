@@ -2806,7 +2806,7 @@ func TestDescriptionPreservesDirectCall(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compiler := ctx.NewCompiler(pkg)
+		compiler := NewCompiler(ctx, pkg, nil)
 		compiler.keepCompileRecords = true
 		i, err := compiler.NewInterp()
 		if err != nil {

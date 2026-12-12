@@ -132,17 +132,17 @@ func TestBytecodePublicSymbols(t *testing.T) {
 	if err = j.RunInit(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := j.GetType("Item"); !ok {
+	if _, ok := j.GetSymbol("Item"); !ok {
 		t.Fatal("missing Item type")
 	}
-	if _, ok := j.GetConst("Complex"); !ok {
+	if _, ok := j.GetSymbol("Complex"); !ok {
 		t.Fatal("missing complex constant")
 	}
-	v, ok := j.GetVarAddr("V")
+	v, ok := j.GetSymbol("V")
 	if !ok || *v.(*int) != 41 {
 		t.Fatalf("global %v,%v", v, ok)
 	}
-	f, ok := j.GetFunc("Add")
+	f, ok := j.GetSymbol("Add")
 	if !ok || f.(func(int) int)(41) != 42 {
 		t.Fatal("invalid function symbol")
 	}
@@ -345,14 +345,16 @@ const Fraction = 1.0 / 3
 	}
 	defer i.UnsafeRelease()
 	for _, name := range []string{"Integer", "Float", "Typed", "Fraction"} {
-		want, _ := original.GetConst(name)
-		got, ok := i.GetConst(name)
+		wantValue, _ := original.GetSymbol(name)
+		want := wantValue.(constant.Value)
+		gotValue, ok := i.GetSymbol(name)
 		if !ok {
-			t.Errorf("GetConst(%q): missing constant", name)
+			t.Errorf("GetSymbol(%q): missing constant", name)
 			continue
 		}
+		got := gotValue.(constant.Value)
 		if got.Kind() != want.Kind() || got.ExactString() != want.ExactString() {
-			t.Errorf("GetConst(%q) = %s (%s), want %s (%s)", name, got.ExactString(), got.Kind(), want.ExactString(), want.Kind())
+			t.Errorf("GetSymbol(%q) = %s (%s), want %s (%s)", name, got.ExactString(), got.Kind(), want.ExactString(), want.Kind())
 		}
 	}
 }
@@ -3947,7 +3949,7 @@ func TestBytecodeZeroSizeGlobals(t *testing.T) {
 			t.Fatal(err)
 		}
 		for n, name := range []string{"A", "B", "C"} {
-			want, ok := j.GetVarAddr(name)
+			want, ok := j.GetSymbol(name)
 			if !ok || got.(Tuple)[n] != want {
 				t.Fatalf("Run result %d = %T, want %s (%T)", n, got.(Tuple)[n], name, want)
 			}
@@ -4322,7 +4324,7 @@ func TestBytecodeExportSourceCompileState(t *testing.T) {
 	}
 	defer i.UnsafeRelease()
 	ctx.Mode &^= EnableBytecodeDispatch
-	if err := ctx.NewCompiler(pkg).CompileInto(i, nil); err != nil {
+	if err := NewCompiler(ctx, pkg, nil).CompileInto(i, nil); err != nil {
 		t.Fatal(err)
 	}
 	ctx.Mode |= EnableBytecodeDispatch
@@ -4469,12 +4471,12 @@ func TestBytecodeFindMethodAfterRoundTrip(t *testing.T) {
 			{"Wrapped", "Add", false}, {"Wrapped", "Inc", true},
 		} {
 			t.Run(fmt.Sprintf("%s/%s/%s/pointer=%t", target.name, tc.typ, tc.method, tc.pointer), func(t *testing.T) {
-				rt, ok := target.interp.GetType(tc.typ)
+				rt, ok := target.interp.GetSymbol(tc.typ)
 				if !ok {
 					t.Fatal("missing receiver type")
 				}
 				for _, pkg := range target.packages {
-					v := reflect.New(rt).Elem()
+					v := reflect.New(rt.(reflect.Type)).Elem()
 					if tc.typ == "Wrapped" {
 						v.Field(0).SetInt(40)
 					} else {

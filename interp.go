@@ -49,7 +49,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/format"
 	"go/token"
 	"go/types"
@@ -1483,7 +1482,7 @@ func doRecover(caller *frame) value {
 //
 
 func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
-	return ctx.NewCompiler(mainpkg).NewInterp()
+	return NewCompiler(ctx, mainpkg, nil).NewInterp()
 }
 
 func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
@@ -1576,42 +1575,28 @@ func (i *Interp) toType(typ types.Type) reflect.Type {
 	return rt
 }
 
-func (i *Interp) GetFunc(key string) (interface{}, bool) {
-	e, ok := i.entries[key]
-	if !ok {
-		return nil, false
+// GetSymbol looks up a runtime symbol by its unqualified name in the main
+// package. It returns a callable Go function, a variable address, a
+// constant.Value, or a reflect.Type. Uninstantiated generics have no binding.
+func (i *Interp) GetSymbol(name string) (Value, bool) {
+	if entry, ok := i.entries[name]; ok {
+		return entry.fn.makeFunction(i.toType(entry.signature), nil).Interface(), true
 	}
-	return e.fn.makeFunction(i.toType(e.signature), nil).Interface(), true
-}
-
-func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
 	if i.mainTypes == nil {
 		return nil, false
 	}
-	p, ok := i.globals[i.mainTypes.Path()+"."+key]
-	return p, ok
-}
-
-func (i *Interp) GetConst(key string) (constant.Value, bool) {
-	if i.mainTypes == nil {
-		return nil, false
+	switch obj := i.mainTypes.Scope().Lookup(name).(type) {
+	case *types.Var:
+		v, ok := i.globals[i.mainTypes.Path()+"."+name]
+		return v, ok
+	case *types.Const:
+		return obj.Val(), true
+	case *types.TypeName:
+		if !uninstantiatedType(obj.Type()) {
+			return i.toType(obj.Type()), true
+		}
 	}
-	c, ok := i.mainTypes.Scope().Lookup(key).(*types.Const)
-	if !ok {
-		return nil, false
-	}
-	return c.Val(), true
-}
-
-func (i *Interp) GetType(key string) (reflect.Type, bool) {
-	if i.mainTypes == nil {
-		return nil, false
-	}
-	t, ok := i.mainTypes.Scope().Lookup(key).(*types.TypeName)
-	if !ok || uninstantiatedType(t.Type()) {
-		return nil, false
-	}
-	return i.toType(t.Type()), true
+	return nil, false
 }
 
 func uninstantiatedType(t types.Type) bool {

@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	xconst "github.com/goplus/ixgo/internal/constant"
 	"golang.org/x/tools/go/ssa"
@@ -44,12 +45,13 @@ const/var/type/func
 func main(){}
 */
 
+const replInitMarker = "__ixgo_repl_init_boundary__"
+
 type Repl struct {
 	ctx        *Context  // interp context
 	builtin    *ast.File // builtin func
 	compiler   *Compiler
 	interp     *Interp                   // last interp
-	fsInit     *fnState                  // func init
 	fsMain     *fnState                  // func main
 	globalMap  map[string]interface{}    // keep repl global map
 	importPkgs map[string]*types.Package // checked imports
@@ -58,7 +60,8 @@ type Repl struct {
 	imports    []string                  // import lines
 	globals    []string                  // global var/func/type
 	infuncs    []string                  // in main func
-	lastEval   []*Eval                   // last __ixgo_repl_eval__
+	evalOwner  atomic.Uint64
+	lastEval   []*Eval // last __ixgo_repl_eval__
 }
 
 type Eval struct {
@@ -101,13 +104,18 @@ func NewRepl(ctx *Context) *Repl {
 		importPkgs: make(map[string]*types.Package),
 	}
 	ctx.SetEvalMode(true)
-	RegisterCustomBuiltin("__ixgo_repl_used__", func(v interface{}) {})
-	RegisterCustomBuiltin("__ixgo_repl_eval__", func(v ...interface{}) {
-		r.lastEval = toEval(v)
+	ctx.RegisterExternal("main.__ixgo_repl_eval__", func(v ...interface{}) {
+		if r.collectingResults() {
+			r.lastEval = toEval(v)
+		}
 	})
 	// reset runtime.GC to default
 	ctx.RegisterExternal("runtime.GC", runtime.GC)
-	ctx.evalCallFn = func(interp *Interp, call *ssa.Call, res ...interface{}) {
+	ctx.evalCallFn = func(interp *Interp, arg interface{}, res ...interface{}) {
+		call, ok := arg.(*ssa.Call)
+		if !ok || call == nil || !r.collectingResults() {
+			return
+		}
 		for _, ref := range *call.Referrers() {
 			// Debug metadata does not consume a result in the user's code.
 			if _, debug := ref.(*ssa.DebugRef); !debug {
@@ -133,9 +141,22 @@ func (r *Repl) SetFileName(filename string) {
 	r.fileName = filename
 }
 
+func (r *Repl) collectingResults() bool {
+	owner := r.evalOwner.Load()
+	return owner != 0 && owner == GoroutineID()
+}
+
+// Eval evaluates one input and collects results from its foreground goroutine.
 func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
+	if !r.evalOwner.CompareAndSwap(0, GoroutineID()) {
+		return token.ILLEGAL, nil, fmt.Errorf("REPL evaluation already in progress")
+	}
+	defer r.evalOwner.Store(0)
 	r.lastEval = nil
-	tok = r.firstToken(expr)
+	tok, err = r.scanInput(expr)
+	if err != nil {
+		return tok, nil, err
+	}
 	err = r.eval(tok, expr)
 	return tok, r.lastEval, err
 }
@@ -162,37 +183,26 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 	if !ok {
 		return nil, nil, false
 	}
-	local := m.Package() == c.MainPkg()
+	if m.Package() == c.MainPkg() {
+		v, ok := i.GetSymbol(m.Name())
+		return m, v, ok
+	}
 	var v interface{}
 	switch p := m.(type) {
 	case *ssa.NamedConst:
-		if local {
-			v, ok = i.GetConst(p.Name())
-		} else {
-			v = p.Value.Value
-		}
+		v = p.Value.Value
 	case *ssa.Global:
-		if local {
-			v, ok = i.GetVarAddr(p.Name())
-		} else {
-			v, ok = globalToValue(i, p)
-		}
+		v, ok = globalToValue(i, p)
 	case *ssa.Type:
 		if uninstantiatedType(p.Type()) {
 			return m, nil, false
 		}
-		if local {
-			v, ok = i.GetType(p.Name())
-		} else {
-			v = i.toType(p.Type())
-		}
+		v = i.toType(p.Type())
 	case *ssa.Function:
 		if p.Signature.TypeParams().Len() != 0 {
 			return m, nil, false
 		}
-		if local {
-			v, ok = i.GetFunc(p.Name())
-		} else if fn := c.replFunctions[p]; fn != nil {
+		if fn := c.replFunctions[p]; fn != nil {
 			v = fn.makeFunction(i.toType(p.Type()), nil).Interface()
 		} else if ext, found := findExternFunc(i, p); found {
 			v = ext.Interface()
@@ -211,7 +221,7 @@ func (r *Repl) Source() string {
 
 func (r *Repl) buildSource(expr string, tok token.Token) string {
 	v0 := strings.Join(r.imports, "\n")
-	v1 := strings.Join(r.globals, "\n")
+	v1 := strings.Join(r.globals, "\n") + "\nvar _ = " + replInitMarker + "()\n"
 	v2 := strings.Join(r.infuncs, "\n")
 	switch tok {
 	case token.IMPORT:
@@ -224,10 +234,13 @@ func (r *Repl) buildSource(expr string, tok token.Token) string {
 	return fmt.Sprintf(`package main
 %v
 %v
+func %s() int { return 0 }
+func __ixgo_repl_used__(interface{}) {}
+func __ixgo_repl_eval__(...interface{})
 func main() {
 	%v
 }
-`, v0, v1, v2)
+`, v0, v1, replInitMarker, v2)
 }
 
 func (r *Repl) eval(tok token.Token, expr string) (err error) {
@@ -358,16 +371,15 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		}
 		return err
 	}
-	compiler := r.ctx.NewCompiler(pkg)
+	compiler := NewCompiler(r.ctx, pkg, nil)
 	i, err := compiler.newInterp(r.globalMap)
 	if err != nil {
 		return err
 	}
-	rinit, err := r.runFuncEx(compiler, i, pkg, "init", r.fsInit)
-	if err == nil {
-		rinit.pc--
+	if err := r.runInit(compiler, i, pkg); err != nil {
+		return err
 	}
-	rmain, err := r.runFuncEx(compiler, i, pkg, "main", r.fsMain)
+	rmain, err := r.runFuncEx(compiler, i, pkg, "main", r.fsMain, nil)
 	if err != nil {
 		return err
 	}
@@ -381,7 +393,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 					continue
 				}
 				if sp := pkg.Prog.ImportedPackage(im.Path()); sp != nil {
-					if _, err := r.runFuncEx(compiler, i, sp, "init", nil); err != nil {
+					if _, err := r.runFuncEx(compiler, i, sp, "init", nil, nil); err != nil {
 						return err
 					}
 				}
@@ -397,7 +409,6 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	}
 	r.compiler = compiler
 	r.interp = i
-	r.fsInit = rinit
 	r.fsMain = rmain
 	for k, v := range i.globals {
 		r.globalMap[k] = v
@@ -477,12 +488,70 @@ func (r *Repl) check(filename string, src interface{}) (errors []error, err erro
 	return errors, nil
 }
 
-func (r *Repl) firstToken(src string) token.Token {
+func (r *Repl) scanInput(src string) (token.Token, error) {
 	var s scanner.Scanner
 	file := r.ctx.FileSet.AddFile("", -1, len(src))
 	s.Init(file, []byte(src), nil, 0)
-	_, tok, _ := s.Scan()
-	return tok
+	_, first, ident := s.Scan()
+	for tok := first; tok != token.EOF; _, tok, ident = s.Scan() {
+		if tok == token.IDENT && ident == replInitMarker {
+			return first, fmt.Errorf("%s is reserved by the REPL", ident)
+		}
+	}
+	return first, nil
+}
+
+// replInitLayout records the boundary after saved global initializers and the
+// positions of explicit init calls, which SSA emits after variable initialization.
+type replInitLayout struct {
+	start, block int
+	calls        []int
+}
+
+func describeReplInit(f *compileFunction) (*replInitLayout, error) {
+	layout := new(replInitLayout)
+	if f != nil {
+		for pc, instr := range f.ssaInstrs {
+			call, ok := instr.(*ssa.Call)
+			if !ok {
+				continue
+			}
+			callee := call.Call.StaticCallee()
+			if callee == nil || callee.Pkg != f.Fn.Pkg {
+				continue
+			}
+			switch name := callee.Name(); {
+			case name == replInitMarker:
+				if layout.start != 0 {
+					return nil, fmt.Errorf("multiple REPL initialization boundaries")
+				}
+				layout.start, layout.block = pc+1, instr.Block().Index
+			case strings.HasPrefix(name, "init#"):
+				layout.calls = append(layout.calls, pc)
+			}
+		}
+	}
+	if layout.start == 0 {
+		return nil, fmt.Errorf("missing REPL initialization boundary")
+	}
+	return layout, nil
+}
+
+func (r *Repl) runInit(c *Compiler, i *Interp, pkg *ssa.Package) error {
+	var resume *replInitLayout
+	if r.compiler != nil {
+		layout := *c.replInit
+		// The session only appends declarations. Explicit init calls from the
+		// last successful revision form the prefix of the current call list.
+		n := len(r.compiler.replInit.calls)
+		if n > len(layout.calls) || (n > 0 && layout.calls[0] < layout.start) {
+			return fmt.Errorf("invalid REPL initializer layout")
+		}
+		layout.calls = layout.calls[:n]
+		resume = &layout
+	}
+	_, err := r.runFuncEx(c, i, pkg, "init", nil, resume)
+	return err
 }
 
 type fnState struct {
@@ -490,7 +559,7 @@ type fnState struct {
 	pc int
 }
 
-func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string, fs *fnState) (rfs *fnState, err error) {
+func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string, fs *fnState, init *replInitLayout) (rfs *fnState, err error) {
 	defer func() {
 		switch p := recover().(type) {
 		case nil:
@@ -509,8 +578,10 @@ func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string
 		return nil, fmt.Errorf("no executable function %v", fnname)
 	}
 	fr := pfn.allocFrame(rootFrame())
-	if fs != nil {
-		// init/main have no call slots; skip their leading tracking state.
+	if init != nil {
+		fr.ipc, fr.block = int32(init.start), int32(init.block)
+	} else if fs != nil {
+		// main has no call slots; skip their leading tracking state.
 		dst, src := fr.stack, fs.fr.stack
 		if i.execution != nil {
 			dst = dst[int(fr.pfn.executionReg())+1:]
@@ -525,12 +596,20 @@ func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string
 		tracker.enter(fr)
 		defer tracker.leave(fr)
 	}
-	var pc int
+	var pc, skipped int
 	for fr.ipc != -1 {
+		if init != nil && skipped < len(init.calls) && int(fr.ipc) == init.calls[skipped] {
+			skipped++
+			fr.ipc++
+			continue
+		}
 		fn := fr.pfn.Instrs[fr.ipc]
 		pc = int(fr.ipc)
 		fr.ipc++
 		fn(fr)
+	}
+	if init != nil && skipped != len(init.calls) {
+		return nil, fmt.Errorf("REPL skipped %d of %d previous init calls", skipped, len(init.calls))
 	}
 	return &fnState{fr: fr, pc: pc}, nil
 }
