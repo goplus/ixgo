@@ -1593,7 +1593,9 @@ func (i *Interp) GetSymbol(name string) (Value, bool) {
 		return obj.Val(), true
 	case *types.TypeName:
 		if !uninstantiatedType(obj.Type()) {
-			return i.toType(obj.Type()), true
+			if rt := i.toType(obj.Type()); rt != nil {
+				return rt, true
+			}
 		}
 	}
 	return nil, false

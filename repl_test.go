@@ -736,13 +736,31 @@ func TestReplInitFailure(t *testing.T) {
 	}
 }
 
-func TestReplReservedInitMarker(t *testing.T) {
+func TestReplReservedNames(t *testing.T) {
 	r := ixgo.NewRepl(ixgo.NewContext(0))
-	if _, _, err := r.Eval(`func __ixgo_repl_init_boundary__() int { return 1 }`); err == nil || !strings.Contains(err.Error(), "reserved by the REPL") {
-		t.Fatalf("Eval(reserved declaration) error = %v", err)
+	for _, name := range []string{"__ixgo_repl_init_boundary__", "__ixgo_repl_used__", "__ixgo_repl_eval__"} {
+		if _, _, err := r.Eval("var " + name + " int"); err == nil || !strings.Contains(err.Error(), name+" is reserved by the REPL") {
+			t.Fatalf("Eval(declaring %s) error = %v", name, err)
+		}
+		if _, got, err := r.Eval(fmt.Sprintf("%q", name)); err != nil || len(got) != 1 || got[0].Value != name {
+			t.Fatalf("Eval(string containing %s) = %v, %v", name, got, err)
+		}
 	}
-	if _, got, err := r.Eval(`"__ixgo_repl_init_boundary__"`); err != nil || len(got) != 1 {
-		t.Fatalf("Eval(marker string) = %v, %v", got, err)
+}
+
+func TestReplEvalModeDisabled(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	r := ixgo.NewRepl(ctx)
+	if _, _, err := r.Eval("var value = 42"); err != nil {
+		t.Fatal(err)
+	}
+	ctx.SetEvalMode(false)
+	if _, _, err := r.Eval("value"); err == nil || !strings.Contains(err.Error(), "requires eval mode") {
+		t.Fatalf("Eval with mode disabled error = %v", err)
+	}
+	ctx.SetEvalMode(true)
+	if _, got, err := r.Eval("value"); err != nil || fmt.Sprint(got) != "[42 int]" {
+		t.Fatalf("Eval after enabling mode = %v, %v", got, err)
 	}
 }
 
@@ -756,7 +774,7 @@ func TestReplBackgroundResults(t *testing.T) {
 			for i := 0; i < 2; i++ {
 				go func() {
 					<-start
-					for j := 0; j < 100; j++ { result(); __ixgo_repl_eval__(99) }
+					for j := 0; j < 100; j++ { result() }
 					done <- struct{}{}
 				}()
 			}

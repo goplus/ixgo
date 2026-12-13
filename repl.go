@@ -45,7 +45,11 @@ const/var/type/func
 func main(){}
 */
 
-const replInitMarker = "__ixgo_repl_init_boundary__"
+const (
+	replInitMarker = "__ixgo_repl_init_boundary__"
+	replUsed       = "__ixgo_repl_used__"
+	replEval       = "__ixgo_repl_eval__"
+)
 
 type Repl struct {
 	ctx        *Context  // interp context
@@ -60,6 +64,7 @@ type Repl struct {
 	imports    []string                  // import lines
 	globals    []string                  // global var/func/type
 	infuncs    []string                  // in main func
+	evaluating atomic.Bool
 	evalOwner  atomic.Uint64
 	lastEval   []*Eval // last __ixgo_repl_eval__
 }
@@ -104,7 +109,7 @@ func NewRepl(ctx *Context) *Repl {
 		importPkgs: make(map[string]*types.Package),
 	}
 	ctx.SetEvalMode(true)
-	ctx.RegisterExternal("main.__ixgo_repl_eval__", func(v ...interface{}) {
+	ctx.RegisterExternal("main."+replEval, func(v ...interface{}) {
 		if r.collectingResults() {
 			r.lastEval = toEval(v)
 		}
@@ -113,7 +118,7 @@ func NewRepl(ctx *Context) *Repl {
 	ctx.RegisterExternal("runtime.GC", runtime.GC)
 	ctx.evalCallFn = func(interp *Interp, arg interface{}, res ...interface{}) {
 		call, ok := arg.(*ssa.Call)
-		if !ok || call == nil || !r.collectingResults() {
+		if !ok || call == nil {
 			return
 		}
 		for _, ref := range *call.Referrers() {
@@ -126,7 +131,7 @@ func NewRepl(ctx *Context) *Repl {
 		if un, ok := v.(*ssa.UnOp); ok {
 			v = un.X
 		}
-		if strings.Contains(v.Name(), "__ixgo_repl_") {
+		if strings.Contains(v.Name(), "__ixgo_repl_") || !r.collectingResults() {
 			return
 		}
 		r.lastEval = toResultEval(interp, res, call.Call.Signature().Results())
@@ -146,12 +151,30 @@ func (r *Repl) collectingResults() bool {
 	return owner != 0 && owner == GoroutineID()
 }
 
-// Eval evaluates one input and collects results from its foreground goroutine.
-func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
-	if !r.evalOwner.CompareAndSwap(0, GoroutineID()) {
-		return token.ILLEGAL, nil, fmt.Errorf("REPL evaluation already in progress")
+func (r *Repl) beginEval(owner uint64) error {
+	if owner == 0 {
+		return fmt.Errorf("REPL cannot identify the foreground goroutine")
 	}
-	defer r.evalOwner.Store(0)
+	if !r.evaluating.CompareAndSwap(false, true) {
+		return fmt.Errorf("REPL evaluation already in progress")
+	}
+	r.evalOwner.Store(owner)
+	return nil
+}
+
+// Eval evaluates one input and collects results from its foreground goroutine.
+// The context must stay in eval mode during evaluation.
+func (r *Repl) Eval(expr string) (tok token.Token, dump []*Eval, err error) {
+	if err := r.beginEval(GoroutineID()); err != nil {
+		return token.ILLEGAL, nil, err
+	}
+	defer func() {
+		r.evalOwner.Store(0)
+		r.evaluating.Store(false)
+	}()
+	if !r.ctx.IsEvalMode() {
+		return token.ILLEGAL, nil, fmt.Errorf("REPL requires eval mode")
+	}
 	r.lastEval = nil
 	tok, err = r.scanInput(expr)
 	if err != nil {
@@ -235,12 +258,12 @@ func (r *Repl) buildSource(expr string, tok token.Token) string {
 %v
 %v
 func %s() int { return 0 }
-func __ixgo_repl_used__(interface{}) {}
-func __ixgo_repl_eval__(...interface{})
+func %s(interface{}) {}
+func %s(...interface{})
 func main() {
 	%v
 }
-`, v0, v1, replInitMarker, v2)
+`, v0, v1, replInitMarker, replUsed, replEval, v2)
 }
 
 func (r *Repl) eval(tok token.Token, expr string) (err error) {
@@ -321,7 +344,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
 			token.ADD, token.SUB, token.NOT, token.XOR,
 			token.LPAREN, token.LBRACK, token.LBRACE:
-			expr = "__ixgo_repl_eval__(" + expr + ")"
+			expr = replEval + "(" + expr + ")"
 		}
 		inMain = true
 		src = r.buildSource(expr, tok)
@@ -336,7 +359,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 				return e
 			}
 			if v, ok := isTypesDeclaredNotUsed(e.Msg); ok {
-				fixed = append(fixed, "__ixgo_repl_used__(&"+v+")")
+				fixed = append(fixed, replUsed+"(&"+v+")")
 				// fixed = append(fixed, "__ixgo_repl_eval__("+v+")")
 			} else if strings.HasSuffix(e.Msg, errIsNotUsed) {
 				if _, ok := extractConstant([]byte(e.Msg[:len(e.Msg)-len(errIsNotUsed)])); ok {
@@ -344,7 +367,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 					tok = token.CONST
 					evalConst = true
 				} else {
-					expr = "__ixgo_repl_eval__(" + orgExpr + ")"
+					expr = replEval + "(" + orgExpr + ")"
 				}
 			} else if strings.HasSuffix(e.Msg, errDumpOverflows) {
 				if _, ok := extractConstant([]byte(e.Msg[:len(e.Msg)-len(errDumpOverflows)])); ok {
@@ -460,7 +483,7 @@ func parseImport(expr string) ([]struct{ name, pkg string }, error) {
 
 const (
 	errIsNotUsed      = "is not used"
-	errDumpOverflows  = "to __ixgo_repl_eval__ (overflows)"
+	errDumpOverflows  = "to " + replEval + " (overflows)"
 	errMaybeGoFunLit  = `expected 'IDENT', found '{'`
 	errMaybeGopFunLit = `expected '(',`
 )
@@ -494,8 +517,11 @@ func (r *Repl) scanInput(src string) (token.Token, error) {
 	s.Init(file, []byte(src), nil, 0)
 	_, first, ident := s.Scan()
 	for tok := first; tok != token.EOF; _, tok, ident = s.Scan() {
-		if tok == token.IDENT && ident == replInitMarker {
-			return first, fmt.Errorf("%s is reserved by the REPL", ident)
+		if tok == token.IDENT {
+			switch ident {
+			case replInitMarker, replUsed, replEval:
+				return first, fmt.Errorf("%s is reserved by the REPL", ident)
+			}
 		}
 	}
 	return first, nil
@@ -538,6 +564,9 @@ func describeReplInit(f *compileFunction) (*replInitLayout, error) {
 }
 
 func (r *Repl) runInit(c *Compiler, i *Interp, pkg *ssa.Package) error {
+	if c.replInit == nil || (r.compiler != nil && r.compiler.replInit == nil) {
+		return fmt.Errorf("missing REPL initialization layout")
+	}
 	var resume *replInitLayout
 	if r.compiler != nil {
 		layout := *c.replInit
@@ -581,7 +610,7 @@ func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string
 	if init != nil {
 		fr.ipc, fr.block = int32(init.start), int32(init.block)
 	} else if fs != nil {
-		// main has no call slots; skip their leading tracking state.
+		// main has no call slots; skip its leading tracking state.
 		dst, src := fr.stack, fs.fr.stack
 		if i.execution != nil {
 			dst = dst[int(fr.pfn.executionReg())+1:]

@@ -1901,7 +1901,7 @@ func Run(n int) int { var a adder = counter(40); return a.Add(n) }
 	}
 }
 
-func TestGetTypeBindsReflectionOnlyPrivateMethod(t *testing.T) {
+func TestGetSymbolBindsReflectionOnlyPrivateMethod(t *testing.T) {
 	ctx := NewContext(DisableMemo | SupportMultipleInterp)
 	i, err := ctx.LoadInterp("private.go", `package main
  type hidden int
