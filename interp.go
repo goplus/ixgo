@@ -52,6 +52,8 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"io"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -88,11 +90,53 @@ type namedEntry struct {
 type namedBindings struct {
 	entries   map[string]namedEntry
 	mainTypes *types.Package
-	fileSet   *token.FileSet
+}
+
+// InterpConfig contains interpreter execution settings. Explicitly configured
+// interpreters copy these settings at construction time.
+type InterpConfig struct {
+	Mode             Mode
+	CallForPool      int
+	Output           io.Writer
+	PanicFunc        func(*PanicInfo)
+	ExecutionTracker *ExecutionTracker
+	// FileSet resolves source positions. Source compilation and bytecode
+	// loading supply their own position table when one is available.
+	FileSet *token.FileSet
+	// Externals maps qualified symbol names to reflect.Value overrides.
+	// Source compilation uses the compiler Context registry. Nil uses the
+	// Context registry for runtime and bytecode as well.
+	Externals *sync.Map
+}
+
+func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {
+	out := cfg.Output
+	if out == nil {
+		out = os.Stdout
+	}
+	return out.Write(data)
+}
+
+func (i *Interp) handlePanic(fr *frame, fn funcInstr, err error) error {
+	fset := i.sourceFileSet()
+	if fr != nil && fr.pfn != nil && fr.pfn.metadata.fileSet != nil {
+		fset = fr.pfn.metadata.fileSet
+	} else if bf, ok := fn.(functionInfo); ok {
+		fset = bf.fn.metadata.fileSet
+	} else if sf, ok := fn.(*ssa.Function); ok && sf != nil && sf.Prog != nil {
+		fset = sf.Prog.Fset
+	}
+	info := &PanicInfo{funcInstr: fn, Frame: fr, fset: fset, Error: err}
+	i.config.PanicFunc(info)
+	if info.Error != nil {
+		return info.Error
+	}
+	return err
 }
 
 type Interp struct {
-	ctx          *Context
+	config       *InterpConfig
+	observable   bool
 	rctx         *reflectx.Context
 	record       *TypesRecord                            // lookup type and ToType
 	globals      map[string]value                        // addresses of global variables (immutable)
@@ -101,7 +145,7 @@ type Interp struct {
 	methods      map[*types.Func]*function               // reflection declarations; read-only after compilation
 	msets        map[reflect.Type](map[string]*function) // user defined type method sets
 	chexit       chan int                                // call os.Exit code by chan for runtime.Goexit
-	cherror      chan PanicError                         // call by go func error for context
+	run          atomic.Pointer[interpRun]               // call by go func error for context
 	deferMap     sync.Map                                // defer goroutine id -> call frame
 	rfuncMap     sync.Map                                // reflect.Value(fn).Pointer -> *function
 	typesMutex   sync.RWMutex                            // findType/toType mutex
@@ -121,11 +165,6 @@ type Interp struct {
 
 func isRuntimeGCFunction(fn *ssa.Function) bool {
 	return fn != nil && fn.Name() == "GC" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime"
-}
-
-func (i *Interp) installed(path string) (pkg *Package, ok bool) {
-	pkg, ok = i.ctx.Loader.Installed(path)
-	return
 }
 
 func (i *Interp) findType(rt reflect.Type, local bool) (types.Type, bool) {
@@ -750,15 +789,15 @@ func copyExternalResults(caller *frame, ir register, dests []register, results [
 }
 
 func (fr *frame) runtimeError(instr funcInstr, text string) error {
-	if fr.pfn.Interp.ctx.panicFunc != nil {
-		return fr.pfn.Interp.ctx.handlePanic(fr, instr, RuntimeError(text))
+	if fr.pfn.Interp.config != nil && fr.pfn.Interp.config.PanicFunc != nil {
+		return fr.pfn.Interp.handlePanic(fr, instr, RuntimeError(text))
 	}
 	return RuntimeError(text)
 }
 
 func (fr *frame) plainError(instr funcInstr, text string) error {
-	if fr.pfn.Interp.ctx.panicFunc != nil {
-		return fr.pfn.Interp.ctx.handlePanic(fr, instr, PlainError(text))
+	if fr.pfn.Interp.config != nil && fr.pfn.Interp.config.PanicFunc != nil {
+		return fr.pfn.Interp.handlePanic(fr, instr, PlainError(text))
 	}
 	return PlainError(text)
 }
@@ -1454,7 +1493,7 @@ func doRecover(caller *frame) value {
 	// function (two levels beneath the panicking function) to
 	// have any effect.  Thus we ignore both "defer recover()" and
 	// "defer f() -> g() -> recover()".
-	if caller.pfn.Interp.ctx.Mode&DisableRecover == 0 &&
+	if caller.pfn.Interp.config.Mode&DisableRecover == 0 &&
 		caller._panic.isNil() &&
 		caller.caller != nil && !caller.caller._panic.isNil() {
 		p := caller.caller._panic.arg
@@ -1486,36 +1525,67 @@ func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
 }
 
 func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
+	return c.newInterpConfigured(globals, nil)
+}
+
+func (c *Compiler) newInterpConfigured(globals map[string]interface{}, settings *InterpConfig) (*Interp, error) {
 	if err := c.beginCompile(); err != nil {
 		return nil, err
 	}
-	ctx := c.ctx
-	rctx := c.rctx
+	config := c.ctx.runtimeConfig(settings)
+	if c.mainpkg != nil && c.mainpkg.Prog.Fset != nil {
+		config.FileSet = c.mainpkg.Prog.Fset
+	}
+	i := newRuntimeInterp(c.rctx, config)
+	if err := c.compileInto(i, globals); err != nil {
+		return i, err
+	}
+	return i, nil
+}
+
+func (ctx *Context) runtimeConfig(settings *InterpConfig) InterpConfig {
+	config := InterpConfig{Mode: ctx.Mode, CallForPool: ctx.callForPool, Output: ctx.output, PanicFunc: ctx.panicFunc, ExecutionTracker: ctx.execution}
+	if settings != nil {
+		config = *settings
+	}
+	if config.FileSet == nil {
+		config.FileSet = ctx.FileSet
+	}
+	if config.Externals == nil {
+		config.Externals = &ctx.override
+	}
+	return config
+}
+
+func newRuntimeInterp(rctx *reflectx.Context, config InterpConfig) *Interp {
 	if rctx == nil {
-		if ctx.Mode&SupportMultipleInterp == 0 {
+		if config.Mode&SupportMultipleInterp != 0 {
+			rctx = reflectx.NewContext()
+		} else {
 			reflectx.ResetAll()
 			rctx = reflectx.Default
 			rctx.Reset()
-		} else {
-			rctx = reflectx.NewContext()
 		}
 	}
-	i := &Interp{
-		ctx:          ctx,
+	// Allocate the interpreter and its private configuration together.
+	instance := new(struct {
+		interp Interp
+		config InterpConfig
+	})
+	instance.config = config
+	instance.interp = Interp{
+		config:       &instance.config,
+		execution:    config.ExecutionTracker,
 		rctx:         rctx,
 		globals:      make(map[string]value),
 		chkinit:      make(map[string]bool),
 		goroutines:   1,
 		preloadTypes: make(map[types.Type]reflect.Type),
-		msets:        make(map[reflect.Type](map[string]*function)),
+		msets:        make(map[reflect.Type]map[string]*function),
 		chexit:       make(chan int),
 		mainid:       GoroutineID(),
-		execution:    ctx.execution,
 	}
-	if err := c.compileInto(i, globals); err != nil {
-		return i, err
-	}
-	return i, nil
+	return &instance.interp
 }
 
 func (i *Interp) loadType(typ types.Type) {
@@ -1613,7 +1683,7 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 	entry, ok := i.entries[name]
 	fr := rootFrame()
 	defer func() {
-		if i.ctx.Mode&DisableRecover != 0 {
+		if i.config.Mode&DisableRecover != 0 {
 			return
 		}
 		switch p := recover().(type) {
@@ -1639,12 +1709,12 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 				pfr = pfr.callee
 			}
 			err = FatalError{stack: debugStack(pfr), Value: p}
-			if i.ctx.panicFunc != nil {
+			if i.config.PanicFunc != nil {
 				var source funcInstr
 				if entry.fn != nil {
 					source = functionInfo{entry.fn}
 				}
-				i.ctx.handlePanic(fr, source, err)
+				i.handlePanic(fr, source, err)
 			}
 		}
 	}()
@@ -1657,10 +1727,10 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 }
 
 func (i *Interp) sourceFileSet() *token.FileSet {
-	if i.fileSet != nil {
-		return i.fileSet
+	if i.config == nil {
+		return nil
 	}
-	return i.ctx.FileSet
+	return i.config.FileSet
 }
 
 func (i *Interp) ExitCode() int {
@@ -1707,7 +1777,7 @@ func (i *Interp) ResetIcall() {
 
 // UnsafeRelease is unsafe release relectx icall.
 func (i *Interp) UnsafeRelease() {
-	if i.ctx.Mode&SupportMultipleInterp != 0 {
+	if i.config.Mode&SupportMultipleInterp != 0 {
 		rctxMethodMu.Lock()
 		i.rctx.Reset()
 		rctxMethodMu.Unlock()
@@ -1723,6 +1793,32 @@ func (i *Interp) UnsafeRelease() {
 		i.preloadTypes = nil
 		i.record = nil
 	*/
+}
+
+type interpRun struct {
+	panics chan PanicError
+	done   chan struct{}
+}
+
+func (i *Interp) startGo(root *frame, run func()) {
+	state := i.run.Load()
+	atomic.AddInt32(&i.goroutines, 1)
+	go i.runGo(state, root, run)
+}
+
+func (i *Interp) runGo(state *interpRun, root *frame, run func()) {
+	defer atomic.AddInt32(&i.goroutines, -1)
+	if state != nil {
+		defer func() {
+			if e := recover(); e != nil {
+				select {
+				case state.panics <- PanicError{stack: debugStack(root), Value: e}:
+				case <-state.done:
+				}
+			}
+		}()
+	}
+	run()
 }
 
 func (i *Interp) Abort() {

@@ -30,6 +30,7 @@ type Compiler struct {
 // functionIndex belongs to Compiler. The method finder borrows it during
 // type conversion without retaining Compiler itself.
 type functionIndex struct {
+	source    *Context
 	funcs     map[*ssa.Function]*compileFunction // nil marks a visited external function
 	freeFuncs []compileFunction
 }
@@ -116,6 +117,11 @@ func (c *Compiler) NewInterp() (*Interp, error) {
 	return c.newInterp(nil)
 }
 
+// NewInterpWithConfig compiles with explicit execution settings.
+func (c *Compiler) NewInterpWithConfig(config InterpConfig) (*Interp, error) {
+	return c.newInterpConfigured(nil, &config)
+}
+
 // MainPkg returns the source package being compiled.
 func (c *Compiler) MainPkg() *ssa.Package {
 	return c.mainpkg
@@ -184,8 +190,9 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
 	i.beginSourceBytecodeCompile()
-	dispatch := ctx.Mode&EnableBytecodeDispatch != 0
-	c.functionIndex = &functionIndex{funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
+	i.observable = ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0
+	dispatch := i.config.Mode&EnableBytecodeDispatch != 0
+	c.functionIndex = &functionIndex{source: ctx, funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
 	defer func() {
 		c.freeFuncs = nil
 		c.rctx = nil
@@ -195,7 +202,13 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	}()
 
 	prog := mainpkg.Prog
-	i.fileSet = prog.Fset
+	if prog.Fset != nil && i.config.FileSet != prog.Fset {
+		// CompileInto can replace the program. Publish a new snapshot for its
+		// positions while keeping the interpreter's execution settings.
+		config := *i.config
+		config.FileSet = prog.Fset
+		i.config = &config
+	}
 	if ctx.MethodChecker != nil {
 		check := ctx.MethodChecker(ctx, prog)
 		i.rctx.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
@@ -231,7 +244,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 			}
 			typ := i.preToType(deref(v.Type()))
 			key := v.String()
-			if ext, ok := findExternValue(i, key); ok && ext.Kind() == reflect.Ptr && ext.Elem().Type() == typ {
+			if ext, ok := findExternValue(&ctx.override, key); ok && ext.Kind() == reflect.Ptr && ext.Elem().Type() == typ {
 				i.globals[key] = ext.Interface()
 				i.chkinit[key] = true
 			} else {
@@ -249,7 +262,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 			if _, ok := i.globals[localName]; !ok {
 				continue
 			}
-			if ext, ok := findExternVar(i, link.Linkname.PkgPath, link.Linkname.Name); ok && ext.Kind() == reflect.Ptr {
+			if ext, ok := findExternVar(&ctx.override, ctx.Loader, link.Linkname.PkgPath, link.Linkname.Name); ok && ext.Kind() == reflect.Ptr {
 				i.globals[localName] = ext.Interface()
 				i.chkinit[targetName] = true
 				links = append(links, link)
@@ -294,9 +307,10 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	if dispatch {
+		i.captureBytecodeOrigin(ctx)
 		c.bindBytecodeMembers(i, packages)
 	}
-	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, ctx.Mode&bytecodeStructuralMode)
+	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, i.config.Mode&bytecodeStructuralMode)
 	return nil
 }
 

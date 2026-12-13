@@ -93,8 +93,8 @@ func directCallSymbol(pkgPath, selector string) string {
 	return pkgPath + "." + selector
 }
 
-func lookupDirectCallBinding(interp *Interp, key string) (DirectCallAdapter, bool) {
-	if _, overridden := interp.ctx.override.Load(key); overridden {
+func lookupDirectCallBinding(externals *sync.Map, key string) (DirectCallAdapter, bool) {
+	if _, overridden := externals.Load(key); overridden {
 		return nil, false
 	}
 	if _, overridden := externValues.Load(key); overridden {
@@ -109,11 +109,6 @@ func lookupDirectCallBinding(interp *Interp, key string) (DirectCallAdapter, boo
 		return nil, false
 	}
 	return binding, true
-}
-
-func resolveStaticDirectCall(interp *Interp, fn *ssa.Function) (DirectCallAdapter, bool) {
-	externalKey := fn.String()
-	return lookupDirectCallBinding(interp, externalKey)
 }
 
 func resolveInvokeDirectCall(receiver reflect.Type, method string) (DirectCallAdapter, bool) {
@@ -183,15 +178,15 @@ func registeredDirectCallMethod(pkg *Package, selector string) (reflect.Type, st
 	return receiver, method, true
 }
 
-func staticDirectAdapter(interp *Interp, fn *ssa.Function) (DirectCallAdapter, bool) {
-	if !directCallTypesCompatible(interp, fn.Signature) {
+func staticDirectAdapter(fn *ssa.Function, source *Context) (DirectCallAdapter, bool) {
+	if !directCallTypesCompatible(source, fn.Signature) {
 		return nil, false
 	}
-	return resolveStaticDirectCall(interp, fn)
+	return lookupDirectCallBinding(&source.override, fn.String())
 }
 
-func makeStaticDirectCallInstr(interp *Interp, fn *ssa.Function, result register, args []register) func(*frame) {
-	adapter, ok := staticDirectAdapter(interp, fn)
+func makeStaticDirectCallInstr(interp *Interp, fn *ssa.Function, result register, args []register, source *Context) func(*frame) {
+	adapter, ok := staticDirectAdapter(fn, source)
 	if !ok {
 		return nil
 	}
@@ -203,47 +198,47 @@ func makeStaticDirectCallInstr(interp *Interp, fn *ssa.Function, result register
 // direct calls use host Go values. A source-backed named type belongs to the
 // interpreter's type universe, so crossing that boundary would produce two
 // reflect types with the same printed name but different identities.
-func directCallTypesCompatible(interp *Interp, sig *types.Signature) bool {
-	if sig.Recv() != nil && !directCallTypeCompatible(interp, sig.Recv().Type()) {
+func directCallTypesCompatible(source *Context, sig *types.Signature) bool {
+	if sig.Recv() != nil && !directCallTypeCompatible(source, sig.Recv().Type()) {
 		return false
 	}
-	if !directCallTupleCompatible(interp, sig.Params()) || !directCallTupleCompatible(interp, sig.Results()) {
+	if !directCallTupleCompatible(source, sig.Params()) || !directCallTupleCompatible(source, sig.Results()) {
 		return false
 	}
 	return true
 }
 
-func directCallTupleCompatible(interp *Interp, tuple *types.Tuple) bool {
+func directCallTupleCompatible(source *Context, tuple *types.Tuple) bool {
 	for i := 0; i < tuple.Len(); i++ {
-		if !directCallTypeCompatible(interp, tuple.At(i).Type()) {
+		if !directCallTypeCompatible(source, tuple.At(i).Type()) {
 			return false
 		}
 	}
 	return true
 }
 
-func directCallTypeCompatible(interp *Interp, typ types.Type) bool {
+func directCallTypeCompatible(source *Context, typ types.Type) bool {
 	switch t := typ.(type) {
 	case *types.Named:
-		if obj := t.Obj(); obj.Pkg() != nil && interp.ctx.SourcePackage(obj.Pkg().Path()) != nil {
+		if obj := t.Obj(); obj.Pkg() != nil && source != nil && source.SourcePackage(obj.Pkg().Path()) != nil {
 			return false
 		}
 		return true
 	case *types.Pointer:
-		return directCallTypeCompatible(interp, t.Elem())
+		return directCallTypeCompatible(source, t.Elem())
 	case *types.Slice:
-		return directCallTypeCompatible(interp, t.Elem())
+		return directCallTypeCompatible(source, t.Elem())
 	case *types.Array:
-		return directCallTypeCompatible(interp, t.Elem())
+		return directCallTypeCompatible(source, t.Elem())
 	case *types.Map:
-		return directCallTypeCompatible(interp, t.Key()) && directCallTypeCompatible(interp, t.Elem())
+		return directCallTypeCompatible(source, t.Key()) && directCallTypeCompatible(source, t.Elem())
 	case *types.Chan:
-		return directCallTypeCompatible(interp, t.Elem())
+		return directCallTypeCompatible(source, t.Elem())
 	case *types.Signature:
-		return directCallTypesCompatible(interp, t)
+		return directCallTypesCompatible(source, t)
 	case *types.Struct:
 		for i := 0; i < t.NumFields(); i++ {
-			if !directCallTypeCompatible(interp, t.Field(i).Type()) {
+			if !directCallTypeCompatible(source, t.Field(i).Type()) {
 				return false
 			}
 		}

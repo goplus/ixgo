@@ -23,8 +23,7 @@ type numericBoundary struct {
 }
 
 func numericBindingEnabled(p *function) bool {
-	ctx := p.Interp.ctx
-	if p.nenv != 0 || p.Recover != nil || ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || p.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 {
+	if p.nenv != 0 || p.Recover != nil || p.Interp.observable || p.Interp.execution != nil {
 		return false
 	}
 	// Wrappers can run injected defers or reload named results.
@@ -37,14 +36,14 @@ func numericBindingEnabled(p *function) bool {
 }
 
 // bindInstruction selects an executor using resolved runtime descriptions only.
-func bindInstruction(interp *Interp, d typedInstruction) func(*frame) {
-	if interp.ctx.Mode&EnableBytecodeDispatch != 0 && canDispatch(d) {
+func bindInstruction(interp *Interp, d typedInstruction, debug ...func(*DebugInfo)) func(*frame) {
+	if interp.config.Mode&EnableBytecodeDispatch != 0 && canDispatch(d) {
 		if !supportedDispatchDescription(&d) {
 			return nil
 		}
 		return executeDispatchedInstruction
 	}
-	return makeInstruction(interp, d)
+	return makeInstruction(interp, d, debug...)
 }
 
 // Keep unsupported operator shapes and missing interface operands as load-time errors.

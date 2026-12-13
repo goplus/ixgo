@@ -48,7 +48,7 @@ func planInstructionLayout(pfn *compileFunction, visit *visitor) {
 			case *ssa.RunDefers:
 				pfn.hasRunDefers = true
 			case *ssa.FieldAddr:
-				if pfn.fn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.fn.Interp.ctx.Mode&EnableCachedReg != 0 {
+				if pfn.fn.Interp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.fn.Interp.config.Mode&EnableCachedReg != 0 {
 					if pfn.fieldAddrCache == nil {
 						pfn.fieldAddrCache = make(map[*ssa.FieldAddr]register)
 					}
@@ -111,7 +111,7 @@ func compileInstruction(pfn *compileFunction, instr ssa.Instruction) (typedInstr
 		recordPackageInitStore(pfn, store)
 	}
 	if call, ok := instr.(*ssa.Call); ok {
-		if fn, ok := call.Call.Value.(*ssa.Function); ok && skipMissingInit(pfn.fn.Interp, fn) {
+		if fn, ok := call.Call.Value.(*ssa.Function); ok && skipMissingInit(pfn.fn.Interp, fn, pfn.functions.source) {
 			return typedInstruction{}, nil
 		}
 	}
@@ -132,7 +132,7 @@ func compileInstruction(pfn *compileFunction, instr ssa.Instruction) (typedInstr
 	}
 	d := describeInstruction(pfn, instr, operands, dests)
 	bindRuntimeRegisters(&d)
-	execute := bindInstruction(pfn.fn.Interp, d)
+	execute := bindInstruction(pfn.fn.Interp, d, pfn.functions.source.debugFunc)
 	if execute == nil {
 		panic(fmt.Errorf("instruction backend: unsupported %T: %s", instr, instr))
 	}
@@ -167,7 +167,7 @@ func descriptionOperand(pfn *compileFunction, v ssa.Value) (kind, value) {
 	}
 	k := kind(encoded >> 30)
 	if k == kindConst || k == kindGlobal {
-		value, ok := staticToValue(pfn.fn.Interp, v)
+		value, ok := staticToValue(pfn.fn.Interp, pfn.functions.source.Loader, v)
 		if !ok {
 			return kindInvalid, nil
 		}
@@ -190,7 +190,7 @@ func describeCallResults(pfn *compileFunction, instr ssa.Value) []register {
 	// Direct adapters write one complete result value through DirectCallContext.
 	// Keep their tuple register even when all Extract values have destinations.
 	if fn, ok := call.Call.Value.(*ssa.Function); ok {
-		if _, ok := staticDirectAdapter(pfn.fn.Interp, fn); ok {
+		if _, ok := staticDirectAdapter(fn, pfn.functions.source); ok {
 			return nil
 		}
 	}
@@ -474,7 +474,7 @@ func describeInstruction(pfn *compileFunction, instr ssa.Instruction, operands [
 	case *ssa.FieldAddr:
 		d.Op = obj.OpFieldAddr
 		aux := describeField(pfn, v.X, v.Field)
-		if pfn.fn.Interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.fn.Interp.ctx.Mode&EnableCachedReg != 0 {
+		if pfn.fn.Interp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && pfn.fn.Interp.config.Mode&EnableCachedReg != 0 {
 			aux.ReceiverCache, aux.Cached = pfn.fieldAddrCache[v]
 		}
 		d.Aux = aux
@@ -646,9 +646,9 @@ func describeCall(pfn *compileFunction, call *ssa.CallCommon, dests []register, 
 				typ = typ.Underlying().(*types.Pointer).Elem()
 			}
 			if name == "Sizeof" {
-				aux.Constant = uintptr(pfn.fn.Interp.ctx.sizes.Sizeof(typ))
+				aux.Constant = uintptr(pfn.functions.source.sizes.Sizeof(typ))
 			} else {
-				aux.Constant = uintptr(pfn.fn.Interp.ctx.sizes.Alignof(typ))
+				aux.Constant = uintptr(pfn.functions.source.sizes.Alignof(typ))
 			}
 		case "Offsetof":
 			var offset int64
@@ -658,12 +658,12 @@ func describeCall(pfn *compileFunction, call *ssa.CallCommon, dests []register, 
 				for _, arg := range call.Args[1:] {
 					index, _ := constant.Int64Val(arg.(*ssa.Const).Value)
 					st := typ.Underlying().(*types.Struct)
-					offset += structOffsetsof(pfn.fn.Interp.ctx.sizes, st)[int(index)]
+					offset += structOffsetsof(pfn.functions.source.sizes, st)[int(index)]
 					typ = st.Field(int(index)).Type()
 				}
 			} else {
 				var err error
-				offset, err = builtinOffsetof(pfn.fn.Interp.ctx, call.Pos(), call.Args)
+				offset, err = builtinOffsetof(pfn.functions.source, call.Pos(), call.Args)
 				if err != nil {
 					aux.Error = err.Error()
 				}
@@ -679,7 +679,7 @@ func describeCall(pfn *compileFunction, call *ssa.CallCommon, dests []register, 
 		return base
 	}
 	fn := call.Value.(*ssa.Function)
-	if adapter, ok := staticDirectAdapter(pfn.fn.Interp, fn); ok {
+	if adapter, ok := staticDirectAdapter(fn, pfn.functions.source); ok {
 		return directCallAux{callAux: base, Adapter: adapter}
 	}
 
@@ -852,10 +852,10 @@ func numericResultTypes(p *compileFunction) []reflect.Type {
 
 // finishDispatch keeps SSA input capture on the compiler side of the boundary.
 func finishDispatch(p *compileFunction) {
-	if p.fn.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
+	if p.fn.Interp.config.Mode&EnableBytecodeDispatch == 0 {
 		return
 	}
-	bindDispatch(p.fn)
+	bindDispatch(p.fn, p.functions.source.debugFunc)
 	if numericBindingEnabled(p.fn) {
 		input := describeNumericBinding(p)
 		p.fn.export.numeric = &input

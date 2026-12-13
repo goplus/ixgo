@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/visualfc/xtype"
@@ -21,7 +20,14 @@ import (
 // makeInstruction binds execution metadata to the supplied runtime context.
 // It returns nil when the description has no executor implementation.
 // The instruction compiler reports unsupported descriptions as build errors.
-func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
+func boundDebugFunc(slots []func(*DebugInfo)) func(*DebugInfo) {
+	if len(slots) != 0 {
+		return slots[0]
+	}
+	return nil
+}
+
+func makeInstruction(interp *Interp, d typedInstruction, debugSlots ...func(*DebugInfo)) func(*frame) {
 	result, args := d.Result, d.Args
 	if d.RuntimeBound {
 		result, args = d.RuntimeResult, d.RuntimeArgs
@@ -179,6 +185,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		}
 		fset := interp.sourceFileSet()
 		pos := fset.Position(aux.Pos)
+		debugSlot := boundDebugFunc(debugSlots)
 		tracker := interp.execution
 		if tracker != nil && !tracker.accepts(pos) {
 			tracker = nil
@@ -191,7 +198,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			if tracker != nil {
 				tracker.setPosition(fr, pos)
 			}
-			if debug := interp.ctx.debugFunc; debug != nil {
+			if debugSlot != nil {
+				debug := debugSlot
 				info := &DebugInfo{function: functionName, pos: aux.Pos, object: aux.Object, Expr: aux.Expr, IsAddr: aux.IsAddr, fset: fset}
 				if variable, ok := aux.Object.(*types.Var); ok && operand >= 0 {
 					info.toValue = func() (*types.Var, interface{}, bool) { return variable, fr.reg(operand), true }
@@ -317,7 +325,7 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 			if target < 0 {
 				return nil
 			}
-			if supportFuncVal && interp.ctx.Mode&DisableDynamicFuncCallAnalysis == 0 {
+			if supportFuncVal && interp.config.Mode&DisableDynamicFuncCallAnalysis == 0 {
 				return func(fr *frame) {
 					fn := fr.reg(target)
 					if closure := interp.getMakeFuncVal(fn); closure != nil && closure.interp == interp {
@@ -727,8 +735,8 @@ func makeInstruction(interp *Interp, d typedInstruction) func(*frame) {
 		}
 		return func(fr *frame) {
 			var err error = PanicError{stack: debugStack(fr), Value: fr.reg(r)}
-			if interp.ctx.panicFunc != nil {
-				err = interp.ctx.handlePanic(fr, sourceInfo, err)
+			if interp.config.PanicFunc != nil {
+				err = interp.handlePanic(fr, sourceInfo, err)
 			}
 			panic(err)
 		}
@@ -849,18 +857,7 @@ func instructionGoCall(interp *Interp, desc callDescription, interfaceArgs []boo
 		fn, args := desc.prepare(interp, fr)
 		root := rootFrame()
 		run := interp.prepareGoCall(root, fn, args, interfaceArgs)
-		atomic.AddInt32(&interp.goroutines, 1)
-		go func() {
-			defer atomic.AddInt32(&interp.goroutines, -1)
-			if interp.ctx.RunContext != nil {
-				defer func() {
-					if e := recover(); e != nil {
-						interp.cherror <- PanicError{stack: debugStack(root), Value: e}
-					}
-				}()
-			}
-			run()
-		}()
+		interp.startGo(root, run)
 	}
 }
 
@@ -954,12 +951,12 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 					writeinterface(&buf, arg)
 					continue
 				}
-				writevalue(&buf, arg, interp.ctx.Mode&EnablePrintAny != 0)
+				writevalue(&buf, arg, interp.config.Mode&EnablePrintAny != 0)
 			}
 			if ln {
 				buf.WriteRune('\n')
 			}
-			interp.ctx.writeOutput(buf.Bytes())
+			interp.config.writeOutput(buf.Bytes())
 		}
 
 	case "len":
@@ -1021,11 +1018,11 @@ func makeBuiltinInstruction(interp *Interp, d typedInstruction, aux builtinCallA
 	case "panic":
 		// Compiled panic calls use opPanic; only hand-built Call descriptions
 		// reach this branch.
-		if interp.ctx.panicFunc != nil {
+		if interp.config.PanicFunc != nil {
 			return func(fr *frame) {
 				arg0 := fr.reg(ia[0])
 				var err error = PanicError{stack: debugStack(fr), Value: arg0}
-				panic(interp.ctx.handlePanic(fr, sourceInfo, err))
+				panic(interp.handlePanic(fr, sourceInfo, err))
 			}
 		}
 		return func(fr *frame) {

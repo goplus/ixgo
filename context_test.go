@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"unsafe"
 
@@ -858,7 +859,7 @@ func main() {}
 	}
 	// Force the legacy one-argument decoder; frontend-rewritten calls use the
 	// multi-argument protocol in ordinary execution.
-	if got := interp.makeBuiltinByStack(builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
+	if got := interp.makeBuiltinByStack(ctx, builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
 		t.Fatal("missing fallback instruction")
 	}
 	_ = fn
@@ -1993,4 +1994,80 @@ func (t T) Add(n int) int { return int(t) + n }
 	if caller.stack[3] != spare || caller.callee != nil || caller.stack[2] != 43 {
 		t.Fatal("method did not reuse its cached frame")
 	}
+}
+
+func TestInterpConfigSnapshot(t *testing.T) {
+	ctx := NewContext(SupportMultipleInterp)
+	ctx.SetLeastCallForEnablePool(1)
+	i, err := ctx.LoadInterp("config.go", `package main
+func Fail() { panic("config snapshot") }
+func F() int { return 42 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+
+	ctx.Mode = DisableRecover
+	ctx.SetLeastCallForEnablePool(0)
+	if _, err := i.RunFunc("Fail"); err == nil || !strings.Contains(err.Error(), "config snapshot") {
+		t.Fatalf("RunFunc(Fail) = %v; want recovered panic", err)
+	}
+	f := testMainFunc(i, "F")
+	f.newFrame()
+	if f.cached != 0 {
+		t.Fatal("frame pool activated before the captured threshold")
+	}
+	f.newFrame()
+	if f.cached == 0 {
+		t.Fatal("frame pool did not activate after the captured threshold")
+	}
+}
+
+func TestInterpConfigHostBindings(t *testing.T) {
+	ctx := NewContext(0)
+	pkg, err := ctx.LoadFile("configured.go", `package main
+type HostType int
+func host() int { return 0 }
+func Run() int { return host() }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx.RegisterExternal("main.host", func() int { return 42 })
+	loader := &countingReflectLoader{Loader: ctx.Loader}
+	ctx.Loader = loader
+	var externals sync.Map
+	externals.Store("main.host", reflect.ValueOf(func() int { return 99 }))
+	cfg := InterpConfig{Externals: &externals}
+	i, err := NewCompiler(ctx, pkg, nil).NewInterpWithConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	cfg.Externals = nil
+	if i.record.loader != loader || i.config.Externals != &externals {
+		t.Fatal("interpreter did not retain its configured host bindings")
+	}
+	if loader.lookups == 0 {
+		t.Fatal("source compilation did not use its Context loader")
+	}
+	lookups := loader.lookups
+	if _, ok, _ := i.record.LookupReflect(pkg.Pkg.Scope().Lookup("HostType").Type()); !ok || loader.lookups != lookups+1 {
+		t.Fatal("runtime type lookup did not use the source loader")
+	}
+	if host, ok := findExternValue(i.config.Externals, "main.host"); !ok || host.Interface().(func() int)() != 99 {
+		t.Fatal("runtime external lookup did not use its configured registry")
+	}
+	if got, err := i.RunFunc("Run"); got != 42 || err != nil {
+		t.Fatalf("Run = %v, %v; want 42", got, err)
+	}
+}
+
+type countingReflectLoader struct {
+	Loader
+	lookups int
+}
+
+func (l *countingReflectLoader) LookupReflect(typ types.Type) (reflect.Type, bool) {
+	l.lookups++
+	return l.Loader.LookupReflect(typ)
 }

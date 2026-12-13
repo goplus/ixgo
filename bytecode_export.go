@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"maps"
 	"reflect"
 	"runtime"
 	"slices"
@@ -35,7 +36,7 @@ type bytecodeStaticSymbol struct {
 
 func captureBytecodeExport(p *compileFunction, namedResults []register, injectReturns []int) {
 	f := p.fn
-	if f.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
+	if f.Interp.config.Mode&EnableBytecodeDispatch == 0 {
 		return
 	}
 	f.export.namedResults = namedResults
@@ -88,10 +89,10 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 			err = fmt.Errorf("ixgo bytecode export: %v", v)
 		}
 	}()
-	if i.ctx.Mode&EnableBytecodeDispatch == 0 {
+	if i.config.Mode&EnableBytecodeDispatch == 0 {
 		return nil, fmt.Errorf("ixgo bytecode: export requires EnableBytecodeDispatch")
 	}
-	if i.ctx.Mode&EnableTracing != 0 || i.ctx.evalMode || i.ctx.evalCallFn != nil || i.ctx.entryFunc != nil || i.ctx.leaveFunc != nil || i.execution != nil {
+	if i.exportRestricted {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
 	if i.loadedBytecode != nil {
@@ -106,10 +107,10 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	if i.exportMainPath == "" {
 		return nil, fmt.Errorf("ixgo bytecode: missing main package path")
 	}
-	if i.ctx.Mode&bytecodeStructuralMode != i.compiledMode {
+	if i.config.Mode&bytecodeStructuralMode != i.compiledMode {
 		return nil, fmt.Errorf("ixgo bytecode: structural mode changed after compilation")
 	}
-	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[bytecodeGlobalKey]string), externals: make(map[string]bc.External), externalValues: make(map[string]reflect.Value), externalIndex: make(map[bytecodeFunctionKey]string), hostGlobals: make(map[string]reflect.Type), links: make(map[string]*load.LinkSym), usedGlobals: make(map[string]bool)}
+	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), functions: make(map[*function]uint32), globals: make(map[bytecodeGlobalKey]string), externals: make(map[string]bc.External), externalNames: make(map[bytecodeFunctionKey]string), hostGlobals: i.exportHost.globalTypes, usedGlobals: make(map[string]bool)}
 	p := bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(i.compiledMode), Main: i.exportMainPath, GC: i.gcEnabled}
 	var functions []*function
 	for _, f := range i.funcs {
@@ -126,31 +127,14 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	for n, f := range functions {
 		e.functions[f] = uint32(n + 1)
 	}
-	for _, pkg := range i.ctx.pkgs {
-		for _, link := range pkg.Links {
-			e.links[link.PkgPath+"."+link.Name] = link
-		}
-	}
+
 	var globals []string
 	for name := range i.globals {
 		globals = append(globals, name)
 	}
 	sort.Strings(globals)
 	// Host variables are relocated to the runner's registered storage.
-	for _, pkg := range i.ctx.Loader.Packages() {
-		if host, ok := i.installed(pkg.Path()); ok {
-			for name, v := range host.Vars {
-				if v.IsValid() && v.Kind() == reflect.Ptr {
-					symbol := pkg.Path() + "." + name
-					key := bytecodeGlobalStorage(v)
-					if _, ok := e.globals[key]; !ok {
-						e.globals[key] = symbol
-					}
-					e.hostGlobals[symbol] = v.Type().Elem()
-				}
-			}
-		}
-	}
+	maps.Copy(e.globals, i.exportHost.globals)
 	for _, name := range globals {
 		v := reflect.ValueOf(i.globals[name])
 		if v.Kind() != reflect.Ptr {
@@ -163,14 +147,8 @@ func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
 	for _, name := range globals {
 		v := reflect.ValueOf(i.globals[name])
 		g := bc.Global{Name: name, Type: e.reflectType(v.Type().Elem())}
-		if link := e.links[name]; link != nil && link.Kind == ast.Var {
-			target := link.Linkname.PkgPath + "." + link.Linkname.Name
-			if ext, ok := findExternVar(i, link.Linkname.PkgPath, link.Linkname.Name); ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(v) {
-				g.External, g.Binding = true, target
-			}
-		}
-		if ext, ok := findExternValue(i, name); !g.External && ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(v) {
-			g.External = true
+		if binding, ok := i.exportHost.globalBindings[name]; ok {
+			g.External, g.Binding = true, binding
 		}
 		if canonical := e.globals[bytecodeGlobalStorage(v)]; !g.External && v.Type().Elem().Size() != 0 && canonical != name {
 			g.Alias = canonical
@@ -305,18 +283,11 @@ func (e *bytecodeEncoder) staticSymbols(f *function) map[register]bc.Value {
 				if sym.receiver != nil {
 					ext.Receiver = e.types.Add(sym.receiver)
 				}
-				if link := e.links[sym.symbol]; link != nil && link.Kind == ast.Fun {
-					target := &link.Linkname
-					if linked, ok := findExternLinkFunc(e.interp, target); ok {
-						key, ok := bytecodeFuncKey(linked)
-						actual, actualOK := bytecodeFuncKey(reflect.ValueOf(v))
-						if ok && actualOK && key.pointer == actual.pointer && key.env == actual.env {
-							ext.Package, ext.Name, ext.Link = target.PkgPath, target.Name, true
-						}
-					}
+				if target, ok := e.interp.exportHost.functionLinks[sym.symbol]; ok {
+					ext.Package, ext.Name, ext.Link = target.PkgPath, target.Name, true
 				}
 				e.externals[sym.symbol] = ext
-				e.externalValues[sym.symbol] = reflect.ValueOf(v)
+				rememberBytecodeSymbol(e.externalNames, sym.symbol, reflect.ValueOf(v))
 			}
 			ref = bc.Value{Kind: bc.ValueExternal, Type: ext.Signature, Text: sym.symbol}
 		}
@@ -362,6 +333,104 @@ type bytecodeExportMember struct {
 	kind      bc.MemberKind
 	typ       types.Type
 	value     string
+}
+
+// bytecodeExportHost captures source linker metadata for bytecode relocation.
+// Only dispatch compilation needs this catalog.
+type bytecodeExportHost struct {
+	scopes         map[string]*types.Scope
+	globals        map[bytecodeGlobalKey]string
+	globalTypes    map[string]reflect.Type
+	globalBindings map[string]string
+	funcs          map[bytecodeFunctionKey]string
+	functionLinks  map[string]load.Linkname
+	adapters       map[bytecodeFunctionKey]string
+}
+
+func rememberBytecodeSymbol(symbols map[bytecodeFunctionKey]string, name string, v reflect.Value) {
+	if key, ok := bytecodeFuncKey(v); ok {
+		if old := symbols[key]; old == "" || name < old {
+			symbols[key] = name
+		}
+	}
+}
+
+func (i *Interp) captureBytecodeOrigin(ctx *Context) {
+	i.exportRestricted = i.config.Mode&EnableTracing != 0 || i.execution != nil ||
+		ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil
+	if i.exportRestricted {
+		return
+	}
+	h := &i.exportHost
+	h.scopes = make(map[string]*types.Scope)
+	h.globals = make(map[bytecodeGlobalKey]string)
+	h.globalTypes = make(map[string]reflect.Type)
+	h.globalBindings = make(map[string]string)
+	h.funcs = make(map[bytecodeFunctionKey]string)
+	for _, pkg := range ctx.Loader.Packages() {
+		path := pkg.Path()
+		h.scopes[path] = pkg.Scope()
+		if host, ok := ctx.Loader.Installed(path); ok {
+			for name, v := range host.Vars {
+				if v.Kind() == reflect.Ptr {
+					symbol := path + "." + name
+					key := bytecodeGlobalStorage(v)
+					if old := h.globals[key]; old == "" || symbol < old {
+						h.globals[key] = symbol
+					}
+					h.globalTypes[symbol] = v.Type().Elem()
+				}
+			}
+			for name, v := range host.Funcs {
+				rememberBytecodeSymbol(h.funcs, path+"."+name, v)
+			}
+		}
+	}
+	recordExternal := func(k, v any) bool {
+		if value, ok := v.(reflect.Value); ok {
+			rememberBytecodeSymbol(h.funcs, k.(string), value)
+		}
+		return true
+	}
+	ctx.override.Range(recordExternal)
+	externValues.Range(recordExternal)
+	h.adapters = make(map[bytecodeFunctionKey]string)
+	directCallBindings.Range(func(k, v any) bool {
+		rememberBytecodeSymbol(h.adapters, k.(string), reflect.ValueOf(v))
+		return true
+	})
+	for name, value := range i.globals {
+		if ext, ok := findExternValue(&ctx.override, name); ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(reflect.ValueOf(value)) {
+			h.globalBindings[name] = ""
+		}
+	}
+	for _, pkg := range ctx.pkgs {
+		for _, link := range pkg.Links {
+			name := link.PkgPath + "." + link.Name
+			target := &link.Linkname
+			switch link.Kind {
+			case ast.Var:
+				if value, ok := i.globals[name]; ok {
+					if ext, ok := findExternVar(&ctx.override, ctx.Loader, target.PkgPath, target.Name); ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(reflect.ValueOf(value)) {
+						h.globalBindings[name] = target.PkgPath + "." + target.Name
+					}
+				}
+			case ast.Fun:
+				if bound, ok := findExternValue(&ctx.override, name); ok {
+					if ext, ok := findExternLinkFunc(&ctx.override, ctx.Loader, target); ok {
+						key, valid := bytecodeFuncKey(ext)
+						actual, bound := bytecodeFuncKey(bound)
+						if valid && bound && key.pointer == actual.pointer && key.env == actual.env {
+							if h.functionLinks == nil {
+								h.functionLinks = make(map[string]load.Linkname)
+							}
+							h.functionLinks[name] = *target
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 func (c *Compiler) bindBytecodeMembers(i *Interp, packages []*ssa.Package) {

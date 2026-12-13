@@ -250,7 +250,7 @@ func (p *function) allocFrame(caller *frame) *frame {
 //
 //go:noinline
 func (p *function) newFrame() *frame {
-	if atomic.AddInt32(&p.used, 1) > int32(p.Interp.ctx.callForPool) {
+	if atomic.AddInt32(&p.used, 1) > int32(p.Interp.config.CallForPool) {
 		atomic.StoreInt32(&p.cached, 1)
 	}
 	fr := &frame{pfn: p, block: 0}
@@ -496,7 +496,7 @@ func (p *compileFunction) regInstr(v ssa.Value) uint32 {
 		vs = constToValue(f.Interp, v)
 		vk = kindConst
 	case *ssa.Global:
-		vs, _ = globalToValue(f.Interp, v)
+		vs, _ = globalToValue(f.Interp, p.functions.source.Loader, v)
 		vk = kindGlobal
 	case *ssa.Function:
 		vk = kindFunction
@@ -505,7 +505,7 @@ func (p *compileFunction) regInstr(v ssa.Value) uint32 {
 			pfn := p.functions.functionRecord(f.Interp, v).fn
 			vs = pfn.makeFunction(typ, nil).Interface()
 		} else {
-			ext, ok := findExternFunc(f.Interp, v)
+			ext, ok := findExternFunc(f.Interp, &p.functions.source.override, p.functions.source.Loader, v)
 			if !ok {
 				if v.Name() != "init" {
 					panic(fmt.Errorf("no code for function: %v", v))
@@ -516,7 +516,7 @@ func (p *compileFunction) regInstr(v ssa.Value) uint32 {
 		}
 	}
 	kind := toKind(v.Type())
-	if f.Interp.ctx.Mode&ExperimentalSupportGC != 0 &&
+	if f.Interp.config.Mode&ExperimentalSupportGC != 0 &&
 		!f.hasGCRegs && !vk.isStatic() && isGCRegisterKind(kind) {
 		f.hasGCRegs = true
 	}
@@ -526,9 +526,9 @@ func (p *compileFunction) regInstr(v ssa.Value) uint32 {
 	return i
 }
 
-func findExternValue(interp *Interp, name string) (ext reflect.Value, ok bool) {
+func findExternValue(externals *sync.Map, name string) (ext reflect.Value, ok bool) {
 	// check override value
-	if v, found := interp.ctx.override.Load(name); found {
+	if v, found := externals.Load(name); found {
 		ext, ok = v.(reflect.Value)
 	}
 	if !ok {
@@ -540,10 +540,10 @@ func findExternValue(interp *Interp, name string) (ext reflect.Value, ok bool) {
 	return
 }
 
-func findExternLinkFunc(interp *Interp, link *load.Linkname) (ext reflect.Value, ok bool) {
+func findExternLinkFunc(externals *sync.Map, loader Loader, link *load.Linkname) (ext reflect.Value, ok bool) {
 	fullName := link.PkgPath + "." + link.Name
 	// check override value
-	if v, found := interp.ctx.override.Load(fullName); found {
+	if v, found := externals.Load(fullName); found {
 		ext, ok = v.(reflect.Value)
 	}
 	if ok {
@@ -557,7 +557,7 @@ func findExternLinkFunc(interp *Interp, link *load.Linkname) (ext reflect.Value,
 		return
 	}
 	// check install pkg
-	if pkg, found := interp.installed(link.PkgPath); found {
+	if pkg, found := loader.Installed(link.PkgPath); found {
 		if recv := link.Recv; recv != "" {
 			var star bool
 			if recv[0] == '*' {
@@ -579,10 +579,10 @@ func findExternLinkFunc(interp *Interp, link *load.Linkname) (ext reflect.Value,
 	return
 }
 
-func findExternVar(interp *Interp, pkgPath string, name string) (ext reflect.Value, ok bool) {
+func findExternVar(externals *sync.Map, loader Loader, pkgPath string, name string) (ext reflect.Value, ok bool) {
 	fullName := pkgPath + "." + name
 	// check override value
-	if v, found := interp.ctx.override.Load(fullName); found {
+	if v, found := externals.Load(fullName); found {
 		ext, ok = v.(reflect.Value)
 	}
 	if ok {
@@ -596,7 +596,7 @@ func findExternVar(interp *Interp, pkgPath string, name string) (ext reflect.Val
 		return
 	}
 	// check install pkg
-	if pkg, found := interp.installed(pkgPath); found {
+	if pkg, found := loader.Installed(pkgPath); found {
 		ext, ok = pkg.Vars[name]
 	}
 	return
@@ -616,9 +616,9 @@ func checkFuncCompatible(t1, t2 reflect.Type) bool {
 	return true
 }
 
-func findExternFunc(interp *Interp, fn *ssa.Function) (ext reflect.Value, ok bool) {
+func findExternFunc(interp *Interp, externals *sync.Map, loader Loader, fn *ssa.Function) (ext reflect.Value, ok bool) {
 	fnName := fn.String()
-	ext, ok = findExternValue(interp, fnName)
+	ext, ok = findExternValue(externals, fnName)
 	if ok {
 		typ := interp.preToType(fn.Type())
 		ftyp := ext.Type()
@@ -629,10 +629,10 @@ func findExternFunc(interp *Interp, fn *ssa.Function) (ext reflect.Value, ok boo
 	}
 	if fn.Pkg != nil {
 		if recv := fn.Signature.Recv(); recv == nil {
-			if pkg, found := LookupPackage(fn.Pkg.Pkg.Path()); found {
+			if pkg, found := loader.Installed(fn.Pkg.Pkg.Path()); found {
 				ext, ok = pkg.Funcs[fn.Name()]
 			}
-		} else if typ, found := interp.ctx.Loader.LookupReflect(recv.Type()); found {
+		} else if typ, found := loader.LookupReflect(recv.Type()); found {
 			if m, found := reflectx.MethodByName(typ, fn.Name()); found {
 				ext, ok = m.Func, true
 			}
@@ -690,7 +690,7 @@ type selectOperands struct {
 }
 
 func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Instruction) func(fr *frame) {
-	if instructionSupported && interp != nil && interp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
+	if instructionSupported && interp != nil && interp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
 		panic("stack lowering called with instruction or bytecode dispatch execution enabled")
 	}
 	switch instr := instr.(type) {
@@ -1005,7 +1005,7 @@ func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Inst
 			fr.setReg(ir, slice(fr, instr, bounds, makesliceCheck, ix, ih, il, im).Interface())
 		}
 	case *ssa.FieldAddr:
-		if interp.ctx.Mode&EnableCachedReg != 0 {
+		if interp.config.Mode&EnableCachedReg != 0 {
 			return makeCachedFieldAddrInstr(pfn, instr)
 		}
 		return makeFieldAddrInstr(pfn, instr)
@@ -1317,10 +1317,10 @@ func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Inst
 		}
 	case *ssa.Panic:
 		ix := pfn.regIndex(instr.X)
-		if interp.ctx.panicFunc != nil {
+		if interp.config.PanicFunc != nil {
 			return func(fr *frame) {
 				var err error = PanicError{stack: debugStack(fr), Value: fr.reg(ix)}
-				panic(interp.ctx.handlePanic(fr, instr, err))
+				panic(interp.handlePanic(fr, instr, err))
 			}
 		}
 		return func(fr *frame) {
@@ -1334,18 +1334,7 @@ func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Inst
 			fn, args := desc.prepare(interp, fr)
 			root := rootFrame()
 			run := interp.prepareGoCall(root, fn, args, interfaceArgs)
-			atomic.AddInt32(&interp.goroutines, 1)
-			go func() {
-				defer atomic.AddInt32(&interp.goroutines, -1)
-				if interp.ctx.RunContext != nil {
-					defer func() {
-						if e := recover(); e != nil {
-							interp.cherror <- PanicError{stack: debugStack(root), Value: e}
-						}
-					}()
-				}
-				run()
-			}()
+			interp.startGo(root, run)
 		}
 	case *ssa.Defer:
 		return makeDefer(interp, pfn, instr)
@@ -1435,10 +1424,11 @@ func makeDebugRef(interp *Interp, pfn *compileFunction, instr *ssa.DebugRef) fun
 		// SetDebug can install or replace its callback after compilation.
 		ix = pfn.regIndex(instr.X)
 	}
-	fset := interp.ctx.FileSet
+	fset := interp.sourceFileSet()
 	sourcePos, object, expr, isAddr := instr.Pos(), instr.Object(), instr.Expr, instr.IsAddr
 	functionName := pfn.Fn.String()
 	pos := fset.Position(sourcePos)
+	debugSlot := pfn.functions.source.debugFunc
 	tracker := interp.execution
 	if tracker != nil && !tracker.accepts(pos) {
 		tracker = nil
@@ -1447,7 +1437,7 @@ func makeDebugRef(interp *Interp, pfn *compileFunction, instr *ssa.DebugRef) fun
 		if tracker != nil {
 			tracker.setPosition(fr, pos)
 		}
-		debug := interp.ctx.debugFunc
+		debug := debugSlot
 		if debug == nil {
 			return
 		}
@@ -1571,7 +1561,7 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 	nres := callResultCount(call)
 	switch fn := call.Value.(type) {
 	case *ssa.Builtin:
-		return interp.makeBuiltinByStack(fn, call.Args, ir, ia, instr.Pos())
+		return interp.makeBuiltinByStack(pfn.functions.source, fn, call.Args, ir, ia, instr.Pos())
 	case *ssa.MakeClosure:
 		ifn := pfn.functions.functionRecord(interp, fn.Fn.(*ssa.Function)).fn
 		ia = append(ia, ib...)
@@ -1611,15 +1601,15 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 		}
 	case *ssa.Function:
 		// "static func/method call"
-		if run := makeStaticDirectCallInstr(interp, fn, ir, ia); run != nil {
+		if run := makeStaticDirectCallInstr(interp, fn, ir, ia, pfn.functions.source); run != nil {
 			return run
 		}
 		if fn.Blocks == nil {
 			dests := elideCallExtracts(pfn, instr, nres)
-			ext, ok := findExternFunc(interp, fn)
+			ext, ok := findExternFunc(interp, &pfn.functions.source.override, pfn.functions.source.Loader, fn)
 			if !ok {
 				// skip pkg.init
-				if skipMissingInit(interp, fn) {
+				if skipMissingInit(interp, fn, pfn.functions.source) {
 					return nil
 				}
 				panic(fmt.Errorf("no code for function: %v", fn))
@@ -1679,7 +1669,7 @@ func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *
 	if typ.Kind() != reflect.Func {
 		panic("unsupport")
 	}
-	if supportFuncVal && (interp.ctx.Mode&DisableDynamicFuncCallAnalysis == 0) {
+	if supportFuncVal && (interp.config.Mode&DisableDynamicFuncCallAnalysis == 0) {
 		return dynamicFunCall(interp, iv, ir, ia, dests)
 	}
 	return func(fr *frame) {
@@ -2036,7 +2026,7 @@ func (c *functionIndex) describeCall(i *Interp, call *ssa.CallCommon, iv registe
 	case *ssa.Function:
 		if f.Blocks != nil {
 			d.target = c.functionRecord(i, f).fn
-		} else if ext, ok := findExternFunc(i, f); ok {
+		} else if ext, ok := findExternFunc(i, &c.source.override, c.source.Loader, f); ok {
 			d.target = ext
 		} else if f.Pkg != nil && f.Name() == "init" {
 			d.target = func() {}

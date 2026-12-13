@@ -21,7 +21,7 @@ func describeInstruction(*compileFunction, ssa.Instruction, []*ssa.Value, []regi
 	return typedInstruction{}
 }
 
-func makeInstruction(*Interp, typedInstruction) func(*frame) { return nil }
+func makeInstruction(*Interp, typedInstruction, ...func(*DebugInfo)) func(*frame) { return nil }
 
 func planInstructionLayout(*compileFunction, *visitor) {}
 
@@ -39,6 +39,8 @@ type numericPlan struct{}
 type numericFrameStorage struct{}
 
 type bytecodeExecution struct{}
+
+func (*Interp) captureBytecodeOrigin(*Context) {}
 
 func (*Compiler) bindBytecodeMembers(*Interp, []*ssa.Package) {}
 
