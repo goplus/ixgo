@@ -6527,7 +6527,7 @@ func Run()int{a,b:=pair();return a+b}`)
 	if !foundOffset || !foundDynamic {
 		t.Fatalf("offset=%v dynamic=%v", foundOffset, foundDynamic)
 	}
-	if got := (&PanicInfo{Frame: &frame{pfn: p}}).FunctionName(); got != compiler.testCompile(p).Fn.String() {
+	if got := (&PanicInfo{parent: p}).FunctionName(); got != compiler.testCompile(p).Fn.String() {
 		t.Fatalf("fallback name=%q", got)
 	}
 }

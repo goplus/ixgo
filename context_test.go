@@ -1634,8 +1634,12 @@ func TestPanicInfoFileSet(t *testing.T) {
 	var decl token.Position
 	ctx.SetPanic(func(info *PanicInfo) {
 		fn, fs := info.Parent(), info.FileSet()
-		if fn == nil || fs == nil || fs != ctx.FileSet {
-			t.Error("expected function metadata and the context file set")
+		if _, ok := fn.(functionInfo); !ok {
+			t.Errorf("Parent() type = %T, want executable function metadata", fn)
+			return
+		}
+		if fs != ctx.FileSet {
+			t.Error("expected the context file set")
 			return
 		}
 		decl = fs.Position(fn.Pos())

@@ -4171,7 +4171,10 @@ func Run(n int, host func()) {
 					t.Fatalf("Run(%d): err=%v, reports=%v", n, err, reports)
 				}
 				got := reports[0]
-				if got.fn == nil || got.fn.Name() != want.Name() || got.fn.String() != want.String() || got.name != want.String() || !types.Identical(got.fn.Type(), want.Type()) {
+				if _, ok := got.fn.(functionInfo); !ok {
+					t.Fatalf("Run(%d): Parent() type = %T, want executable function metadata", n, got.fn)
+				}
+				if got.fn.Name() != want.Name() || got.fn.String() != want.String() || got.name != want.String() || !types.Identical(got.fn.Type(), want.Type()) {
 					t.Fatalf("Run(%d): parent=%v, name=%q, want %v", n, got.fn, got.name, want)
 				}
 				if tc.legacy {
