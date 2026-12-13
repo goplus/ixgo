@@ -196,9 +196,9 @@ func TestDirectCallRegistrationMergesAndReplaces(t *testing.T) {
 		{key: "(" + pkgPath + ".T).M", want: valueMethod},
 		{key: "(*" + pkgPath + ".T).M", want: pointerMethod},
 	}
-	interp := &Interp{ctx: &Context{}}
+	interp := newRuntimeInterp(nil, NewContext(0).runtimeConfig(nil))
 	for _, test := range tests {
-		got, ok := lookupDirectCallBinding(interp, test.key)
+		got, ok := lookupDirectCallBinding(interp.config.Externals, test.key)
 		if !ok {
 			t.Fatalf("binding %q was not registered", test.key)
 		}
@@ -627,7 +627,7 @@ func BenchmarkDirectCall(b *testing.B) {
 		ctx.SetResult(directCallAdd(DirectCallArg[int](ctx, 0), DirectCallArg[int](ctx, 1)))
 	})
 	RegisterExternal(testDirectCallExternalKey, nil)
-	interp := &Interp{ctx: &Context{}, preloadTypes: map[types.Type]reflect.Type{
+	interp := &Interp{preloadTypes: map[types.Type]reflect.Type{
 		types.Typ[types.Int]: reflect.TypeOf(int(0)),
 	}}
 	fr := &frame{stack: []value{20, 22, nil}}

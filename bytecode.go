@@ -9,7 +9,6 @@ import (
 	"io"
 	"reflect"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"unsafe"
@@ -55,19 +54,17 @@ type bytecodeFunctionKey struct {
 }
 
 type bytecodeEncoder struct {
-	specialTypes   map[reflect.Type]bc.TypeID
-	runtimeNames   map[bc.TypeID]bc.RuntimeName
-	hostGlobals    map[string]reflect.Type
-	links          map[string]*load.LinkSym
-	usedGlobals    map[string]bool
-	externals      map[string]bc.External
-	externalValues map[string]reflect.Value
-	externalIndex  map[bytecodeFunctionKey]string
-	interp         *Interp
-	types          *bc.TypeEncoder
-	functions      map[*function]uint32
-	globals        map[bytecodeGlobalKey]string
-	err            error
+	specialTypes  map[reflect.Type]bc.TypeID
+	runtimeNames  map[bc.TypeID]bc.RuntimeName
+	hostGlobals   map[string]reflect.Type
+	usedGlobals   map[string]bool
+	externals     map[string]bc.External
+	externalNames map[bytecodeFunctionKey]string
+	interp        *Interp
+	types         *bc.TypeEncoder
+	functions     map[*function]uint32
+	globals       map[bytecodeGlobalKey]string
+	err           error
 }
 type bytecodeDecoder struct {
 	registers         []register
@@ -156,17 +153,13 @@ func (e *bytecodeEncoder) reflectType(rt reflect.Type) bc.TypeID {
 		}
 		return id
 	}
-	if t, ok := e.interp.ctx.Loader.LookupTypes(rt); ok {
+	if t, ok := e.interp.record.LookupTypes(rt); ok {
 		return e.types.Add(t)
 	}
 	if rt.Name() != "" && rt.PkgPath() != "" {
-		for _, pkg := range e.interp.ctx.Loader.Packages() {
-			if pkg.Path() == rt.PkgPath() {
-				if obj := pkg.Scope().Lookup(rt.Name()); obj != nil {
-					if t, ok := obj.(*types.TypeName); ok {
-						return e.types.Add(t.Type())
-					}
-				}
+		if scope := e.interp.exportHost.scopes[rt.PkgPath()]; scope != nil {
+			if obj, ok := scope.Lookup(rt.Name()).(*types.TypeName); ok {
+				return e.types.Add(obj.Type())
 			}
 		}
 		e.err = fmt.Errorf("ixgo bytecode: unregistered named runtime type %s", rt)
@@ -321,44 +314,14 @@ func (e *bytecodeEncoder) externalFunction(v reflect.Value) string {
 		e.err = fmt.Errorf("ixgo bytecode: cannot inspect external function %v", v.Type())
 		return ""
 	}
-	if name, ok := e.externalIndex[key]; ok {
-		return name
+	name := e.interp.exportHost.funcs[key]
+	if exact := e.externalNames[key]; exact != "" && (name == "" || exact < name) {
+		name = exact
 	}
-	var names []string
-	test := func(name string, x reflect.Value) {
-		if candidate, ok := bytecodeFuncKey(x); ok && candidate == key {
-			names = append(names, name)
-		}
-	}
-	for name, x := range e.externalValues {
-		test(name, x)
-	}
-	e.interp.ctx.override.Range(func(k, v any) bool {
-		if x, ok := v.(reflect.Value); ok {
-			test(k.(string), x)
-		}
-		return true
-	})
-	externValues.Range(func(k, v any) bool {
-		if x, ok := v.(reflect.Value); ok {
-			test(k.(string), x)
-		}
-		return true
-	})
-	for _, pkg := range e.interp.ctx.Loader.Packages() {
-		if p, ok := e.interp.installed(pkg.Path()); ok {
-			for name, x := range p.Funcs {
-				test(pkg.Path()+"."+name, x)
-			}
-		}
-	}
-	if len(names) == 0 {
+	if name == "" {
 		e.err = fmt.Errorf("ixgo bytecode: external function %v has no registered symbol", v.Type())
-		return ""
 	}
-	sort.Strings(names)
-	e.externalIndex[key] = names[0]
-	return names[0]
+	return name
 }
 
 // Use process-local function identity for fallback lookups without SSA provenance.
@@ -372,19 +335,11 @@ func bytecodeFuncKey(v reflect.Value) (bytecodeFunctionKey, bool) {
 
 func (e *bytecodeEncoder) directAdapter(a DirectCallAdapter) string {
 	key, _ := bytecodeFuncKey(reflect.ValueOf(a)) // a is a boxed function value
-	var names []string
-	directCallBindings.Range(func(k, v any) bool {
-		if candidate, ok := bytecodeFuncKey(reflect.ValueOf(v)); ok && candidate == key {
-			names = append(names, k.(string))
-		}
-		return true
-	})
-	if len(names) == 0 {
+	name := e.interp.exportHost.adapters[key]
+	if name == "" {
 		e.err = fmt.Errorf("ixgo bytecode: unregistered direct adapter")
-		return ""
 	}
-	sort.Strings(names)
-	return names[0]
+	return name
 }
 func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 	if name == "" {
@@ -394,7 +349,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 		return v
 	}
 	var resolved reflect.Value
-	if v, ok := findExternValue(d.interp, name); ok {
+	if v, ok := findExternValue(d.interp.config.Externals, name); ok {
 		resolved = v
 	}
 	symbol, described := d.externals[name]
@@ -404,7 +359,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 			if recv, method, ok := strings.Cut(symbol.Name, "."); ok {
 				link.Recv, link.Method = strings.TrimSuffix(strings.TrimPrefix(recv, "("), ")"), method
 			}
-			resolved, _ = findExternLinkFunc(d.interp, &link)
+			resolved, _ = findExternLinkFunc(d.interp.config.Externals, d.interp.record.loader, &link)
 		} else if symbol.Receiver != 0 {
 			rt := d.reflectType(symbol.Receiver)
 			if rt != nil {
@@ -412,13 +367,13 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 					resolved = m.Func
 				}
 			}
-		} else if pkg, ok := d.interp.installed(symbol.Package); ok {
+		} else if pkg, ok := d.interp.record.loader.Installed(symbol.Package); ok {
 			resolved = pkg.Funcs[symbol.Name]
 		}
 	}
 	if !resolved.IsValid() {
 		if j := strings.LastIndexByte(name, '.'); j > 0 {
-			if p, ok := d.interp.installed(name[:j]); ok {
+			if p, ok := d.interp.record.loader.Installed(name[:j]); ok {
 				resolved = p.Funcs[name[j+1:]]
 			}
 		}
@@ -441,7 +396,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 	return reflect.Value{}
 }
 func (d *bytecodeDecoder) directAdapter(name string) DirectCallAdapter {
-	if a, ok := lookupDirectCallBinding(d.interp, name); ok {
+	if a, ok := lookupDirectCallBinding(d.interp.config.Externals, name); ok {
 		return a
 	}
 	d.err = fmt.Errorf("ixgo bytecode: unresolved direct adapter %q", name)
@@ -478,6 +433,8 @@ func bytecodeCompatibility(p *bc.Program) error {
 // Loaded programs retain their immutable description for faithful re-export.
 // Execution state and initialized globals are deliberately excluded.
 type bytecodeOrigin struct {
+	exportHost       bytecodeExportHost
+	exportRestricted bool
 	loadedBytecode   *Bytecode
 	loadedMethods    map[string]*function // shared with the bytecode method finder; immutable after linking
 	exportMainPath   string
@@ -489,6 +446,7 @@ type bytecodeOrigin struct {
 }
 
 func (o *bytecodeOrigin) beginSourceBytecodeCompile() {
+	o.exportHost = bytecodeExportHost{}
 	o.loadedBytecode = nil
 	o.loadedMethods = nil
 	o.exportMainPath = ""

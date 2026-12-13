@@ -592,7 +592,7 @@ func compatibleReceiverPlan(p, q *memoReceiverPlan) bool {
 
 // InstallScalarMemo installs scalar result memoization.
 func (p *compileFunction) InstallScalarMemo() {
-	if instructionSupported && p.fn.Interp.ctx.Mode&EnableBytecodeDispatch != 0 {
+	if instructionSupported && p.fn.Interp.config.Mode&EnableBytecodeDispatch != 0 {
 		// Dispatch conservatively skips functions with fewer than two static self-call sites;
 		// loop-shaped recursive calls may still contain repeated subproblems.
 		calls := 0

@@ -36,7 +36,7 @@ const (
 )
 
 func (c *Compiler) checkPackages(intp *Interp, prog *ssa.Program, pkgs []*ssa.Package) (err error) {
-	if intp.ctx.Mode&DisableRecover == 0 {
+	if intp.config.Mode&DisableRecover == 0 {
 		defer func() {
 			if v := recover(); v != nil {
 				if e, ok := v.(error); ok {
@@ -164,7 +164,7 @@ func (visit *visitor) program() {
 
 func (visit *visitor) finishGCLiveness() {
 	// Finish after lowering reflected methods, which may enable GC.
-	if visit.intp.gcEnabled || visit.intp.ctx.Mode&EnableBytecodeDispatch != 0 {
+	if visit.intp.gcEnabled || visit.intp.config.Mode&EnableBytecodeDispatch != 0 {
 		for _, pfn := range visit.compiler.funcs {
 			if pfn != nil && pfn.index != nil {
 				pfn.initGCLiveness(visit.intp.gcEnabled)
@@ -174,7 +174,7 @@ func (visit *visitor) finishGCLiveness() {
 }
 
 func (visit *visitor) findLinkSym(fn *ssa.Function) (*load.LinkSym, bool) {
-	if sp, ok := visit.intp.ctx.pkgs[fn.Pkg.Pkg.Path()]; ok {
+	if sp, ok := visit.compiler.ctx.pkgs[fn.Pkg.Pkg.Path()]; ok {
 		for _, link := range sp.Links {
 			if link.Name == fn.Name() {
 				return link, true
@@ -219,7 +219,7 @@ func wrapMethodType(sig *types.Signature) *types.Signature {
 }
 
 func (visit *visitor) findLinkFunc(sym *load.LinkSym) (ext reflect.Value, ok bool) {
-	ext, ok = findExternLinkFunc(visit.intp, &sym.Linkname)
+	ext, ok = findExternLinkFunc(&visit.compiler.ctx.override, visit.compiler.ctx.Loader, &sym.Linkname)
 	if ok {
 		return
 	}
@@ -253,7 +253,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		return
 	}
 	fnPath := fn.String()
-	if value, ok := visit.intp.ctx.override.Load(fnPath); ok &&
+	if value, ok := visit.compiler.ctx.override.Load(fnPath); ok &&
 		visit.intp.preToType(fn.Type()) == value.(reflect.Value).Type() {
 		visit.markExternal(fn)
 		fn.Blocks = nil
@@ -261,11 +261,11 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	if fn.Blocks == nil {
 		visit.markExternal(fn)
-		if visit.intp.ctx.Mode&ExperimentalSupportGC != 0 && !visit.intp.gcEnabled && isRuntimeGCFunction(fn) {
+		if visit.intp.config.Mode&ExperimentalSupportGC != 0 && !visit.intp.gcEnabled && isRuntimeGCFunction(fn) {
 			visit.intp.gcEnabled = true
 		}
 		if _, ok := visit.pkgs[fn.Pkg]; ok {
-			if _, ok := findExternFunc(visit.intp, fn); !ok {
+			if _, ok := findExternFunc(visit.intp, &visit.compiler.ctx.override, visit.compiler.ctx.Loader, fn); !ok {
 				if sym, ok := visit.findLinkSym(fn); ok {
 					if ext, ok := visit.findLinkFunc(sym); ok {
 						typ := visit.intp.preToType(fn.Type())
@@ -273,19 +273,19 @@ func (visit *visitor) function(fn *ssa.Function) {
 						if typ != ftyp {
 							ext = xtype.ConvertFuncValue(xtype.TypeOfType(typ), ext)
 						}
-						visit.intp.ctx.override.Store(fnPath, ext)
+						visit.compiler.ctx.override.Store(fnPath, ext)
 						return
 					}
 				}
-				if visit.intp.ctx.Mode&EnableNoStrict != 0 {
+				if visit.compiler.ctx.Mode&EnableNoStrict != 0 {
 					typ := visit.intp.preToType(fn.Type())
 					numOut := typ.NumOut()
 					if numOut == 0 {
-						visit.intp.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
+						visit.compiler.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
 							return
 						}))
 					} else {
-						visit.intp.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
+						visit.compiler.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
 							results = make([]reflect.Value, numOut)
 							for i := 0; i < numOut; i++ {
 								results[i] = reflect.New(typ.Out(i)).Elem()
@@ -293,10 +293,10 @@ func (visit *visitor) function(fn *ssa.Function) {
 							return
 						}))
 					}
-					println(fmt.Sprintf("ixgo warning: %v: %v missing function body", visit.intp.ctx.FileSet.Position(fn.Pos()), fnPath))
+					println(fmt.Sprintf("ixgo warning: %v: %v missing function body", visit.compiler.ctx.FileSet.Position(fn.Pos()), fnPath))
 					return
 				}
-				panic(fmt.Errorf("%v: %v missing function body", visit.intp.ctx.FileSet.Position(fn.Pos()), fnPath))
+				panic(fmt.Errorf("%v: %v missing function body", visit.compiler.ctx.FileSet.Position(fn.Pos()), fnPath))
 			}
 		}
 		return
@@ -315,7 +315,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	f := pfn.fn
 	f.metadata.name = fnPath
-	entry, leave := visit.intp.ctx.entryFunc, visit.intp.ctx.leaveFunc
+	entry, leave := visit.compiler.ctx.entryFunc, visit.compiler.ctx.leaveFunc
 	if leave != nil || visit.intp.execution != nil {
 		// Mark this before visiting callees, including recursive calls, so
 		// call compilation does not select a NoRecover execution path.
@@ -332,7 +332,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		f.stack = append(f.stack, nil)
 	}
 
-	instructionExecution := instructionSupported && visit.intp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
+	instructionExecution := instructionSupported && visit.intp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
 	if instructionExecution {
 		planInstructionLayout(pfn, visit)
 	}
@@ -348,7 +348,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		pfn.ssaInstrs = slices.Grow(pfn.ssaInstrs, len(b.Instrs))
 		ssaInstrs := pfn.ssaInstrs[sourceStart : sourceStart+len(b.Instrs)]
 		var descriptions []typedInstruction
-		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
+		if instructionSupported && visit.intp.config.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
 			descriptions = make([]typedInstruction, len(b.Instrs))
 		}
 		var index int
@@ -402,7 +402,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 			if ifn == nil {
 				continue
 			}
-			if !instructionExecution && instructionSupported && visit.intp.ctx.Mode&EnableInstructionDescriptions != 0 {
+			if !instructionExecution && instructionSupported && visit.intp.config.Mode&EnableInstructionDescriptions != 0 {
 				var dests []register
 				if call, ok := instr.(ssa.Value); ok {
 					dests = describeCallResults(pfn, call)
@@ -410,7 +410,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 				descriptions[index] = describeInstruction(pfn, instr, instr.Operands(buf[:0]), dests)
 				bindRuntimeRegisters(&descriptions[index])
 			}
-			if intp := visit.intp; intp.ctx.evalCallFn != nil {
+			if evalCall := visit.compiler.ctx.evalCallFn; evalCall != nil {
 				if call, ok := instr.(*ssa.Call); ok {
 					ir := pfn.regIndex(call)
 					results := call.Call.Signature().Results()
@@ -419,12 +419,12 @@ func (visit *visitor) function(fn *ssa.Function) {
 					case 0:
 						ifn = func(fr *frame) {
 							ofn(fr)
-							intp.ctx.evalCallFn(intp, call)
+							evalCall(call)
 						}
 					case 1:
 						ifn = func(fr *frame) {
 							ofn(fr)
-							intp.ctx.evalCallFn(intp, call, fr.reg(ir))
+							evalCall(call, fr.reg(ir))
 						}
 					default:
 						ifn = func(fr *frame) {
@@ -432,13 +432,13 @@ func (visit *visitor) function(fn *ssa.Function) {
 							// Elided calls leave ir unset; evalCallFn only
 							// records calls with no referrers, which are not elided.
 							if r, ok := fr.reg(ir).(tuple); ok {
-								intp.ctx.evalCallFn(intp, call, r...)
+								evalCall(call, r...)
 							}
 						}
 					}
 				}
 			}
-			if visit.intp.ctx.Mode&EnableTracing != 0 {
+			if visit.intp.config.Mode&EnableTracing != 0 {
 				ofn := ifn
 				var text string
 				if v, ok := instr.(ssa.Value); ok {
@@ -491,10 +491,10 @@ func (visit *visitor) function(fn *ssa.Function) {
 		f.Blocks = append(f.Blocks, offset)
 		f.Instrs = append(f.Instrs, Instrs[:index]...)
 		pfn.ssaInstrs = pfn.ssaInstrs[:sourceStart+index]
-		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
+		if instructionSupported && visit.intp.config.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
 			f.Code = append(f.Code, descriptions[:index]...)
 		}
-		if b == fn.Recover && visit.intp.ctx.Mode&DisableRecover == 0 {
+		if b == fn.Recover && visit.intp.config.Mode&DisableRecover == 0 {
 			f.Recover = f.Instrs[offset:]
 			f.setBytecodeRecover(int32(offset))
 		}
@@ -504,7 +504,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	namedResults, injectReturns := injectMissingRunDefers(pfn)
 	// Wrap after return injection: the first instruction can itself be Return.
-	fset := visit.intp.ctx.FileSet
+	fset := visit.compiler.ctx.FileSet
 	if entry != nil {
 		first := f.Instrs[0]
 		f.Instrs[0] = func(fr *frame) {
@@ -523,9 +523,9 @@ func (visit *visitor) function(fn *ssa.Function) {
 			first(fr)
 		}
 	}
-	if (!instructionExecution || visit.intp.ctx.Mode&EnableBytecodeDispatch != 0) && visit.intp.ctx.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
-		visit.intp.ctx.Mode&EnableTracing == 0 && visit.intp.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
-		visit.intp.ctx.evalCallFn == nil && visit.intp.ctx.debugFunc == nil {
+	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
+		visit.intp.config.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
+		visit.compiler.ctx.evalCallFn == nil && visit.compiler.ctx.debugFunc == nil {
 		applyMemoPlugin(pfn)
 	}
 	captureBytecodeExport(pfn, namedResults, injectReturns)

@@ -76,12 +76,12 @@ func (inter *Interp) callBuiltin(fr *frame, fn builtinFunction, args []value, in
 				writeinterface(&buf, arg)
 				continue
 			}
-			writevalue(&buf, arg, inter.ctx.Mode&EnablePrintAny != 0)
+			writevalue(&buf, arg, inter.config.Mode&EnablePrintAny != 0)
 		}
 		if ln {
 			buf.WriteRune('\n')
 		}
-		inter.ctx.writeOutput(buf.Bytes())
+		inter.config.writeOutput(buf.Bytes())
 		return nil
 
 	case "len":
@@ -128,8 +128,8 @@ func (inter *Interp) callBuiltin(fr *frame, fn builtinFunction, args []value, in
 		// ssa.Panic handles most cases; this is only for "go
 		// panic" or "defer panic".
 		var err error = PanicError{stack: debugStack(fr), Value: args[0]}
-		if inter.ctx.panicFunc != nil {
-			err = inter.ctx.handlePanic(fr, fn, err)
+		if inter.config.PanicFunc != nil {
+			err = inter.handlePanic(fr, fn, err)
 		}
 		panic(err)
 
@@ -258,12 +258,12 @@ func (inter *Interp) callBuiltinDiscardsResult(fr *frame, fn builtinFunction, ar
 				writeinterface(&buf, arg)
 				continue
 			}
-			writevalue(&buf, arg, inter.ctx.Mode&EnablePrintAny != 0)
+			writevalue(&buf, arg, inter.config.Mode&EnablePrintAny != 0)
 		}
 		if ln {
 			buf.WriteRune('\n')
 		}
-		inter.ctx.writeOutput(buf.Bytes())
+		inter.config.writeOutput(buf.Bytes())
 
 	case "len":
 		panic("discards result of " + fnName)
@@ -284,8 +284,8 @@ func (inter *Interp) callBuiltinDiscardsResult(fr *frame, fn builtinFunction, ar
 		// ssa.Panic handles most cases; this is only for "go
 		// panic" or "defer panic".
 		var err error = PanicError{stack: debugStack(fr), Value: args[0]}
-		if inter.ctx.panicFunc != nil {
-			err = inter.ctx.handlePanic(fr, fn, err)
+		if inter.config.PanicFunc != nil {
+			err = inter.handlePanic(fr, fn, err)
 		}
 		panic(err)
 
@@ -331,7 +331,7 @@ func (inter *Interp) callBuiltinDiscardsResult(fr *frame, fn builtinFunction, ar
 
 // makeBuiltinByStack interprets a call to builtin fn with arguments args,
 // returning its result.
-func (interp *Interp) makeBuiltinByStack(fn *ssa.Builtin, ssaArgs []ssa.Value, ir register, ia []register, pos token.Pos) func(fr *frame) {
+func (interp *Interp) makeBuiltinByStack(ctx *Context, fn *ssa.Builtin, ssaArgs []ssa.Value, ir register, ia []register, pos token.Pos) func(fr *frame) {
 	switch fn.Name() {
 	case "append":
 		if len(ia) == 1 {
@@ -390,12 +390,12 @@ func (interp *Interp) makeBuiltinByStack(fn *ssa.Builtin, ssaArgs []ssa.Value, i
 					writeinterface(&buf, arg)
 					continue
 				}
-				writevalue(&buf, arg, interp.ctx.Mode&EnablePrintAny != 0)
+				writevalue(&buf, arg, interp.config.Mode&EnablePrintAny != 0)
 			}
 			if ln {
 				buf.WriteRune('\n')
 			}
-			interp.ctx.writeOutput(buf.Bytes())
+			interp.config.writeOutput(buf.Bytes())
 		}
 
 	case "len":
@@ -457,11 +457,11 @@ func (interp *Interp) makeBuiltinByStack(fn *ssa.Builtin, ssaArgs []ssa.Value, i
 	case "panic":
 		// ssa.Panic handles most cases; this is only for "go
 		// panic" or "defer panic".
-		if interp.ctx.panicFunc != nil {
+		if interp.config.PanicFunc != nil {
 			return func(fr *frame) {
 				arg0 := fr.reg(ia[0])
 				var err error = PanicError{stack: debugStack(fr), Value: arg0}
-				panic(interp.ctx.handlePanic(fr, fn, err))
+				panic(interp.handlePanic(fr, fn, err))
 			}
 		}
 		return func(fr *frame) {
@@ -590,9 +590,9 @@ func (interp *Interp) makeBuiltinByStack(fn *ssa.Builtin, ssaArgs []ssa.Value, i
 		}
 		var result uintptr
 		if fn.Name() == "Sizeof" {
-			result = uintptr(interp.ctx.sizes.Sizeof(typ))
+			result = uintptr(ctx.sizes.Sizeof(typ))
 		} else {
-			result = uintptr(interp.ctx.sizes.Alignof(typ))
+			result = uintptr(ctx.sizes.Alignof(typ))
 		}
 		return func(fr *frame) { fr.setReg(ir, result) }
 	case "Offsetof": // instance of generic function
@@ -604,11 +604,11 @@ func (interp *Interp) makeBuiltinByStack(fn *ssa.Builtin, ssaArgs []ssa.Value, i
 			for _, arg := range ssaArgs[1:] {
 				index, _ := constant.Int64Val(arg.(*ssa.Const).Value)
 				st := typ.Underlying().(*types.Struct)
-				offset += structOffsetsof(interp.ctx.sizes, st)[int(index)]
+				offset += structOffsetsof(ctx.sizes, st)[int(index)]
 				typ = st.Field(int(index)).Type()
 			}
 		} else {
-			offset, err = builtinOffsetof(interp.ctx, pos, ssaArgs)
+			offset, err = builtinOffsetof(ctx, pos, ssaArgs)
 		}
 		if err != nil {
 			msg := err.Error()

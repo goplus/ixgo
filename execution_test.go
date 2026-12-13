@@ -1197,7 +1197,7 @@ func Fib(n int) int {
 	}
 	return Fib(n-1) + Fib(n-2)
 }`
-	for _, mode := range []string{"tracker", "late_debug"} {
+	for _, mode := range []string{"tracker", "debug"} {
 		t.Run(mode, func(t *testing.T) {
 			var want []token.Position
 			for _, baseline := range []bool{true, false} {
@@ -1212,7 +1212,7 @@ func Fib(n int) int {
 					t.Cleanup(tracker.Close)
 					ctx.SetExecutionTracker(tracker)
 				} else {
-					ctx.SetDebug(nil)
+					ctx.SetDebug(func(info *DebugInfo) { positions = append(positions, info.Position()) })
 				}
 				if baseline {
 					// A function hook disables memoization for the reference run.
@@ -1220,11 +1220,6 @@ func Fib(n int) int {
 				}
 				interp := loadExecution(t, ctx, source)
 				t.Cleanup(interp.UnsafeRelease)
-				if mode == "late_debug" {
-					ctx.SetDebug(func(info *DebugInfo) {
-						positions = append(positions, info.Position())
-					})
-				}
 				runExecution(t, interp, "Fib", 5, 5)
 				if baseline {
 					if len(positions) == 0 {
@@ -1248,7 +1243,7 @@ func TestMakeInstrRejectsUnknownInstruction(t *testing.T) {
 	makeInstr(nil, nil, nil, nil)
 }
 
-func TestSetDebugAfterCompilation(t *testing.T) {
+func TestSetDebugSnapshot(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		t.Run(fmt.Sprint(installed), func(t *testing.T) {
 			ctx := NewContext(0)
@@ -1284,14 +1279,15 @@ func TestSetDebugAfterCompilation(t *testing.T) {
 				}
 			})
 			runExecution(t, interp, "Root", 42, 41)
-			if originalCalls != before || replacementCalls == 0 || !sawParameter || !sawNonVariable {
-				t.Fatalf("callback replacement failed: original=%d/%d replacement=%d parameter=%v non-variable=%v", originalCalls, before, replacementCalls, sawParameter, sawNonVariable)
+			if replacementCalls != 0 || (originalCalls > before) != installed {
+				t.Fatalf("existing interpreter changed callbacks: original=%d/%d replacement=%d", originalCalls, before, replacementCalls)
 			}
-			before = replacementCalls
+			next := loadExecution(t, ctx, executionTestSource)
+			originalCallsBefore := originalCalls
 			ctx.SetDebug(nil)
-			runExecution(t, interp, "Root", 42, 41)
-			if replacementCalls != before {
-				t.Error("cleared debug callback still ran")
+			runExecution(t, next, "Root", 42, 41)
+			if originalCalls != originalCallsBefore || replacementCalls == 0 || !sawParameter || !sawNonVariable {
+				t.Fatalf("new interpreter did not keep its debug callback: calls=%d, parameter=%v, non-variable=%v", replacementCalls, sawParameter, sawNonVariable)
 			}
 		})
 	}
@@ -1305,16 +1301,16 @@ func TestExecutionFilterPreservesDebugCallbacks(t *testing.T) {
 	})
 	t.Cleanup(tracker.Close)
 	ctx.SetExecutionTracker(tracker)
-	interp := loadExecution(t, ctx, executionTestSource)
 	var debugCalls int
 	var sawParameter bool
-	// Late debug callbacks must see values even at filtered positions.
+	// Debug callbacks must see values even at filtered positions.
 	ctx.SetDebug(func(info *DebugInfo) {
 		debugCalls++
 		if variable, value, ok := info.AsVar(); ok && variable.Name() == "n" && !info.IsAddr {
 			sawParameter = value == 41
 		}
 	})
+	interp := loadExecution(t, ctx, executionTestSource)
 	runExecution(t, interp, "Root", 42, 41)
 	if filtered == 0 || positions != 0 || debugCalls == 0 || !sawParameter {
 		t.Fatalf("filter affected debugging: filtered=%d positions=%d debug=%d parameter=%v", filtered, positions, debugCalls, sawParameter)
@@ -2604,5 +2600,59 @@ func run(n int) int { return helper(n) }
 	}
 	if got := output.String(); !strings.Contains(got, "Leaving main.helper, resuming main.run call helper(n) at caller_trace.go:3:") {
 		t.Fatalf("trace lacks caller instruction and location:\n%s", got)
+	}
+}
+
+func TestInterpConfigTracing(t *testing.T) {
+	var output bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(old) })
+
+	type backendCase struct {
+		name string
+		mode Mode
+	}
+	backends := []backendCase{{"stack", 0}}
+	if instructionSupported {
+		backends = append(backends, backendCase{"instruction", EnableInstructionExecution}, backendCase{"dispatch", EnableBytecodeDispatch})
+	}
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name            string
+				context, config Mode
+				want            bool
+			}{
+				{"enable", 0, EnableTracing, true},
+				{"disable", EnableTracing, 0, false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					ctx := NewContext(tc.context | backend.mode | SupportMultipleInterp)
+					pkg, err := ctx.LoadFile("config_trace.go", `package main
+func helper(n int) int { return n + 1 }
+func Run(n int) int { return helper(n) }
+`)
+					if err != nil {
+						t.Fatal(err)
+					}
+					i, err := NewCompiler(ctx, pkg, nil).NewInterpWithConfig(InterpConfig{Mode: tc.config | backend.mode | SupportMultipleInterp})
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer i.UnsafeRelease()
+					if i.observable != tc.want {
+						t.Fatalf("observable = %t; want %t", i.observable, tc.want)
+					}
+					output.Reset()
+					if got, err := i.RunFunc("Run", 41); got != 42 || err != nil {
+						t.Fatalf("Run = %v, %v; want 42, nil", got, err)
+					}
+					if got := output.String(); (tc.want && !strings.Contains(got, "Entering main.helper")) || (!tc.want && got != "") {
+						t.Fatalf("trace (enabled: %t) = %q", tc.want, got)
+					}
+				})
+			}
+		})
 	}
 }

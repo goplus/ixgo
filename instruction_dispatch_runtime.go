@@ -76,7 +76,7 @@ type dispatchRuntimeSelect struct {
 	blocking  bool
 }
 type dispatchRuntimeDebug struct {
-	interp   *Interp
+	debug    func(*DebugInfo)
 	function string
 	aux      instructionDebugRefAux
 	fset     *token.FileSet
@@ -139,12 +139,12 @@ func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
 				writeinterface(&buf, arg)
 				continue
 			}
-			writevalue(&buf, arg, interp.ctx.Mode&EnablePrintAny != 0)
+			writevalue(&buf, arg, interp.config.Mode&EnablePrintAny != 0)
 		}
 		if ln {
 			buf.WriteRune('\n')
 		}
-		interp.ctx.writeOutput(buf.Bytes())
+		interp.config.writeOutput(buf.Bytes())
 		return
 
 	case "len":
@@ -199,10 +199,10 @@ func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
 		return
 
 	case "panic":
-		if interp.ctx.panicFunc != nil {
+		if interp.config.PanicFunc != nil {
 			arg0 := fr.reg(ia[0])
 			var err error = PanicError{stack: debugStack(fr), Value: arg0}
-			panic(interp.ctx.handlePanic(fr, sourceInfo, err))
+			panic(interp.handlePanic(fr, sourceInfo, err))
 			return
 		}
 		arg0 := fr.reg(ia[0])
@@ -364,7 +364,7 @@ func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
 	}
 }
 
-func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool) {
+func bindDispatchRuntime(interp *Interp, d *typedInstruction, debugSlots ...func(*DebugInfo)) (interface{}, bool) {
 	result, args := d.Result, d.Args
 	if d.RuntimeBound {
 		result, args = d.RuntimeResult, d.RuntimeArgs
@@ -403,7 +403,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			if p.target < 0 {
 				return nil, false
 			}
-			p.dynamicAnalysis = supportFuncVal && interp.ctx.Mode&DisableDynamicFuncCallAnalysis == 0
+			p.dynamicAnalysis = supportFuncVal && interp.config.Mode&DisableDynamicFuncCallAnalysis == 0
 			p.lookup = (*interpExt).getMakeFuncVal
 			return p, true
 		case directCallAux:
@@ -562,7 +562,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		if !ok {
 			return nil, false
 		}
-		p := &dispatchRuntimeDebug{interp: interp, function: d.Source.Function, aux: aux, operand: -1}
+		p := &dispatchRuntimeDebug{debug: boundDebugFunc(debugSlots), function: d.Source.Function, aux: aux, operand: -1}
 		if aux.Pos == token.NoPos {
 			return p, true
 		}
@@ -722,18 +722,6 @@ func executeDispatchRuntimeInvoke(fr *frame, p *dispatchRuntimeInvoke) {
 	executeDispatchRuntimeCall(fr, method)
 }
 
-func executeDispatchRuntimeGo(interp *Interp, root *frame, run func()) {
-	defer atomic.AddInt32(&interp.goroutines, -1)
-	if interp.ctx.RunContext != nil {
-		defer func() {
-			if e := recover(); e != nil {
-				interp.cherror <- PanicError{stack: debugStack(root), Value: e}
-			}
-		}()
-	}
-	run()
-}
-
 func executeDispatchRuntime(fr *frame, plan interface{}) {
 	switch p := plan.(type) {
 	case *dispatchRuntimeCall:
@@ -747,8 +735,7 @@ func executeDispatchRuntime(fr *frame, plan interface{}) {
 		if p.goCall {
 			root := rootFrame()
 			run := p.interp.prepareGoCall(root, fn, args, p.interfaceArgs)
-			atomic.AddInt32(&p.interp.goroutines, 1)
-			go executeDispatchRuntimeGo(p.interp, root, run)
+			p.interp.startGo(root, run)
 		} else {
 			d := &_defer{fn: fn, args: args, interfaceArgs: p.interfaceArgs}
 			if p.stack < 0 {
@@ -769,8 +756,8 @@ func executeDispatchRuntime(fr *frame, plan interface{}) {
 		fr.setReg(p.result, p.body.makeFunction(p.signature, env).Interface())
 	case *dispatchRuntimePanic:
 		var err error = PanicError{stack: debugStack(fr), Value: fr.reg(p.operand)}
-		if p.interp.ctx.panicFunc != nil {
-			err = p.interp.ctx.handlePanic(fr, &p.source, err)
+		if p.interp.config.PanicFunc != nil {
+			err = p.interp.handlePanic(fr, &p.source, err)
 		}
 		panic(err)
 	case *dispatchRuntimeAssert:
@@ -818,7 +805,8 @@ func executeDispatchRuntime(fr *frame, plan interface{}) {
 		if p.tracker != nil {
 			p.tracker.setPosition(fr, p.position)
 		}
-		if debug := p.interp.ctx.debugFunc; debug != nil {
+		if p.debug != nil {
+			debug := p.debug
 			info := &DebugInfo{function: p.function, pos: p.aux.Pos, object: p.aux.Object, Expr: p.aux.Expr, IsAddr: p.aux.IsAddr, fset: p.fset}
 			if variable, ok := p.aux.Object.(*types.Var); ok && p.operand >= 0 {
 				info.toValue = func() (*types.Var, interface{}, bool) { return variable, fr.reg(p.operand), true }

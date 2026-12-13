@@ -4,7 +4,6 @@ package ixgo
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"github.com/goplus/ixgo/internal/obj"
 	"go/constant"
@@ -348,6 +347,7 @@ func TestDescriptionRegisterLookup(t *testing.T) {
 	}
 	defer i.UnsafeRelease()
 	p.fn.Interp = i
+	p.functions = &functionIndex{source: ctx}
 	x := ssa.NewConst(constant.MakeInt64(3), types.Typ[types.Int])
 	before := len(p.index)
 	for _, instr := range []ssa.Instruction{
@@ -388,7 +388,7 @@ func TestDescriptionRegisterLookup(t *testing.T) {
 	if allocated.Constant != [2]bool{true, true} || allocated.Values != [2]value{3, 3} {
 		t.Fatalf("allocated constant: %#v", allocated)
 	}
-	wantGlobal, ok := globalToValue(i, global)
+	wantGlobal, ok := globalToValue(i, ctx.Loader, global)
 	if !ok {
 		t.Fatal("global value unavailable")
 	}
@@ -3367,10 +3367,9 @@ func TestDescriptionImmediateClosures(t *testing.T) {
 }
 
 func TestInstructionGoCallRunContext(t *testing.T) {
-	interp := &Interp{
-		ctx:     &Context{RunContext: context.Background()},
-		cherror: make(chan PanicError, 1),
-	}
+	interp := &Interp{}
+	state := &interpRun{panics: make(chan PanicError, 1)}
+	interp.run.Store(state)
 	done := make(chan struct{})
 	run := instructionGoCall(interp, callDescription{
 		target: reflect.ValueOf(func() { close(done) }),
@@ -3443,7 +3442,7 @@ func TestInstructionBuiltinOutputAndErrors(t *testing.T) {
 	ctx := NewContext(0)
 	var output bytes.Buffer
 	ctx.SetPrintOutput(&output)
-	interp := &Interp{ctx: ctx}
+	interp := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
 	for _, name := range []string{"print", "println"} {
 		d := typedInstruction{Op: obj.OpCall, Result: -1, Aux: builtinCallAux{
 			callAux:       callAux{callSiteAux: callSiteAux{Name: name, Arguments: []register{0}}},
@@ -3477,7 +3476,7 @@ func TestInstructionBuiltinOutputAndErrors(t *testing.T) {
 }
 
 func TestInstructionBuiltinFastPaths(t *testing.T) {
-	interp := &Interp{ctx: NewContext(0)}
+	interp := newRuntimeInterp(nil, NewContext(0).runtimeConfig(nil))
 	for _, test := range []struct {
 		name string
 		args []value
@@ -3611,9 +3610,9 @@ func TestInstructionBuiltinBranchCoverage(t *testing.T) {
 		for _, hook := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/hook=%v", tc.name, hook), func(t *testing.T) {
 				called := false
-				i.ctx.SetPanic(nil)
+				i.config.PanicFunc = nil
 				if hook {
-					i.ctx.SetPanic(func(info *PanicInfo) { called = true })
+					i.config.PanicFunc = func(info *PanicInfo) { called = true }
 				}
 				args := make([]register, len(tc.args))
 				for n := range args {
@@ -3636,7 +3635,7 @@ func TestInstructionBuiltinBranchCoverage(t *testing.T) {
 			})
 		}
 	}
-	i.ctx.SetPanic(nil)
+	i.config.PanicFunc = nil
 	for _, name := range []string{"min", "max"} {
 		for _, vs := range [][]value{{3, 1, 5}, {uint(3), uint(1), uint(5)}, {float64(3), float64(1), float64(5)}, {"b", "a", "c"}} {
 			// Later arguments deliberately occupy register zero.
@@ -3870,7 +3869,7 @@ func TestInstructionBuiltinMixedOutput(t *testing.T) {
 	ctx := NewContext(0)
 	var output bytes.Buffer
 	ctx.SetPrintOutput(&output)
-	interp := &Interp{ctx: ctx}
+	interp := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
 	for _, name := range []string{"print", "println"} {
 		output.Reset()
 		aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{
@@ -4553,7 +4552,7 @@ func TestInstructionRejectsStackLowering(t *testing.T) {
 			t.Fatalf("panic=%v", got)
 		}
 	}()
-	makeInstr(nil, &Interp{ctx: NewContext(EnableInstructionExecution)}, nil, nil)
+	makeInstr(nil, &Interp{config: &InterpConfig{Mode: EnableInstructionExecution}}, nil, nil)
 }
 
 func TestInstructionExclusiveGCAndDebug(t *testing.T) {
@@ -5235,7 +5234,8 @@ func CommaOK(v any) bool { _, ok := v.(int); return ok }
 }
 
 func TestSharedMissingInitRule(t *testing.T) {
-	i, err := NewContext(DisableMemo).LoadInterp("missing_init.go", "package main")
+	ctx := NewContext(DisableMemo)
+	i, err := ctx.LoadInterp("missing_init.go", "package main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5245,33 +5245,33 @@ func TestSharedMissingInitRule(t *testing.T) {
 	sig := types.NewSignatureType(nil, nil, nil, nil, nil, false)
 	fn := prog.NewFunction("init", sig, "package initializer")
 	fn.Pkg = pkg
-	if !skipMissingInit(i, fn) {
+	if !skipMissingInit(i, fn, ctx) {
 		t.Fatal("missing package initializer must be omitted")
 	}
 	key := fn.String()
 	directCallBindings.Store(key, DirectCallAdapter(func(DirectCallContext) {}))
 	defer directCallBindings.Delete(key)
-	if skipMissingInit(i, fn) {
+	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("direct initializer must not be omitted")
 	}
 	// Overrides disable direct adapters, even when they are not reflected functions.
-	i.ctx.override.Store(key, struct{}{})
-	if !skipMissingInit(i, fn) {
+	i.config.Externals.Store(key, struct{}{})
+	if !skipMissingInit(i, fn, ctx) {
 		t.Fatal("disabled direct initializer without reflected code must be omitted")
 	}
-	i.ctx.override.Store(key, reflect.ValueOf(func() {}))
-	if skipMissingInit(i, fn) {
+	i.config.Externals.Store(key, reflect.ValueOf(func() {}))
+	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("reflected initializer must not be omitted")
 	}
-	i.ctx.override.Delete(key)
+	i.config.Externals.Delete(key)
 	directCallBindings.Delete(key)
 	fn.Blocks = []*ssa.BasicBlock{{}}
-	if skipMissingInit(i, fn) {
+	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("source initializer must not be omitted")
 	}
 	ordinary := prog.NewFunction("ordinary", sig, "")
 	ordinary.Pkg = pkg
-	if skipMissingInit(i, ordinary) {
+	if skipMissingInit(i, ordinary, ctx) {
 		t.Fatal("missing ordinary function must not be omitted")
 	}
 }
@@ -6202,10 +6202,10 @@ func TestPR599DebugRefVariableOperands(t *testing.T) {
 					t.Fatalf("unavailable AsVar = (%v, %v, false)", v, got)
 				}
 			})
-			run := makeInstruction(&Interp{ctx: ctx}, typedInstruction{
+			run := makeInstruction(newRuntimeInterp(nil, ctx.runtimeConfig(nil)), typedInstruction{
 				Op: obj.OpDebugRef, Args: tc.args, RuntimeArgs: tc.runtimeArgs, RuntimeBound: tc.bound,
 				Aux: instructionDebugRefAux{Pos: pos, Object: variable},
-			})
+			}, ctx.debugFunc)
 			run(&frame{stack: []value{"wrong register", 42}})
 			if calls != 1 {
 				t.Fatalf("callbacks = %d, want 1", calls)
@@ -6464,7 +6464,7 @@ func Run()int{a,b:=pair();return a+b}`)
 	}
 	x := &ssa.Parameter{}
 	for _, encoded := range []uint32{uint32(kindConst) << 30, 0xffffff} {
-		fake := &compileFunction{fn: &function{Interp: i}, index: map[ssa.Value]uint32{x: encoded}}
+		fake := &compileFunction{functions: compiler.functionIndex, fn: &function{Interp: i}, index: map[ssa.Value]uint32{x: encoded}}
 		if k, v := descriptionOperand(fake, x); k != kindInvalid || v != nil {
 			t.Fatalf("operand=%v,%v", k, v)
 		}
@@ -6548,7 +6548,7 @@ func TestInstructionNativeErrorBranches(t *testing.T) {
 		t.Fatal("missing Run")
 	}
 	seen := 0
-	i.ctx.SetPanic(func(info *PanicInfo) {
+	i.config.PanicFunc = func(info *PanicInfo) {
 		seen++
 		if info.FunctionName() != "main.Run" {
 			t.Errorf("function=%q", info.FunctionName())
@@ -6556,7 +6556,7 @@ func TestInstructionNativeErrorBranches(t *testing.T) {
 		if _, ok := info.funcInstr.(*obj.Source); !ok {
 			t.Errorf("source=%T", info.funcInstr)
 		}
-	})
+	}
 	if _, err := i.RunFunc("Run"); err == nil || seen == 0 {
 		t.Fatalf("panic err=%v callbacks=%d", err, seen)
 	}
@@ -8386,12 +8386,14 @@ func TestBytecodeConversionDynamicTypes(t *testing.T) {
 }
 
 func TestDispatchGoContextPanic(t *testing.T) {
-	interp := &Interp{ctx: &Context{RunContext: context.Background()}, cherror: make(chan PanicError, 1)}
+	interp := &Interp{}
+	state := &interpRun{panics: make(chan PanicError, 1)}
+	interp.run.Store(state)
 	root := &frame{pfn: &function{Interp: interp}, block: -1}
 	atomic.StoreInt32(&interp.goroutines, 1)
-	executeDispatchRuntimeGo(interp, root, func() { panic("dispatch goroutine panic") })
+	interp.runGo(state, root, func() { panic("dispatch goroutine panic") })
 	select {
-	case err := <-interp.cherror:
+	case err := <-state.panics:
 		if err.Value != "dispatch goroutine panic" {
 			t.Fatalf("panic=%v", err.Value)
 		}

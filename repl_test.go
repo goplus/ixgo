@@ -59,6 +59,8 @@ func TestReplCallResults(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{`func one() int { return 42 }`, `[]`},
 		{`func pair() (int, string) { return 42, "ok" }`, `[]`},
+		{`func emptyInterface() interface{} { return nil }`, `[]`},
+		{`emptyInterface()`, `[<nil> interface {}]`},
 		{`one()`, `[42 int]`},
 		{`pair()`, `[42 int ok string]`},
 		{`n, word := pair()`, `[]`},

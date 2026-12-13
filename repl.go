@@ -66,6 +66,7 @@ type Repl struct {
 	infuncs    []string                  // in main func
 	evaluating atomic.Bool
 	evalOwner  atomic.Uint64
+	evalInterp *Interp // current revision, accessed only by the evaluation owner
 	lastEval   []*Eval // last __ixgo_repl_eval__
 }
 
@@ -116,7 +117,7 @@ func NewRepl(ctx *Context) *Repl {
 	})
 	// reset runtime.GC to default
 	ctx.RegisterExternal("runtime.GC", runtime.GC)
-	ctx.evalCallFn = func(interp *Interp, arg interface{}, res ...interface{}) {
+	ctx.evalCallFn = func(arg interface{}, res ...interface{}) {
 		call, ok := arg.(*ssa.Call)
 		if !ok || call == nil {
 			return
@@ -127,7 +128,7 @@ func NewRepl(ctx *Context) *Repl {
 				return
 			}
 		}
-		if !r.collectingResults() {
+		if !r.collectingResults() || r.evalInterp == nil {
 			return
 		}
 		v := call.Call.Value
@@ -137,7 +138,7 @@ func NewRepl(ctx *Context) *Repl {
 		if strings.Contains(v.Name(), "__ixgo_repl_") {
 			return
 		}
-		r.lastEval = toResultEval(interp, res, call.Call.Signature().Results())
+		r.lastEval = toResultEval(r.evalInterp, res, call.Call.Signature().Results())
 	}
 	if f, err := ParseBuiltin(r.ctx.FileSet, "main"); err == nil {
 		r.builtin = f
@@ -218,7 +219,7 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 	case *ssa.NamedConst:
 		v = p.Value.Value
 	case *ssa.Global:
-		v, ok = globalToValue(i, p)
+		v, ok = globalToValue(i, c.ctx.Loader, p)
 	case *ssa.Type:
 		if uninstantiatedType(p.Type()) {
 			return m, nil, false
@@ -230,7 +231,7 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 		}
 		if fn := c.replFunctions[p]; fn != nil {
 			v = fn.makeFunction(i.toType(p.Type()), nil).Interface()
-		} else if ext, found := findExternFunc(i, p); found {
+		} else if ext, found := findExternFunc(i, &c.ctx.override, c.ctx.Loader, p); found {
 			v = ext.Interface()
 		} else {
 			ok = false
@@ -402,6 +403,8 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	if err != nil {
 		return err
 	}
+	r.evalInterp = i
+	defer func() { r.evalInterp = nil }()
 	if err := r.runInit(compiler, i, pkg); err != nil {
 		return err
 	}

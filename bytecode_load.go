@@ -35,7 +35,14 @@ func (ctx *Context) LoadBytecode(r io.Reader, validate bool) (*Interp, error) {
 
 // Load resolves all references and constructs fresh runtime execution plans.
 // Source-specific tracing, REPL evaluation and entry/leave hooks are rejected.
-func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
+func (b *Bytecode) Load(ctx *Context) (*Interp, error) { return b.load(ctx, nil) }
+
+// LoadWithConfig loads bytecode with explicit interpreter execution settings.
+func (b *Bytecode) LoadWithConfig(ctx *Context, config InterpConfig) (*Interp, error) {
+	return b.load(ctx, &config)
+}
+
+func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			interp = nil
@@ -55,17 +62,19 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	if err = bytecodeCompatibility(p); err != nil {
 		return nil, err
 	}
-	if ctx.Mode&EnableBytecodeDispatch == 0 {
+	settings := ctx.runtimeConfig(config)
+	mode := settings.Mode
+	if mode&EnableBytecodeDispatch == 0 {
 		return nil, fmt.Errorf("ixgo bytecode: loading requires EnableBytecodeDispatch")
 	}
-	if ctx.Mode&EnableTracing != 0 || ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.execution != nil {
+	if mode&EnableTracing != 0 || ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || settings.ExecutionTracker != nil {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
 	// These options change register layouts or recovery protocols at compilation.
-	if ctx.Mode&bytecodeStructuralMode != Mode(p.Mode)&bytecodeStructuralMode {
+	if mode&bytecodeStructuralMode != Mode(p.Mode)&bytecodeStructuralMode {
 		return nil, fmt.Errorf("ixgo bytecode: incompatible execution mode")
 	}
-	if ctx.Mode&OptionLoadRutimeImethod != 0 {
+	if mode&OptionLoadRutimeImethod != 0 {
 		return nil, fmt.Errorf("ixgo bytecode: runtime-only method filtering requires source compilation")
 	}
 	td, err := bc.NewTypeDecoder(p.Types)
@@ -82,11 +91,6 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
 	for _, pkg := range p.Packages {
-		if pkg.Host && registerPkgs[pkg.Path] != nil {
-			if _, err = ctx.Loader.Import(pkg.Path); err != nil {
-				return nil, fmt.Errorf("ixgo bytecode: host package %s: %w", pkg.Path, err)
-			}
-		}
 		td.EnsurePackage(pkg.Path, pkg.Name)
 	}
 	mainTypes := td.Package(p.Main)
@@ -124,22 +128,24 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
 		}
 	}
-	var rctx *reflectx.Context
-	if ctx.Mode&SupportMultipleInterp == 0 {
-		reflectx.ResetAll()
-		rctx = reflectx.Default
-		rctx.Reset()
-	} else {
-		rctx = reflectx.NewContext()
-	}
-	i := &Interp{ctx: ctx, rctx: rctx, globals: make(map[string]value), chkinit: make(map[string]bool), goroutines: 1, preloadTypes: make(map[types.Type]reflect.Type), msets: make(map[reflect.Type]map[string]*function), chexit: make(chan int), mainid: GoroutineID(), gcEnabled: p.GC}
-	i.fileSet = fset
+	settings.FileSet = fset
+	i := newRuntimeInterp(nil, settings)
+	i.gcEnabled = p.GC
+	i.observable = ctx.debugFunc != nil
 	d := &bytecodeDecoder{skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
-	finder := &bytecodeMethodFinder{decoder: d, methods: make(map[string]*function)}
-	i.record = NewTypesRecord(rctx, nil, ctx.Loader, finder, nil, ctx.Mode&CheckGopOverloadFunc != 0)
+	finder := &bytecodeMethodFinder{err: &d.err, methods: make(map[string]*function)}
+	i.record = NewTypesRecord(i.rctx, nil, ctx.Loader, finder, nil, mode&CheckGopOverloadFunc != 0)
+	finder.record = i.record
+	for _, pkg := range p.Packages {
+		if pkg.Host && registerPkgs[pkg.Path] != nil {
+			if _, err = i.record.loader.Import(pkg.Path); err != nil {
+				return nil, fmt.Errorf("ixgo bytecode: host package %s: %w", pkg.Path, err)
+			}
+		}
+	}
 	if err := bindBytecodeHostTypes(i, p, td); err != nil {
 		return nil, err
 	}
@@ -172,7 +178,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 			prog.CreatePackage(pkg, nil, nil, true)
 		}
 		check := ctx.MethodChecker(ctx, prog)
-		rctx.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
+		i.rctx.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
 			return m.Type != tyUnusedFunc && m.FuncId != -1 && check(t, m)
 		})
 	}
@@ -248,7 +254,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		if rt.Name() == n.Name && rt.PkgPath() == n.Package {
 			continue
 		}
-		if _, host := ctx.Loader.LookupReflect(named); host || n.Package == "" {
+		if _, host := i.record.loader.LookupReflect(named); host || n.Package == "" {
 			return nil, fmt.Errorf("ixgo bytecode: incompatible runtime type name")
 		}
 		// NamedTypeOf allocates writable descriptors for interpreted named types.
@@ -270,11 +276,11 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 				binding = g.Binding
 			}
 			if !g.Host {
-				v, ok = findExternValue(i, binding)
+				v, ok = findExternValue(settings.Externals, binding)
 			}
 			if !ok {
 				if path, name, found := splitBytecodeGlobal(binding); found {
-					if pkg, found := i.installed(path); found {
+					if pkg, found := i.record.loader.Installed(path); found {
 						v, ok = pkg.Vars[name]
 					}
 				}
@@ -315,7 +321,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		}
 		fn.Instrs = make([]func(*frame), len(fn.Code))
 		for pc, x := range fn.Code {
-			fn.Instrs[pc] = bindInstruction(i, x)
+			fn.Instrs[pc] = bindInstruction(i, x, ctx.debugFunc)
 			if fn.Instrs[pc] == nil {
 				return nil, fmt.Errorf("ixgo bytecode: unsupported instruction %s", x.Op)
 			}
@@ -377,7 +383,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		memoFunctions[uint32(j+1)] = f
 	}
 	for j, f := range p.Functions {
-		if ctx.Mode&DisableMemo == 0 {
+		if i.config.Mode&DisableMemo == 0 {
 			if err = bindBytecodeMemo(d.functions[j], f.Memo, memoFunctions); err != nil {
 				return nil, err
 			}
@@ -387,7 +393,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 	// pass supplies leaf bodies independent of file function order.
 	for pass := 0; pass < 2; pass++ {
 		for _, fn := range d.functions {
-			bindDispatch(fn)
+			bindDispatch(fn, ctx.debugFunc)
 		}
 	}
 	for j, f := range p.Functions {
@@ -409,6 +415,7 @@ func (b *Bytecode) Load(ctx *Context) (interp *Interp, err error) {
 		return nil, d.err
 	}
 	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
+	finder.err = nil
 	i.loadedMethods = finder.methods
 	i.funcs = d.functions
 	return i, nil
@@ -444,7 +451,8 @@ func (d *bytecodeDecoder) gcPlanFromWire(plan *bc.GCPlan) *gcLivenessPlan {
 }
 
 type bytecodeMethodFinder struct {
-	decoder *bytecodeDecoder
+	record  *TypesRecord
+	err     *error // during linking only
 	methods map[string]*function
 }
 
@@ -469,7 +477,7 @@ func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) f
 	}
 	// Host methods use registered runtime types; this path never invokes SSA.
 	if recv != nil {
-		if t, ok := f.decoder.interp.ctx.Loader.LookupReflect(recv.Type()); ok {
+		if t, ok := f.record.loader.LookupReflect(recv.Type()); ok {
 			if m, ok := reflectx.MethodByName(t, method.Name()); ok {
 				if rt.IsVariadic() {
 					return m.Func.CallSlice
@@ -489,8 +497,11 @@ func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) f
 			return v.Call
 		}
 	}
-	f.decoder.err = fmt.Errorf("ixgo bytecode: unresolved method %s", method.FullName())
-	return func([]reflect.Value) []reflect.Value { panic(f.decoder.err) }
+	err := fmt.Errorf("ixgo bytecode: unresolved method %s", method.FullName())
+	if f.err != nil {
+		*f.err = err
+	}
+	return func([]reflect.Value) []reflect.Value { panic(err) }
 }
 
 func validateBytecodeFunction(fn *function) error {
@@ -611,7 +622,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 		if err != nil {
 			return err
 		}
-		rt, ok := i.ctx.Loader.LookupReflect(typ)
+		rt, ok := i.record.loader.LookupReflect(typ)
 		if node.Package == reflect.TypeFor[_unused]().PkgPath() && node.Name == "_unused" {
 			rt, ok = reflect.TypeFor[_unused](), true
 		}
@@ -632,7 +643,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 			visit(rt)
 		}
 		for _, ext := range p.Externals {
-			if host, ok := i.ctx.Loader.Installed(ext.Package); ok {
+			if host, ok := i.record.loader.Installed(ext.Package); ok {
 				if v, ok := host.Funcs[ext.Name]; ok {
 					visit(v.Type())
 				}
@@ -655,7 +666,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 				if !pkg.Host {
 					continue
 				}
-				host, ok := i.ctx.Loader.Installed(pkg.Path)
+				host, ok := i.record.loader.Installed(pkg.Path)
 				if !ok {
 					continue
 				}
@@ -694,9 +705,9 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 		if err != nil {
 			return err
 		}
-		host, ok := i.ctx.Loader.LookupTypes(rt)
+		host, ok := i.record.loader.LookupTypes(rt)
 		if !ok {
-			if converter, yes := i.ctx.Loader.(interface{ ToType(reflect.Type) types.Type }); yes {
+			if converter, yes := i.record.loader.(interface{ ToType(reflect.Type) types.Type }); yes {
 				host = converter.ToType(rt)
 			} else {
 				return fmt.Errorf("bytecode: host type metadata unavailable for %s.%s", node.Package, node.Name)

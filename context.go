@@ -94,31 +94,31 @@ type MethodChecker func(ctx *Context, prog *ssa.Program) func(typ reflect.Type, 
 
 // Context ssa context
 type Context struct {
-	Loader        Loader                                                     // types loader
-	BuildContext  build.Context                                              // build context, default build.Default
-	RunContext    context.Context                                            // run context, default unset
-	Importer      types.Importer                                             // importer
-	output        io.Writer                                                  // capture print/println output
-	FileSet       *token.FileSet                                             // file set
-	sizes         types.Sizes                                                // types unsafe sizes
-	Lookup        func(root, path string) (dir string, found bool)           // lookup external import
-	evalCallFn    func(interp *Interp, call interface{}, res ...interface{}) // internal eval func for repl
-	debugFunc     func(*DebugInfo)                                           // debug func
-	entryFunc     func(*FuncInfo)                                            // hook func entry
-	leaveFunc     func(*FuncInfo)                                            // hook func leave
-	execution     *ExecutionTracker                                          // optional execution tracking session
-	panicFunc     func(*PanicInfo)                                           // panic func
-	pkgs          map[string]*SourcePackage                                  // imports
-	override      sync.Map                                                   // map[string]reflect.Value, override function
-	nestedMap     map[*types.Named]int                                       // nested named index
-	rootp         atomic.Pointer[string]                                     // project root
-	callForPool   int                                                        // least call count for enable function pool
-	Mode          Mode                                                       // mode
-	BuilderMode   ssa.BuilderMode                                            // ssa builder mode
-	Builder       *SSABuilder                                                // ssa builder
-	evalMode      bool                                                       // eval mode
-	loadPkgMu     sync.Mutex                                                 // load pkg mutex
-	MethodChecker MethodChecker                                              // method checker
+	output        io.Writer
+	debugFunc     func(*DebugInfo)
+	panicFunc     func(*PanicInfo)
+	entryFunc     func(*FuncInfo)
+	leaveFunc     func(*FuncInfo)
+	evalCallFn    func(interface{}, ...interface{})
+	Loader        Loader                                           // types loader
+	BuildContext  build.Context                                    // build context, default build.Default
+	RunContext    context.Context                                  // run context, default unset
+	Importer      types.Importer                                   // importer
+	FileSet       *token.FileSet                                   // file set
+	sizes         types.Sizes                                      // types unsafe sizes
+	Lookup        func(root, path string) (dir string, found bool) // lookup external import
+	execution     *ExecutionTracker                                // optional execution tracking session
+	pkgs          map[string]*SourcePackage                        // imports
+	override      sync.Map                                         // map[string]reflect.Value, override function
+	nestedMap     map[*types.Named]int                             // nested named index
+	rootp         atomic.Pointer[string]                           // project root
+	callForPool   int                                              // least call count for enable function pool
+	Mode          Mode                                             // mode
+	BuilderMode   ssa.BuilderMode                                  // ssa builder mode
+	Builder       *SSABuilder                                      // ssa builder
+	evalMode      bool                                             // eval mode
+	loadPkgMu     sync.Mutex                                       // load pkg mutex
+	MethodChecker MethodChecker                                    // method checker
 }
 
 func (ctx *Context) setRoot(root string) {
@@ -270,8 +270,8 @@ func (ctx *Context) SetLeastCallForEnablePool(count int) {
 	ctx.callForPool = count
 }
 
-// SetDebug enables debug metadata and sets its callback. For compiled code with
-// metadata, the callback can be replaced or cleared without recompilation.
+// SetDebug enables debug metadata and sets the callback for subsequent
+// compilations and bytecode loads.
 func (ctx *Context) SetDebug(fn func(*DebugInfo)) {
 	ctx.debugFunc = fn
 	ctx.enableDebug()
@@ -328,6 +328,7 @@ func (ctx *Context) SetFuncHook(entry func(*FuncInfo), leave func(*FuncInfo)) {
 	ctx.leaveFunc = leave
 }
 
+// SetPanic sets the panic callback for subsequently created interpreters.
 func (ctx *Context) SetPanic(fn func(*PanicInfo)) {
 	ctx.panicFunc = fn
 }
@@ -418,23 +419,6 @@ type funcInstr interface {
 	String() string
 }
 
-func (ctx *Context) handlePanic(fr *frame, fn funcInstr, err error) error {
-	fset := ctx.FileSet
-	if fr != nil && fr.pfn != nil && fr.pfn.metadata.fileSet != nil {
-		fset = fr.pfn.metadata.fileSet
-	} else if bf, ok := fn.(functionInfo); ok {
-		fset = bf.fn.metadata.fileSet
-	} else if sf, ok := fn.(*ssa.Function); ok && sf != nil && sf.Prog != nil {
-		fset = sf.Prog.Fset
-	}
-	info := &PanicInfo{funcInstr: fn, Frame: fr, fset: fset, Error: err}
-	ctx.panicFunc(info)
-	if info.Error != nil {
-		return info.Error
-	}
-	return err
-}
-
 // RegisterExternal register external value must variable address or func.
 func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	if i == nil {
@@ -450,16 +434,13 @@ func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	}
 }
 
-// SetPrintOutput is captured builtin print/println output
+// SetPrintOutput sets where subsequently created interpreters write print output.
 func (ctx *Context) SetPrintOutput(output *bytes.Buffer) {
-	ctx.output = output
-}
-
-func (ctx *Context) writeOutput(data []byte) (n int, err error) {
-	if ctx.output != nil {
-		return ctx.output.Write(data)
+	if output == nil {
+		ctx.output = nil
+	} else {
+		ctx.output = output
 	}
-	return os.Stdout.Write(data)
 }
 
 func (ctx *Context) LoadDir(dir string, test bool) (pkg *ssa.Package, err error) {
@@ -877,36 +858,38 @@ func (ctx *Context) RunInterp(interp *Interp, input string, args []string) (exit
 }
 
 func (p *Context) runInterpWithContext(interp *Interp, input string, args []string, ctx context.Context) (int, error) {
-	var exitCode int
-	var err error
-	ch := make(chan error, 1)
-	interp.cherror = make(chan PanicError)
+	type result struct {
+		code int
+		err  error
+	}
+	ch := make(chan result, 1)
+	state := &interpRun{panics: make(chan PanicError), done: make(chan struct{})}
+	if !interp.run.CompareAndSwap(nil, state) {
+		return 2, fmt.Errorf("ixgo: interpreter is already running")
+	}
+	defer func() { close(state.done); interp.run.CompareAndSwap(state, nil) }()
 	go func() {
-		exitCode, err = p.runInterp(interp, input, args)
-		ch <- err
+		code, err := p.runInterp(interp, input, args)
+		ch <- result{code, err}
 	}()
 	select {
 	case <-ctx.Done():
 		interp.Abort()
 		select {
-		case <-time.After(1e9):
-			exitCode = 2
-			err = fmt.Errorf("interrupt timeout: all goroutines are asleep - deadlock!")
-		case <-ch:
-			err = ctx.Err()
+		case <-time.After(time.Second):
+			return 2, fmt.Errorf("interrupt timeout: all goroutines are asleep - deadlock!")
+		case r := <-ch:
+			return r.code, ctx.Err()
 		}
-	case err = <-ch:
-	case e := <-interp.cherror:
-		switch v := e.Value.(type) {
-		case exitPanic:
-			exitCode = int(v)
-		default:
-			err = e
-			interp.Abort()
-			exitCode = 2
+	case r := <-ch:
+		return r.code, r.err
+	case e := <-state.panics:
+		if v, ok := e.Value.(exitPanic); ok {
+			return int(v), nil
 		}
+		interp.Abort()
+		return 2, e
 	}
-	return exitCode, err
 }
 
 var (
