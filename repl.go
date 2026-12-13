@@ -127,11 +127,14 @@ func NewRepl(ctx *Context) *Repl {
 				return
 			}
 		}
+		if !r.collectingResults() {
+			return
+		}
 		v := call.Call.Value
 		if un, ok := v.(*ssa.UnOp); ok {
 			v = un.X
 		}
-		if strings.Contains(v.Name(), "__ixgo_repl_") || !r.collectingResults() {
+		if strings.Contains(v.Name(), "__ixgo_repl_") {
 			return
 		}
 		r.lastEval = toResultEval(interp, res, call.Call.Signature().Results())
