@@ -438,7 +438,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 					}
 				}
 			}
-			if visit.compiler.ctx.Mode&EnableTracing != 0 {
+			if visit.intp.config.Mode&EnableTracing != 0 {
 				ofn := ifn
 				var text string
 				if v, ok := instr.(ssa.Value); ok {
@@ -524,7 +524,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 		}
 	}
 	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
-		visit.compiler.ctx.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
+		visit.intp.config.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
 		visit.compiler.ctx.evalCallFn == nil && visit.compiler.ctx.debugFunc == nil {
 		applyMemoPlugin(pfn)
 	}

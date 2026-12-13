@@ -4557,3 +4557,37 @@ func TestBytecodeFindMethodAfterRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestBytecodeExportUsesConfigTracing(t *testing.T) {
+	const mode = EnableBytecodeDispatch | SupportMultipleInterp
+	for _, tc := range []struct {
+		name            string
+		context, config Mode
+	}{
+		{"enable", 0, EnableTracing},
+		{"disable", EnableTracing, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(mode | tc.context)
+			pkg, err := ctx.LoadFile("trace_export.go", "package main; func Run() int { return 42 }")
+			if err != nil {
+				t.Fatal(err)
+			}
+			i, err := NewCompiler(ctx, pkg, nil).NewInterpWithConfig(InterpConfig{Mode: mode | tc.config})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			artifact, err := i.ExportBytecode()
+			if tc.config&EnableTracing != 0 {
+				if err == nil || !strings.Contains(err.Error(), "tracing, eval and execution hooks require source compilation") {
+					t.Fatalf("ExportBytecode = %v; want tracing restriction", err)
+				}
+				return
+			}
+			if err != nil || artifact == nil {
+				t.Fatalf("ExportBytecode failed: %v", err)
+			}
+		})
+	}
+}

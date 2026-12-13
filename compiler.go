@@ -190,7 +190,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
 	i.beginSourceBytecodeCompile()
-	i.observable = ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0
+	i.observable = ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.evalMode || ctx.evalCallFn != nil || i.config.Mode&EnableTracing != 0
 	dispatch := i.config.Mode&EnableBytecodeDispatch != 0
 	c.functionIndex = &functionIndex{source: ctx, funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
 	defer func() {

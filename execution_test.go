@@ -2602,3 +2602,57 @@ func run(n int) int { return helper(n) }
 		t.Fatalf("trace lacks caller instruction and location:\n%s", got)
 	}
 }
+
+func TestInterpConfigTracing(t *testing.T) {
+	var output bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(old) })
+
+	type backendCase struct {
+		name string
+		mode Mode
+	}
+	backends := []backendCase{{"stack", 0}}
+	if instructionSupported {
+		backends = append(backends, backendCase{"instruction", EnableInstructionExecution}, backendCase{"dispatch", EnableBytecodeDispatch})
+	}
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name            string
+				context, config Mode
+				want            bool
+			}{
+				{"enable", 0, EnableTracing, true},
+				{"disable", EnableTracing, 0, false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					ctx := NewContext(tc.context | backend.mode | SupportMultipleInterp)
+					pkg, err := ctx.LoadFile("config_trace.go", `package main
+func helper(n int) int { return n + 1 }
+func Run(n int) int { return helper(n) }
+`)
+					if err != nil {
+						t.Fatal(err)
+					}
+					i, err := NewCompiler(ctx, pkg, nil).NewInterpWithConfig(InterpConfig{Mode: tc.config | backend.mode | SupportMultipleInterp})
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer i.UnsafeRelease()
+					if i.observable != tc.want {
+						t.Fatalf("observable = %t; want %t", i.observable, tc.want)
+					}
+					output.Reset()
+					if got, err := i.RunFunc("Run", 41); got != 42 || err != nil {
+						t.Fatalf("Run = %v, %v; want 42, nil", got, err)
+					}
+					if got := output.String(); (tc.want && !strings.Contains(got, "Entering main.helper")) || (!tc.want && got != "") {
+						t.Fatalf("trace (enabled: %t) = %q", tc.want, got)
+					}
+				})
+			}
+		})
+	}
+}
