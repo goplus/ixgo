@@ -1839,7 +1839,7 @@ func receive(ch chan int) int { x, _ := <-ch; return x }
 			pfn.stack[reg] = ch
 			recv.CommaOk = commaOK
 			fr := &frame{pfn: pfn, block: int32(recv.Block().Index), ipc: int32(pc + 1), stack: append([]value(nil), pfn.stack...)}
-			makeUnOpARROW(compiled, recv)(fr)
+			lowerStackInstr(i, compiled, recv)(fr)
 			got := fr.reg(compiled.regIndex(recv))
 			if commaOK {
 				v := got.(tuple)

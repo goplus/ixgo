@@ -55,8 +55,6 @@ import (
 	"io"
 	"os"
 	"reflect"
-	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -64,7 +62,6 @@ import (
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/gid"
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
 var (
@@ -92,11 +89,10 @@ type namedBindings struct {
 	mainTypes *types.Package
 }
 
-// InterpConfig contains interpreter execution settings. NewInterpWithConfig
-// and LoadWithConfig copy the supplied configuration. Its zero-valued settings
-// apply as supplied, including a zero Mode, except for FileSet and Externals,
-// which fall back to the Context when nil. The compiler Context still supplies
-// compilation settings and hooks such as SetDebug and SetFuncHook.
+// InterpConfig contains interpreter execution settings. The interpreter copies
+// the supplied configuration. Zero-valued settings apply as supplied, including
+// a zero Mode. A nil FileSet falls back to the Context's file set. The compiler
+// Context supplies compilation settings and hooks such as SetDebug and SetFuncHook.
 type InterpConfig struct {
 	Mode             Mode
 	CallForPool      int
@@ -106,10 +102,6 @@ type InterpConfig struct {
 	// FileSet resolves source positions. Source compilation and bytecode
 	// loading supply their own position table when one is available.
 	FileSet *token.FileSet
-	// Externals maps qualified symbol names to reflect.Value overrides.
-	// These overrides apply only to bytecode linking. Nil uses the loading
-	// Context's registry. Source compilation uses the compiler Context's registry.
-	Externals *sync.Map
 }
 
 func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {
@@ -164,13 +156,10 @@ type Interp struct {
 	gcEnabled    bool                                    // program can invoke runtime.GC
 	execution    *ExecutionTracker                       // optional execution tracking session
 	interpExt
-	bytecodeOrigin
+	bytecodeBindings
+	bytecodeSnapshot
 	namedBindings
 	funcs []*function // reserved function identities, including PC lookup targets
-}
-
-func isRuntimeGCFunction(fn *ssa.Function) bool {
-	return fn != nil && fn.Name() == "GC" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime"
 }
 
 func (i *Interp) findType(rt reflect.Type, local bool) (types.Type, bool) {
@@ -211,8 +200,7 @@ func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Va
 		}
 	}
 	name := fn.FullName()
-	if value, ok := externValues.Load(name); ok && value.(reflect.Value).Kind() == reflect.Func {
-		v := value.(reflect.Value)
+	if v, ok := lookupRegisteredExternal(name); ok && v.Kind() == reflect.Func {
 		if v.Type().IsVariadic() {
 			return func(args []reflect.Value) []reflect.Value {
 				return v.CallSlice(args)
@@ -273,29 +261,6 @@ type frame struct {
 	extension *frameExtension
 }
 
-func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
-	if level == 0 {
-		fmt.Printf("--- %v ---\n", block.Parent())
-	}
-	fmt.Printf("%v.%v %v    Jump:%v Idom:%v\n", strings.Repeat("  ", level), block.Index, block.Comment, block.Succs, block.Idom())
-	for _, instr := range block.Instrs {
-		var head string
-		if instr == pc {
-			head = " " + strings.Repeat("    ", level) + "=>"
-		} else {
-			head = "   " + strings.Repeat("    ", level)
-		}
-		if value, ok := instr.(ssa.Value); ok {
-			fmt.Printf("%v %-20T %-4v = %v %v\n", head, instr, value.Name(), instr, value.Type())
-		} else {
-			fmt.Printf("%v %-20T   %v\n", head, instr, instr)
-		}
-	}
-	for _, v := range block.Dominees() {
-		dumpBlock(v, level+1, pc)
-	}
-}
-
 func (fr *frame) gc() {
 	if !fr.valid() {
 		return
@@ -345,154 +310,6 @@ type gcLivenessPoint struct {
 	instr int
 }
 
-func (pfn *compileFunction) compileGCLiveness() *gcLivenessPlan {
-	plan := &gcLivenessPlan{points: make([]gcLivenessPoint, len(pfn.ssaInstrs))}
-	for _, encoded := range pfn.index {
-		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
-		if !vk.isStatic() && isGCRegisterKind(rk) {
-			plan.registers = append(plan.registers, register(encoded&0xffffff))
-		}
-	}
-	slices.Sort(plan.registers)
-	plan.registers = slices.Compact(plan.registers)
-	liveIn := make(map[*ssa.BasicBlock]map[register]bool)
-	regFor := func(v ssa.Value) register {
-		encoded, ok := pfn.index[v]
-		if !ok {
-			return -1
-		}
-		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
-		if vk.isStatic() || !isGCRegisterKind(rk) {
-			return -1
-		}
-		return register(encoded & 0xffffff)
-	}
-	add := func(dst, src map[register]bool) {
-		for reg := range src {
-			dst[reg] = true
-		}
-	}
-	liveOut := func(b *ssa.BasicBlock) map[register]bool {
-		live := make(map[register]bool)
-		for _, succ := range b.Succs {
-			add(live, liveIn[succ])
-			for i, pred := range succ.Preds {
-				if pred != b {
-					continue
-				}
-				for _, instr := range succ.Instrs {
-					phi, ok := instr.(*ssa.Phi)
-					if !ok {
-						break
-					}
-					if reg := regFor(phi.Edges[i]); reg >= 0 {
-						live[reg] = true
-					}
-				}
-			}
-		}
-		return live
-	}
-	var ops []*ssa.Value
-	transfer := func(live map[register]bool, instr ssa.Instruction) {
-		if v, ok := instr.(ssa.Value); ok {
-			if reg := regFor(v); reg >= 0 {
-				delete(live, reg)
-			}
-		}
-		if _, ok := instr.(*ssa.Phi); !ok {
-			ops = closureLivenessOperands(instr, ops[:0])
-			for _, op := range ops {
-				if *op != nil {
-					if reg := regFor(*op); reg >= 0 {
-						live[reg] = true
-					}
-				}
-			}
-		}
-		// A recovered panic resumes in an otherwise disconnected block.
-		if pfn.Fn.Recover != nil && instr.Block() != pfn.Fn.Recover {
-			add(live, liveIn[pfn.Fn.Recover])
-		}
-	}
-	for _, b := range pfn.Fn.Blocks {
-		liveIn[b] = make(map[register]bool)
-	}
-	for changed := true; changed; {
-		changed = false
-		for i := len(pfn.Fn.Blocks) - 1; i >= 0; i-- {
-			b := pfn.Fn.Blocks[i]
-			live := liveOut(b)
-			for j := len(b.Instrs) - 1; j >= 0; j-- {
-				transfer(live, b.Instrs[j])
-			}
-			for reg := range live {
-				if !liveIn[b][reg] {
-					liveIn[b][reg] = true
-					changed = true
-				}
-			}
-		}
-	}
-	regsFor := func(live map[register]bool) []register {
-		var regs []register
-		for reg := range live {
-			regs = append(regs, reg)
-		}
-		slices.Sort(regs)
-		return regs
-	}
-	plan.recover = regsFor(liveIn[pfn.Fn.Recover])
-	plan.blocks = make([]gcLivenessBlock, 0, len(pfn.Fn.Blocks))
-	plan.uses = make([]register, 0, len(pfn.ssaInstrs))
-	for _, b := range pfn.Fn.Blocks {
-		block := gcLivenessBlock{
-			liveOut:   regsFor(liveOut(b)),
-			isRecover: b == pfn.Fn.Recover,
-			transfers: make([]gcLivenessTransfer, len(b.Instrs)),
-		}
-		for i, instr := range b.Instrs {
-			tr := gcLivenessTransfer{def: -1, useStart: len(plan.uses)}
-			if v, ok := instr.(ssa.Value); ok {
-				tr.def = regFor(v)
-			}
-			if _, ok := instr.(*ssa.Phi); !ok {
-				ops = closureLivenessOperands(instr, ops[:0])
-				for _, op := range ops {
-					if *op != nil {
-						if reg := regFor(*op); reg >= 0 {
-							plan.uses = append(plan.uses, reg)
-						}
-					}
-				}
-			}
-			tr.useEnd = len(plan.uses)
-			block.transfers[i] = tr
-		}
-		plan.blocks = append(plan.blocks, block)
-	}
-	// Instructions retain block order after elision. Walk each original block
-	// once to map execution PCs without a per-instruction hash table.
-	cursors := make([]int, len(plan.blocks))
-	for pc, instr := range pfn.ssaInstrs {
-		point := gcLivenessPoint{block: -1}
-		if instr != nil && instr.Block() != nil {
-			block := instr.Block()
-			for cursors[block.Index] < len(block.Instrs) {
-				index := cursors[block.Index]
-				cursors[block.Index]++
-				if block.Instrs[index] == instr {
-					point = gcLivenessPoint{block: block.Index, instr: index}
-					break
-				}
-			}
-		}
-		plan.points[pc] = point
-	}
-	plan.captures, plan.byResult = pfn.describeClosureCaptures()
-	return plan
-}
-
 func (plan *gcLivenessPlan) regsAt(pc int) []register {
 	if plan == nil || pc < 0 || pc >= len(plan.points) {
 		return nil
@@ -531,28 +348,6 @@ func (plan *gcLivenessPlan) regsAt(pc int) []register {
 		}
 	}
 	return regs
-}
-
-const maxEagerGCLivenessPCs = 1024
-
-// initGCLiveness lowers SSA liveness before releasing compilation state.
-// Large functions materialize per-PC cleanup sets on first use.
-func (pfn *compileFunction) initGCLiveness(eager bool) {
-	f := pfn.fn
-	if !f.hasGCRegs {
-		return
-	}
-	f.gcPlan = pfn.compileGCLiveness()
-	f.gcRegs = make([][]register, len(pfn.ssaInstrs))
-	f.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
-	if !eager || len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
-		return
-	}
-	for pc := range pfn.ssaInstrs {
-		f.gcRegs[pc] = f.gcPlan.regsAt(pc)
-		f.gcReady[pc].Store(true)
-	}
-	f.gcPlan = nil
 }
 
 func (pfn *function) gcRegsForPC(pc int) []register {
@@ -611,33 +406,6 @@ func keepLiveClosureBindings(dead map[int]bool, caps []closureCapture, byResult 
 			}
 		}
 	}
-}
-
-func (pfn *compileFunction) describeClosureCaptures() ([]closureCapture, map[int]int) {
-	var caps []closureCapture
-	byResult := make(map[int]int)
-	for _, block := range pfn.Fn.Blocks {
-		for _, instr := range block.Instrs {
-			mc, ok := instr.(*ssa.MakeClosure)
-			if !ok {
-				continue
-			}
-			encoded, allocated := pfn.index[mc]
-			if !allocated {
-				continue
-			}
-			c := closureCapture{result: int(encoded & 0xffffff)}
-			for _, b := range mc.Bindings {
-				if b == nil {
-					continue
-				}
-				c.binds = append(c.binds, int(pfn.index[b]&0xffffff))
-			}
-			byResult[c.result] = len(caps)
-			caps = append(caps, c)
-		}
-	}
-	return caps, byResult
 }
 
 // rootFrame creates a caller/root frame that must not be treated as an executable block.
@@ -1515,54 +1283,6 @@ func doRecover(caller *frame) value {
 	return nil //iface{}
 }
 
-// Interpret interprets the Go program whose main package is mainpkg.
-// mode specifies various interpreter options.  filename and args are
-// the initial values of os.Args for the target program.  sizes is the
-// effective type-sizing function for this program.
-//
-// Interpret returns the exit code of the program: 2 for panic (like
-// gc does), or the argument to os.Exit for normal termination.
-//
-// The SSA program must include the "runtime" package.
-//
-
-func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
-	return NewCompiler(ctx, mainpkg).NewInterp()
-}
-
-func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
-	return c.newInterpConfigured(globals, nil)
-}
-
-func (c *Compiler) newInterpConfigured(globals map[string]interface{}, settings *InterpConfig) (*Interp, error) {
-	if err := c.beginCompile(); err != nil {
-		return nil, err
-	}
-	config := c.ctx.runtimeConfig(settings)
-	if c.mainpkg != nil && c.mainpkg.Prog.Fset != nil {
-		config.FileSet = c.mainpkg.Prog.Fset
-	}
-	i := newRuntimeInterp(config)
-	if err := c.compileInto(i, globals); err != nil {
-		return i, err
-	}
-	return i, nil
-}
-
-func (ctx *Context) runtimeConfig(settings *InterpConfig) InterpConfig {
-	config := InterpConfig{Mode: ctx.Mode, CallForPool: ctx.callForPool, Output: ctx.output, PanicFunc: ctx.panicFunc, ExecutionTracker: ctx.execution}
-	if settings != nil {
-		config = *settings
-	}
-	if config.FileSet == nil {
-		config.FileSet = ctx.FileSet
-	}
-	if config.Externals == nil {
-		config.Externals = &ctx.override
-	}
-	return config
-}
-
 func newRuntimeInterp(config InterpConfig) *Interp {
 	// Allocate the interpreter and its private configuration together.
 	instance := new(struct {
@@ -1787,32 +1507,6 @@ func (i *Interp) UnsafeRelease() {
 		i.preloadTypes = nil
 		i.record = nil
 	*/
-}
-
-type interpRun struct {
-	panics chan PanicError
-	done   chan struct{}
-}
-
-func (i *Interp) startGo(root *frame, run func()) {
-	state := i.run.Load()
-	atomic.AddInt32(&i.goroutines, 1)
-	go i.runGo(state, root, run)
-}
-
-func (i *Interp) runGo(state *interpRun, root *frame, run func()) {
-	defer atomic.AddInt32(&i.goroutines, -1)
-	if state != nil {
-		defer func() {
-			if e := recover(); e != nil {
-				select {
-				case state.panics <- PanicError{stack: debugStack(root), Value: e}:
-				case <-state.done:
-				}
-			}
-		}()
-	}
-	run()
 }
 
 func (i *Interp) Abort() {

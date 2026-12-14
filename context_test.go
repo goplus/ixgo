@@ -2,7 +2,9 @@ package ixgo
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -14,9 +16,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/goplus/ixgo/alias"
@@ -405,6 +409,21 @@ func cleanup() {}
 func helper() int { defer cleanup(); return 42 }
 func main() { if helper() != 42 { panic("result") } }`,
 			want: []string{"entry:main", "entry:helper", "entry:cleanup", "leave:cleanup", "leave:helper", "leave:main"},
+		},
+		{
+			name: "named_result_with_range_defer",
+			source: `package main
+func each(yield func(int) bool) { yield(2) }
+func helper() (n int) {
+ for v := range each { defer func() { n += v }() }
+ return 40
+}
+func main() { if helper() != 42 { panic("result") } }`,
+			want: []string{
+				"entry:main", "entry:helper", "entry:each", "entry:helper$1",
+				"leave:helper$1", "leave:each", "entry:helper$1$1", "leave:helper$1$1",
+				"leave:helper", "leave:main",
+			},
 		},
 		{
 			name: "panic_without_user_defer",
@@ -878,7 +897,7 @@ func main() {}
 	}
 	// Force the legacy one-argument decoder; frontend-rewritten calls use the
 	// multi-argument protocol in ordinary execution.
-	if got := interp.makeBuiltinByStack(ctx, builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
+	if got := lowerBuiltin(interp, ctx, builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
 		t.Fatal("missing fallback instruction")
 	}
 	_ = fn
@@ -2186,17 +2205,13 @@ func Run() int { return host() }`)
 	ctx.RegisterExternal("main.host", func() int { return 42 })
 	loader := &countingReflectLoader{Loader: ctx.Loader}
 	ctx.Loader = loader
-	var externals sync.Map
-	externals.Store("main.host", reflect.ValueOf(func() int { return 99 }))
-	cfg := InterpConfig{Externals: &externals}
-	i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(cfg)
+	i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(InterpConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	cfg.Externals = nil
-	if i.record.Lookup != loader || i.config.Externals != &externals {
-		t.Fatal("interpreter did not retain its configured host bindings")
+	if i.record.Lookup != loader {
+		t.Fatal("interpreter did not retain its type loader")
 	}
 	if loader.lookups == 0 {
 		t.Fatal("source compilation did not use its Context loader")
@@ -2212,9 +2227,6 @@ func Run() int { return host() }`)
 	}
 	if got := loader.lookups - lookups; got != 1 {
 		t.Fatalf("runtime loader queries = %d; want 1", got)
-	}
-	if host, ok := findExternValue(i.config.Externals, "main.host"); !ok || host.Interface().(func() int)() != 99 {
-		t.Fatal("runtime external lookup did not use its configured registry")
 	}
 	if got, err := i.RunFunc("Run"); got != 42 || err != nil {
 		t.Fatalf("Run = %v, %v; want 42", got, err)
@@ -2234,4 +2246,219 @@ func (l *countingReflectLoader) LookupReflect(typ types.Type) (reflect.Type, boo
 		return l.probeType, true
 	}
 	return l.Loader.LookupReflect(typ)
+}
+
+func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
+	if level == 0 {
+		fmt.Printf("--- %v ---\n", block.Parent())
+	}
+	fmt.Printf("%v.%v %v    Jump:%v Idom:%v\n", strings.Repeat("  ", level), block.Index, block.Comment, block.Succs, block.Idom())
+	for _, instr := range block.Instrs {
+		var head string
+		if instr == pc {
+			head = " " + strings.Repeat("    ", level) + "=>"
+		} else {
+			head = "   " + strings.Repeat("    ", level)
+		}
+		if value, ok := instr.(ssa.Value); ok {
+			fmt.Printf("%v %-20T %-4v = %v %v\n", head, instr, value.Name(), instr, value.Type())
+		} else {
+			fmt.Printf("%v %-20T   %v\n", head, instr, instr)
+		}
+	}
+	for _, v := range block.Dominees() {
+		dumpBlock(v, level+1, pc)
+	}
+}
+
+func TestFunctionBindingPreservesRecursiveIdentity(t *testing.T) {
+	ctx := NewContext(0)
+	i, err := ctx.LoadInterp("recursive.go", `package main
+func Even(n int) bool {
+	if n == 0 { return true }
+	return Odd(n-1)
+}
+func Odd(n int) bool {
+	if n == 0 { return false }
+	return Even(n-1)
+}
+func Saved() func(int) bool { return Even }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	result, err := i.RunFunc("Saved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := result.(func(int) bool)
+	if !saved(8) || saved(9) {
+		t.Fatal("unexpected recursive result before CompileInto")
+	}
+
+	next := NewContext(0)
+	pkg, err := next.LoadFile("replacement.go", `package main; func Even(n int) bool { return false }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewCompiler(next, pkg).CompileInto(i, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := i.RunFunc("Even", 8); got != false || err != nil {
+		t.Fatalf("replacement Even(8) = %v, %v", got, err)
+	}
+	if !saved(8) || saved(9) {
+		t.Fatal("saved function lost its recursive bindings after CompileInto")
+	}
+}
+
+func TestRunInterpRestoresHostArguments(t *testing.T) {
+	oldArgs, oldFlags := slices.Clone(os.Args), flag.CommandLine
+	ctx := NewContext(0)
+	var seen []string
+	var flagName string
+	ctx.RegisterExternal("main.observe", func() {
+		seen, flagName = slices.Clone(os.Args), flag.CommandLine.Name()
+	})
+	const source = `package main
+func observe()
+func init() { observe(); panic("init failure") }
+func main() {}
+`
+	for _, runCtx := range []context.Context{nil, context.Background()} {
+		i, err := ctx.LoadInterp("main.go", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer i.UnsafeRelease()
+		ctx.RunContext = runCtx
+		if code, err := ctx.RunInterp(i, "program", []string{"arg"}); code != 2 || err == nil || !strings.Contains(err.Error(), "init failure") {
+			t.Fatalf("RunInterp = %d, %v; want init failure", code, err)
+		}
+		if !slices.Equal(seen, []string{"program", "arg"}) || (!oldFlags.Parsed() && flagName != "program") {
+			t.Fatalf("init observed args %q and flag set %q", seen, flagName)
+		}
+		if !slices.Equal(os.Args, oldArgs) || flag.CommandLine != oldFlags || i.run.Load() != nil {
+			t.Fatal("RunInterp left host or session state installed")
+		}
+	}
+}
+
+func TestRunInterpCancellationReleasesSession(t *testing.T) {
+	ctx := NewContext(0)
+	runCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx.RunContext = runCtx
+	entered, resume := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	ctx.RegisterExternal("main.wait", func() {
+		if first.CompareAndSwap(false, true) {
+			close(entered)
+			<-resume
+		}
+	})
+	i, err := ctx.LoadInterp("main.go", `package main
+func wait()
+func main() { wait() }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	done := make(chan error, 1)
+	go func() {
+		_, err := ctx.RunInterp(i, "program", nil)
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(resume)
+		t.Fatal("main did not start")
+	}
+	code, concurrentErr := ctx.RunInterp(i, "other", nil)
+	cancel()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for atomic.LoadInt32(&i.exited) == 0 {
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			close(resume)
+			<-done
+			t.Fatal("cancellation did not abort main")
+		}
+	}
+	close(resume)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("RunInterp error = %v; want context.Canceled", err)
+	}
+	if code != 2 || concurrentErr == nil || !strings.Contains(concurrentErr.Error(), "already running") {
+		t.Fatalf("concurrent RunInterp = %d, %v", code, concurrentErr)
+	}
+	if i.run.Load() != nil {
+		t.Fatal("canceled run left its session installed")
+	}
+	ctx.RunContext = context.Background()
+	if code, err := ctx.RunInterp(i, "again", nil); code != 0 || err != nil {
+		t.Fatalf("RunInterp after cancellation = %d, %v", code, err)
+	}
+}
+
+func TestRunInterpForwardsBackgroundPanic(t *testing.T) {
+	i := &Interp{}
+	state := &interpRun{panics: make(chan PanicError), done: make(chan struct{})}
+	i.run.Store(state)
+	defer close(state.done)
+	root := &frame{pfn: &function{Interp: i}, block: -1}
+	i.startGo(root, func() { panic("background failure") })
+	select {
+	case err := <-state.panics:
+		if err.Value != "background failure" {
+			t.Fatalf("forwarded panic = %v", err.Value)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("background panic was not forwarded")
+	}
+}
+
+func TestTestPkgCommandState(t *testing.T) {
+	oldArgs, oldFlags, oldTestInit := os.Args, flag.CommandLine, testInit
+	defer func() { os.Args, flag.CommandLine, testInit = oldArgs, oldFlags, oldTestInit }()
+	testInit = false
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"first", []string{"first", "-test.v"}},
+		{"second", []string{"second"}},
+	} {
+		ctx := NewContext(0)
+		var args []string
+		flags := flag.NewFlagSet("host", flag.ContinueOnError)
+		flag.CommandLine = flags
+		var flagName string
+		ctx.RegisterExternal("main.observe", func() {
+			args, flagName = slices.Clone(os.Args), flag.CommandLine.Name()
+		})
+		pkg, err := ctx.LoadFile("main.go", `package main
+func observe()
+func main() { observe() }
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ctx.TestPkg(pkg, tc.name, []string{"-test.v"}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(args, tc.want) || flagName != tc.name {
+			t.Fatalf("%s package observed args %q, flag set %q; want %q, %q", tc.name, args, flagName, tc.want, tc.name)
+		}
+		if !slices.Equal(os.Args, oldArgs) || flag.CommandLine != flags {
+			t.Fatal("TestPkg left host state installed")
+		}
+	}
 }

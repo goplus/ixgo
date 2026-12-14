@@ -20,7 +20,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"log"
 	"reflect"
 	"sort"
 	"sync"
@@ -68,7 +67,7 @@ type lazyLoad struct {
 
 func (p *lazyLoad) Package() *Package {
 	pkg := p.load()
-	registerDirectCallMethods(pkg.Path, pkg)
+	hostBindings.registerDirectCallMethods(pkg.Path, pkg.NamedTypes)
 	return pkg
 }
 
@@ -79,7 +78,7 @@ func RegisterPackage(pkg *Package) {
 		return
 	}
 	registerPkgs[pkg.Path] = &baseLoad{pkg: pkg}
-	registerDirectCallMethods(pkg.Path, pkg)
+	hostBindings.registerDirectCallMethods(pkg.Path, pkg.NamedTypes)
 }
 
 // RegisterPackageLazy registers a pkg with lazy initialization.
@@ -152,21 +151,12 @@ func (p *Package) merge(same *Package) {
 	}
 }
 
-var (
-	externValues sync.Map // map[string]reflect.Value
-)
-
-// RegisterExternal is register external variable address or func
-func RegisterExternal(key string, i interface{}) {
-	if i == nil {
-		externValues.Delete(key)
-		return
-	}
-	v := reflect.ValueOf(i)
-	switch v.Kind() {
-	case reflect.Func, reflect.Ptr:
-		externValues.Store(key, v)
-	default:
-		log.Printf("register external must variable address or func. not %v\n", v.Kind())
+// RegisterDirectCalls registers generated direct-call bindings for pkgPath.
+// Registration must finish before constructing an interpreter that uses the
+// package. Later registrations replace bindings with the same selector.
+func RegisterDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
+	hostBindings.registerDirectCalls(pkgPath, bindings)
+	if pkg, ok := registerPkgs[pkgPath].(*baseLoad); ok {
+		hostBindings.registerDirectCallMethods(pkgPath, pkg.pkg.NamedTypes)
 	}
 }

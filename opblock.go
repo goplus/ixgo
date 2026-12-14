@@ -17,20 +17,16 @@
 package ixgo
 
 import (
-	"fmt"
 	"go/token"
 	"go/types"
-	"io"
 	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/goplus/ixgo/internal/obj"
-	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
-	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 /*
@@ -137,6 +133,7 @@ type functionCode struct {
 	// Keep optional descriptions after the closure backend fields so enabling
 	// instruction metadata does not shift the hot execution layout.
 	bytecodeExecution
+	export          bytecodeExportInfo
 	Code            []typedInstruction
 	memoDescription *memoDescription
 }
@@ -195,6 +192,7 @@ func (p *function) UnsafeRelease() {
 	p.Code = nil
 	p.memoDescription = nil
 	p.clearBytecodeExecution()
+	p.clearBytecodeExport()
 	p.Instrs = nil
 	p.Recover = nil
 	p.Blocks = nil
@@ -204,28 +202,9 @@ func (p *function) UnsafeRelease() {
 	p.metadata = functionMetadata{}
 }
 
-func (c *compileFunction) initPool() {
-	p := c.fn
-	p.childFrameReg = -1
-	if len(c.elidedTuples) > 0 {
-		// One slot is shared by all eligible callees. allocFrameFromCaller
-		// checks spare.pfn, so a different callee falls back to the pool.
-		p.childFrameReg = c.elidedTuples[0]
-	}
-	c.planCleanup()
-	p.frameCacheSafe = len(p.clearRanges) == 0 && len(p.localRefs) == 0
-	p.pool = &sync.Pool{}
-	p.pool.New = func() interface{} {
-		fr := &frame{pfn: p, block: 0}
-		fr.stack = append([]value{}, p.stack...)
-		return fr
-	}
-}
-
 // newCacheReg reserves a per-frame cache register invalidated by runtime.GC.
 func (p *function) newCacheReg() register {
-	reg := register(len(p.stack))
-	p.stack = append(p.stack, nil)
+	reg := p.appendFrameSlot(nil)
 	p.cacheRegs = append(p.cacheRegs, reg)
 	return reg
 }
@@ -340,119 +319,6 @@ func (p *function) deleteFrameToCaller(caller *frame, fr *frame) {
 	}
 }
 
-// planCleanup selects slots to clear and reusable locals to zero.
-// Templates are kept; callers copy results out before their slots are cleared.
-// Slots that cannot hold pointers are left dirty: the next call overwrites
-// them, and leftover basic values do not keep heap objects alive.
-//
-// Result slots [0, nres) are written by Return and are not in p.index.
-// Params and free vars are registered in p.index before initPool, so the
-// index loop classifies them.
-func (p *compileFunction) planCleanup() {
-	f := p.fn
-	var keepBuffer [64]bool
-	var keep []bool
-	if n := len(f.stack); n <= len(keepBuffer) {
-		keep = keepBuffer[:n]
-	} else {
-		keep = make([]bool, n)
-	}
-	if f.Interp.execution != nil {
-		// The tracker clears references on leave; retain its state for reuse.
-		keep[f.executionReg()] = true
-	}
-	if res := p.Fn.Signature.Results(); res != nil {
-		for i := 0; i < res.Len(); i++ {
-			if !typesMayRef(res.At(i).Type()) {
-				keep[i] = true
-			}
-		}
-	}
-	for v, encoded := range p.index {
-		reg := register(encoded & 0xffffff)
-		if kind(encoded >> 30).isStatic() {
-			keep[reg] = true
-			continue
-		}
-		if alloc, ok := v.(*ssa.Alloc); ok && !alloc.Heap {
-			keep[reg] = true
-			if hasRefs(f.Interp.preToType(alloc.Type()).Elem()) {
-				f.localRefs = append(f.localRefs, reg)
-			}
-			continue
-		}
-		if !typesMayRef(v.Type()) {
-			keep[reg] = true
-		}
-	}
-	for _, reg := range p.elidedTuples {
-		// Direct Extract writes bypass these tuple slots. The first slot may
-		// additionally hold a cleaned child frame; later slots remain empty.
-		keep[reg] = true
-	}
-	for i := 0; i < len(keep); {
-		if keep[i] {
-			i++
-			continue
-		}
-		start := i
-		for i < len(keep) && !keep[i] {
-			i++
-		}
-		f.clearRanges = append(f.clearRanges, stackRange{register(start), register(i)})
-	}
-}
-
-// typesMayRef reports whether a SSA type can hold a heap reference.
-// Nil and unhandled types are treated as references. Interpreter tuples
-// are slices, so a Tuple always counts as a reference.
-func typesMayRef(t types.Type) bool {
-	if t == nil {
-		return true
-	}
-	switch t := t.Underlying().(type) {
-	case *types.Basic:
-		switch t.Kind() {
-		case types.String, types.UnsafePointer:
-			return true
-		}
-		return false
-	case *types.Pointer, *types.Map, *types.Chan, *types.Slice, *types.Signature, *types.Interface:
-		return true
-	case *types.Array:
-		return t.Len() != 0 && typesMayRef(t.Elem())
-	case *types.Struct:
-		for i := 0; i < t.NumFields(); i++ {
-			if typesMayRef(t.Field(i).Type()) {
-				return true
-			}
-		}
-		return false
-	case *types.Tuple:
-		return true
-	default:
-		return true
-	}
-}
-
-// hasRefs reports whether typ transitively contains references.
-func hasRefs(typ reflect.Type) bool {
-	switch typ.Kind() {
-	case reflect.Array:
-		return typ.Len() != 0 && hasRefs(typ.Elem())
-	case reflect.Struct:
-		for i := 0; i < typ.NumField(); i++ {
-			if hasRefs(typ.Field(i).Type) {
-				return true
-			}
-		}
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr,
-		reflect.Slice, reflect.String, reflect.UnsafePointer:
-		return true
-	}
-	return false
-}
-
 func (p *function) PosForPC(pc int) token.Pos {
 	if pc >= 0 && pc < len(p.metadata.sourcePositions) {
 		return p.metadata.sourcePositions[pc]
@@ -467,1660 +333,214 @@ func (p *function) PositionForPC(pc int) token.Position {
 	return token.Position{}
 }
 
-// regIndex3 requires a non-nil SSA operand; use regIndex for optional operands.
-func (p *compileFunction) regIndex3(v ssa.Value) (register, kind, value) {
-	instr := p.regInstr(v)
-	index := int(instr & 0xffffff)
-	return register(index), kind(instr >> 30), p.fn.stack[index]
+const fnBase = 100
+
+func (i *Interp) beginFunctionBindings(capacity int) {
+	i.funcs = make([]*function, 0, capacity)
+	i.methods = nil
+	clear(i.msets)
 }
 
-func (p *compileFunction) regIndex(v ssa.Value) register {
-	if v == nil {
-		// Omitted slice bounds are never read and need no register. Keeping nil
-		// out of interface-keyed maps also avoids Go 1.26 wasm's hashing bug.
-		return -1
-	}
-	instr := p.regInstr(v)
-	return register(instr & 0xffffff)
+// reserveFunction gives recursive calls and reflection a stable identity before lowering its body.
+func (i *Interp) reserveFunction(narg, nenv, nres int) *function {
+	f := newFunction(i, narg, nenv, nres, nres)
+	i.funcs = append(i.funcs, f)
+	return f
 }
 
-func (p *compileFunction) regInstr(v ssa.Value) uint32 {
-	f := p.fn
-	if i, ok := p.index[v]; ok {
-		return i
+func newFunction(i *Interp, narg, nenv, nres, slots int) *function {
+	return &function{Interp: i, functionCode: functionCode{narg: narg, nenv: nenv, nres: nres, stack: make([]value, slots)}}
+}
+
+func (i *Interp) hasMethodBinding(method *types.Func) bool { return i.methods[method] != nil }
+
+func (i *Interp) bindMethod(method *types.Func, f *function) {
+	if i.methods == nil {
+		i.methods = make(map[*types.Func]*function)
 	}
-	var vs interface{}
-	var vk kind
-	switch v := v.(type) {
-	case *ssa.Const:
-		vs = constToValue(f.Interp, v)
-		vk = kindConst
-	case *ssa.Global:
-		vs, _ = globalToValue(f.Interp, p.functions.source.Loader, v)
-		vk = kindGlobal
-	case *ssa.Function:
-		vk = kindFunction
-		if v.Blocks != nil {
-			typ := f.Interp.preToType(v.Type())
-			pfn := p.functions.functionRecord(f.Interp, v).fn
-			vs = pfn.makeFunction(typ, nil).Interface()
-		} else {
-			ext, ok := findExternFunc(f.Interp, &p.functions.source.override, p.functions.source.Loader, v)
-			if !ok {
-				if v.Name() != "init" {
-					panic(fmt.Errorf("no code for function: %v", v))
-				}
-			} else {
-				vs = ext.Interface()
-			}
+	i.methods[method] = f
+}
+
+func (i *Interp) bindMethodSet(typ reflect.Type, methods map[string]*function) {
+	i.msets[typ] = methods
+}
+
+func (i *Interp) beginEntryBindings(pkg *types.Package) {
+	i.mainTypes = pkg
+	i.entries = make(map[string]namedEntry)
+}
+
+func (i *Interp) bindEntry(name string, f *function, signature types.Type) {
+	i.entries[name] = namedEntry{f, signature}
+}
+
+func (p *function) beginBody(name string, canRecover bool) {
+	p.metadata.name = name
+	if canRecover {
+		// Recursive calls must see the recovery requirement before the body is installed.
+		p.Recover = make([]func(*frame), 0)
+	}
+}
+
+func (p *function) appendFrameSlot(v value) register {
+	r := register(len(p.stack))
+	p.stack = append(p.stack, v)
+	return r
+}
+
+func (p *function) appendBlock(body []func(*frame)) int {
+	pc := len(p.Instrs)
+	p.Blocks = append(p.Blocks, pc)
+	p.Instrs = append(p.Instrs, body...)
+	return pc
+}
+
+func (p *function) appendDescriptions(code []typedInstruction)  { p.Code = append(p.Code, code...) }
+func (p *function) replaceInstruction(pc int, run func(*frame)) { p.Instrs[pc] = run }
+
+func (p *function) installRecover(pc int) {
+	p.Recover = p.Instrs[pc:]
+	p.setBytecodeRecover(int32(pc))
+}
+
+func (p *function) assignPCs(base, count int) int {
+	p.base = base
+	return base + count + 2
+}
+
+func (p *function) addTraceInstruction(text string) {
+	p.metadata.traceInstructions = append(p.metadata.traceInstructions, text)
+}
+
+func (p *function) setSourceMetadata(name string, sig *types.Signature, entry token.Pos, fset *token.FileSet, positions []token.Pos) {
+	p.metadata.shortName, p.metadata.signature, p.metadata.entryPos = name, sig, entry
+	p.metadata.fileSet = fset
+	if strings.HasSuffix(p.metadata.name, "$thunk") {
+		p.metadata.interfaceThunk = isInterfaceThunk(sig)
+	}
+	p.metadata.entry = fset.Position(entry)
+	p.metadata.sourcePositions = positions
+}
+
+func (p *function) addReusableLocal(reg register) { p.localRefs = append(p.localRefs, reg) }
+
+func (p *function) setClearRanges(keep []bool) {
+	for i := 0; i < len(keep); {
+		if keep[i] {
+			i++
+			continue
 		}
-	}
-	kind := toKind(v.Type())
-	if f.Interp.config.Mode&ExperimentalSupportGC != 0 &&
-		!f.hasGCRegs && !vk.isStatic() && isGCRegisterKind(kind) {
-		f.hasGCRegs = true
-	}
-	i := uint32(len(f.stack) | int(vk<<30) | int(kind<<24))
-	f.stack = append(f.stack, vs)
-	p.index[v] = i
-	return i
-}
-
-func findExternValue(externals *sync.Map, name string) (ext reflect.Value, ok bool) {
-	// check override value
-	if v, found := externals.Load(name); found {
-		ext, ok = v.(reflect.Value)
-	}
-	if !ok {
-		// check extern value
-		if v, found := externValues.Load(name); found {
-			ext, ok = v.(reflect.Value)
+		start := i
+		for i < len(keep) && !keep[i] {
+			i++
 		}
+		p.clearRanges = append(p.clearRanges, stackRange{register(start), register(i)})
 	}
-	return
 }
 
-func findExternLinkFunc(externals *sync.Map, loader Loader, link *load.Linkname) (ext reflect.Value, ok bool) {
-	fullName := link.PkgPath + "." + link.Name
-	// check override value
-	if v, found := externals.Load(fullName); found {
-		ext, ok = v.(reflect.Value)
+func (p *function) finishFrameLayout(cacheSlots []register) {
+	p.childFrameReg = -1
+	if len(cacheSlots) != 0 {
+		// Eligible callees share a slot; the cached frame is checked against the callee.
+		p.childFrameReg = cacheSlots[0]
 	}
-	if ok {
+	p.initFramePool()
+}
+
+func (p *function) initFramePool() {
+	p.frameCacheSafe = len(p.clearRanges) == 0 && len(p.localRefs) == 0
+	p.pool = &sync.Pool{New: func() any {
+		return &frame{pfn: p, stack: append([]value{}, p.stack...)}
+	}}
+}
+
+const maxEagerGCLivenessPCs = 1024
+
+// Large functions materialize per-PC cleanup sets on first use.
+func (p *function) installGCLiveness(plan *gcLivenessPlan, eager bool) {
+	p.gcPlan = plan
+	n := len(plan.points)
+	p.gcRegs = make([][]register, n)
+	p.gcReady = make([]atomic.Bool, n)
+	if !eager || n > maxEagerGCLivenessPCs {
 		return
 	}
-	// check extern value
-	if v, found := externValues.Load(fullName); found {
-		ext, ok = v.(reflect.Value)
+	for pc := range plan.points {
+		p.gcRegs[pc] = plan.regsAt(pc)
+		p.gcReady[pc].Store(true)
 	}
-	if ok {
-		return
-	}
-	// check install pkg
-	if pkg, found := loader.Installed(link.PkgPath); found {
-		if recv := link.Recv; recv != "" {
-			var star bool
-			if recv[0] == '*' {
-				star = true
-				recv = recv[1:]
-			}
-			if typ, ok := pkg.NamedTypes[recv]; ok {
-				if star {
-					typ = reflect.PtrTo(typ)
-				}
-				if m, ok := reflectx.MethodByName(typ, link.Method); ok {
-					return m.Func, true
-				}
-			}
-			return
-		}
-		ext, ok = pkg.Funcs[link.Name]
-	}
-	return
+	p.gcPlan = nil
 }
 
-func findExternVar(externals *sync.Map, loader Loader, pkgPath string, name string) (ext reflect.Value, ok bool) {
-	fullName := pkgPath + "." + name
-	// check override value
-	if v, found := externals.Load(fullName); found {
-		ext, ok = v.(reflect.Value)
-	}
-	if ok {
-		return
-	}
-	// check extern value
-	if v, found := externValues.Load(fullName); found {
-		ext, ok = v.(reflect.Value)
-	}
-	if ok {
-		return
-	}
-	// check install pkg
-	if pkg, found := loader.Installed(pkgPath); found {
-		ext, ok = pkg.Vars[name]
-	}
-	return
+func (i *Interp) beginSourceBuild(observable bool) Mode {
+	i.bytecodeBindings = bytecodeBindings{}
+	mode := i.config.Mode
+	i.observable = observable || mode&EnableTracing != 0
+	return mode
 }
 
-func checkFuncCompatible(t1, t2 reflect.Type) bool {
-	i1 := t1.NumIn()
-	i2 := t2.NumIn()
-	if i1 != i2 {
-		return false
+func (i *Interp) bindSourceTypes(fset *token.FileSet, methods *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
+	if fset != nil && i.config.FileSet != fset {
+		config := *i.config
+		config.FileSet = fset
+		i.config = &config
 	}
-	for i := 0; i < i1; i++ {
-		if t1.In(i).Size() != t2.In(i).Size() {
-			return false
-		}
+	var rctx *reflectx.Context
+	if i.record != nil && i.record.Context != nil {
+		// Keep existing method slots alive across CompileInto.
+		rctx = i.record.Context
+	} else {
+		rctx = newRuntimeReflectContext(i.config.Mode)
 	}
-	return true
+	i.record = NewTypesRecord(rctx, methods, lookup, finder, nested, checkXGo)
+	return i.record
 }
 
-func findExternFunc(interp *Interp, externals *sync.Map, loader Loader, fn *ssa.Function) (ext reflect.Value, ok bool) {
-	fnName := fn.String()
-	ext, ok = findExternValue(externals, fnName)
-	if ok {
-		typ := interp.preToType(fn.Type())
-		ftyp := ext.Type()
-		if typ != ftyp && checkFuncCompatible(typ, ftyp) {
-			ext = xtype.ConvertFuncValue(xtype.TypeOfType(typ), ext)
-		}
-		return
-	}
-	if fn.Pkg != nil {
-		if recv := fn.Signature.Recv(); recv == nil {
-			if pkg, found := loader.Installed(fn.Pkg.Pkg.Path()); found {
-				ext, ok = pkg.Funcs[fn.Name()]
-			}
-		} else if typ, found := loader.LookupReflect(recv.Type()); found {
-			if m, found := reflectx.MethodByName(typ, fn.Name()); found {
-				ext, ok = m.Func, true
-			}
-		}
-	}
-	return
+func (i *Interp) bindSourceMethodChecker(check func(reflect.Type, reflectx.Method) bool) {
+	i.record.Context.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
+		return method.Type != tyUnusedFunc && method.FuncId != -1 && check(typ, method)
+	})
 }
 
-func makeFieldAddrInstr(pfn *compileFunction, instr *ssa.FieldAddr) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix := pfn.regIndex(instr.X)
-	structTyp := pfn.fn.Interp.preToType(instr.X.Type().Underlying().(*types.Pointer).Elem())
-	field := structTyp.Field(instr.Field)
-	fieldTyp := field.Type
-	offset := field.Offset
-	return func(fr *frame) {
-		v, err := fieldAddrAt(fr.reg(ix), offset, fieldTyp)
-		if err != nil {
-			panic(fr.runtimeError(instr, err.Error()))
-		}
-		fr.setReg(ir, v)
+func (i *Interp) finishSourceTypeBindings() { i.record.Finder = i }
+
+func (i *Interp) bindSourceGlobal(name string, typ reflect.Type, host reflect.Value) {
+	if host.Kind() == reflect.Ptr && host.Elem().Type() == typ {
+		i.globals[name] = host.Interface()
+		i.markGlobalInitialized(name)
+	} else {
+		i.globals[name] = reflect.New(typ).Interface()
 	}
 }
 
-func makeCachedFieldAddrInstr(pfn *compileFunction, instr *ssa.FieldAddr) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix := pfn.regIndex(instr.X)
-	recvCacheReg := pfn.fn.newCacheReg()
-	structTyp := pfn.fn.Interp.preToType(instr.X.Type().Underlying().(*types.Pointer).Elem())
-	field := structTyp.Field(instr.Field)
-	fieldTyp := field.Type
-	offset := field.Offset
-	return func(fr *frame) {
-		receiver := fr.reg(ix)
-		// Same *T yields the same field address; retaining it keeps pooled entries safe.
-		// fieldAddrX returns non-nil on success, so ir != nil marks initialization.
-		if fr.stack[ir] != nil && fr.stack[recvCacheReg] == receiver {
-			return
-		}
-		v, err := fieldAddrAt(receiver, offset, fieldTyp)
-		if err != nil {
-			panic(fr.runtimeError(instr, err.Error()))
-		}
-		fr.stack[recvCacheReg] = receiver
-		fr.setReg(ir, v)
-	}
+func (i *Interp) hasGlobal(name string) bool {
+	_, ok := i.globals[name]
+	return ok
 }
 
-// selectOperands contains everything needed to build a runtime select case.
-type selectOperands struct {
-	channel, send register
-	dir           reflect.SelectDir
-	hasSend       bool
-	elem          reflect.Type
+func (i *Interp) bindSourceGlobalLink(local, target string, host reflect.Value) bool {
+	if host.Kind() == reflect.Ptr {
+		i.globals[local] = host.Interface()
+		i.markGlobalInitialized(target)
+		return true
+	}
+	if v, ok := i.globals[target]; ok {
+		i.globals[local] = v
+		return true
+	}
+	return false
 }
 
-func makeInstr(c *Compiler, interp *Interp, pfn *compileFunction, instr ssa.Instruction) func(fr *frame) {
-	if instructionSupported && interp != nil && interp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
-		panic("stack lowering called with instruction or bytecode dispatch execution enabled")
-	}
-	switch instr := instr.(type) {
-	case *ssa.Alloc:
-		if instr.Heap {
-			typ := interp.preToType(instr.Type())
-			ir := pfn.regIndex(instr)
-			t := xtype.TypeOfType(typ.Elem())
-			pt := xtype.TypeOfType(typ)
-			return func(fr *frame) {
-				fr.setReg(ir, xtype.New(t, pt))
-			}
-		}
-		typ := interp.preToType(instr.Type())
-		ir := pfn.regIndex(instr)
-		t := xtype.TypeOfType(typ.Elem())
-		pt := xtype.TypeOfType(typ)
-		// ptr := xtype.NewPointer(t)
-		elem := reflect.New(typ.Elem()).Elem()
-		return func(fr *frame) {
-			if v := fr.reg(ir); v != nil {
-				reflect.ValueOf(v).Elem().Set(elem)
-			} else {
-				fr.setReg(ir, xtype.New(t, pt))
-			}
-		}
-	case *ssa.Phi:
-		block := instr.Block()
-		if skipNonleadingPhi(instr) {
-			return nil
-		}
-		var phis []*ssa.Phi
-		for _, blockInstr := range block.Instrs {
-			phi, ok := blockInstr.(*ssa.Phi)
-			if !ok {
-				break
-			}
-			phis = append(phis, phi)
-		}
-		ir := make([]register, len(phis))
-		ie := make([][]register, len(phis))
-		for i, phi := range phis {
-			ir[i] = pfn.regIndex(phi)
-			ie[i] = make([]register, len(phi.Edges))
-			for j, edge := range phi.Edges {
-				ie[i][j] = pfn.regIndex(edge)
-			}
-		}
-		preds := make([]int32, len(block.Preds))
-		for i, pred := range block.Preds {
-			preds[i] = int32(pred.Index)
-		}
-		// A two-way merge is common at loop headers. Bind both input sets
-		// here so the frame only selects its predecessor during execution.
-		if len(preds) == 2 && len(ir) <= 2 {
-			p0, p1 := preds[0], preds[1]
-			r, a, b := ir[0], ie[0][0], ie[0][1]
-			if len(ir) == 1 {
-				return func(fr *frame) {
-					switch fr.pred {
-					case p0:
-						fr.stack[r] = fr.stack[a]
-					case p1:
-						fr.stack[r] = fr.stack[b]
-					}
-				}
-			}
-			s, c, d := ir[1], ie[1][0], ie[1][1]
-			return func(fr *frame) {
-				switch fr.pred {
-				case p0:
-					fr.stack[r], fr.stack[s] = fr.stack[a], fr.stack[c]
-				case p1:
-					fr.stack[r], fr.stack[s] = fr.stack[b], fr.stack[d]
-				}
-			}
-		}
-		if len(ir) == 1 {
-			result, edges := ir[0], ie[0]
-			return func(fr *frame) {
-				for i, pred := range preds {
-					if fr.pred == pred {
-						fr.setReg(result, fr.reg(edges[i]))
-						return
-					}
-				}
-			}
-		}
-		if phiDirectAssignment(ir, ie) {
-			return func(fr *frame) {
-				for j, pred := range preds {
-					if fr.pred == pred {
-						for i, result := range ir {
-							fr.setReg(result, fr.reg(ie[i][j]))
-						}
-						return
-					}
-				}
-			}
-		}
-		return func(fr *frame) {
-			predIndex := -1
-			for i, pred := range preds {
-				if fr.pred == pred {
-					predIndex = i
-					break
-				}
-			}
-			if predIndex < 0 {
-				return
-			}
-			// Phi nodes are parallel assignments: read every input before
-			// overwriting any register that another phi may use.
-			if cap(fr.phiVals) < len(ir) {
-				fr.phiVals = make([]value, len(ir))
-			}
-			values := fr.phiVals[:len(ir)]
-			for i := range ir {
-				values[i] = fr.reg(ie[i][predIndex])
-			}
-			for i := range ir {
-				fr.setReg(ir[i], values[i])
-			}
-		}
-	case *ssa.Call:
-		return makeCallInstr(pfn, interp, instr, &instr.Call)
-	case *ssa.BinOp:
-		switch instr.Op {
-		case token.ADD:
-			return makeBinOpADD(pfn, instr)
-		case token.SUB:
-			return makeBinOpSUB(pfn, instr)
-		case token.MUL:
-			return makeBinOpMUL(pfn, instr)
-		case token.QUO:
-			return makeBinOpQUO(pfn, instr)
-		case token.REM:
-			return makeBinOpREM(pfn, instr)
-		case token.AND:
-			return makeBinOpAND(pfn, instr)
-		case token.OR:
-			return makeBinOpOR(pfn, instr)
-		case token.XOR:
-			return makeBinOpXOR(pfn, instr)
-		case token.AND_NOT:
-			return makeBinOpANDNOT(pfn, instr)
-		case token.LSS:
-			return makeBinOpLSS(pfn, instr)
-		case token.LEQ:
-			return makeBinOpLEQ(pfn, instr)
-		case token.GTR:
-			return makeBinOpGTR(pfn, instr)
-		case token.GEQ:
-			return makeBinOpGEQ(pfn, instr)
-		case token.EQL:
-			return makeBinOpEQL(pfn, instr)
-		case token.NEQ:
-			return makeBinOpNEQ(pfn, instr)
-		case token.SHL:
-			return makeBinOpSHL(pfn, instr)
-		case token.SHR:
-			return makeBinOpSHR(pfn, instr)
-		default:
-			panic("unreachable")
-		}
-	case *ssa.UnOp:
-		switch instr.Op {
-		case token.NOT:
-			return makeUnOpNOT(pfn, instr)
-		case token.SUB:
-			return makeUnOpSUB(pfn, instr)
-		case token.XOR:
-			return makeUnOpXOR(pfn, instr)
-		case token.ARROW:
-			return makeUnOpARROW(pfn, instr)
-		case token.MUL:
-			return makeUnOpMUL(pfn, instr)
-		default:
-			panic("unreachable")
-		}
-	case *ssa.ChangeInterface:
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		return func(fr *frame) {
-			fr.setReg(ir, fr.reg(ix))
-		}
-	case *ssa.ChangeType:
-		return makeTypeChangeInstr(pfn, instr)
-	case *ssa.Convert:
-		return makeConvertInstr(pfn, interp, instr)
-	case *ssa.MakeInterface:
-		typ := interp.preToType(instr.Type())
-		ir := pfn.regIndex(instr)
-		ix, kx, vx := pfn.regIndex3(instr.X)
-		if kx.isStatic() {
-			if typ == tyEmptyInterface {
-				return func(fr *frame) {
-					fr.setReg(ir, vx)
-				}
-			}
-			v := reflect.New(typ).Elem()
-			if vx != nil {
-				SetValue(v, reflect.ValueOf(vx))
-			}
-			vx = v.Interface()
-			return func(fr *frame) {
-				fr.setReg(ir, vx)
-			}
-		}
-		if typ == tyEmptyInterface {
-			return func(fr *frame) {
-				fr.setReg(ir, fr.reg(ix))
-			}
-		}
-		return func(fr *frame) {
-			v := reflect.New(typ).Elem()
-			if x := fr.reg(ix); x != nil {
-				vx := reflect.ValueOf(x)
-				SetValue(v, vx)
-			}
-			fr.setReg(ir, v.Interface())
-		}
-	case *ssa.MakeClosure:
-		if skipCallOnlyClosure(instr) {
-			return nil
-		}
-		fn := instr.Fn.(*ssa.Function)
-		typ := interp.preToType(fn.Type())
-		ir := pfn.regIndex(instr)
-		ib := make([]register, len(instr.Bindings))
-		for i, v := range instr.Bindings {
-			ib[i] = pfn.regIndex(v)
-		}
-		body := pfn.functions.functionRecord(interp, fn).fn
-		return func(fr *frame) {
-			var bindings []value
-			for _, reg := range ib {
-				bindings = append(bindings, fr.reg(reg))
-			}
-			v := body.makeFunction(typ, bindings)
-			fr.setReg(ir, v.Interface())
-		}
-	case *ssa.MakeChan:
-		typ := interp.preToType(instr.Type())
-		ir := pfn.regIndex(instr)
-		is := pfn.regIndex(instr.Size)
-		if typ.ChanDir() == reflect.BothDir {
-			return func(fr *frame) {
-				size := fr.reg(is)
-				buffer := asInt(size)
-				if buffer < 0 {
-					panic(fr.runtimeError(instr, "makechan: size out of range"))
-				}
-				fr.setReg(ir, reflect.MakeChan(typ, buffer).Interface())
-			}
-		}
-		ctyp := reflect.ChanOf(reflect.BothDir, typ.Elem())
-		return func(fr *frame) {
-			size := fr.reg(is)
-			buffer := asInt(size)
-			if buffer < 0 {
-				panic(fr.runtimeError(instr, "makechan: size out of range"))
-			}
-			fr.setReg(ir, reflect.MakeChan(ctyp, buffer).Convert(typ).Interface())
-		}
-	case *ssa.MakeMap:
-		typ := instr.Type()
-		rtyp := interp.preToType(typ)
-		ir := pfn.regIndex(instr)
-		if instr.Reserve == nil {
-			return func(fr *frame) {
-				fr.setReg(ir, reflect.MakeMap(rtyp).Interface())
-			}
-		}
-		iv := pfn.regIndex(instr.Reserve)
-		return func(fr *frame) {
-			reserve := asInt(fr.reg(iv))
-			fr.setReg(ir, reflect.MakeMapWithSize(rtyp, reserve).Interface())
-		}
-	case *ssa.MakeSlice:
-		typ := interp.preToType(instr.Type())
-		ir := pfn.regIndex(instr)
-		il := pfn.regIndex(instr.Len)
-		ic := pfn.regIndex(instr.Cap)
-		return func(fr *frame) {
-			Len := asInt(fr.reg(il))
-			if Len < 0 || Len >= maxMemLen {
-				panic(fr.runtimeError(instr, "makeslice: len out of range"))
-			}
-			Cap := asInt(fr.reg(ic))
-			if Cap < 0 || Cap >= maxMemLen {
-				panic(fr.runtimeError(instr, "makeslice: cap out of range"))
-			}
-			fr.setReg(ir, reflect.MakeSlice(typ, Len, Cap).Interface())
-		}
-	case *ssa.Slice:
-		bounds := sliceOperands{low: instr.Low != nil, high: instr.High != nil, max: instr.Max != nil}
-		typ := interp.preToType(instr.Type())
-		isNamed := typ.Kind() == reflect.Slice && typ != reflect.SliceOf(typ.Elem())
-		_, makesliceCheck := instr.X.(*ssa.Alloc)
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		ih := pfn.regIndex(instr.High)
-		il := pfn.regIndex(instr.Low)
-		im := pfn.regIndex(instr.Max)
-		if isNamed {
-			return func(fr *frame) {
-				fr.setReg(ir, slice(fr, instr, bounds, makesliceCheck, ix, ih, il, im).Convert(typ).Interface())
-			}
-		}
-		return func(fr *frame) {
-			fr.setReg(ir, slice(fr, instr, bounds, makesliceCheck, ix, ih, il, im).Interface())
-		}
-	case *ssa.FieldAddr:
-		if interp.config.Mode&EnableCachedReg != 0 {
-			return makeCachedFieldAddrInstr(pfn, instr)
-		}
-		return makeFieldAddrInstr(pfn, instr)
-	case *ssa.Field:
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		return func(fr *frame) {
-			v, err := fieldX(fr.reg(ix), instr.Field)
-			if err != nil {
-				panic(fr.runtimeError(instr, err.Error()))
-			}
-			fr.setReg(ir, v)
-		}
-	case *ssa.IndexAddr:
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		ii := pfn.regIndex(instr.Index)
-		return func(fr *frame) {
-			x := fr.reg(ix)
-			idx := fr.reg(ii)
-			v := reflect.ValueOf(x)
-			if v.Kind() == reflect.Ptr {
-				v = v.Elem()
-			}
-			switch v.Kind() {
-			case reflect.Slice:
-			case reflect.Array:
-			case reflect.Invalid:
-				panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
-			default:
-				panic(fmt.Sprintf("unexpected x type in IndexAddr: %T", x))
-			}
-			idxb := asBound(idx)
-			length := v.Len()
-			if !idxb.ok || idxb.n >= length {
-				panicIndexBound(fr, instr, idxb, length)
-			}
-			fr.setReg(ir, v.Index(idxb.n).Addr().Interface())
-		}
-	case *ssa.Index:
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		ii := pfn.regIndex(instr.Index)
-		return func(fr *frame) {
-			x := fr.reg(ix)
-			idx := fr.reg(ii)
-			idxb := asBound(idx)
-			v := reflect.ValueOf(x)
-			length := v.Len()
-			if !idxb.ok || idxb.n >= length {
-				panicIndexBound(fr, instr, idxb, length)
-			}
-			fr.setReg(ir, v.Index(idxb.n).Interface())
-		}
-	case *ssa.Lookup:
-		typ := interp.preToType(instr.X.Type())
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		ii := pfn.regIndex(instr.Index)
-		switch typ.Kind() {
-		case reflect.String:
-			return func(fr *frame) {
-				v := fr.reg(ix)
-				idx := fr.reg(ii)
-				fr.setReg(ir, reflect.ValueOf(v).String()[asInt(idx)])
-			}
-		case reflect.Map:
-			return func(fr *frame) {
-				m := fr.reg(ix)
-				idx := fr.reg(ii)
-				vm := reflect.ValueOf(m)
-				v := vm.MapIndex(mapKeyValue(vm, idx))
-				ok := v.IsValid()
-				var rv value
-				if ok {
-					rv = v.Interface()
-				} else {
-					rv = reflect.New(typ.Elem()).Elem().Interface()
-				}
-				if instr.CommaOk {
-					fr.setReg(ir, tuple{rv, ok})
-				} else {
-					fr.setReg(ir, rv)
-				}
-			}
-		default:
-			panic("unreachable")
-		}
-	case *ssa.Select:
-		ir := pfn.regIndex(instr)
-		blocking := instr.Blocking
-		states := make([]selectOperands, len(instr.States))
-		for i, state := range instr.States {
-			desc := selectOperands{channel: pfn.regIndex(state.Chan), dir: reflect.SelectRecv}
-			if state.Dir == types.SendOnly {
-				desc.dir = reflect.SelectSend
-			}
-			desc.hasSend = state.Send != nil
-			if desc.hasSend {
-				desc.send = pfn.regIndex(state.Send)
-			}
-			desc.elem = interp.preToType(state.Chan.Type()).Elem()
-			states[i] = desc
-		}
-		return func(fr *frame) {
-			cases := make([]reflect.SelectCase, 0, len(states)+1)
-			if !blocking {
-				cases = append(cases, reflect.SelectCase{Dir: reflect.SelectDefault})
-			}
-			for _, state := range states {
-				ch := reflect.ValueOf(fr.reg(state.channel))
-				var send reflect.Value
-				if state.hasSend {
-					v := fr.reg(state.send)
-					if v == nil {
-						send = reflect.New(state.elem).Elem()
-					} else {
-						send = reflect.ValueOf(v)
-					}
-				}
-				cases = append(cases, reflect.SelectCase{Dir: state.dir, Chan: ch, Send: send})
-			}
-			if interp.gcEnabled {
-				fr.gcFrames()
-			}
-			chosen, recv, recvOk := reflect.Select(cases)
-			if !blocking {
-				// default case should have index -1.
-				chosen--
-			}
-			r := tuple{chosen, recvOk}
-			for n, state := range states {
-				if state.dir == reflect.SelectRecv {
-					var v value
-					if n == chosen && recvOk {
-						// No need to copy since send makes an unaliased copy.
-						v = recv.Interface()
-					} else {
-						v = reflect.New(state.elem).Elem().Interface()
-					}
-					r = append(r, v)
-				}
-			}
-			fr.setReg(ir, r)
-		}
-	case *ssa.SliceToArrayPointer:
-		typ := interp.preToType(instr.Type())
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		return func(fr *frame) {
-			x := fr.reg(ix)
-			v := reflect.ValueOf(x)
-			vLen := v.Len()
-			tLen := typ.Elem().Len()
-			if tLen > vLen {
-				panic(fr.runtimeError(instr, fmt.Sprintf(errSliceToArrayPointer, vLen, tLen)))
-			}
-			fr.setReg(ir, v.Convert(typ).Interface())
-		}
-	case *ssa.Range:
-		typ := interp.preToType(instr.X.Type())
-		ir := pfn.regIndex(instr)
-		ix := pfn.regIndex(instr.X)
-		switch typ.Kind() {
-		case reflect.String:
-			return func(fr *frame) {
-				v := fr.string(ix)
-				fr.setReg(ir, &stringIter{Reader: strings.NewReader(v)})
-			}
-		case reflect.Map:
-			return func(fr *frame) {
-				v := fr.reg(ix)
-				fr.setReg(ir, &mapIter{iter: reflect.ValueOf(v).MapRange()})
-			}
-		default:
-			panic("unreachable")
-		}
-	case *ssa.Next:
-		ir := pfn.regIndex(instr)
-		ii := pfn.regIndex(instr.Iter)
-		if instr.IsString {
-			return func(fr *frame) {
-				fr.setReg(ir, fr.reg(ii).(*stringIter).next())
-			}
-		}
-		return func(fr *frame) {
-			fr.setReg(ir, fr.reg(ii).(*mapIter).next())
-		}
-	case *ssa.TypeAssert:
-		typ := interp.preToType(instr.AssertedType)
-		xtyp := interp.preToType(instr.X.Type())
-		operands := typeAssertOperands{typ: typ, sourceType: xtyp, assertedType: instr.AssertedType, commaOk: instr.CommaOk}
-		ir := pfn.regIndex(instr)
-		ix, kx, vx := pfn.regIndex3(instr.X)
-		if kx.isStatic() {
-			return func(fr *frame) {
-				fr.setReg(ir, typeAssert(fr, instr, operands, vx))
-			}
-		}
-		return func(fr *frame) {
-			v := fr.reg(ix)
-			fr.setReg(ir, typeAssert(fr, instr, operands, v))
-		}
-	case *ssa.Extract:
-		if pfn.elidedExtract != nil {
-			if _, ok := pfn.elidedExtract[instr]; ok {
-				return nil
-			}
-		}
-		if *instr.Referrers() == nil {
-			return nil
-		}
-		ir := pfn.regIndex(instr)
-		it := pfn.regIndex(instr.Tuple)
-		return func(fr *frame) {
-			fr.setReg(ir, fr.reg(it).(tuple)[instr.Index])
-		}
-	// Instructions executed for effect
-	case *ssa.Jump:
-		target := int32(instr.Block().Succs[0].Index)
-		return func(fr *frame) { fr.jump(target) }
-	case *ssa.If:
-		ic, kc, vc := pfn.regIndex3(instr.Cond)
-		yes, no := int32(instr.Block().Succs[0].Index), int32(instr.Block().Succs[1].Index)
-		if kc == kindConst {
-			target := no
-			if xtype.Bool(vc) {
-				target = yes
-			}
-			return func(fr *frame) { fr.jump(target) }
-		}
-		if _, basic := instr.Cond.Type().(*types.Basic); basic {
-			return func(fr *frame) {
-				target := no
-				if fr.reg(ic).(bool) {
-					target = yes
-				}
-				fr.jump(target)
-			}
-		}
-		return func(fr *frame) {
-			target := no
-			if fr.bool(ic) {
-				target = yes
-			}
-			fr.jump(target)
-		}
-	case *ssa.Return:
-		switch n := pfn.fn.nres; n {
-		case 0:
-			return func(fr *frame) {
-				fr.ipc = -1
-			}
-		case 1:
-			ir, ik, iv := pfn.regIndex3(instr.Results[0])
-			if ik.isStatic() {
-				return func(fr *frame) {
-					fr.stack[0] = iv
-					fr.ipc = -1
-				}
-			}
-			return func(fr *frame) {
-				fr.stack[0] = fr.reg(ir)
-				fr.ipc = -1
-			}
-		case 2:
-			r1, k1, v1 := pfn.regIndex3(instr.Results[0])
-			r2, k2, v2 := pfn.regIndex3(instr.Results[1])
-			if k1.isStatic() && k2.isStatic() {
-				return func(fr *frame) {
-					fr.stack[0] = v1
-					fr.stack[1] = v2
-					fr.ipc = -1
-				}
-			} else if k1.isStatic() {
-				return func(fr *frame) {
-					fr.stack[0] = v1
-					fr.stack[1] = fr.reg(r2)
-					fr.ipc = -1
-				}
-			} else if k2.isStatic() {
-				return func(fr *frame) {
-					fr.stack[0] = fr.reg(r1)
-					fr.stack[1] = v2
-					fr.ipc = -1
-				}
-			}
-			return func(fr *frame) {
-				fr.stack[0] = fr.reg(r1)
-				fr.stack[1] = fr.reg(r2)
-				fr.ipc = -1
-			}
-		default:
-			ir := make([]register, n)
-			for i, v := range instr.Results {
-				ir[i] = pfn.regIndex(v)
-			}
-			return func(fr *frame) {
-				for i := 0; i < n; i++ {
-					fr.stack[i] = fr.reg(ir[i])
-				}
-				fr.ipc = -1
-			}
-		}
-	case *ssa.RunDefers:
-		pfn.hasRunDefers = true
-		return func(fr *frame) {
-			fr.runDefers()
-		}
-	case *ssa.Panic:
-		ix := pfn.regIndex(instr.X)
-		if interp.config.PanicFunc != nil {
-			return func(fr *frame) {
-				var err error = PanicError{stack: debugStack(fr), Value: fr.reg(ix)}
-				panic(interp.handlePanic(fr, instr, err))
-			}
-		}
-		return func(fr *frame) {
-			panic(PanicError{stack: debugStack(fr), Value: fr.reg(ix)})
-		}
-	case *ssa.Go:
-		iv, ia, ib := getCallIndex(pfn, &instr.Call)
-		desc := pfn.functions.describeCall(interp, &instr.Call, iv, ia, ib)
-		interfaceArgs := builtinInterfaceArgs(interp, desc.builtinName(), instr.Call.Args)
-		return func(fr *frame) {
-			fn, args := desc.prepare(interp, fr)
-			root := rootFrame()
-			run := interp.prepareGoCall(root, fn, args, interfaceArgs)
-			interp.startGo(root, run)
-		}
-	case *ssa.Defer:
-		return makeDefer(interp, pfn, instr)
-	case *ssa.Send:
-		ic := pfn.regIndex(instr.Chan)
-		ix := pfn.regIndex(instr.X)
-		return func(fr *frame) {
-			c := fr.reg(ic)
-			x := fr.reg(ix)
-			ch := reflect.ValueOf(c)
-			if interp.gcEnabled {
-				fr.gcFrames()
-			}
-			if x == nil {
-				ch.Send(reflect.New(ch.Type().Elem()).Elem())
-			} else {
-				ch.Send(reflect.ValueOf(x))
-			}
-		}
-	case *ssa.Store:
-		if skipBlankFieldStore(instr) {
-			return nil
-		}
-		recordPackageInitStore(pfn, instr)
-		ia := pfn.regIndex(instr.Addr)
-		iv, kv, vv := pfn.regIndex3(instr.Val)
-		if kv.isStatic() {
-			if vv == nil {
-				return func(fr *frame) {
-					x := reflect.ValueOf(fr.reg(ia))
-					if !x.IsValid() || x.IsNil() {
-						panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
-					}
-					SetValue(x.Elem(), reflect.New(x.Elem().Type()).Elem())
-				}
-			}
-			return func(fr *frame) {
-				x := reflect.ValueOf(fr.reg(ia))
-				if !x.IsValid() || x.IsNil() {
-					panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
-				}
-				SetValue(x.Elem(), reflect.ValueOf(vv))
-			}
-		}
-		return func(fr *frame) {
-			x := reflect.ValueOf(fr.reg(ia))
-			if !x.IsValid() || x.IsNil() {
-				panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
-			}
-			val := fr.reg(iv)
-			v := reflect.ValueOf(val)
-			if v.IsValid() {
-				SetValue(x.Elem(), v)
-			} else {
-				SetValue(x.Elem(), reflect.New(x.Elem().Type()).Elem())
-			}
-		}
-	case *ssa.MapUpdate:
-		im := pfn.regIndex(instr.Map)
-		ik := pfn.regIndex(instr.Key)
-		iv, kv, vv := pfn.regIndex3(instr.Value)
-		if kv.isStatic() {
-			v := reflect.ValueOf(vv)
-			if vv == nil {
-				v = reflect.Zero(interp.preToType(instr.Map.Type()).Elem())
-			}
-			return func(fr *frame) {
-				vm := reflect.ValueOf(fr.reg(im))
-				vm.SetMapIndex(mapKeyValue(vm, fr.reg(ik)), v)
-			}
-		}
-		return func(fr *frame) {
-			vm := reflect.ValueOf(fr.reg(im))
-			setMapIndex(vm, fr.reg(ik), fr.reg(iv))
-		}
-	case *ssa.DebugRef:
-		return makeDebugRef(interp, pfn, instr)
-	default:
-		panic(fmt.Errorf("unreachable %T", instr))
-	}
+func (i *Interp) markGlobalInitialized(name string) { i.chkinit[name] = true }
+
+func (i *Interp) hasGlobalInitConflict(local, target string) bool {
+	return i.chkinit[local] && i.chkinit[target]
 }
 
-func makeDebugRef(interp *Interp, pfn *compileFunction, instr *ssa.DebugRef) func(*frame) {
-	v, _ := instr.Object().(*types.Var)
-	var ix register
-	if v != nil {
-		// SetDebug can install or replace its callback after compilation.
-		ix = pfn.regIndex(instr.X)
-	}
-	fset := interp.sourceFileSet()
-	sourcePos, object, expr, isAddr := instr.Pos(), instr.Object(), instr.Expr, instr.IsAddr
-	functionName := pfn.Fn.String()
-	pos := fset.Position(sourcePos)
-	debugSlot := pfn.functions.source.debugFunc
-	tracker := interp.execution
-	if tracker != nil && !tracker.accepts(pos) {
-		tracker = nil
-	}
-	return func(fr *frame) {
-		if tracker != nil {
-			tracker.setPosition(fr, pos)
-		}
-		debug := debugSlot
-		if debug == nil {
-			return
-		}
-		info := &DebugInfo{function: functionName, pos: sourcePos, object: object, Expr: expr, IsAddr: isAddr, fset: fset}
-		if v != nil {
-			info.toValue = func() (*types.Var, interface{}, bool) {
-				return v, fr.reg(ix), true
-			}
-		}
-		debug(info)
-	}
-}
+func (i *Interp) enableGCLiveness() { i.gcEnabled = true }
 
-func getCallIndex(pfn *compileFunction, call *ssa.CallCommon) (iv register, ia []register, ib []register) {
-	iv = -1
-	if closure, ok := call.Value.(*ssa.MakeClosure); !ok || !skipCallOnlyClosure(closure) {
-		iv = pfn.regIndex(call.Value)
+func (p *function) reserveTrackingSlot() {
+	if p.Interp.execution != nil {
+		p.appendFrameSlot(nil)
 	}
-	ia = make([]register, len(call.Args))
-	for i, v := range call.Args {
-		ia[i] = pfn.regIndex(v)
-	}
-	if f, ok := call.Value.(*ssa.MakeClosure); ok {
-		ib = make([]register, len(f.Bindings))
-		for i, binding := range f.Bindings {
-			ib[i] = pfn.regIndex(binding)
-		}
-	}
-	return
-}
-
-var (
-	typFramePtr = reflect.TypeOf((*frame)(nil))
-)
-
-func callResultCount(call *ssa.CallCommon) int {
-	sig := call.Signature()
-	if sig == nil {
-		return 0
-	}
-	if res := sig.Results(); res != nil {
-		return res.Len()
-	}
-	return 0
-}
-
-// elideCallExtracts maps a multi-result Call to Extract destination registers
-// so the callee can write results without allocating a tuple. Returns nil when
-// there is nothing to elide: a zero/single-result call, a call whose results
-// are all discarded, or a call whose result is consumed as a whole tuple.
-func elideCallExtracts(pfn *compileFunction, instr ssa.Value, nres int) []register {
-	if nres <= 1 {
-		return nil
-	}
-	refs := instr.Referrers()
-	dests := make([]register, nres)
-	for i := range dests {
-		dests[i] = -1
-	}
-	if refs != nil {
-		for _, ref := range *refs {
-			switch ex := ref.(type) {
-			case *ssa.Extract:
-				if ex.Referrers() != nil && len(*ex.Referrers()) > 0 {
-					dests[ex.Index] = pfn.regIndex(ex)
-				}
-			case *ssa.DebugRef:
-				continue
-			default:
-				return nil
-			}
-		}
-	}
-	used := false
-	for _, d := range dests {
-		if d >= 0 {
-			used = true
-			break
-		}
-	}
-	if !used {
-		return nil
-	}
-	if refs != nil {
-		if pfn.elidedExtract == nil {
-			pfn.elidedExtract = make(map[*ssa.Extract]struct{})
-		}
-		for _, ref := range *refs {
-			if ex, ok := ref.(*ssa.Extract); ok {
-				pfn.elidedExtract[ex] = struct{}{}
-			}
-		}
-	}
-	pfn.elidedTuples = append(pfn.elidedTuples, pfn.regIndex(instr))
-	return dests
-}
-
-func makeCallSpecializerInstr(interp *Interp, ifn *function, ia, dests []register, result register) func(*frame) {
-	if ifn.nres == 1 {
-		if result < 0 {
-			return nil
-		}
-	} else if len(dests) != ifn.nres {
-		return nil
-	}
-	for _, dest := range dests {
-		if dest < 0 {
-			return nil
-		}
-	}
-	factory := callSpecializers[callSpecializerShape{len(ia), ifn.nres}]
-	if factory == nil {
-		return nil
-	}
-	return factory(interp, ifn, ia, dests, result)
-}
-
-func makeCallInstr(pfn *compileFunction, interp *Interp, instr ssa.Value, call *ssa.CallCommon) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	iv, ia, ib := getCallIndex(pfn, call)
-	nres := callResultCount(call)
-	switch fn := call.Value.(type) {
-	case *ssa.Builtin:
-		return interp.makeBuiltinByStack(pfn.functions.source, fn, call.Args, ir, ia, instr.Pos())
-	case *ssa.MakeClosure:
-		ifn := pfn.functions.functionRecord(interp, fn.Fn.(*ssa.Function)).fn
-		ia = append(ia, ib...)
-		dests := elideCallExtracts(pfn, instr, ifn.nres)
-		if ifn.Recover == nil {
-			if run := makeCallSpecializerInstr(interp, ifn, ia, dests, ir); run != nil {
-				return run
-			}
-			switch ifn.nres {
-			case 0:
-				return func(fr *frame) {
-					interp.callFunctionByStackNoRecover0(fr, ifn, ir, ia)
-				}
-			case 1:
-				return func(fr *frame) {
-					interp.callFunctionByStackNoRecover1(fr, ifn, ir, ia)
-				}
-			default:
-				return func(fr *frame) {
-					interp.callFunctionByStackNoRecoverN(fr, ifn, ir, ia, dests)
-				}
-			}
-		}
-		switch ifn.nres {
-		case 0:
-			return func(fr *frame) {
-				interp.callFunctionByStack0(fr, ifn, ir, ia)
-			}
-		case 1:
-			return func(fr *frame) {
-				interp.callFunctionByStack1(fr, ifn, ir, ia)
-			}
-		default:
-			return func(fr *frame) {
-				interp.callFunctionByStackN(fr, ifn, ir, ia, dests)
-			}
-		}
-	case *ssa.Function:
-		// "static func/method call"
-		if run := makeStaticDirectCallInstr(interp, fn, ir, ia, pfn.functions.source); run != nil {
-			return run
-		}
-		if fn.Blocks == nil {
-			dests := elideCallExtracts(pfn, instr, nres)
-			ext, ok := findExternFunc(interp, &pfn.functions.source.override, pfn.functions.source.Loader, fn)
-			if !ok {
-				// skip pkg.init
-				if skipMissingInit(interp, fn, pfn.functions.source) {
-					return nil
-				}
-				panic(fmt.Errorf("no code for function: %v", fn))
-			}
-			if typ := ext.Type(); typ.NumIn() > 0 && typ.In(0) == typFramePtr {
-				return func(fr *frame) {
-					interp.callExternalWithFrameByStack(fr, ext, ir, ia, dests)
-				}
-			}
-			return func(fr *frame) {
-				interp.callExternalByStack(fr, ext, ir, ia, dests)
-			}
-		}
-		ifn := pfn.functions.functionRecord(interp, fn).fn
-		dests := elideCallExtracts(pfn, instr, ifn.nres)
-		if ifn.Recover == nil {
-			if run := makeCallSpecializerInstr(interp, ifn, ia, dests, ir); run != nil {
-				return run
-			}
-			switch ifn.nres {
-			case 0:
-				return func(fr *frame) {
-					interp.callFunctionByStackNoRecover0(fr, ifn, ir, ia)
-				}
-			case 1:
-				return func(fr *frame) {
-					interp.callFunctionByStackNoRecover1(fr, ifn, ir, ia)
-				}
-			default:
-				return func(fr *frame) {
-					interp.callFunctionByStackNoRecoverN(fr, ifn, ir, ia, dests)
-				}
-			}
-		}
-		switch ifn.nres {
-		case 0:
-			return func(fr *frame) {
-				interp.callFunctionByStack0(fr, ifn, ir, ia)
-			}
-		case 1:
-			return func(fr *frame) {
-				interp.callFunctionByStack1(fr, ifn, ir, ia)
-			}
-		default:
-			return func(fr *frame) {
-				interp.callFunctionByStackN(fr, ifn, ir, ia, dests)
-			}
-		}
-	}
-	dests := elideCallExtracts(pfn, instr, nres)
-	// "dynamic method call" // ("invoke" mode)
-	if call.IsInvoke() {
-		return makeCallMethodInstr(interp, instr, call, ir, iv, ia, dests)
-	}
-	// dynamic func call
-	typ := interp.preToType(call.Value.Type())
-	if typ.Kind() != reflect.Func {
-		panic("unsupport")
-	}
-	if supportFuncVal && (interp.config.Mode&DisableDynamicFuncCallAnalysis == 0) {
-		return dynamicFunCall(interp, iv, ir, ia, dests)
-	}
-	return func(fr *frame) {
-		fn := fr.reg(iv)
-		v := reflect.ValueOf(fn)
-		interp.callExternalByStack(fr, v, ir, ia, dests)
-	}
-}
-
-var (
-	typeOfType      = reflect.TypeOf(reflect.TypeOf(0))
-	vfnMethod       = reflect.ValueOf(reflectx.MethodByIndex)
-	vfnMethodByName = reflect.ValueOf(reflectx.MethodByName)
-)
-
-func findUserMethod(typ reflect.Type, name string) (ext reflect.Value, ok bool) {
-	if m, ok := reflectx.MethodByName(typ, name); ok {
-		return m.Func, true
-	}
-	return
-}
-
-func findExternMethod(typ reflect.Type, name string) (ext reflect.Value, ok bool) {
-	if typ == typeOfType {
-		switch name {
-		case "Method":
-			return vfnMethod, true
-		case "MethodByName":
-			return vfnMethodByName, true
-		}
-	}
-	if m, ok := typ.MethodByName(name); ok {
-		return m.Func, true
-	}
-	return
-}
-
-func (i *Interp) findMethod(typ reflect.Type, mname string) (fn *function, ok bool) {
-	if mset, mok := i.msets[typ]; mok {
-		fn, ok = mset[mname]
-	}
-	return
-}
-
-// bindSingleArgMethod fixes the receiver, argument and result slots while
-// retaining the regular frame runner for recovery, tracing and exit checks.
-func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) {
-	if fn.nres != 1 || fn.narg != 2 {
-		panic("ixgo: single-argument method requires one result and two parameter slots")
-	}
-	return func(fr *frame) {
-		if fn.frameCacheSafe && fr.pfn != nil && fr.pfn.childFrameReg >= 0 {
-			runSingleArgMethodFromCaller(fr, fn, recv, arg, result)
-			return
-		}
-		child := fn.allocFrame(fr)
-		slots := child.stack[:3]
-		slots[1] = fr.stack[recv]
-		slots[2] = fr.stack[arg]
-		child.run()
-		fr.stack[result] = slots[0]
-		fn.deleteFrame(fr, child)
-	}
-}
-
-func runSingleArgMethodFromCaller(fr *frame, fn *function, recv, arg, result register) {
-	child := fn.allocFrameFromCaller(fr)
-	slots := child.stack[:3]
-	slots[1] = fr.stack[recv]
-	slots[2] = fr.stack[arg]
-	child.run()
-	fr.stack[result] = slots[0]
-	fn.deleteFrameToCaller(fr, child)
-}
-
-func makeCallMethodInstr(interp *Interp, instr ssa.Value, call *ssa.CallCommon, ir register, iv register, ia []register, dests []register) func(fr *frame) {
-	mname := call.Method.Name()
-	ia = append([]register{iv}, ia...)
-	// A call site commonly sees one concrete receiver. Keep its first
-	// binding available without hashing the type on every invocation.
-	type methodBinding struct {
-		typ  reflect.Type
-		call func(*frame)
-	}
-	var first atomic.Pointer[methodBinding]
-	var methods sync.Map // map[reflect.Type]func(*frame)
-	return func(fr *frame) {
-		v := fr.reg(iv)
-		if v == nil {
-			panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
-		}
-		rtype := reflect.TypeOf(v)
-		if binding := first.Load(); binding != nil && binding.typ == rtype {
-			binding.call(fr)
-			return
-		}
-		if method, ok := methods.Load(rtype); ok {
-			method.(func(*frame))(fr)
-			return
-		}
-
-		var method func(*frame)
-		// Find an interpreted method.
-		if mset, ok := interp.msets[rtype]; ok {
-			if fn, ok := mset[mname]; ok {
-				if fn.nres == 1 && len(ia) == 2 && dests == nil {
-					method = bindSingleArgMethod(fn, ia[0], ia[1], ir)
-				} else {
-					method = func(fr *frame) {
-						interp.callFunctionByStack(fr, fn, ir, ia, dests)
-					}
-				}
-			} else {
-				ext, found := findUserMethod(rtype, mname)
-				if !found {
-					panic(fr.plainError(instr, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
-				}
-				method = func(fr *frame) {
-					interp.callExternalByStack(fr, ext, ir, ia, dests)
-				}
-			}
-		} else {
-			ext, found := findExternMethod(rtype, mname)
-			if !found {
-				panic(fr.plainError(instr, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
-			}
-			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
-				method = func(fr *frame) {
-					if dests == nil {
-						interp.invokeDirectCall(fr, adapter, ir, ia)
-						return
-					}
-					// Elided tuples still need a temporary result slot for adapters.
-					scratch := ir
-					if scratch < 0 {
-						scratch = iv
-					}
-					spare := fr.reg(scratch)
-					interp.invokeDirectCall(fr, adapter, scratch, ia)
-					values := fr.reg(scratch).(tuple)
-					fr.setReg(scratch, spare)
-					for j, dest := range dests {
-						if dest >= 0 {
-							fr.setReg(dest, values[j])
-						}
-					}
-				}
-			} else {
-				method = func(fr *frame) {
-					interp.callExternalByStack(fr, ext, ir, ia, dests)
-				}
-			}
-		}
-		actual, _ := methods.LoadOrStore(rtype, method)
-		bound := actual.(func(*frame))
-		if first.Load() == nil {
-			first.CompareAndSwap(nil, &methodBinding{rtype, bound})
-		}
-		bound(fr)
-	}
-}
-
-type stringIter struct {
-	*strings.Reader
-	i int
-}
-
-func (it *stringIter) next() tuple {
-	okv := make(tuple, 3)
-	ch, n, err := it.ReadRune()
-	ok := err != io.EOF
-	okv[0] = ok
-	if ok {
-		okv[1] = it.i
-		okv[2] = ch
-	}
-	it.i += n
-	return okv
-}
-
-type mapIter struct {
-	iter *reflect.MapIter
-	ok   bool
-}
-
-func (it *mapIter) next() tuple {
-	it.ok = it.iter.Next()
-	if !it.ok {
-		return []value{false, nil, nil}
-	}
-	k, v := it.iter.Key().Interface(), it.iter.Value().Interface()
-	return []value{true, k, v}
-}
-
-func toKind(typ types.Type) reflect.Kind {
-retry:
-	switch t := typ.(type) {
-	case *types.Basic:
-		switch t.Kind() {
-		case types.Bool:
-			return reflect.Bool
-		case types.Int:
-			return reflect.Int
-		case types.Int8:
-			return reflect.Int8
-		case types.Int16:
-			return reflect.Int16
-		case types.Int32:
-			return reflect.Int32
-		case types.Int64:
-			return reflect.Int64
-		case types.Uint:
-			return reflect.Uint
-		case types.Uint8:
-			return reflect.Uint8
-		case types.Uint16:
-			return reflect.Uint16
-		case types.Uint32:
-			return reflect.Uint32
-		case types.Uint64:
-			return reflect.Uint64
-		case types.Uintptr:
-			return reflect.Uintptr
-		case types.Float32:
-			return reflect.Float32
-		case types.Float64:
-			return reflect.Float64
-		case types.Complex64:
-			return reflect.Complex64
-		case types.Complex128:
-			return reflect.Complex128
-		case types.String:
-			return reflect.String
-		case types.UnsafePointer:
-			return reflect.UnsafePointer
-		// types for untyped values
-		case types.UntypedBool:
-			return reflect.Bool
-		case types.UntypedInt:
-			return reflect.Int
-		case types.UntypedRune:
-			return reflect.Int32
-		case types.UntypedFloat:
-			return reflect.Float64
-		case types.UntypedComplex:
-			return reflect.Complex128
-		case types.UntypedString:
-			return reflect.String
-		case types.UntypedNil:
-			return reflect.Invalid
-		}
-	case *types.Chan:
-		return reflect.Chan
-	case *types.Named:
-		typ = t.Underlying()
-		goto retry
-	case *types.Signature:
-		return reflect.Func
-	case *types.Slice:
-		return reflect.Slice
-	case *types.Array:
-		return reflect.Array
-	case *types.Pointer:
-		return reflect.Ptr
-	case *types.Struct:
-		return reflect.Struct
-	case *types.Map:
-		return reflect.Map
-	case *types.Interface:
-		return reflect.Interface
-	case *types.Tuple:
-		return reflect.Slice
-	case *types.Alias:
-		typ = types.Unalias(t)
-		goto retry
-	}
-	return reflect.Invalid
-}
-
-const rangeOverFuncYieldSynthetic = "range-over-func yield"
-
-// deferStackOwner is the enclosing source function for a range-over-func
-// yield closure. Yields are transparent; generic instances keep their own
-// frames. Matches llgo/cl.deferStackOwner.
-func deferStackOwner(fn *ssa.Function) *ssa.Function {
-	for fn != nil && fn.Synthetic == rangeOverFuncYieldSynthetic {
-		fn = fn.Parent()
-	}
-	return fn
-}
-
-func makeDefer(interp *Interp, pfn *compileFunction, instr *ssa.Defer) func(fr *frame) {
-	iv, ia, ib := getCallIndex(pfn, &instr.Call)
-	desc := pfn.functions.describeCall(interp, &instr.Call, iv, ia, ib)
-	interfaceArgs := builtinInterfaceArgs(interp, desc.builtinName(), instr.Call.Args)
-	if instr.DeferStack == nil {
-		return func(fr *frame) {
-			fn, args := desc.prepare(interp, fr)
-			fr._defer = &_defer{
-				fn:            fn,
-				args:          args,
-				interfaceArgs: interfaceArgs,
-				tail:          fr._defer,
-			}
-		}
-	}
-	ownerFn := deferStackOwner(pfn.Fn)
-	if ownerFn == nil {
-		panic("range-over-func defer has no enclosing source function")
-	}
-	if ofn := pfn.functions.recordFor(ownerFn); ofn != nil {
-		ofn.needInject = true
-	}
-	id := pfn.regIndex(instr.DeferStack)
-	return func(fr *frame) {
-		fn, args := desc.prepare(interp, fr)
-		d := &_defer{
-			fn:            fn,
-			args:          args,
-			interfaceArgs: interfaceArgs,
-		}
-		// ssa:deferstack token is &owner._defer, captured by the yield
-		// closure. Writing through it matches gc's deferprocat and works
-		// when yield runs on another goroutine. After x/tools v0.52 the
-		// token may be boxed as unsafe.Pointer.
-		head, ok := deferStackHead(fr.reg(id))
-		if !ok {
-			panic("range-over-func defer: missing deferstack token")
-		}
-		pushDeferAt(head, d)
-	}
-}
-
-// callDescription resolves static targets during compilation. Dynamic calls only
-// read registers and method bindings when arguments are evaluated.
-type callDescription struct {
-	target   value
-	closure  *function
-	bindings []register
-	receiver register
-	method   string
-	args     []register
-}
-
-func (c *functionIndex) describeCall(i *Interp, call *ssa.CallCommon, iv register, ia, ib []register) callDescription {
-	d := callDescription{receiver: iv, args: ia}
-	if call.Method != nil {
-		d.method = call.Method.Name()
-		return d
-	}
-	switch f := call.Value.(type) {
-	case *ssa.Builtin:
-		d.target = &builtinDescription{name: f.Name()}
-	case *ssa.Function:
-		if f.Blocks != nil {
-			d.target = c.functionRecord(i, f).fn
-		} else if ext, ok := findExternFunc(i, &c.source.override, c.source.Loader, f); ok {
-			d.target = ext
-		} else if f.Pkg != nil && f.Name() == "init" {
-			d.target = func() {}
-		} else {
-			panic(fmt.Errorf("no code for function: %v", f))
-		}
-	case *ssa.MakeClosure:
-		d.closure, d.bindings = c.functionRecord(i, f.Fn.(*ssa.Function)).fn, ib
-	}
-	return d
-}
-
-func (d *callDescription) prepare(i *Interp, fr *frame) (fv value, args []value) {
-	fv = d.target
-	if d.method != "" {
-		v := fr.reg(d.receiver)
-		typ := reflect.TypeOf(v)
-		if methods, ok := i.msets[typ]; ok {
-			if fn, ok := methods[d.method]; ok {
-				fv = fn
-			} else {
-				ext, ok := findUserMethod(typ, d.method)
-				if !ok {
-					panic(fmt.Errorf("no code for method: %v.%v", typ, d.method))
-				}
-				fv = ext
-			}
-		} else {
-			ext, ok := findExternMethod(typ, d.method)
-			if !ok {
-				panic(fmt.Errorf("no code for method: %v.%v", typ, d.method))
-			}
-			fv = ext
-		}
-		args = append(args, v)
-	} else if d.closure != nil {
-		env := make([]value, len(d.bindings))
-		for n, reg := range d.bindings {
-			env[n] = fr.reg(reg)
-		}
-		fv = &closure{pfn: d.closure, env: env}
-	} else if fv == nil {
-		fv = fr.reg(d.receiver)
-	}
-	for _, reg := range d.args {
-		args = append(args, fr.reg(reg))
-	}
-	return
-}
-
-// builtinFunction also accepts compiler builtins for compiler-aware helpers.
-type builtinFunction interface {
-	funcInstr
-	Name() string
-}
-type builtinDescription struct{ name string }
-
-func (b *builtinDescription) Name() string   { return b.name }
-func (b *builtinDescription) String() string { return b.name }
-func (b *builtinDescription) Pos() token.Pos { return token.NoPos }
-func (d *callDescription) builtinName() string {
-	if b, ok := d.target.(*builtinDescription); ok {
-		return b.name
-	}
-	return ""
-}
-func builtinInterfaceArgs(i *Interp, name string, args []ssa.Value) []bool {
-	if name != "print" && name != "println" {
-		return nil
-	}
-	result := make([]bool, len(args))
-	for n, arg := range args {
-		result[n] = i.preToType(arg.Type()).Kind() == reflect.Interface
-	}
-	return result
-}
-
-// phiDirectAssignment reports whether the existing Phi order is safe to run
-// as sequential register copies for every predecessor.
-func phiDirectAssignment(results []register, edges [][]register) bool {
-	if len(results) == 0 || len(edges) == 0 {
-		return false
-	}
-	for pred := range edges[0] {
-		written := make(map[register]bool, len(results))
-		for i, result := range results {
-			source := edges[i][pred]
-			if written[source] {
-				return false
-			}
-			if source != result {
-				written[result] = true
-			}
-		}
-	}
-	return true
 }

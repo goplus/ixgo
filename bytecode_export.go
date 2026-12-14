@@ -4,7 +4,6 @@ package ixgo
 
 import (
 	"fmt"
-	"go/ast"
 	"go/types"
 	"maps"
 	"reflect"
@@ -14,7 +13,6 @@ import (
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/load"
-	"golang.org/x/tools/go/ssa"
 )
 
 // bytecodeExportInfo keeps relocation recipes independent of SSA register maps.
@@ -34,40 +32,6 @@ type bytecodeStaticSymbol struct {
 	global   bool
 }
 
-func captureBytecodeExport(p *compileFunction, namedResults []register, injectReturns []int) {
-	f := p.fn
-	if f.Interp.config.Mode&EnableBytecodeDispatch == 0 {
-		return
-	}
-	f.export.namedResults = namedResults
-	f.export.injectReturns = injectReturns
-	for v, encoded := range p.index {
-		r := register(encoded & 0xffffff)
-		var sym bytecodeStaticSymbol
-		switch v := v.(type) {
-		case *ssa.Function:
-			if v.Blocks != nil || f.stack[r] == nil {
-				continue
-			}
-			sym.symbol, sym.name = v.String(), v.Name()
-			if v.Pkg != nil {
-				sym.pkg = v.Pkg.Pkg.Path()
-			}
-			if recv := v.Signature.Recv(); recv != nil {
-				sym.receiver = recv.Type()
-			}
-		case *ssa.Global:
-			sym.symbol, sym.global = v.String(), true
-		default:
-			continue
-		}
-		if f.export.statics == nil {
-			f.export.statics = make(map[register]bytecodeStaticSymbol)
-		}
-		f.export.statics[r] = sym
-	}
-}
-
 func (e *bytecodeEncoder) runtimeSourceType(id bc.TypeID) types.Type {
 	if t := e.types.Type(id); t != nil {
 		return t
@@ -82,13 +46,16 @@ func (e *bytecodeEncoder) runtimeSourceType(id bc.TypeID) types.Type {
 // The caller must ensure the interpreter and its context are idle throughout
 // export, including interpreted goroutines and callbacks. Artifact bytes are not
 // guaranteed to be deterministic across exports.
-func (i *Interp) ExportBytecode() (b *Bytecode, err error) {
+func ExportBytecode(i *Interp) (b *Bytecode, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			b = nil
 			err = fmt.Errorf("ixgo bytecode export: %v", v)
 		}
 	}()
+	if i == nil {
+		return nil, fmt.Errorf("ixgo bytecode: nil interpreter")
+	}
 	if i.config.Mode&EnableBytecodeDispatch == 0 {
 		return nil, fmt.Errorf("ixgo bytecode: export requires EnableBytecodeDispatch")
 	}
@@ -326,8 +293,6 @@ func exportBytecodeGCPlan(plan *gcLivenessPlan) *bc.GCPlan {
 	return out
 }
 
-func bytecodeRuntimeType(t types.Type) bool { return bc.RuntimeType(t) }
-
 type bytecodeExportMember struct {
 	pkg, name string
 	kind      bc.MemberKind
@@ -355,112 +320,36 @@ func rememberBytecodeSymbol(symbols map[bytecodeFunctionKey]string, name string,
 	}
 }
 
-func (i *Interp) captureBytecodeOrigin(ctx *Context) {
-	i.exportRestricted = i.config.Mode&EnableTracing != 0 || i.execution != nil ||
-		ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil
-	if i.exportRestricted {
-		return
-	}
-	h := &i.exportHost
-	h.scopes = make(map[string]*types.Scope)
-	h.globals = make(map[bytecodeGlobalKey]string)
-	h.globalTypes = make(map[string]reflect.Type)
-	h.globalBindings = make(map[string]string)
-	h.funcs = make(map[bytecodeFunctionKey]string)
-	for _, pkg := range ctx.Loader.Packages() {
-		path := pkg.Path()
-		h.scopes[path] = pkg.Scope()
-		if host, ok := ctx.Loader.Installed(path); ok {
-			for name, v := range host.Vars {
-				if v.Kind() == reflect.Ptr {
-					symbol := path + "." + name
-					key := bytecodeGlobalStorage(v)
-					if old := h.globals[key]; old == "" || symbol < old {
-						h.globals[key] = symbol
-					}
-					h.globalTypes[symbol] = v.Type().Elem()
-				}
-			}
-			for name, v := range host.Funcs {
-				rememberBytecodeSymbol(h.funcs, path+"."+name, v)
-			}
-		}
-	}
-	recordExternal := func(k, v any) bool {
-		if value, ok := v.(reflect.Value); ok {
-			rememberBytecodeSymbol(h.funcs, k.(string), value)
-		}
-		return true
-	}
-	ctx.override.Range(recordExternal)
-	externValues.Range(recordExternal)
-	h.adapters = make(map[bytecodeFunctionKey]string)
-	directCallBindings.Range(func(k, v any) bool {
-		rememberBytecodeSymbol(h.adapters, k.(string), reflect.ValueOf(v))
-		return true
-	})
-	for name, value := range i.globals {
-		if ext, ok := findExternValue(&ctx.override, name); ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(reflect.ValueOf(value)) {
-			h.globalBindings[name] = ""
-		}
-	}
-	for _, pkg := range ctx.pkgs {
-		for _, link := range pkg.Links {
-			name := link.PkgPath + "." + link.Name
-			target := &link.Linkname
-			switch link.Kind {
-			case ast.Var:
-				if value, ok := i.globals[name]; ok {
-					if ext, ok := findExternVar(&ctx.override, ctx.Loader, target.PkgPath, target.Name); ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(reflect.ValueOf(value)) {
-						h.globalBindings[name] = target.PkgPath + "." + target.Name
-					}
-				}
-			case ast.Fun:
-				if bound, ok := findExternValue(&ctx.override, name); ok {
-					if ext, ok := findExternLinkFunc(&ctx.override, ctx.Loader, target); ok {
-						key, valid := bytecodeFuncKey(ext)
-						actual, bound := bytecodeFuncKey(bound)
-						if valid && bound && key.pointer == actual.pointer && key.env == actual.env {
-							if h.functionLinks == nil {
-								h.functionLinks = make(map[string]load.Linkname)
-							}
-							h.functionLinks[name] = *target
-						}
-					}
-				}
-			}
-		}
-	}
+// bytecodeSnapshot stores serialization metadata for compiling and re-exporting
+// programs. Linked method bindings and initialized globals live separately.
+type bytecodeSnapshot struct {
+	exportHost       bytecodeExportHost
+	exportRestricted bool
+	loadedBytecode   *Bytecode
+	exportMainPath   string
+	exportPackages   []bc.Package
+	exportMembers    []bytecodeExportMember
+	exportCompiling  bool
+	dispatchCompiled bool
+	compiledMode     Mode
 }
 
-func (c *Compiler) bindBytecodeMembers(i *Interp, packages []*ssa.Package) {
-	for fn, r := range c.funcs {
-		if r != nil && fn.Pkg != nil {
-			r.fn.export.pkg = fn.Pkg.Pkg.Path()
-			if fn.Pkg.Func(fn.Name()) == fn {
-				r.fn.export.member = fn.Name()
-			}
-		}
-	}
-	for _, pkg := range packages {
-		init := pkg.Func("init")
-		host := init == nil || init.Blocks == nil
-		path := pkg.Pkg.Path()
-		i.exportPackages = append(i.exportPackages, bc.Package{path, pkg.Pkg.Name(), host})
-		if host {
-			continue
-		}
-		for name, m := range pkg.Members {
-			switch m := m.(type) {
-			case *ssa.Global:
-				i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberGlobal, deref(m.Type()), ""})
-			case *ssa.NamedConst:
-				i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberConstant, m.Type(), m.Value.Value.ExactString()})
-			case *ssa.Type:
-				if !hasTypeParam(m.Type()) && bytecodeRuntimeType(m.Type()) {
-					i.exportMembers = append(i.exportMembers, bytecodeExportMember{path, name, bc.MemberType, m.Type(), ""})
-				}
-			}
-		}
-	}
+func (o *bytecodeSnapshot) beginSourceBytecodeCompile() {
+	o.exportHost = bytecodeExportHost{}
+	o.loadedBytecode = nil
+	o.exportMainPath = ""
+	o.exportPackages = nil
+	o.exportMembers = nil
+	o.dispatchCompiled = false
+	o.compiledMode = 0
+	o.exportCompiling = true
 }
+
+func (o *bytecodeSnapshot) finishSourceBytecodeCompile(path string, dispatch bool, mode Mode) {
+	o.exportMainPath = path
+	o.dispatchCompiled = dispatch
+	o.compiledMode = mode
+	o.exportCompiling = false
+}
+
+func (p *function) clearBytecodeExport() { p.export = bytecodeExportInfo{} }

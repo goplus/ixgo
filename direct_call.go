@@ -17,12 +17,12 @@
 package ixgo
 
 import (
-	"go/types"
+	"log"
 	"reflect"
 	"strings"
 	"sync"
 
-	"golang.org/x/tools/go/ssa"
+	"github.com/goplus/reflectx"
 )
 
 // DirectCallContext gives a generated direct-call adapter access to the
@@ -52,29 +52,61 @@ func (ctx DirectCallContext) SetResult(result any) {
 // DirectCallAdapter is a qexp-generated, reflection-free call adapter.
 type DirectCallAdapter func(DirectCallContext)
 
-var directCallBindings sync.Map  // map[string]DirectCallAdapter
-var directCallPackages sync.Map  // map[string]struct{}
-var directCallMethods sync.Map   // map[reflect.Type]*sync.Map(method -> DirectCallAdapter)
-var directCallSelectors sync.Map // map[string]*sync.Map(selector -> struct{})
+func bindDirectCall(interp *Interp, adapter DirectCallAdapter, result register, args []register) func(*frame) {
+	return func(fr *frame) {
+		interp.invokeDirectCall(fr, adapter, result, args)
+	}
+}
 
-// RegisterDirectCalls registers generated direct-call bindings for pkgPath.
-// Registration must finish before constructing an interpreter that uses the
-// package. Later registrations replace bindings with the same selector.
-func RegisterDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
-	directCallPackages.Store(pkgPath, struct{}{})
+func (i *Interp) invokeDirectCall(fr *frame, adapter DirectCallAdapter, result register, args []register) {
+	i.trackDeferFrame(fr)
+	adapter(DirectCallContext{frame: fr, result: result, args: args})
+}
+
+func (i *Interp) trackDeferFrame(fr *frame) {
+	if fr != nil && fr.deferid != 0 {
+		i.deferMap.Store(fr.deferid, fr)
+	}
+}
+
+// hostBindings is shared by source compilation, bytecode linking and runtime calls.
+var hostBindings hostBindingRegistry
+
+type hostBindingRegistry struct {
+	externals sync.Map // qualified symbol -> reflect.Value
+	adapters  sync.Map // qualified symbol -> DirectCallAdapter
+	packages  sync.Map // package path -> struct{}
+	methods   sync.Map // receiver type -> *sync.Map (method -> DirectCallAdapter)
+	selectors sync.Map // package path -> *sync.Map (selector -> struct{})
+}
+
+func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
+	r.packages.Store(pkgPath, struct{}{})
 	for selector, adapter := range bindings {
 		externalKey := directCallSymbol(pkgPath, selector)
-		directCallBindings.Store(externalKey, adapter)
-		selectors, _ := directCallSelectors.LoadOrStore(pkgPath, new(sync.Map))
+		r.adapters.Store(externalKey, adapter)
+		selectors, _ := r.selectors.LoadOrStore(pkgPath, new(sync.Map))
 		selectors.(*sync.Map).Store(selector, struct{}{})
 	}
-	if pkg, ok := registerPkgs[pkgPath].(*baseLoad); ok {
-		registerDirectCallMethods(pkgPath, pkg.pkg)
+}
+
+// RegisterExternal is register external variable address or func
+func RegisterExternal(key string, i interface{}) {
+	if i == nil {
+		hostBindings.externals.Delete(key)
+		return
+	}
+	v := reflect.ValueOf(i)
+	switch v.Kind() {
+	case reflect.Func, reflect.Ptr:
+		hostBindings.externals.Store(key, v)
+	default:
+		log.Printf("register external must variable address or func. not %v\n", v.Kind())
 	}
 }
 
 func hasDirectCalls(pkgPath string) bool {
-	_, ok := directCallPackages.Load(pkgPath)
+	_, ok := hostBindings.packages.Load(pkgPath)
 	return ok
 }
 
@@ -94,13 +126,15 @@ func directCallSymbol(pkgPath, selector string) string {
 }
 
 func lookupDirectCallBinding(externals *sync.Map, key string) (DirectCallAdapter, bool) {
-	if _, overridden := externals.Load(key); overridden {
+	if externals != nil {
+		if _, overridden := externals.Load(key); overridden {
+			return nil, false
+		}
+	}
+	if _, overridden := hostBindings.externals.Load(key); overridden {
 		return nil, false
 	}
-	if _, overridden := externValues.Load(key); overridden {
-		return nil, false
-	}
-	value, ok := directCallBindings.Load(key)
+	value, ok := hostBindings.adapters.Load(key)
 	if !ok {
 		return nil, false
 	}
@@ -112,7 +146,7 @@ func lookupDirectCallBinding(externals *sync.Map, key string) (DirectCallAdapter
 }
 
 func resolveInvokeDirectCall(receiver reflect.Type, method string) (DirectCallAdapter, bool) {
-	value, ok := directCallMethods.Load(receiver)
+	value, ok := hostBindings.methods.Load(receiver)
 	if !ok {
 		return nil, false
 	}
@@ -124,28 +158,28 @@ func resolveInvokeDirectCall(receiver reflect.Type, method string) (DirectCallAd
 	return adapter, adapter != nil
 }
 
-func registerDirectCallMethods(pkgPath string, pkg *Package) {
-	selectors, ok := directCallSelectors.Load(pkgPath)
+func (r *hostBindingRegistry) registerDirectCallMethods(pkgPath string, namedTypes map[string]reflect.Type) {
+	selectors, ok := r.selectors.Load(pkgPath)
 	if !ok {
 		return
 	}
 	selectors.(*sync.Map).Range(func(key, _ any) bool {
 		selector := key.(string)
-		receiver, method, ok := registeredDirectCallMethod(pkg, selector)
+		receiver, method, ok := registeredDirectCallMethod(namedTypes, selector)
 		if !ok {
 			return true
 		}
-		adapter, ok := directCallBindings.Load(directCallSymbol(pkgPath, selector))
+		adapter, ok := r.adapters.Load(directCallSymbol(pkgPath, selector))
 		if !ok {
 			return true
 		}
-		methods, _ := directCallMethods.LoadOrStore(receiver, new(sync.Map))
+		methods, _ := r.methods.LoadOrStore(receiver, new(sync.Map))
 		methods.(*sync.Map).Store(method, adapter.(DirectCallAdapter))
 		return true
 	})
 }
 
-func registeredDirectCallMethod(pkg *Package, selector string) (reflect.Type, string, bool) {
+func registeredDirectCallMethod(namedTypes map[string]reflect.Type, selector string) (reflect.Type, string, bool) {
 	var receiverName, method string
 	var pointer bool
 	switch {
@@ -168,7 +202,7 @@ func registeredDirectCallMethod(pkg *Package, selector string) (reflect.Type, st
 			return nil, "", false
 		}
 	}
-	receiver, ok := pkg.NamedTypes[receiverName]
+	receiver, ok := namedTypes[receiverName]
 	if !ok || method == "" {
 		return nil, "", false
 	}
@@ -178,81 +212,73 @@ func registeredDirectCallMethod(pkg *Package, selector string) (reflect.Type, st
 	return receiver, method, true
 }
 
-func staticDirectAdapter(fn *ssa.Function, source *Context) (DirectCallAdapter, bool) {
-	if !directCallTypesCompatible(source, fn.Signature) {
-		return nil, false
+func lookupRegisteredExternal(name string) (reflect.Value, bool) {
+	if v, ok := hostBindings.externals.Load(name); ok {
+		return v.(reflect.Value), true
 	}
-	return lookupDirectCallBinding(&source.override, fn.String())
+	return reflect.Value{}, false
 }
 
-func makeStaticDirectCallInstr(interp *Interp, fn *ssa.Function, result register, args []register, source *Context) func(*frame) {
-	adapter, ok := staticDirectAdapter(fn, source)
-	if !ok {
-		return nil
-	}
-	return func(fr *frame) {
-		interp.invokeDirectCall(fr, adapter, result, args)
-	}
-}
-
-// direct calls use host Go values. A source-backed named type belongs to the
-// interpreter's type universe, so crossing that boundary would produce two
-// reflect types with the same printed name but different identities.
-func directCallTypesCompatible(source *Context, sig *types.Signature) bool {
-	if sig.Recv() != nil && !directCallTypeCompatible(source, sig.Recv().Type()) {
-		return false
-	}
-	if !directCallTupleCompatible(source, sig.Params()) || !directCallTupleCompatible(source, sig.Results()) {
-		return false
-	}
-	return true
-}
-
-func directCallTupleCompatible(source *Context, tuple *types.Tuple) bool {
-	for i := 0; i < tuple.Len(); i++ {
-		if !directCallTypeCompatible(source, tuple.At(i).Type()) {
-			return false
-		}
-	}
-	return true
-}
-
-func directCallTypeCompatible(source *Context, typ types.Type) bool {
-	switch t := typ.(type) {
-	case *types.Named:
-		if obj := t.Obj(); obj.Pkg() != nil && source != nil && source.SourcePackage(obj.Pkg().Path()) != nil {
-			return false
+func rangeRegisteredExternals(visit func(string, reflect.Value)) {
+	hostBindings.externals.Range(func(k, v any) bool {
+		if value, ok := v.(reflect.Value); ok {
+			visit(k.(string), value)
 		}
 		return true
-	case *types.Pointer:
-		return directCallTypeCompatible(source, t.Elem())
-	case *types.Slice:
-		return directCallTypeCompatible(source, t.Elem())
-	case *types.Array:
-		return directCallTypeCompatible(source, t.Elem())
-	case *types.Map:
-		return directCallTypeCompatible(source, t.Key()) && directCallTypeCompatible(source, t.Elem())
-	case *types.Chan:
-		return directCallTypeCompatible(source, t.Elem())
-	case *types.Signature:
-		return directCallTypesCompatible(source, t)
-	case *types.Struct:
-		for i := 0; i < t.NumFields(); i++ {
-			if !directCallTypeCompatible(source, t.Field(i).Type()) {
-				return false
+	})
+}
+
+func rangeDirectCallBindings(visit func(string, DirectCallAdapter)) {
+	hostBindings.adapters.Range(func(k, v any) bool {
+		visit(k.(string), v.(DirectCallAdapter))
+		return true
+	})
+}
+
+func findExternValue(externals *sync.Map, name string) (reflect.Value, bool) {
+	if externals != nil {
+		if v, found := externals.Load(name); found {
+			if ext, ok := v.(reflect.Value); ok {
+				return ext, true
 			}
 		}
 	}
-	return true
+	return lookupRegisteredExternal(name)
 }
 
-func (i *Interp) invokeDirectCall(fr *frame, adapter DirectCallAdapter, result register, args []register) {
-	i.trackDeferFrame(fr)
-	adapter(DirectCallContext{frame: fr, result: result, args: args})
+// hostPackageBindings is a borrowed view of the symbols and types used by the linker.
+type hostPackageBindings struct {
+	NamedTypes, AliasTypes, Interfaces map[string]reflect.Type
+	Funcs, Vars                        map[string]reflect.Value
 }
 
-func (i *Interp) trackDeferFrame(fr *frame) {
-	if fr != nil && fr.deferid != 0 {
-		i.deferMap.Store(fr.deferid, fr)
+func (pkg hostPackageBindings) linkFunction(name, recv, method string) (reflect.Value, bool) {
+	if recv == "" {
+		ext, ok := pkg.Funcs[name]
+		return ext, ok
 	}
+	name, pointer := strings.CutPrefix(recv, "*")
+	if typ, ok := pkg.NamedTypes[name]; ok {
+		if pointer {
+			typ = reflect.PtrTo(typ)
+		}
+		if m, ok := reflectx.MethodByName(typ, method); ok {
+			return m.Func, true
+		}
+	}
+	return reflect.Value{}, false
+}
+
+func checkFuncCompatible(t1, t2 reflect.Type) bool {
+	i1 := t1.NumIn()
+	i2 := t2.NumIn()
+	if i1 != i2 {
+		return false
+	}
+	for i := 0; i < i1; i++ {
+		if t1.In(i).Size() != t2.In(i).Size() {
+			return false
+		}
+	}
+	return true
 }

@@ -2,11 +2,7 @@
 
 package ixgo
 
-import (
-	"go/types"
-
-	"golang.org/x/tools/go/ssa"
-)
+import "go/types"
 
 const instructionSupported = false
 
@@ -14,25 +10,13 @@ const instructionSupported = false
 // in the instruction-tagged build.
 type typedInstruction struct{}
 
-func describeCallResults(*compileFunction, ssa.Value) []register { return nil }
-func bindRuntimeRegisters(*typedInstruction)                     {}
-
-func describeInstruction(*compileFunction, ssa.Instruction, []*ssa.Value, []register) typedInstruction {
-	return typedInstruction{}
-}
+func bindRuntimeRegisters(*typedInstruction) {}
 
 func makeInstruction(*Interp, typedInstruction, ...func(*DebugInfo)) func(*frame) { return nil }
 
-func planInstructionLayout(*compileFunction, *visitor) {}
-
-func compileInstruction(*compileFunction, ssa.Instruction) (typedInstruction, func(*frame)) {
-	panic("instruction backend requires the instruction build tag")
-}
-
 type dispatchInstruction struct{}
 
-func finishDispatch(*compileFunction) {}
-func runBytecodeDispatch(*frame)      { panic("instruction backend requires the instruction build tag") }
+func runBytecodeDispatch(*frame) { panic("instruction backend requires the instruction build tag") }
 
 type numericPlan struct{}
 
@@ -40,22 +24,12 @@ type numericFrameStorage struct{}
 
 type bytecodeExecution struct{}
 
-func (*Interp) captureBytecodeOrigin(*Context) {}
-
-func (*Compiler) bindBytecodeMembers(*Interp, []*ssa.Package) {}
-
-func captureBytecodeExport(*compileFunction, []register, []int) {}
-
 func (*function) hasBytecodeDispatch() bool    { return false }
 func (*function) clearBytecodeExecution()      {}
 func (*function) setBytecodeRecover(int32)     {}
 func (*function) bytecodeRecoverOffset() int32 { return 0 }
 
-type bytecodeOrigin struct{}
+type bytecodeBindings struct{}
 
-func (*bytecodeOrigin) beginSourceBytecodeCompile()                    {}
-func (*bytecodeOrigin) finishSourceBytecodeCompile(string, bool, Mode) {}
-
-func (o *bytecodeOrigin) hasLoadedBytecode() bool { return false }
-
-func (*bytecodeOrigin) lookupBytecodeMethod(*types.Func) *function { return nil }
+func (*bytecodeBindings) hasLoadedBytecode() bool                    { return false }
+func (*bytecodeBindings) lookupBytecodeMethod(*types.Func) *function { return nil }

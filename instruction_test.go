@@ -4552,7 +4552,7 @@ func TestInstructionRejectsStackLowering(t *testing.T) {
 			t.Fatalf("panic=%v", got)
 		}
 	}()
-	makeInstr(nil, &Interp{config: &InterpConfig{Mode: EnableInstructionExecution}}, nil, nil)
+	lowerStackInstr(&Interp{config: &InterpConfig{Mode: EnableInstructionExecution}}, nil, nil)
 }
 
 func TestInstructionExclusiveGCAndDebug(t *testing.T) {
@@ -5064,13 +5064,13 @@ func TestInstructionReviewedInvokeAdapterDestinations(t *testing.T) {
 	receiver := reflect.TypeOf((*bytes.Buffer)(nil))
 	methods := new(sync.Map)
 	methods.Store("ReadByte", DirectCallAdapter(func(c DirectCallContext) { c.SetResult(tuple{byte(42), nil}) }))
-	old, existed := directCallMethods.Load(receiver)
-	directCallMethods.Store(receiver, methods)
+	old, existed := hostBindings.methods.Load(receiver)
+	hostBindings.methods.Store(receiver, methods)
 	defer func() {
 		if existed {
-			directCallMethods.Store(receiver, old)
+			hostBindings.methods.Store(receiver, old)
 		} else {
-			directCallMethods.Delete(receiver)
+			hostBindings.methods.Delete(receiver)
 		}
 	}()
 	const source = `package main
@@ -5249,22 +5249,22 @@ func TestSharedMissingInitRule(t *testing.T) {
 		t.Fatal("missing package initializer must be omitted")
 	}
 	key := fn.String()
-	directCallBindings.Store(key, DirectCallAdapter(func(DirectCallContext) {}))
-	defer directCallBindings.Delete(key)
+	hostBindings.adapters.Store(key, DirectCallAdapter(func(DirectCallContext) {}))
+	defer hostBindings.adapters.Delete(key)
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("direct initializer must not be omitted")
 	}
 	// Overrides disable direct adapters, even when they are not reflected functions.
-	i.config.Externals.Store(key, struct{}{})
+	ctx.override.Store(key, struct{}{})
 	if !skipMissingInit(i, fn, ctx) {
 		t.Fatal("disabled direct initializer without reflected code must be omitted")
 	}
-	i.config.Externals.Store(key, reflect.ValueOf(func() {}))
+	ctx.override.Store(key, reflect.ValueOf(func() {}))
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("reflected initializer must not be omitted")
 	}
-	i.config.Externals.Delete(key)
-	directCallBindings.Delete(key)
+	ctx.override.Delete(key)
+	hostBindings.adapters.Delete(key)
 	fn.Blocks = []*ssa.BasicBlock{{}}
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("source initializer must not be omitted")

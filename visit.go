@@ -21,19 +21,13 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"log"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/load"
 	"github.com/visualfc/xtype"
 	"golang.org/x/tools/go/ssa"
-)
-
-const (
-	fnBase = 100
 )
 
 func (c *Compiler) checkPackages(intp *Interp, prog *ssa.Program, pkgs []*ssa.Package) (err error) {
@@ -115,7 +109,7 @@ func (visit *visitor) program() {
 			mmap[obj.Name()] = visit.compiler.functionRecord(visit.intp, fn).fn
 			visit.function(fn)
 		}
-		visit.intp.msets[typ] = mmap
+		visit.intp.bindMethodSet(typ, mmap)
 	}
 
 	exportedTypeHack := func(t *ssa.Type) {
@@ -263,7 +257,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	if fn.Blocks == nil {
 		visit.markExternal(fn)
 		if visit.intp.config.Mode&ExperimentalSupportGC != 0 && !visit.intp.gcEnabled && isRuntimeGCFunction(fn) {
-			visit.intp.gcEnabled = true
+			visit.intp.enableGCLiveness()
 		}
 		if _, ok := visit.pkgs[fn.Pkg]; ok {
 			if _, ok := findExternFunc(visit.intp, &visit.compiler.ctx.override, visit.compiler.ctx.Loader, fn); !ok {
@@ -315,23 +309,15 @@ func (visit *visitor) function(fn *ssa.Function) {
 		visit.intp.loadType(deref(alloc.Type()))
 	}
 	f := pfn.fn
-	f.metadata.name = fnPath
 	entry, leave := visit.compiler.ctx.entryFunc, visit.compiler.ctx.leaveFunc
-	if leave != nil || visit.intp.execution != nil {
-		// Mark this before visiting callees, including recursive calls, so
-		// call compilation does not select a NoRecover execution path.
-		f.Recover = make([]func(*frame), 0)
-	}
+	f.beginBody(fnPath, leave != nil || visit.intp.execution != nil)
 	for _, p := range fn.Params {
 		pfn.regIndex(p)
 	}
 	for _, p := range fn.FreeVars {
 		pfn.regIndex(p)
 	}
-	if visit.intp.execution != nil {
-		// Reserve tracking state after the fixed call slots.
-		f.stack = append(f.stack, nil)
-	}
+	f.reserveTrackingSlot()
 
 	instructionExecution := instructionSupported && visit.intp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
 	if instructionExecution {
@@ -398,7 +384,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 			if instructionExecution {
 				descriptions[index], ifn = compileInstruction(pfn, instr)
 			} else {
-				ifn = makeInstr(visit.compiler, visit.intp, pfn, instr)
+				ifn = lowerStackInstr(visit.intp, pfn, instr)
 			}
 			if ifn == nil {
 				continue
@@ -414,90 +400,31 @@ func (visit *visitor) function(fn *ssa.Function) {
 			if evalCall := visit.compiler.ctx.evalCallFn; evalCall != nil {
 				if call, ok := instr.(*ssa.Call); ok {
 					ir := pfn.regIndex(call)
-					results := call.Call.Signature().Results()
-					ofn := ifn
-					switch results.Len() {
-					case 0:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							evalCall(call)
-						}
-					case 1:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							evalCall(call, fr.reg(ir))
-						}
-					default:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							// Elided calls leave ir unset; evalCallFn only
-							// records calls with no referrers, which are not elided.
-							if r, ok := fr.reg(ir).(tuple); ok {
-								evalCall(call, r...)
-							}
-						}
-					}
+					ifn = bindEvalCall(ifn, evalCall, call, ir, call.Call.Signature().Results().Len())
 				}
 			}
 			if visit.intp.config.Mode&EnableTracing != 0 {
-				ofn := ifn
 				var text string
 				if v, ok := instr.(ssa.Value); ok {
 					text = fmt.Sprintf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
 				} else {
 					text = fmt.Sprintf("\t%-20T %v\n", instr, instr)
 				}
-				f.metadata.traceInstructions = append(f.metadata.traceInstructions, instr.String())
-				ifn = func(fr *frame) {
-					log.Print(text)
-					ofn(fr)
-				}
-				if index == 0 {
-					ofn := ifn
-					bi := b.Index
-					common := b.Comment
-					ifn = func(fr *frame) {
-						log.Printf(".%v %v\n", bi, common)
-						ofn(fr)
-					}
-				}
-				if index == 0 && b.Index == 0 {
-					ofn := ifn
-					ifn = func(fr *frame) {
-						log.Printf("Entering %v%v.", fr.pfn.metadata.name, loc(fr.pfn.metadata.fileSet, fr.pfn.metadata.entryPos))
-						ofn(fr)
-					}
-				}
-				if _, ok := instr.(*ssa.Return); ok {
-					ofn := ifn
-					ifn = func(fr *frame) {
-						ofn(fr)
-						if caller := fr.caller; caller != nil && caller.pfn != nil {
-							p, pc := caller.pfn, int(caller.ipc)-1
-							if pc >= 0 && pc < len(p.metadata.traceInstructions) {
-								log.Printf("Leaving %v, resuming %v call %v%v.\n",
-									fr.pfn.metadata.name, p.metadata.name, p.metadata.traceInstructions[pc], loc(p.metadata.fileSet, p.PosForPC(pc)))
-								return
-							}
-						}
-						log.Printf("Leaving %v.\n", fr.pfn.metadata.name)
-					}
-				}
+				_, returns := instr.(*ssa.Return)
+				f.addTraceInstruction(instr.String())
+				ifn = bindTraceInstruction(ifn, text, index == 0, b.Index, b.Comment, returns)
 			}
 			Instrs[index] = ifn
 			ssaInstrs[index] = instr
 			index++
 		}
-		offset := len(f.Instrs)
-		f.Blocks = append(f.Blocks, offset)
-		f.Instrs = append(f.Instrs, Instrs[:index]...)
 		pfn.ssaInstrs = pfn.ssaInstrs[:sourceStart+index]
-		if instructionSupported && visit.intp.config.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
-			f.Code = append(f.Code, descriptions[:index]...)
+		offset := f.appendBlock(Instrs[:index])
+		if instructionSupported && descriptions != nil {
+			f.appendDescriptions(descriptions[:index])
 		}
 		if b == fn.Recover && visit.intp.config.Mode&DisableRecover == 0 {
-			f.Recover = f.Instrs[offset:]
-			f.setBytecodeRecover(int32(offset))
+			f.installRecover(offset)
 		}
 	}
 	if leave != nil {
@@ -507,22 +434,14 @@ func (visit *visitor) function(fn *ssa.Function) {
 	// Wrap after return injection: the first instruction can itself be Return.
 	fset := visit.compiler.ctx.FileSet
 	if entry != nil {
-		first := f.Instrs[0]
-		f.Instrs[0] = func(fr *frame) {
+		f.installEntryHook(func(fr *Frame) {
 			entry(&FuncInfo{Function: fn, Frame: fr, fset: fset})
-			first(fr)
-		}
+		})
 	}
 	if leave != nil {
-		first := f.Instrs[0]
-		f.Instrs[0] = func(fr *frame) {
-			// Registered first, so the hook runs after user defers.
-			pushDeferAt(&fr._defer, &_defer{
-				fn:   reflect.ValueOf(leave),
-				args: []value{&FuncInfo{Function: fn, Frame: fr, fset: fset}},
-			})
-			first(fr)
-		}
+		f.installLeaveHook(reflect.ValueOf(leave), func(fr *Frame) value {
+			return &FuncInfo{Function: fn, Frame: fr, fset: fset}
+		})
 	}
 	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
 		visit.intp.config.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
@@ -531,17 +450,10 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	captureBytecodeExport(pfn, namedResults, injectReturns)
 	finishDispatch(pfn)
-	f.base = visit.base
-	visit.base += len(pfn.ssaInstrs) + 2
-	pfn.initPool()
+	visit.base = f.assignPCs(visit.base, len(pfn.ssaInstrs))
+	pfn.planCleanup()
+	f.finishFrameLayout(pfn.elidedTuples)
 	pfn.finishMetadata()
-}
-
-func loc(fset *token.FileSet, pos token.Pos) string {
-	if pos == token.NoPos {
-		return ""
-	}
-	return " at " + fset.Position(pos).String()
 }
 
 // injectMissingRunDefers runs after all blocks are compiled. Yield
@@ -555,7 +467,6 @@ func injectMissingRunDefers(pfn *compileFunction) (regs []register, pcs []int) {
 		return nil, nil
 	}
 	regs = namedResultRegs(pfn)
-	wrap := wrapReturnReloadNamedResults(regs)
 	fn := pfn.Fn
 	for i, instr := range pfn.ssaInstrs {
 		ret, ok := instr.(*ssa.Return)
@@ -563,34 +474,9 @@ func injectMissingRunDefers(pfn *compileFunction) (regs []register, pcs []int) {
 			continue
 		}
 		pcs = append(pcs, i)
-		orig := pfn.fn.Instrs[i]
-		pfn.fn.Instrs[i] = wrap(func(fr *frame) {
-			if fr._defer != nil {
-				fr.runDefers()
-			}
-			orig(fr)
-		})
+		pfn.fn.installDeferredReturn(i, regs)
 	}
 	return regs, pcs
-}
-
-func wrapReturnReloadNamedResults(regs []register) func(func(*frame)) func(*frame) {
-	if regs == nil {
-		return func(ret func(*frame)) func(*frame) { return ret }
-	}
-	return func(ret func(*frame)) func(*frame) {
-		return func(fr *frame) {
-			ret(fr)
-			for i, reg := range regs {
-				if reg < 0 {
-					continue
-				}
-				if ptr := fr.reg(reg); ptr != nil {
-					fr.stack[i] = reflect.ValueOf(ptr).Elem().Interface()
-				}
-			}
-		}
-	}
 }
 
 func namedResultRegs(pfn *compileFunction) []register {
@@ -632,13 +518,7 @@ func namedResultAlloc(fn *ssa.Function, res *types.Var) *ssa.Alloc {
 // finishMetadata snapshots locations after instruction elision and return wrapping.
 func (c *compileFunction) finishMetadata() {
 	p, fn := c.fn, c.Fn
-	p.metadata.shortName, p.metadata.signature, p.metadata.entryPos = fn.Name(), fn.Signature, fn.Pos()
-	p.metadata.fileSet = fn.Prog.Fset
-	if strings.HasSuffix(p.metadata.name, "$thunk") {
-		p.metadata.interfaceThunk = isInterfaceThunk(fn.Signature)
-	}
-	p.metadata.entry = fn.Prog.Fset.Position(fn.Pos())
-	p.metadata.sourcePositions = make([]token.Pos, len(c.ssaInstrs))
+	positions := make([]token.Pos, len(c.ssaInstrs))
 	for pc, instr := range c.ssaInstrs {
 		if instr == nil {
 			continue
@@ -648,6 +528,192 @@ func (c *compileFunction) finishMetadata() {
 		if _, ok := instr.(*ssa.RunDefers); ok && fn.Syntax() != nil {
 			pos = fn.Syntax().End()
 		}
-		p.metadata.sourcePositions[pc] = pos
+		positions[pc] = pos
+	}
+	p.setSourceMetadata(fn.Name(), fn.Signature, fn.Pos(), fn.Prog.Fset, positions)
+}
+
+func isRuntimeGCFunction(fn *ssa.Function) bool {
+	return fn != nil && fn.Name() == "GC" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime"
+}
+
+func (pfn *compileFunction) compileGCLiveness() *gcLivenessPlan {
+	plan := &gcLivenessPlan{points: make([]gcLivenessPoint, len(pfn.ssaInstrs))}
+	for _, encoded := range pfn.index {
+		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
+		if !vk.isStatic() && isGCRegisterKind(rk) {
+			plan.registers = append(plan.registers, register(encoded&0xffffff))
+		}
+	}
+	slices.Sort(plan.registers)
+	plan.registers = slices.Compact(plan.registers)
+	liveIn := make(map[*ssa.BasicBlock]map[register]bool)
+	regFor := func(v ssa.Value) register {
+		encoded, ok := pfn.index[v]
+		if !ok {
+			return -1
+		}
+		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
+		if vk.isStatic() || !isGCRegisterKind(rk) {
+			return -1
+		}
+		return register(encoded & 0xffffff)
+	}
+	add := func(dst, src map[register]bool) {
+		for reg := range src {
+			dst[reg] = true
+		}
+	}
+	liveOut := func(b *ssa.BasicBlock) map[register]bool {
+		live := make(map[register]bool)
+		for _, succ := range b.Succs {
+			add(live, liveIn[succ])
+			for i, pred := range succ.Preds {
+				if pred != b {
+					continue
+				}
+				for _, instr := range succ.Instrs {
+					phi, ok := instr.(*ssa.Phi)
+					if !ok {
+						break
+					}
+					if reg := regFor(phi.Edges[i]); reg >= 0 {
+						live[reg] = true
+					}
+				}
+			}
+		}
+		return live
+	}
+	var ops []*ssa.Value
+	transfer := func(live map[register]bool, instr ssa.Instruction) {
+		if v, ok := instr.(ssa.Value); ok {
+			if reg := regFor(v); reg >= 0 {
+				delete(live, reg)
+			}
+		}
+		if _, ok := instr.(*ssa.Phi); !ok {
+			ops = closureLivenessOperands(instr, ops[:0])
+			for _, op := range ops {
+				if *op != nil {
+					if reg := regFor(*op); reg >= 0 {
+						live[reg] = true
+					}
+				}
+			}
+		}
+		// A recovered panic resumes in an otherwise disconnected block.
+		if pfn.Fn.Recover != nil && instr.Block() != pfn.Fn.Recover {
+			add(live, liveIn[pfn.Fn.Recover])
+		}
+	}
+	for _, b := range pfn.Fn.Blocks {
+		liveIn[b] = make(map[register]bool)
+	}
+	for changed := true; changed; {
+		changed = false
+		for i := len(pfn.Fn.Blocks) - 1; i >= 0; i-- {
+			b := pfn.Fn.Blocks[i]
+			live := liveOut(b)
+			for j := len(b.Instrs) - 1; j >= 0; j-- {
+				transfer(live, b.Instrs[j])
+			}
+			for reg := range live {
+				if !liveIn[b][reg] {
+					liveIn[b][reg] = true
+					changed = true
+				}
+			}
+		}
+	}
+	regsFor := func(live map[register]bool) []register {
+		var regs []register
+		for reg := range live {
+			regs = append(regs, reg)
+		}
+		slices.Sort(regs)
+		return regs
+	}
+	plan.recover = regsFor(liveIn[pfn.Fn.Recover])
+	plan.blocks = make([]gcLivenessBlock, 0, len(pfn.Fn.Blocks))
+	plan.uses = make([]register, 0, len(pfn.ssaInstrs))
+	for _, b := range pfn.Fn.Blocks {
+		block := gcLivenessBlock{
+			liveOut:   regsFor(liveOut(b)),
+			isRecover: b == pfn.Fn.Recover,
+			transfers: make([]gcLivenessTransfer, len(b.Instrs)),
+		}
+		for i, instr := range b.Instrs {
+			tr := gcLivenessTransfer{def: -1, useStart: len(plan.uses)}
+			if v, ok := instr.(ssa.Value); ok {
+				tr.def = regFor(v)
+			}
+			if _, ok := instr.(*ssa.Phi); !ok {
+				ops = closureLivenessOperands(instr, ops[:0])
+				for _, op := range ops {
+					if *op != nil {
+						if reg := regFor(*op); reg >= 0 {
+							plan.uses = append(plan.uses, reg)
+						}
+					}
+				}
+			}
+			tr.useEnd = len(plan.uses)
+			block.transfers[i] = tr
+		}
+		plan.blocks = append(plan.blocks, block)
+	}
+	// Instructions retain block order after elision. Walk each original block
+	// once to map execution PCs without a per-instruction hash table.
+	cursors := make([]int, len(plan.blocks))
+	for pc, instr := range pfn.ssaInstrs {
+		point := gcLivenessPoint{block: -1}
+		if instr != nil && instr.Block() != nil {
+			block := instr.Block()
+			for cursors[block.Index] < len(block.Instrs) {
+				index := cursors[block.Index]
+				cursors[block.Index]++
+				if block.Instrs[index] == instr {
+					point = gcLivenessPoint{block: block.Index, instr: index}
+					break
+				}
+			}
+		}
+		plan.points[pc] = point
+	}
+	plan.captures, plan.byResult = pfn.describeClosureCaptures()
+	return plan
+}
+
+func (pfn *compileFunction) describeClosureCaptures() ([]closureCapture, map[int]int) {
+	var caps []closureCapture
+	byResult := make(map[int]int)
+	for _, block := range pfn.Fn.Blocks {
+		for _, instr := range block.Instrs {
+			mc, ok := instr.(*ssa.MakeClosure)
+			if !ok {
+				continue
+			}
+			encoded, allocated := pfn.index[mc]
+			if !allocated {
+				continue
+			}
+			c := closureCapture{result: int(encoded & 0xffffff)}
+			for _, b := range mc.Bindings {
+				if b == nil {
+					continue
+				}
+				c.binds = append(c.binds, int(pfn.index[b]&0xffffff))
+			}
+			byResult[c.result] = len(caps)
+			caps = append(caps, c)
+		}
+	}
+	return caps, byResult
+}
+
+func (pfn *compileFunction) initGCLiveness(eager bool) {
+	if pfn.fn.hasGCRegs {
+		pfn.fn.installGCLiveness(pfn.compileGCLiveness(), eager)
 	}
 }

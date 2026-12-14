@@ -44,7 +44,7 @@ func skipNonleadingPhi(phi *ssa.Phi) bool {
 
 func recordPackageInitStore(pfn *compileFunction, store *ssa.Store) {
 	if pfn.Fn.Name() == "init" && pfn.Fn.Synthetic == "package initializer" {
-		pfn.fn.Interp.chkinit[store.Addr.String()] = true
+		pfn.fn.Interp.markGlobalInitialized(store.Addr.String())
 	}
 }
 
