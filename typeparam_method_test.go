@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"testing"
 
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/internal/typesutil"
 )
 
@@ -65,11 +66,11 @@ func (*Generic[T]) PointerMethod[U any](v U) U { return v }
 	check := func(name string, sel *types.Selection, want bool) {
 		t.Helper()
 		t.Run(name, func(t *testing.T) {
-			if got := isGenericMethod(sel); got != want {
+			if got := typesrecord.IsGenericMethod(sel); got != want {
 				t.Fatalf("isGenericMethod(%s) = %v, want %v", sel, got, want)
 			}
 			if allocs := testing.AllocsPerRun(100, func() {
-				genericMethodResult = isGenericMethod(sel)
+				genericMethodResult = typesrecord.IsGenericMethod(sel)
 			}); allocs != 0 {
 				t.Fatalf("isGenericMethod allocated %g times per call", allocs)
 			}

@@ -20,6 +20,7 @@ import (
 	"unsafe"
 
 	"github.com/goplus/ixgo/alias"
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/internal/unsaferewrite"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
@@ -1819,7 +1820,7 @@ func (c Counter) Step(n int) int {
 	run := testMainFunc(i, "Run")
 	method := c.MainPkg().Pkg.Scope().Lookup("Counter").Type().(*types.Named).Method(0)
 	body := i.methods[method]
-	if body == nil || body.Interp != i || i.record.finder != i {
+	if body == nil || body.Interp != i || typesrecord.MethodFinder(i.record) != i {
 		t.Fatal("runtime retained an unbound method or its compilation finder")
 	}
 	if findFuncByEntry(i, body.base) != body {
@@ -2067,7 +2068,7 @@ func Run() int { return host() }`)
 	}
 	defer i.UnsafeRelease()
 	cfg.Externals = nil
-	if i.record.loader != loader || i.config.Externals != &externals {
+	if typesrecord.HostLoader(i.record) != loader || i.config.Externals != &externals {
 		t.Fatal("interpreter did not retain its configured host bindings")
 	}
 	if loader.lookups == 0 {

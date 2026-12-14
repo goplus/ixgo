@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/xtype"
@@ -127,7 +128,7 @@ func (e *bytecodeEncoder) reflectType(rt reflect.Type) bc.TypeID {
 		special = types.NewPointer(types.Typ[types.Invalid])
 	case reflect.TypeFor[**_defer]():
 		special = types.NewPointer(types.NewPointer(types.Typ[types.Invalid]))
-	case reflect.TypeFor[_tuple]():
+	case typesrecord.TupleType():
 		special = types.NewTuple()
 	}
 	if special != nil {
@@ -359,7 +360,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 			if recv, method, ok := strings.Cut(symbol.Name, "."); ok {
 				link.Recv, link.Method = strings.TrimSuffix(strings.TrimPrefix(recv, "("), ")"), method
 			}
-			resolved, _ = findExternLinkFunc(d.interp.config.Externals, d.interp.record.loader, &link)
+			resolved, _ = findExternLinkFunc(d.interp.config.Externals, bytecodeHostLoader(d.interp.record), &link)
 		} else if symbol.Receiver != 0 {
 			rt := d.reflectType(symbol.Receiver)
 			if rt != nil {
@@ -367,13 +368,13 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 					resolved = m.Func
 				}
 			}
-		} else if pkg, ok := d.interp.record.loader.Installed(symbol.Package); ok {
+		} else if pkg, ok := bytecodeHostLoader(d.interp.record).Installed(symbol.Package); ok {
 			resolved = pkg.Funcs[symbol.Name]
 		}
 	}
 	if !resolved.IsValid() {
 		if j := strings.LastIndexByte(name, '.'); j > 0 {
-			if p, ok := d.interp.record.loader.Installed(name[:j]); ok {
+			if p, ok := bytecodeHostLoader(d.interp.record).Installed(name[:j]); ok {
 				resolved = p.Funcs[name[j+1:]]
 			}
 		}

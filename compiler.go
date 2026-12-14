@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
@@ -225,7 +226,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	// Reuse the program's method-set cache for compilation and runtime.
 	i.record = NewTypesRecord(i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
 	defer func() {
-		i.record.finder = i
+		typesrecord.SetMethodFinder(i.record, i)
 	}()
 	c.loadPackageTypes(i.record)
 

@@ -61,6 +61,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/gid"
 	"github.com/visualfc/xtype"
@@ -233,7 +234,7 @@ func (i *Interp) findSourceMethod(fn *types.Func) *function {
 		return nil
 	}
 	t := recv.Type()
-	sel := i.record.methodSets.MethodSet(t).Lookup(fn.Pkg(), fn.Name())
+	sel := typesrecord.MethodSets(i.record).MethodSet(t).Lookup(fn.Pkg(), fn.Name())
 	if sel == nil {
 		return nil
 	}
@@ -245,7 +246,7 @@ func (i *Interp) findSourceMethod(fn *types.Func) *function {
 	rt := i.preloadTypes[t]
 	if rt == nil {
 		i.typesMutex.RLock()
-		rt, _, _ = i.record.lookupCache(t)
+		rt, _, _ = typesrecord.LookupCache(i.record, t)
 		i.typesMutex.RUnlock()
 	}
 	pfn, _ := i.findMethod(rt, fn.Name())
@@ -1785,9 +1786,7 @@ func (i *Interp) ResetIcall() {
 // UnsafeRelease is unsafe release relectx icall.
 func (i *Interp) UnsafeRelease() {
 	if i.config.Mode&SupportMultipleInterp != 0 {
-		rctxMethodMu.Lock()
-		i.rctx.Reset()
-		rctxMethodMu.Unlock()
+		typesrecord.Reset(i.rctx)
 	}
 	/*
 		i.record.Release()

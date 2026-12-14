@@ -2,6 +2,7 @@ package ixgo
 
 import (
 	"bytes"
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -759,16 +760,7 @@ func mustPanic(t *testing.T, fn func()) {
 	fn()
 }
 
-func TestEmptyTypeAndOffsetof(t *testing.T) {
-	for _, kind := range []reflect.Kind{
-		reflect.Array, reflect.Chan, reflect.Func, reflect.Interface,
-		reflect.Map, reflect.Ptr, reflect.Slice, reflect.Struct, reflect.String,
-	} {
-		if emptyType(kind) == nil {
-			t.Fatalf("emptyType %v", kind)
-		}
-	}
-	_ = emptyType(reflect.Int)
+func TestOffsetofAndOverload(t *testing.T) {
 
 	pkg := types.NewPackage("p", "p")
 	x := types.NewField(token.NoPos, pkg, "X", types.Typ[types.Int], false)
@@ -791,12 +783,12 @@ func TestEmptyTypeAndOffsetof(t *testing.T) {
 	meth := types.NewFunc(token.NoPos, pkg, "M", methSig)
 	iface := types.NewInterfaceType([]*types.Func{meth}, nil)
 	iface.Complete()
-	param := types.NewVar(token.NoPos, pkg, overloadArgs, iface)
+	param := types.NewVar(token.NoPos, pkg, "__xgo_overload_args__", iface)
 	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(param), nil, false)
-	if !isXGoOverloadFunc(sig) {
+	if !typesrecord.IsXGoOverloadFunc(sig) {
 		t.Fatal("isXGoOverloadFunc")
 	}
-	if isXGoOverloadFunc(types.NewSignatureType(nil, nil, nil, nil, nil, false)) {
+	if typesrecord.IsXGoOverloadFunc(types.NewSignatureType(nil, nil, nil, nil, nil, false)) {
 		t.Fatal("empty sig")
 	}
 	_ = loc(token.NewFileSet(), token.NoPos)
