@@ -21,6 +21,7 @@ import (
 	"fmt"
 	goast "go/ast"
 	"go/types"
+	"maps"
 	"os"
 
 	"github.com/goplus/gogen"
@@ -196,8 +197,9 @@ type Context struct {
 	// [RegisterClassFileType].
 	LookupClass func(ext string) (*Project, bool)
 
-	pkgs      map[string]*types.Package
-	resetPkgs []func()
+	pkgs       map[string]*types.Package // explicit imports
+	exportPkgs map[string]*types.Package // shared by export readers, including incomplete packages
+	resetPkgs  []func()
 }
 
 // ClassInfo describes a file according to the package-level class registrations.
@@ -289,13 +291,36 @@ func (c *Context) importPath(path string) (pkg *types.Package, err error) {
 	return
 }
 
+// Seed the export reader with the loader's named types. Replacing a stub
+// after decoding cannot update types already used in signatures.
+func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
+	if c.exportPkgs == nil {
+		c.exportPkgs = make(map[string]*types.Package)
+	}
+	maps.Copy(c.exportPkgs, c.pkgs)
+	for path := range p.Deps {
+		if c.exportPkgs[path] != nil {
+			continue
+		}
+		if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
+			continue // Its export reader can complete the stub in place.
+		}
+		if dep, err := c.Loader.Import(path); err == nil && dep != nil && dep.Complete() {
+			c.exportPkgs[path] = dep
+		}
+	}
+	return p.Import(c.FileSet, c.exportPkgs)
+}
+
+// Import returns a complete package for path. Partial dependencies from
+// export data do not satisfy an explicit import or bypass its patches.
 func (c *Context) Import(path string) (*types.Package, error) {
 	if pkg := c.pkgs[path]; pkg != nil && pkg.Complete() {
 		return pkg, nil
 	}
 	// import types and skip patch
 	if p, ok := ixgo.LookupPackage(path); ok && p.Import != nil {
-		if pkg, err := p.Import(c.FileSet, c.pkgs); err == nil {
+		if pkg, err := c.importTypes(p); err == nil && pkg != nil && pkg.Complete() {
 			c.pkgs[path] = pkg
 			return pkg, nil
 		}
@@ -303,6 +328,9 @@ func (c *Context) Import(path string) (*types.Package, error) {
 	pkg, err := c.importPath(path)
 	if err != nil {
 		return pkg, err
+	}
+	if pkg == nil || !pkg.Complete() {
+		return nil, fmt.Errorf("incomplete import of %q", path)
 	}
 	c.pkgs[path] = pkg
 	if sp := c.Context.SourcePackage(path + "@patch"); sp != nil {

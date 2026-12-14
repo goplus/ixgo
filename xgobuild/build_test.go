@@ -17,6 +17,7 @@
 package xgobuild
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"go/constant"
@@ -30,10 +31,12 @@ import (
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/xgobuild/typesdata"
 	"github.com/goplus/mod/modfile"
 	"github.com/goplus/xgo/parser"
 	"github.com/goplus/xgo/parser/fsx"
 	"github.com/goplus/xgo/parser/fsx/memfs"
+	"golang.org/x/tools/go/gcexportdata"
 
 	_ "github.com/goplus/ixgo/pkg/bytes"
 	_ "github.com/goplus/ixgo/xgobuild/pkg/dql"
@@ -1007,18 +1010,117 @@ func TestDqlXGo(t *testing.T) {
 
 func TestImportIncompleteDependency(t *testing.T) {
 	c := NewContext(ixgo.NewContext(0))
-	// Reading another package's export data can leave a partial dependency.
 	c.pkgs["bytes"] = types.NewPackage("bytes", "bytes")
 
 	pkg, err := c.Import("bytes")
 	if err != nil {
+		t.Fatalf("Import(bytes): %v", err)
+	}
+	if !pkg.Complete() {
+		t.Fatal("Import(bytes) returned an incomplete package")
+	}
+	if pkg.Scope().Lookup("NewBuffer") == nil {
+		t.Fatal("missing bytes.NewBuffer")
+	}
+	if again, err := c.Import("bytes"); err != nil || again != pkg {
+		t.Fatalf("second Import(bytes) = %p, %v, want %p, nil", again, err, pkg)
+	}
+}
+
+func registerExportData(t *testing.T, pkg *types.Package, deps ...*types.Package) {
+	t.Helper()
+	pkg.MarkComplete()
+	var data bytes.Buffer
+	if err := gcexportdata.Write(&data, token.NewFileSet(), pkg); err != nil {
 		t.Fatal(err)
 	}
-	if !pkg.Complete() || pkg.Scope().Lookup("NewBuffer") == nil {
-		t.Fatal("explicit import did not load the full bytes package")
+	names := make(map[string]string)
+	for _, dep := range deps {
+		names[dep.Path()] = dep.Name()
 	}
-	if c.pkgs["bytes"] != pkg {
-		t.Fatal("complete package was not cached")
+	ixgo.RegisterPackage(&ixgo.Package{
+		Path:   pkg.Path(),
+		Name:   pkg.Name(),
+		Deps:   names,
+		Import: typesdata.ImportFunc(pkg.Path(), data.Bytes()),
+	})
+}
+
+func TestImportExportDependency(t *testing.T) {
+	ctx := ixgo.NewContext(NormalizeExport)
+	dep, err := ctx.Loader.Import("bytes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The outer package uses both a loader-backed type and a type from
+	// another export reader. Importing either dependency must preserve it.
+	inner := types.NewPackage("ixgo.test/inner", "inner")
+	name := types.NewTypeName(token.NoPos, inner, "ID", nil)
+	id := types.NewNamed(name, types.Typ[types.Int], nil)
+	inner.Scope().Insert(name)
+	inner.Scope().Insert(types.NewVar(token.NoPos, inner, "Buf", dep.Scope().Lookup("Buffer").Type()))
+	registerExportData(t, inner, dep)
+
+	outer := types.NewPackage("ixgo.test/outer", "outer")
+	outer.Scope().Insert(types.NewVar(token.NoPos, outer, "Key", id))
+	outer.Scope().Insert(types.NewVar(token.NoPos, outer, "Buf", dep.Scope().Lookup("Buffer").Type()))
+	registerExportData(t, outer, dep, inner)
+	if err := ctx.RegisterPatch("bytes", "package bytes\nconst Patched = 1"); err != nil {
+		t.Fatal(err)
+	}
+	c := NewContext(ctx)
+	if _, err := c.Import(outer.Path()); err != nil {
+		t.Fatalf("Import(outer): %v", err)
+	}
+	_, err = c.ParseFile("main.xgo", `
+import (
+	"ixgo.test/outer"
+	"ixgo.test/inner"
+	"bytes"
+)
+var key inner.ID = outer.Key
+var buf bytes.Buffer = outer.Buf
+println key, buf, inner.Buf, bytes.NewBuffer(nil), bytes.Patched
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportIncompleteResult(t *testing.T) {
+	const path = "ixgo.test/partial"
+	ixgo.RegisterPackage(&ixgo.Package{
+		Path: path,
+		Name: "partial",
+		Import: func(*token.FileSet, map[string]*types.Package) (*types.Package, error) {
+			return types.NewPackage(path, "partial"), nil
+		},
+	})
+	ctx := ixgo.NewContext(StaticLoad | NormalizeExport)
+	if err := ctx.RegisterPatch(path, "package partial\nconst Value = 1"); err != nil {
+		t.Fatal(err)
+	}
+	dep := types.NewPackage(path, "partial")
+	if err := ctx.Loader.SetImport(path, dep, nil); err != nil {
+		t.Fatal(err)
+	}
+	c := NewContext(ctx)
+	defer c.rewindPkgs()
+	if _, err := c.Import(path); err == nil {
+		t.Fatal("expected an error when both importers return incomplete packages")
+	}
+	if c.pkgs[path] != nil || len(c.resetPkgs) != 0 {
+		t.Fatal("incomplete package was cached or patched")
+	}
+	dep.MarkComplete()
+	if got, err := c.Import(path); err != nil || got != dep {
+		t.Fatalf("retry: got %p, want %p, err=%v", got, dep, err)
+	}
+	if _, err := c.Import(path); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.resetPkgs) != 1 {
+		t.Fatalf("patch applied %d times, want once", len(c.resetPkgs))
 	}
 }
 
