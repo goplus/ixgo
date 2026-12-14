@@ -1104,7 +1104,7 @@ func bindSingleArgMethod(fn *function, recv, arg, result register) func(*frame) 
 		panic("ixgo: single-argument method requires one result and two parameter slots")
 	}
 	return func(fr *frame) {
-		if fn.frameCacheSafe && fr.pfn != nil && fr.pfn.childFrameReg >= 0 {
+		if fn.FrameCacheSafe && fr.pfn != nil && fr.pfn.childFrameReg >= 0 {
 			runSingleArgMethodFromCaller(fr, fn, recv, arg, result)
 			return
 		}

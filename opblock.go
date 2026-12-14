@@ -24,7 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -75,25 +75,23 @@ const (
 )
 */
 
-type kind int
+type kind interp.Kind
 
-func (k kind) isStatic() bool {
-	return k == kindConst || k == kindGlobal || k == kindFunction
-}
+func (k kind) isStatic() bool { return interp.Kind(k).IsStatic() }
 
 const (
-	kindInvalid kind = iota
-	kindConst
-	kindGlobal
-	kindFunction
+	kindInvalid  kind = kind(interp.KindInvalid)
+	kindConst    kind = kind(interp.KindConst)
+	kindGlobal   kind = kind(interp.KindGlobal)
+	kindFunction kind = kind(interp.KindFunction)
 )
 
-type Value = value
-type Tuple = tuple
+type Value = interp.Value
+type Tuple = interp.Tuple
 
-type register = obj.Register
-type value = interface{}
-type tuple []value
+type register = interp.Register
+type value = interp.Value
+type tuple = interp.Tuple
 
 type closure struct {
 	pfn *function
@@ -138,11 +136,7 @@ type functionCode struct {
 	memoDescription *memoDescription
 }
 
-type functionRuntime struct {
-	pool           *sync.Pool
-	used, cached   int32
-	frameCacheSafe bool
-}
+type functionRuntime = interp.FunctionRuntime
 
 type functionMetadata struct {
 	name          string
@@ -184,7 +178,7 @@ type stackRange struct{ start, end register }
 
 func (p *function) UnsafeRelease() {
 	p.Interp = nil
-	p.pool = nil
+	p.Pool = nil
 	p.cacheRegs = nil
 	p.gcPlan = nil
 	p.gcRegs = nil
@@ -211,8 +205,8 @@ func (p *function) newCacheReg() register {
 
 func (p *function) allocFrame(caller *frame) *frame {
 	var fr *frame
-	if atomic.LoadInt32(&p.cached) == 1 {
-		fr = p.pool.Get().(*frame)
+	if p.IsCached() {
+		fr = p.Get().(*frame)
 		fr.block = 0
 		fr.ipc = 0
 		fr.pred = 0
@@ -229,9 +223,7 @@ func (p *function) allocFrame(caller *frame) *frame {
 //
 //go:noinline
 func (p *function) newFrame() *frame {
-	if atomic.AddInt32(&p.used, 1) > int32(p.Interp.config.CallForPool) {
-		atomic.StoreInt32(&p.cached, 1)
-	}
+	p.Use(p.Interp.config.CallForPool)
 	fr := &frame{pfn: p, block: 0}
 	fr.stack = append([]value{}, p.stack...)
 	return fr
@@ -247,15 +239,15 @@ func (p *function) deleteFrame(caller *frame, fr *frame) {
 	if caller.callee == fr {
 		caller.callee = nil
 	}
-	if atomic.LoadInt32(&p.cached) == 1 {
-		if !p.frameCacheSafe {
+	if p.IsCached() {
+		if !p.FrameCacheSafe {
 			p.clearFrameLocals(fr)
 		}
 		clear(fr.phiVals)
 		fr.caller, fr.callee = nil, nil
 		fr._defer, fr._panic = nil, nil
 		fr.deferid = 0
-		p.pool.Put(fr)
+		p.Put(fr)
 	}
 }
 
@@ -279,7 +271,7 @@ func (p *function) clearFrameLocals(fr *frame) {
 // child frame. It falls back to the function pool when the slot is absent or
 // contains a different callee.
 func (p *function) allocFrameFromCaller(caller *frame) *frame {
-	if atomic.LoadInt32(&p.cached) == 1 && caller.pfn != nil && caller.pfn.childFrameReg >= 0 {
+	if atomic.LoadInt32(&p.Cached) == 1 && caller.pfn != nil && caller.pfn.childFrameReg >= 0 {
 		reg := caller.pfn.childFrameReg
 		if spare, ok := caller.stack[reg].(*frame); ok && spare.pfn == p {
 			caller.stack[reg] = nil
@@ -297,7 +289,7 @@ func (p *function) allocFrameFromCaller(caller *frame) *frame {
 // deleteFrameToCaller returns an eligible child frame to the caller's shared
 // spare slot. Other frames follow the normal cleanup and pool path.
 func (p *function) deleteFrameToCaller(caller *frame, fr *frame) {
-	if !p.frameCacheSafe || caller.pfn == nil || caller.pfn.childFrameReg < 0 || caller.stack[caller.pfn.childFrameReg] != nil {
+	if !p.FrameCacheSafe || caller.pfn == nil || caller.pfn.childFrameReg < 0 || caller.stack[caller.pfn.childFrameReg] != nil {
 		p.deleteFrame(caller, fr)
 		return
 	}
@@ -310,7 +302,7 @@ func (p *function) deleteFrameToCaller(caller *frame, fr *frame) {
 	if caller.callee == fr {
 		caller.callee = nil
 	}
-	if atomic.LoadInt32(&p.cached) == 1 {
+	if p.IsCached() {
 		clear(fr.phiVals)
 		fr.caller, fr.callee = nil, nil
 		fr._defer, fr._panic = nil, nil
@@ -448,10 +440,10 @@ func (p *function) finishFrameLayout(cacheSlots []register) {
 }
 
 func (p *function) initFramePool() {
-	p.frameCacheSafe = len(p.clearRanges) == 0 && len(p.localRefs) == 0
-	p.pool = &sync.Pool{New: func() any {
+	p.FrameCacheSafe = len(p.clearRanges) == 0 && len(p.localRefs) == 0
+	p.Init(func() any {
 		return &frame{pfn: p, stack: append([]value{}, p.stack...)}
-	}}
+	})
 }
 
 const maxEagerGCLivenessPCs = 1024

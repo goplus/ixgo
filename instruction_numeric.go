@@ -939,14 +939,14 @@ func releaseNumericChild(caller, child *frame) {
 				next = idle.extension.child
 				idle.extension.child = nil
 			}
-			if atomic.LoadInt32(&idle.pfn.cached) == 1 {
-				idle.pfn.pool.Put(idle)
+			if idle.pfn.IsCached() {
+				idle.pfn.Put(idle)
 			}
 			idle = next
 		}
 	}
 	body := child.pfn
-	if caller.extension.child != nil || atomic.LoadInt32(&body.cached) != 1 {
+	if caller.extension.child != nil || !body.IsCached() {
 		body.deleteFrame(caller, child)
 		return
 	}

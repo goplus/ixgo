@@ -2125,7 +2125,7 @@ func (t T) Add(n int) int { return int(t) + n }
 	defer i.UnsafeRelease()
 	typ, _ := i.GetSymbol("T")
 	fn, ok := i.findMethod(typ.(reflect.Type), "Add")
-	if !ok || !fn.frameCacheSafe {
+	if !ok || !fn.FrameCacheSafe {
 		t.Fatal("expected a cacheable interpreted method")
 	}
 	v := reflect.New(typ.(reflect.Type)).Elem()
@@ -2163,11 +2163,11 @@ func F() int { return 42 }`)
 	}
 	f := testMainFunc(i, "F")
 	f.newFrame()
-	if f.cached != 0 {
+	if f.Cached != 0 {
 		t.Fatal("frame pool activated before the captured threshold")
 	}
 	f.newFrame()
-	if f.cached == 0 {
+	if f.Cached == 0 {
 		t.Fatal("frame pool did not activate after the captured threshold")
 	}
 }
