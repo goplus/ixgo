@@ -208,3 +208,18 @@ func TestRecordContextLifecycle(t *testing.T) {
 		t.Fatal("expected the default reflection context")
 	}
 }
+
+func TestLeaveInstanceWithoutEnter(t *testing.T) {
+	r := New(nil, nil, nil, nil, true, false)
+	r.EnterInstance(nil, nil)
+	r.LeaveInstance()
+	defer func() {
+		if got := recover(); got != "typesrecord: LeaveInstance without EnterInstance" {
+			t.Errorf("LeaveInstance panic = %v; want an unmatched call diagnostic", got)
+		}
+		if r.ninst != 0 || len(r.nstack.targs) != 0 || len(r.nstack.cache) != 0 {
+			t.Error("unmatched LeaveInstance changed the instance stack")
+		}
+	}()
+	r.LeaveInstance()
+}

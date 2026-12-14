@@ -68,6 +68,7 @@ type bytecodeEncoder struct {
 	err           error
 }
 type bytecodeDecoder struct {
+	loader            Loader
 	registers         []register
 	skipRuntimeChecks bool
 	externals         map[string]bc.External
@@ -360,7 +361,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 			if recv, method, ok := strings.Cut(symbol.Name, "."); ok {
 				link.Recv, link.Method = strings.TrimSuffix(strings.TrimPrefix(recv, "("), ")"), method
 			}
-			resolved, _ = findExternLinkFunc(d.interp.config.Externals, bytecodeHostLoader(d.interp.record), &link)
+			resolved, _ = findExternLinkFunc(d.interp.config.Externals, d.loader, &link)
 		} else if symbol.Receiver != 0 {
 			rt := d.reflectType(symbol.Receiver)
 			if rt != nil {
@@ -368,13 +369,13 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 					resolved = m.Func
 				}
 			}
-		} else if pkg, ok := bytecodeHostLoader(d.interp.record).Installed(symbol.Package); ok {
+		} else if pkg, ok := d.loader.Installed(symbol.Package); ok {
 			resolved = pkg.Funcs[symbol.Name]
 		}
 	}
 	if !resolved.IsValid() {
 		if j := strings.LastIndexByte(name, '.'); j > 0 {
-			if p, ok := bytecodeHostLoader(d.interp.record).Installed(name[:j]); ok {
+			if p, ok := d.loader.Installed(name[:j]); ok {
 				resolved = p.Funcs[name[j+1:]]
 			}
 		}

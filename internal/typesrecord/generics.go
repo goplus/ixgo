@@ -41,10 +41,10 @@ func (s *nestedStack) Push(targs string, cache *typeutil.Map) {
 
 func (s *nestedStack) Pop() (targs string, cache *typeutil.Map) {
 	n := len(s.targs)
-	if n >= 1 {
-		targs = s.targs[n-1]
-		cache = s.cache[n-1]
+	if n == 0 {
+		panic("typesrecord: LeaveInstance without EnterInstance")
 	}
+	targs, cache = s.targs[n-1], s.cache[n-1]
 	s.targs = s.targs[:n-1]
 	s.cache = s.cache[:n-1]
 	return
@@ -100,8 +100,8 @@ func (r *TypesRecord) EnterInstance(tp *types.TypeParamList, args []types.Type) 
 
 // LeaveInstance ends type conversion for the current generic instance.
 func (r *TypesRecord) LeaveInstance() {
-	r.ninst--
 	r.fntargs, r.ncache = r.nstack.Pop()
+	r.ninst--
 }
 
 func (r *TypesRecord) parseFuncTypeArgs(typeargs []types.Type) (targs string) {
