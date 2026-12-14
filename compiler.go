@@ -218,6 +218,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
 	mode := i.beginSourceBuild(ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.evalMode || ctx.evalCallFn != nil)
+	i.bytecodeSnapshot.beginSourceBytecodeCompile()
 	dispatch := mode&EnableBytecodeDispatch != 0
 	c.functionIndex = &functionIndex{source: ctx, funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
 	defer func() {
@@ -304,10 +305,10 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	if dispatch {
-		c.captureBytecodeOrigin(i)
+		c.captureBytecodeSnapshot(i)
 		c.bindBytecodeMembers(i, packages)
 	}
-	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, mode&bytecodeStructuralMode)
+	i.bytecodeSnapshot.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, mode&bytecodeStructuralMode)
 	return nil
 }
 

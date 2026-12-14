@@ -156,7 +156,8 @@ type Interp struct {
 	gcEnabled    bool                                    // program can invoke runtime.GC
 	execution    *ExecutionTracker                       // optional execution tracking session
 	interpExt
-	bytecodeOrigin
+	bytecodeBindings
+	bytecodeSnapshot
 	namedBindings
 	funcs []*function // reserved function identities, including PC lookup targets
 }

@@ -2567,7 +2567,7 @@ func TestBytecodeDirectAdapterResolution(t *testing.T) {
 	adapter := bytecodeCapturedDirectAdapter(1)
 	hostBindings.adapters.Store(key, adapter)
 	defer hostBindings.adapters.Delete(key)
-	e := bytecodeEncoder{interp: &Interp{bytecodeOrigin: bytecodeOrigin{exportHost: bytecodeExportHost{adapters: make(map[bytecodeFunctionKey]string)}}}}
+	e := bytecodeEncoder{interp: &Interp{bytecodeSnapshot: bytecodeSnapshot{exportHost: bytecodeExportHost{adapters: make(map[bytecodeFunctionKey]string)}}}}
 	rememberBytecodeSymbol(e.interp.exportHost.adapters, key, reflect.ValueOf(adapter))
 	if got := e.directAdapter(adapter); got != key || e.err != nil {
 		t.Fatalf("%q %v", got, e.err)
@@ -4645,5 +4645,53 @@ func TestBytecodeExportUsesConfigTracing(t *testing.T) {
 				t.Fatalf("ExportBytecode failed: %v", err)
 			}
 		})
+	}
+}
+
+func TestBytecodeCompileIntoReplacesSnapshotAndBindings(t *testing.T) {
+	const mode = EnableBytecodeDispatch | SupportMultipleInterp
+	ctx := NewContext(mode)
+	original, err := ctx.LoadInterp("original.go", `package main
+func Run() int { return 42 }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.UnsafeRelease()
+	b, err := ExportBytecode(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := ctx.LinkBytecode(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+	if !loaded.hasLoadedBytecode() {
+		t.Fatal("methodless program was not marked as linked")
+	}
+	replacement, err := ctx.LoadFile("replacement.go", `package main
+func Run() int { return 7 }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewCompiler(ctx, replacement).CompileInto(loaded, nil); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.hasLoadedBytecode() {
+		t.Fatal("source compilation left the linked method index installed")
+	}
+	exported, err := ExportBytecode(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relinked, err := ctx.LinkBytecode(exported, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relinked.UnsafeRelease()
+	if got, err := relinked.RunFunc("Run"); got != 7 || err != nil {
+		t.Fatalf("relinked Run = %v, %v; want 7", got, err)
 	}
 }

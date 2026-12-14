@@ -404,7 +404,7 @@ func linkBytecode(b *Bytecode, opts bytecodeLinkOptions) (interp *Interp, err er
 	}
 	i.loadedBytecode = &Bytecode{program: b.program, skipRuntimeChecks: b.skipRuntimeChecks}
 	finder.err = nil
-	i.loadedMethods = finder.methods
+	i.bytecodeBindings = bytecodeBindings{loadedMethods: finder.methods}
 	i.funcs = d.functions
 	return i, nil
 }
@@ -442,18 +442,6 @@ type bytecodeMethodFinder struct {
 	record  *TypesRecord
 	err     *error // during linking only
 	methods map[string]*function
-}
-
-func bytecodeMethodKey(t types.Type, name string) string {
-	return types.TypeString(t, func(p *types.Package) string { return p.Path() }) + "." + name
-}
-func (o *bytecodeOrigin) lookupBytecodeMethod(method *types.Func) *function {
-	if len(o.loadedMethods) != 0 {
-		if recv := method.Signature().Recv(); recv != nil {
-			return o.loadedMethods[bytecodeMethodKey(recv.Type(), method.Name())]
-		}
-	}
-	return nil
 }
 
 func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) func([]reflect.Value) []reflect.Value {

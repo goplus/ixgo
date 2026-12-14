@@ -435,39 +435,3 @@ func bytecodeCompatibility(p *bc.Program) error {
 	}
 	return nil
 }
-
-// Loaded programs retain their immutable description for faithful re-export.
-// Execution state and initialized globals are deliberately excluded.
-type bytecodeOrigin struct {
-	exportHost       bytecodeExportHost
-	exportRestricted bool
-	loadedBytecode   *Bytecode
-	loadedMethods    map[string]*function // shared with the bytecode method finder; immutable after linking
-	exportMainPath   string
-	exportPackages   []bc.Package
-	exportMembers    []bytecodeExportMember
-	exportCompiling  bool
-	dispatchCompiled bool
-	compiledMode     Mode
-}
-
-func (o *bytecodeOrigin) beginSourceBytecodeCompile() {
-	o.exportHost = bytecodeExportHost{}
-	o.loadedBytecode = nil
-	o.loadedMethods = nil
-	o.exportMainPath = ""
-	o.exportPackages = nil
-	o.exportMembers = nil
-	o.dispatchCompiled = false
-	o.compiledMode = 0
-	o.exportCompiling = true
-}
-
-func (o *bytecodeOrigin) finishSourceBytecodeCompile(path string, dispatch bool, mode Mode) {
-	o.exportMainPath = path
-	o.dispatchCompiled = dispatch
-	o.compiledMode = mode
-	o.exportCompiling = false
-}
-
-func (o *bytecodeOrigin) hasLoadedBytecode() bool { return o.loadedBytecode != nil }

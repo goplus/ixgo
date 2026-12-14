@@ -168,7 +168,7 @@ func (p *function) installGCLiveness(plan *gcLivenessPlan, eager bool) {
 }
 
 func (i *Interp) beginSourceBuild(observable bool) Mode {
-	i.beginSourceBytecodeCompile()
+	i.bytecodeBindings = bytecodeBindings{}
 	mode := i.config.Mode
 	i.observable = observable || mode&EnableTracing != 0
 	return mode

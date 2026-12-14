@@ -14,7 +14,6 @@ type bytecodeExecution struct {
 	dispatch        []dispatchInstruction
 	numeric         *numericPlan
 	dispatchRecover int32
-	export          bytecodeExportInfo
 }
 
 func (p *function) hasBytecodeDispatch() bool    { return len(p.dispatch) != 0 }

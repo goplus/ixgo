@@ -319,3 +319,37 @@ func rememberBytecodeSymbol(symbols map[bytecodeFunctionKey]string, name string,
 		}
 	}
 }
+
+// bytecodeSnapshot stores serialization metadata for compiling and re-exporting
+// programs. Linked method bindings and initialized globals live separately.
+type bytecodeSnapshot struct {
+	exportHost       bytecodeExportHost
+	exportRestricted bool
+	loadedBytecode   *Bytecode
+	exportMainPath   string
+	exportPackages   []bc.Package
+	exportMembers    []bytecodeExportMember
+	exportCompiling  bool
+	dispatchCompiled bool
+	compiledMode     Mode
+}
+
+func (o *bytecodeSnapshot) beginSourceBytecodeCompile() {
+	o.exportHost = bytecodeExportHost{}
+	o.loadedBytecode = nil
+	o.exportMainPath = ""
+	o.exportPackages = nil
+	o.exportMembers = nil
+	o.dispatchCompiled = false
+	o.compiledMode = 0
+	o.exportCompiling = true
+}
+
+func (o *bytecodeSnapshot) finishSourceBytecodeCompile(path string, dispatch bool, mode Mode) {
+	o.exportMainPath = path
+	o.dispatchCompiled = dispatch
+	o.compiledMode = mode
+	o.exportCompiling = false
+}
+
+func (p *function) clearBytecodeExport() { p.export = bytecodeExportInfo{} }

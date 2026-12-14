@@ -128,7 +128,7 @@ func captureBytecodeExport(p *compileFunction, namedResults []register, injectRe
 	}
 }
 
-func (c *Compiler) captureBytecodeOrigin(i *Interp) {
+func (c *Compiler) captureBytecodeSnapshot(i *Interp) {
 	ctx := c.ctx
 	i.exportRestricted = i.config.Mode&EnableTracing != 0 || i.execution != nil ||
 		ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil
