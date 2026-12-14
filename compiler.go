@@ -312,11 +312,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	if globals != nil {
-		for k, v := range globals {
-			if _, ok := i.globals[k]; ok {
-				i.globals[k] = v
-			}
-		}
+		i.restoreReplGlobals(globals)
 	}
 
 	if err := c.checkPackages(i, prog, pkgs); err != nil {

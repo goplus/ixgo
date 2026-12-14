@@ -817,3 +817,23 @@ func TestReplIndependentResults(t *testing.T) {
 		}
 	}
 }
+
+func TestReplResumeWithTrackingChanges(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	r := ixgo.NewRepl(ctx)
+	check := func(source, want string) {
+		t.Helper()
+		if _, got, err := r.Eval(source); err != nil || fmt.Sprint(got) != want {
+			t.Fatalf("Eval(%q) = %v, %v; want %s", source, got, err, want)
+		}
+	}
+	check(`local := 40`, `[]`)
+	check(`var global = 2`, `[]`)
+	tracker := ixgo.NewExecutionTracker(nil)
+	defer tracker.Close()
+	ctx.SetExecutionTracker(tracker)
+	check(`local + global`, `[42 int]`)
+	check(`local++`, `[]`)
+	ctx.SetExecutionTracker(nil)
+	check(`local + global`, `[43 int]`)
+}

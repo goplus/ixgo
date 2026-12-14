@@ -56,7 +56,7 @@ type Repl struct {
 	builtin    *ast.File // builtin func
 	compiler   *Compiler
 	interp     *Interp                   // last interp
-	fsMain     *fnState                  // func main
+	fsMain     *replContinuation         // func main
 	globalMap  map[string]interface{}    // keep repl global map
 	importPkgs map[string]*types.Package // checked imports
 	fileName   string                    // file.go or file.gop
@@ -230,7 +230,7 @@ func (r *Repl) InspectSymbol(key string) (ssa.Member, interface{}, bool) {
 			return m, nil, false
 		}
 		if fn := c.replFunctions[p]; fn != nil {
-			v = fn.makeFunction(i.toType(p.Type()), nil).Interface()
+			v = fn.replFunctionValue(p.Type())
 		} else if ext, found := findExternFunc(i, &c.ctx.override, c.ctx.Loader, p); found {
 			v = ext.Interface()
 		} else {
@@ -405,10 +405,10 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	}
 	r.evalInterp = i
 	defer func() { r.evalInterp = nil }()
-	if err := r.runInit(compiler, i, pkg); err != nil {
+	if err := r.runInit(compiler, pkg); err != nil {
 		return err
 	}
-	rmain, err := r.runFuncEx(compiler, i, pkg, "main", r.fsMain, nil)
+	rmain, err := runReplFunction(compiler, pkg, "main", r.fsMain, nil)
 	if err != nil {
 		return err
 	}
@@ -422,7 +422,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 					continue
 				}
 				if sp := pkg.Prog.ImportedPackage(im.Path()); sp != nil {
-					if _, err := r.runFuncEx(compiler, i, sp, "init", nil, nil); err != nil {
+					if _, err := runReplFunction(compiler, sp, "init", nil, nil); err != nil {
 						return err
 					}
 				}
@@ -439,9 +439,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 	r.compiler = compiler
 	r.interp = i
 	r.fsMain = rmain
-	for k, v := range i.globals {
-		r.globalMap[k] = v
-	}
+	i.saveReplGlobals(r.globalMap)
 	if evalImport {
 		r.imports = append(r.imports, newImports...)
 		return nil
@@ -533,13 +531,6 @@ func (r *Repl) scanInput(src string) (token.Token, error) {
 	return first, nil
 }
 
-// replInitLayout records the boundary after saved global initializers and the
-// positions of explicit init calls, which SSA emits after variable initialization.
-type replInitLayout struct {
-	start, block int
-	calls        []int
-}
-
 func describeReplInit(f *compileFunction) (*replInitLayout, error) {
 	layout := new(replInitLayout)
 	if f != nil {
@@ -569,7 +560,7 @@ func describeReplInit(f *compileFunction) (*replInitLayout, error) {
 	return layout, nil
 }
 
-func (r *Repl) runInit(c *Compiler, i *Interp, pkg *ssa.Package) error {
+func (r *Repl) runInit(c *Compiler, pkg *ssa.Package) error {
 	if c.replInit == nil || (r.compiler != nil && r.compiler.replInit == nil) {
 		return fmt.Errorf("missing REPL initialization layout")
 	}
@@ -585,25 +576,11 @@ func (r *Repl) runInit(c *Compiler, i *Interp, pkg *ssa.Package) error {
 		layout.calls = layout.calls[:n]
 		resume = &layout
 	}
-	_, err := r.runFuncEx(c, i, pkg, "init", nil, resume)
+	_, err := runReplFunction(c, pkg, "init", nil, resume)
 	return err
 }
 
-type fnState struct {
-	fr *frame
-	pc int
-}
-
-func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string, fs *fnState, init *replInitLayout) (rfs *fnState, err error) {
-	defer func() {
-		switch p := recover().(type) {
-		case nil:
-		case exitPanic:
-			err = ExitError(int(p))
-		default:
-			err = fmt.Errorf("%v", p)
-		}
-	}()
+func runReplFunction(c *Compiler, pkg *ssa.Package, fnname string, previous *replContinuation, init *replInitLayout) (*replContinuation, error) {
 	fn := pkg.Func(fnname)
 	if fn == nil {
 		return nil, fmt.Errorf("no function %v", fnname)
@@ -612,41 +589,7 @@ func (r *Repl) runFuncEx(c *Compiler, i *Interp, pkg *ssa.Package, fnname string
 	if pfn == nil {
 		return nil, fmt.Errorf("no executable function %v", fnname)
 	}
-	fr := pfn.allocFrame(rootFrame())
-	if init != nil {
-		fr.ipc, fr.block = int32(init.start), int32(init.block)
-	} else if fs != nil {
-		// main has no call slots; skip its leading tracking state.
-		dst, src := fr.stack, fs.fr.stack
-		if i.execution != nil {
-			dst = dst[int(fr.pfn.executionReg())+1:]
-		}
-		if fs.fr.pfn.Interp.execution != nil {
-			src = src[int(fs.fr.pfn.executionReg())+1:]
-		}
-		copy(dst, src)
-		fr.ipc = int32(fs.pc)
-	}
-	if tracker := i.execution; tracker != nil {
-		tracker.enter(fr)
-		defer tracker.leave(fr)
-	}
-	var pc, skipped int
-	for fr.ipc != -1 {
-		if init != nil && skipped < len(init.calls) && int(fr.ipc) == init.calls[skipped] {
-			skipped++
-			fr.ipc++
-			continue
-		}
-		fn := fr.pfn.Instrs[fr.ipc]
-		pc = int(fr.ipc)
-		fr.ipc++
-		fn(fr)
-	}
-	if init != nil && skipped != len(init.calls) {
-		return nil, fmt.Errorf("REPL skipped %d of %d previous init calls", skipped, len(init.calls))
-	}
-	return &fnState{fr: fr, pc: pc}, nil
+	return pfn.resumeRepl(previous, init)
 }
 
 type tokenLit struct {
