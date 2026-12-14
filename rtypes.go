@@ -30,6 +30,7 @@ import (
 	"github.com/goplus/ixgo/internal/aliasload"
 	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/internal/typesutil"
+	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -39,10 +40,21 @@ type TypesRecord = typesrecord.TypesRecord
 // TypeLookup maps between Go types and registered host types.
 type TypeLookup = typesrecord.TypeLookup
 
-// NewTypesRecord creates a runtime type converter using the supplied method-set cache.
-// When multipleInterp is true, the converter uses an independent reflection context.
-func NewTypesRecord(methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, multipleInterp, checkXGo bool) *TypesRecord {
-	return typesrecord.New(methodSets, lookup, finder, nested, multipleInterp, checkXGo)
+// NewTypesRecord creates a runtime type converter using the supplied reflection
+// context and method-set cache. The caller selects and initializes the context.
+func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
+	return typesrecord.New(rctx, methodSets, lookup, finder, nested, checkXGo)
+}
+
+// newRuntimeReflectContext resets the shared context before single-interpreter use.
+func newRuntimeReflectContext(mode Mode) *reflectx.Context {
+	if mode&SupportMultipleInterp != 0 {
+		return reflectx.NewContext()
+	}
+	reflectx.ResetAll()
+	rctx := reflectx.Default
+	rctx.Reset()
+	return rctx
 }
 
 // _unused marks placeholder signatures for linker-pruned private methods.

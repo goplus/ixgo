@@ -285,16 +285,8 @@ func (r *TypesRecord) Release() {
 	r.nestedPos = nil
 }
 
-// New creates a runtime type converter using the supplied method-set cache.
-func New(methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, multipleInterp, checkXGo bool) *TypesRecord {
-	var rctx *reflectx.Context
-	if multipleInterp {
-		rctx = reflectx.NewContext()
-	} else {
-		reflectx.ResetAll()
-		rctx = reflectx.Default
-		rctx.Reset()
-	}
+// New creates a type record using the supplied reflection context and method-set cache.
+func New(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
 		if named == nil || named.Obj() == nil {

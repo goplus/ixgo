@@ -207,13 +207,19 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		config.FileSet = prog.Fset
 		i.config = &config
 	}
-	// Reuse the program's method-set cache for compilation and runtime.
+	var rctx *reflectx.Context
+	if i.record != nil && i.record.Context != nil && i.record.Context != reflectx.Default {
+		// Keep existing method slots alive across CompileInto.
+		rctx = i.record.Context
+	} else {
+		rctx = newRuntimeReflectContext(ctx.Mode)
+	}
 	i.record = NewTypesRecord(
+		rctx,
 		&prog.MethodSets,
 		ctx.Loader,
 		compileMethodFinder{c.functionIndex, i, prog},
 		ctx.nestedMap,
-		ctx.Mode&SupportMultipleInterp != 0,
 		ctx.Mode&CheckGopOverloadFunc != 0,
 	)
 	if ctx.MethodChecker != nil {

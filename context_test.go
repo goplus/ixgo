@@ -1829,8 +1829,8 @@ func TestCompileIntoReflectContext(t *testing.T) {
 			}
 			current := i.record.Context
 			if tt.mode == SupportMultipleInterp {
-				if current == nil || current == previous || current == reflectx.Default {
-					t.Fatal("CompileInto should create an independent reflection context")
+				if current == nil || current != previous || current == reflectx.Default {
+					t.Fatal("CompileInto should retain the private reflection context")
 				}
 			} else if previous != reflectx.Default || current != reflectx.Default {
 				t.Fatal("CompileInto should use the default reflection context")
@@ -1839,6 +1839,67 @@ func TestCompileIntoReflectContext(t *testing.T) {
 				t.Fatalf("F = %v, %v; want 1, nil", got, err)
 			}
 		})
+	}
+}
+
+func TestCompileIntoReleasesIcallSlots(t *testing.T) {
+	if capacity, _, _ := IcallStat(); capacity == 0 {
+		t.Skip("no icall pool")
+	}
+	ctx := NewContext(SupportMultipleInterp)
+	pkg, err := ctx.LoadFile("original.go", `package main
+	type Value struct{ n int }
+	func (v *Value) Get() int { return v.n }
+	func New() any { return &Value{n: 42} }
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := NewCompiler(ctx, pkg).NewInterp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	old := i.record
+	defer old.ResetContext()
+	v, err := i.RunFunc("New")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := v.(interface{ Get() int }).Get
+	if got := get(); got != 42 {
+		t.Fatalf("Get before recompiling = %d; want 42", got)
+	}
+	slots := i.IcallAlloc()
+	if slots == 0 {
+		t.Fatal("expected private icall slots")
+	}
+
+	next := NewContext(SupportMultipleInterp)
+	nextPkg, err := next.LoadFile("replacement.go", `package main; func F() int { return 1 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewCompiler(next, nextPkg).CompileInto(i, nil); err != nil {
+		t.Fatal(err)
+	}
+	if i.record == old {
+		t.Fatal("CompileInto should create a fresh type record")
+	}
+	if got := i.IcallAlloc(); got != slots {
+		t.Errorf("IcallAlloc after recompiling = %d; want %d", got, slots)
+	}
+	if got := get(); got != 42 {
+		t.Errorf("Get after recompiling = %d; want 42", got)
+	}
+	if got, err := i.RunFunc("F"); got != 1 || err != nil {
+		t.Errorf("F = %v, %v; want 1, nil", got, err)
+	}
+	_, before, _ := IcallStat()
+	i.UnsafeRelease()
+	_, after, _ := IcallStat()
+	if old.Context.IcallAlloc() != 0 || before-after != slots {
+		t.Fatalf("UnsafeRelease returned %d slots, %d still held; want %d returned, 0 held", before-after, old.Context.IcallAlloc(), slots)
 	}
 }
 

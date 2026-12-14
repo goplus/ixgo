@@ -169,7 +169,7 @@ func TestRecordUsesOriginalLoader(t *testing.T) {
 	native := types.NewNamed(types.NewTypeName(0, pkg, "Native", nil), types.Typ[types.Int], nil)
 	type Native int
 	loader := &lookupOnlyLoader{native, reflect.TypeFor[Native]()}
-	r := New(nil, loader, nil, nil, true, false)
+	r := New(reflectx.NewContext(), nil, loader, nil, nil, false)
 	if r.Lookup != loader {
 		t.Fatal("loader identity changed")
 	}
@@ -198,21 +198,23 @@ func TestIsXGoOverloadFunc(t *testing.T) {
 	}
 }
 
-func TestRecordContextLifecycle(t *testing.T) {
-	first := New(nil, nil, nil, nil, true, false)
-	second := New(nil, nil, nil, nil, true, false)
-	if first.Context == nil || second.Context == nil || first.Context == reflectx.Default || second.Context == reflectx.Default || first.Context == second.Context {
-		t.Fatal("expected independent reflection contexts")
+func TestRecordUsesSuppliedContext(t *testing.T) {
+	rctx := reflectx.NewContext()
+	first := New(rctx, nil, nil, nil, nil, false)
+	first.BindType(types.Typ[types.Int], reflect.TypeFor[int]())
+	second := New(rctx, nil, nil, nil, nil, false)
+	if first.Context != rctx || second.Context != rctx {
+		t.Fatal("constructor changed the supplied context")
 	}
-	if shared := New(nil, nil, nil, nil, false, false); shared.Context != reflectx.Default {
-		t.Fatal("expected the default reflection context")
+	if _, ok := second.LookupLocalTypes(reflect.TypeFor[int]()); ok {
+		t.Fatal("records sharing a context also shared a type binding")
 	}
 }
 
 func TestNestedIndexWithoutMetadata(t *testing.T) {
 	pkg := types.NewPackage("test/local", "local")
 	named := types.NewNamed(types.NewTypeName(1, pkg, "T", nil), types.Typ[types.Int], nil)
-	r := New(nil, nil, nil, nil, true, false)
+	r := New(reflectx.NewContext(), nil, nil, nil, nil, false)
 	if got := r.nestedIndex(named); got != 0 {
 		t.Fatalf("nestedIndex without metadata = %d; want 0", got)
 	}
@@ -225,7 +227,7 @@ func (releaseMethodFinder) FindMethod(reflect.Type, *types.Func) func([]reflect.
 }
 
 func TestRecordRelease(t *testing.T) {
-	r := New(nil, &lookupOnlyLoader{}, releaseMethodFinder{}, nil, true, false)
+	r := New(reflectx.NewContext(), nil, &lookupOnlyLoader{}, releaseMethodFinder{}, nil, false)
 	goType, runtimeType := types.Typ[types.Int], reflect.TypeFor[int]()
 	r.BindType(goType, runtimeType)
 	if got, ok := r.LookupLocalTypes(runtimeType); !ok || got != goType {
@@ -241,7 +243,7 @@ func TestRecordRelease(t *testing.T) {
 }
 
 func TestLeaveInstanceWithoutEnter(t *testing.T) {
-	r := New(nil, nil, nil, nil, true, false)
+	r := New(reflectx.NewContext(), nil, nil, nil, nil, false)
 	r.EnterInstance(nil, nil)
 	r.LeaveInstance()
 	defer func() {

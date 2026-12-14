@@ -138,7 +138,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 		d.externals[x.Symbol] = x
 	}
 	finder := &bytecodeMethodFinder{err: &d.err, methods: make(map[string]*function)}
-	i.record = NewTypesRecord(nil, loader, finder, nil, mode&SupportMultipleInterp != 0, mode&CheckGopOverloadFunc != 0)
+	i.record = NewTypesRecord(newRuntimeReflectContext(mode), nil, loader, finder, nil, mode&CheckGopOverloadFunc != 0)
 	finder.record = i.record
 	for _, pkg := range p.Packages {
 		if pkg.Host && registerPkgs[pkg.Path] != nil {

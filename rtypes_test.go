@@ -18,6 +18,7 @@ import (
 	"github.com/goplus/ixgo/testdata/getpkg"
 	"github.com/goplus/ixgo/testdata/namedmap"
 	unknownpkg "github.com/goplus/ixgo/testdata/unknownpkg"
+	"github.com/goplus/reflectx"
 )
 
 type getpkgFieldHolder struct {
@@ -1012,9 +1013,9 @@ func TestLoadTypeDeferStack(t *testing.T) {
 
 func TestTypesRecordSnapshotsCheckXGo(t *testing.T) {
 	ctx := NewContext(0)
-	without := NewTypesRecord(nil, ctx.Loader, nil, nil, true, ctx.Mode&CheckGopOverloadFunc != 0)
+	without := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, ctx.Mode&CheckGopOverloadFunc != 0)
 	ctx.Mode |= CheckGopOverloadFunc
-	with := NewTypesRecord(nil, ctx.Loader, nil, nil, true, ctx.Mode&CheckGopOverloadFunc != 0)
+	with := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, ctx.Mode&CheckGopOverloadFunc != 0)
 	ctx.Mode &^= CheckGopOverloadFunc
 	if without.CheckXGo || !with.CheckXGo {
 		t.Fatalf("checkXGo snapshots = %v, %v; want false, true", without.CheckXGo, with.CheckXGo)
