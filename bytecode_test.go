@@ -2495,6 +2495,30 @@ type bytecodeShortWriter struct{}
 
 func (bytecodeShortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
 
+func TestBytecodeRuntimeTupleType(t *testing.T) {
+	ctx := NewContext(0)
+	i := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
+	i.record = NewTypesRecord(i.rctx, nil, ctx.Loader, nil, nil, false)
+	tuple := typesrecord.TupleType()
+	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+	id := e.reflectType(tuple)
+	if id == 0 || e.err != nil || e.types.Err() != nil {
+		t.Fatalf("encode tuple: id=%d, encoder=%v, type table=%v", id, e.err, e.types.Err())
+	}
+	td, err := bc.NewTypeDecoder(e.types.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, err := td.Type(id)
+	if got, ok := typ.(*types.Tuple); err != nil || !ok || got.Len() != 0 {
+		t.Fatalf("decoded type = %T (%v), %v; want an empty tuple", typ, typ, err)
+	}
+	d := bytecodeDecoder{interp: i, types: td}
+	if got := d.reflectType(id); got != tuple || d.err != nil {
+		t.Fatalf("runtime tuple = %v, %v; want %v", got, d.err, tuple)
+	}
+}
+
 func TestBytecodeRuntimeTypeShapes(t *testing.T) {
 	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("types.go", `package main;func Run(){}`)
 	if err != nil {
@@ -4066,6 +4090,35 @@ func Run() (int, int, int, int) { return g, linkhost.G, a(), linkhost.A() }
 		t.Fatal("loaded type record did not retain the runner loader")
 	}
 	check(j, Tuple{40, 30, 8, 8})
+}
+
+func TestBytecodeExternalFunctionPackageFallback(t *testing.T) {
+	const path = "ixgo.test/external_fallback"
+	ctx := NewContext(0)
+	ctx.Loader = &bytecodeHostBindingLoader{Loader: ctx.Loader, path: path, host: &Package{
+		Funcs: map[string]reflect.Value{"F": reflect.ValueOf(bytecodeCapturedHostFunc(42))},
+	}}
+	i := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
+	i.record = NewTypesRecord(i.rctx, nil, ctx.Loader, nil, nil, false)
+	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+	id := e.reflectType(reflect.TypeFor[func() int]())
+	if id == 0 || e.err != nil || e.types.Err() != nil {
+		t.Fatalf("encode function type: id=%d, encoder=%v, type table=%v", id, e.err, e.types.Err())
+	}
+	td, err := bc.NewTypeDecoder(e.types.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With no external symbol descriptor, decode resolves the qualified name.
+	d := bytecodeDecoder{interp: i, types: td, externalsCache: make(map[string]reflect.Value)}
+	v := d.value(bc.Value{Kind: bc.ValueExternal, Type: id, Text: path + ".F"})
+	f, ok := v.(func() int)
+	if d.err != nil || !ok {
+		t.Fatalf("decoded external = %T, %v; want func() int", v, d.err)
+	}
+	if got := f(); got != 42 {
+		t.Fatalf("F() = %d; want 42", got)
+	}
 }
 
 func TestBytecodeExternalValueFallback(t *testing.T) {
