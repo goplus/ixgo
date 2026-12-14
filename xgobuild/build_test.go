@@ -1120,16 +1120,16 @@ func TestImportLookupDependency(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "dep.go"), src, 0600); err != nil {
 		t.Fatal(err)
 	}
-	lookupContext := func() *ixgo.Context {
+	lookupContext := func() *Context {
 		ctx := ixgo.NewContext(0)
 		ctx.Lookup = func(_, pkgPath string) (string, bool) {
 			return dir, pkgPath == path
 		}
-		return ctx
+		return NewContext(ctx)
 	}
 
 	// Produce export data without warming the importing context's cache.
-	dep, err := NewContext(lookupContext()).Import(path)
+	dep, err := lookupContext().Import(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1146,46 +1146,13 @@ var _ reviewdep.ID = reviewhelper.Value
 var _ reviewdep.ID = reviewdep.NewID()
 `
 	for _, first := range []string{helper.Path(), path} {
-		c := NewContext(lookupContext())
+		c := lookupContext()
 		if _, err := c.Import(first); err != nil {
 			t.Fatalf("Import(%q): %v", first, err)
 		}
 		if _, err := c.ParseFile("main.xgo", program); err != nil {
 			t.Errorf("importing %s first: %v", first, err)
 		}
-	}
-	if _, err := BuildFile(lookupContext(), "main.xgo", program); err != nil {
-		t.Errorf("building with both imports: %v", err)
-	}
-
-	// The source dependency may be imported only by a Go file in the build.
-	mixed := lookupContext()
-	mixed.Mode |= ixgo.DisableCustomBuiltin
-	files := memfs.TwoFiles(".", "main.xgo", `
-import "ixgo.test/reviewhelper"
-accept(reviewhelper.Value)
-`, "accept.go", `package main
-import "ixgo.test/reviewdep"
-func accept(id reviewdep.ID) {}
-`)
-	if _, err := BuildFSDir(mixed, files, "."); err != nil {
-		t.Errorf("building with a Go import: %v", err)
-	}
-
-	// A host can report a failed Lookup as a runtime error. The helper's
-	// export data alone is sufficient when the source isn't imported.
-	ctx := ixgo.NewContext(0)
-	ctx.Lookup = func(_, pkgPath string) (string, bool) {
-		if pkgPath == path {
-			t.Errorf("unexpected source lookup for %s", path)
-		}
-		return "", false
-	}
-	if _, err := BuildFile(ctx, "main.xgo", `
-import "ixgo.test/reviewhelper"
-println reviewhelper.Value
-`); err != nil {
-		t.Fatal(err)
 	}
 }
 

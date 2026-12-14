@@ -23,7 +23,6 @@ import (
 	"go/types"
 	"maps"
 	"os"
-	"strconv"
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/ixgo"
@@ -94,14 +93,6 @@ func init() {
 	RegisterClassFileType("_test.gox", "App", []*Class{{Ext: "_test.gox", Class: "Case"}}, "github.com/goplus/xgo/test")
 }
 
-// A one-shot build knows all its source imports. Avoid probing Lookup
-// for unrelated dependencies, as a host may report a failed lookup to users.
-func newBuildContext(ctx *ixgo.Context) *Context {
-	c := NewContext(ctx)
-	c.sourceImports = make(map[string]bool)
-	return c
-}
-
 func BuildFile(ctx *ixgo.Context, filename string, src interface{}) (data []byte, err error) {
 	defer func() {
 		r := recover()
@@ -109,7 +100,7 @@ func BuildFile(ctx *ixgo.Context, filename string, src interface{}) (data []byte
 			err = fmt.Errorf("compile %v failed. %v", filename, r)
 		}
 	}()
-	c := newBuildContext(ctx)
+	c := NewContext(ctx)
 	pkg, err := c.ParseFile(filename, src)
 	if err != nil {
 		return nil, err
@@ -120,7 +111,7 @@ func BuildFile(ctx *ixgo.Context, filename string, src interface{}) (data []byte
 // BuildFSDir compiles the XGo package in dir using the registered classfiles.
 func BuildFSDir(ctx *ixgo.Context, fs parser.FileSystem, dir string) (data []byte, err error) {
 	defer recoverCompilePanic(dir, &err)
-	return newBuildContext(ctx).buildFSDir(fs, dir)
+	return NewContext(ctx).buildFSDir(fs, dir)
 }
 
 func BuildDir(ctx *ixgo.Context, dir string) (data []byte, err error) {
@@ -130,7 +121,7 @@ func BuildDir(ctx *ixgo.Context, dir string) (data []byte, err error) {
 			err = fmt.Errorf("compile %v failed. %v", dir, r)
 		}
 	}()
-	c := newBuildContext(ctx)
+	c := NewContext(ctx)
 	pkg, err := c.ParseDir(dir)
 	if err != nil {
 		return nil, err
@@ -206,10 +197,9 @@ type Context struct {
 	// [RegisterClassFileType].
 	LookupClass func(ext string) (*Project, bool)
 
-	pkgs          map[string]*types.Package // explicit imports
-	exportPkgs    map[string]*types.Package // shared by export readers, including incomplete packages
-	sourceImports map[string]bool           // nil for an open-ended import session
-	resetPkgs     []func()
+	pkgs       map[string]*types.Package // explicit imports
+	exportPkgs map[string]*types.Package // shared by export readers, including incomplete packages
+	resetPkgs  []func()
 }
 
 // ClassInfo describes a file according to the package-level class registrations.
@@ -302,20 +292,14 @@ func (c *Context) importPath(path string) (pkg *types.Package, err error) {
 }
 
 // seedExport reports whether the export reader has a shared package for path.
-// Only probe for source after decoding a reference, since Deps may list
-// packages that the exported signatures never use.
-func (c *Context) seedExport(path string, referenced bool) bool {
+func (c *Context) seedExport(path string) bool {
 	if c.exportPkgs[path] != nil {
 		return true
 	}
 	if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
 		return false // Its export reader can complete the stub in place.
 	}
-	resolve := c.Loader.Import
-	if referenced && (c.sourceImports == nil || c.sourceImports[path]) {
-		resolve = c.importPath
-	}
-	dep, err := resolve(path)
+	dep, err := c.importPath(path)
 	if err != nil || dep == nil || !dep.Complete() {
 		return false
 	}
@@ -329,7 +313,7 @@ func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
 	}
 	maps.Copy(c.exportPkgs, c.pkgs)
 	for path := range p.Deps {
-		c.seedExport(path, false)
+		c.seedExport(path)
 	}
 
 	// Decode with known complete packages. Keep shared stubs untouched until
@@ -345,11 +329,11 @@ func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
 		return pkg, err
 	}
 	// Replacing a package after decoding cannot rebind named types in
-	// signatures. Decode again if we found a shared stub or resolved
-	// a dependency that was missing during the first read.
+	// signatures. Decode again only to reuse a stub or a dependency missing
+	// from Deps that the loader can supply.
 	retry := c.exportPkgs[p.Path] != nil
 	for _, dep := range pkg.Imports() {
-		if !dep.Complete() && c.seedExport(dep.Path(), true) {
+		if !dep.Complete() && c.seedExport(dep.Path()) {
 			retry = true
 		}
 	}
@@ -518,22 +502,6 @@ func (c *Context) ParseFiles(files []string) (*Package, error) {
 func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) {
 	if c.Context.Mode&NormalizeExport != 0 {
 		defer c.rewindPkgs()
-	}
-	if c.sourceImports != nil {
-		for _, pkg := range apkgs {
-			for _, f := range pkg.Files {
-				for _, spec := range f.Imports {
-					path, _ := strconv.Unquote(spec.Path.Value)
-					c.sourceImports[path] = true
-				}
-			}
-			for _, f := range pkg.GoFiles {
-				for _, spec := range f.Imports {
-					path, _ := strconv.Unquote(spec.Path.Value)
-					c.sourceImports[path] = true
-				}
-			}
-		}
 	}
 	var pkgs []*gogen.Package
 	for _, apkg := range apkgs {
