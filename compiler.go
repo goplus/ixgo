@@ -208,11 +208,11 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		i.config = &config
 	}
 	var rctx *reflectx.Context
-	if i.record != nil && i.record.Context != nil && i.record.Context != reflectx.Default {
+	if i.record != nil && i.record.Context != nil {
 		// Keep existing method slots alive across CompileInto.
 		rctx = i.record.Context
 	} else {
-		rctx = newRuntimeReflectContext(ctx.Mode)
+		rctx = newRuntimeReflectContext(i.config.Mode)
 	}
 	i.record = NewTypesRecord(
 		rctx,

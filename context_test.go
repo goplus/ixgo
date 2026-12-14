@@ -1811,13 +1811,13 @@ func TestCompileIntoReflectContext(t *testing.T) {
 		{"multiple", SupportMultipleInterp},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := NewContext(tt.mode)
+			// As on main, the effective interpreter config controls initial context selection.
+			ctx := NewContext(tt.mode ^ SupportMultipleInterp)
 			pkg, err := ctx.LoadFile("compile_into_context.go", `package main; func F() int { return 1 }`)
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The compiler's Context controls reflection context ownership.
-			config := InterpConfig{Mode: tt.mode ^ SupportMultipleInterp}
+			config := InterpConfig{Mode: tt.mode}
 			i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(config)
 			if err != nil {
 				t.Fatal(err)
@@ -1842,11 +1842,26 @@ func TestCompileIntoReflectContext(t *testing.T) {
 	}
 }
 
-func TestCompileIntoReleasesIcallSlots(t *testing.T) {
+func TestCompileIntoPreservesIcallSlots(t *testing.T) {
 	if capacity, _, _ := IcallStat(); capacity == 0 {
 		t.Skip("no icall pool")
 	}
-	ctx := NewContext(SupportMultipleInterp)
+	for _, tt := range []struct {
+		name string
+		mode Mode
+	}{
+		{"default", 0},
+		{"multiple", SupportMultipleInterp},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testCompileIntoPreservesIcallSlots(t, tt.mode)
+		})
+	}
+}
+
+func testCompileIntoPreservesIcallSlots(t *testing.T, mode Mode) {
+	t.Helper()
+	ctx := NewContext(mode)
 	pkg, err := ctx.LoadFile("original.go", `package main
 	type Value struct{ n int }
 	func (v *Value) Get() int { return v.n }
@@ -1861,7 +1876,9 @@ func TestCompileIntoReleasesIcallSlots(t *testing.T) {
 	}
 	defer i.UnsafeRelease()
 	old := i.record
-	defer old.ResetContext()
+	if mode == SupportMultipleInterp {
+		defer old.ResetContext()
+	}
 	v, err := i.RunFunc("New")
 	if err != nil {
 		t.Fatal(err)
@@ -1871,11 +1888,16 @@ func TestCompileIntoReleasesIcallSlots(t *testing.T) {
 		t.Fatalf("Get before recompiling = %d; want 42", got)
 	}
 	slots := i.IcallAlloc()
-	if slots == 0 {
+	if mode == SupportMultipleInterp && slots == 0 {
 		t.Fatal("expected private icall slots")
 	}
 
-	next := NewContext(SupportMultipleInterp)
+	_, allocated, _ := IcallStat()
+	if allocated == 0 {
+		t.Fatal("expected an allocated icall slot")
+	}
+
+	next := NewContext(mode)
 	nextPkg, err := next.LoadFile("replacement.go", `package main; func F() int { return 1 }`)
 	if err != nil {
 		t.Fatal(err)
@@ -1889,11 +1911,17 @@ func TestCompileIntoReleasesIcallSlots(t *testing.T) {
 	if got := i.IcallAlloc(); got != slots {
 		t.Errorf("IcallAlloc after recompiling = %d; want %d", got, slots)
 	}
+	if _, got, _ := IcallStat(); got != allocated {
+		t.Fatalf("allocated slots after recompiling = %d; want %d", got, allocated)
+	}
 	if got := get(); got != 42 {
 		t.Errorf("Get after recompiling = %d; want 42", got)
 	}
 	if got, err := i.RunFunc("F"); got != 1 || err != nil {
 		t.Errorf("F = %v, %v; want 1, nil", got, err)
+	}
+	if mode != SupportMultipleInterp {
+		return
 	}
 	_, before, _ := IcallStat()
 	i.UnsafeRelease()
