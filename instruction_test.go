@@ -2806,7 +2806,7 @@ func TestDescriptionPreservesDirectCall(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compiler := NewCompiler(ctx, pkg, nil)
+		compiler := NewCompiler(ctx, pkg)
 		compiler.keepCompileRecords = true
 		i, err := compiler.NewInterp()
 		if err != nil {
@@ -3442,7 +3442,7 @@ func TestInstructionBuiltinOutputAndErrors(t *testing.T) {
 	ctx := NewContext(0)
 	var output bytes.Buffer
 	ctx.SetPrintOutput(&output)
-	interp := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
+	interp := newRuntimeInterp(ctx.runtimeConfig(nil))
 	for _, name := range []string{"print", "println"} {
 		d := typedInstruction{Op: obj.OpCall, Result: -1, Aux: builtinCallAux{
 			callAux:       callAux{callSiteAux: callSiteAux{Name: name, Arguments: []register{0}}},
@@ -3476,7 +3476,7 @@ func TestInstructionBuiltinOutputAndErrors(t *testing.T) {
 }
 
 func TestInstructionBuiltinFastPaths(t *testing.T) {
-	interp := newRuntimeInterp(nil, NewContext(0).runtimeConfig(nil))
+	interp := newRuntimeInterp(NewContext(0).runtimeConfig(nil))
 	for _, test := range []struct {
 		name string
 		args []value
@@ -3869,7 +3869,7 @@ func TestInstructionBuiltinMixedOutput(t *testing.T) {
 	ctx := NewContext(0)
 	var output bytes.Buffer
 	ctx.SetPrintOutput(&output)
-	interp := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
+	interp := newRuntimeInterp(ctx.runtimeConfig(nil))
 	for _, name := range []string{"print", "println"} {
 		output.Reset()
 		aux := builtinCallAux{callAux: callAux{callSiteAux: callSiteAux{
@@ -6202,7 +6202,7 @@ func TestPR599DebugRefVariableOperands(t *testing.T) {
 					t.Fatalf("unavailable AsVar = (%v, %v, false)", v, got)
 				}
 			})
-			run := makeInstruction(newRuntimeInterp(nil, ctx.runtimeConfig(nil)), typedInstruction{
+			run := makeInstruction(newRuntimeInterp(ctx.runtimeConfig(nil)), typedInstruction{
 				Op: obj.OpDebugRef, Args: tc.args, RuntimeArgs: tc.runtimeArgs, RuntimeBound: tc.bound,
 				Aux: instructionDebugRefAux{Pos: pos, Object: variable},
 			}, ctx.debugFunc)

@@ -89,7 +89,7 @@ func loadTestCompiler(ctx *Context, filename string, src interface{}) (*Compiler
 	if err != nil {
 		return nil, nil, err
 	}
-	compiler := NewCompiler(ctx, pkg, nil)
+	compiler := NewCompiler(ctx, pkg)
 	compiler.keepCompileRecords = true
 	i, err := compiler.NewInterp()
 	return compiler, i, err
@@ -143,7 +143,7 @@ func main() {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	compiler := NewCompiler(ctx, pkg, nil)
+	compiler := NewCompiler(ctx, pkg)
 	for _, key := range []string{"Add", "V", "C", "T", "main.Add"} {
 		m, ok := compiler.GetSymbol(key)
 		if !ok || m != pkg.Members[strings.TrimPrefix(key, "main.")] {
@@ -1734,7 +1734,7 @@ func TestNamedBindingsIndependentOfMembers(t *testing.T) {
 
 func TestCompilerGetSymbolAmbiguousPackage(t *testing.T) {
 	ctx := NewContext(0)
-	if m, ok := NewCompiler(ctx, nil, nil).GetSymbol("Value"); m != nil || ok {
+	if m, ok := NewCompiler(ctx, nil).GetSymbol("Value"); m != nil || ok {
 		t.Fatalf("empty compiler returned %v, %t", m, ok)
 	}
 	for _, path := range []string{"example.com/one", "example.com/two"} {
@@ -1746,7 +1746,7 @@ func TestCompilerGetSymbolAmbiguousPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := NewCompiler(ctx, pkg, nil)
+	c := NewCompiler(ctx, pkg)
 	if m, ok := c.GetSymbol("shared.Value"); m != nil || ok {
 		t.Fatalf("ambiguous qualifier returned %v, %t", m, ok)
 	}
@@ -1769,18 +1769,17 @@ func TestCompilerSingleUseAndCleanup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rctx := reflectx.NewContext()
-		c := NewCompiler(ctx, pkg, rctx)
+		c := NewCompiler(ctx, pkg)
 		i, err := c.NewInterp()
 		if (err != nil) != fail || i == nil {
 			t.Fatalf("first NewInterp: %v, %v", i, err)
 		}
 		defer i.UnsafeRelease()
-		if i.rctx != rctx {
-			t.Fatal("interpreter did not receive the supplied runtime context")
+		if i.record.Context == nil || i.record.Context == reflectx.Default {
+			t.Fatal("interpreter did not receive an independent reflection context")
 		}
-		if c.funcs != nil || c.freeFuncs != nil || c.rctx != nil {
-			t.Fatal("compiler retained lowering records or runtime context")
+		if c.funcs != nil || c.freeFuncs != nil {
+			t.Fatal("compiler retained lowering records")
 		}
 		if m, ok := c.GetSymbol("F"); !ok || m != pkg.Func("F") {
 			t.Fatalf("retained source lookup = %v, %t", m, ok)
@@ -1803,6 +1802,135 @@ func TestCompilerSingleUseAndCleanup(t *testing.T) {
 	}
 }
 
+func TestCompileIntoReflectContext(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		mode Mode
+	}{
+		{"default", 0},
+		{"multiple", SupportMultipleInterp},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// As on main, the effective interpreter config controls initial context selection.
+			ctx := NewContext(tt.mode ^ SupportMultipleInterp)
+			pkg, err := ctx.LoadFile("compile_into_context.go", `package main; func F() int { return 1 }`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := InterpConfig{Mode: tt.mode}
+			i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			previous := i.record.Context
+			if err := NewCompiler(ctx, pkg).CompileInto(i, nil); err != nil {
+				t.Fatal(err)
+			}
+			current := i.record.Context
+			if tt.mode == SupportMultipleInterp {
+				if current == nil || current != previous || current == reflectx.Default {
+					t.Fatal("CompileInto should retain the private reflection context")
+				}
+			} else if previous != reflectx.Default || current != reflectx.Default {
+				t.Fatal("CompileInto should use the default reflection context")
+			}
+			if got, err := i.RunFunc("F"); got != 1 || err != nil {
+				t.Fatalf("F = %v, %v; want 1, nil", got, err)
+			}
+		})
+	}
+}
+
+func TestCompileIntoPreservesIcallSlots(t *testing.T) {
+	if capacity, _, _ := IcallStat(); capacity == 0 {
+		t.Skip("no icall pool")
+	}
+	for _, tt := range []struct {
+		name string
+		mode Mode
+	}{
+		{"default", 0},
+		{"multiple", SupportMultipleInterp},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testCompileIntoPreservesIcallSlots(t, tt.mode)
+		})
+	}
+}
+
+func testCompileIntoPreservesIcallSlots(t *testing.T, mode Mode) {
+	t.Helper()
+	ctx := NewContext(mode)
+	pkg, err := ctx.LoadFile("original.go", `package main
+	type Value struct{ n int }
+	func (v *Value) Get() int { return v.n }
+	func New() any { return &Value{n: 42} }
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := NewCompiler(ctx, pkg).NewInterp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	old := i.record
+	if mode == SupportMultipleInterp {
+		defer old.ResetContext()
+	}
+	v, err := i.RunFunc("New")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := v.(interface{ Get() int }).Get
+	if got := get(); got != 42 {
+		t.Fatalf("Get before recompiling = %d; want 42", got)
+	}
+	slots := i.IcallAlloc()
+	if mode == SupportMultipleInterp && slots == 0 {
+		t.Fatal("expected private icall slots")
+	}
+
+	_, allocated, _ := IcallStat()
+	if allocated == 0 {
+		t.Fatal("expected an allocated icall slot")
+	}
+
+	next := NewContext(mode)
+	nextPkg, err := next.LoadFile("replacement.go", `package main; func F() int { return 1 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewCompiler(next, nextPkg).CompileInto(i, nil); err != nil {
+		t.Fatal(err)
+	}
+	if i.record == old {
+		t.Fatal("CompileInto should create a fresh type record")
+	}
+	if got := i.IcallAlloc(); got != slots {
+		t.Errorf("IcallAlloc after recompiling = %d; want %d", got, slots)
+	}
+	if _, got, _ := IcallStat(); got != allocated {
+		t.Fatalf("allocated slots after recompiling = %d; want %d", got, allocated)
+	}
+	if got := get(); got != 42 {
+		t.Errorf("Get after recompiling = %d; want 42", got)
+	}
+	if got, err := i.RunFunc("F"); got != 1 || err != nil {
+		t.Errorf("F = %v, %v; want 1, nil", got, err)
+	}
+	if mode != SupportMultipleInterp {
+		return
+	}
+	_, before, _ := IcallStat()
+	i.UnsafeRelease()
+	_, after, _ := IcallStat()
+	if old.Context.IcallAlloc() != 0 || before-after != slots {
+		t.Fatalf("UnsafeRelease returned %d slots, %d still held; want %d returned, 0 held", before-after, old.Context.IcallAlloc(), slots)
+	}
+}
+
 func TestCompilerSharesRuntimeFunctionIdentity(t *testing.T) {
 	c, i, err := loadTestCompiler(NewContext(DisableMemo), "identity.go", `package main
 func Run(n int) int { return Counter(1).Step(n) }
@@ -1819,7 +1947,7 @@ func (c Counter) Step(n int) int {
 	run := testMainFunc(i, "Run")
 	method := c.MainPkg().Pkg.Scope().Lookup("Counter").Type().(*types.Named).Method(0)
 	body := i.methods[method]
-	if body == nil || body.Interp != i || i.record.finder != i {
+	if body == nil || body.Interp != i || i.record.Finder != i {
 		t.Fatal("runtime retained an unbound method or its compilation finder")
 	}
 	if findFuncByEntry(i, body.base) != body {
@@ -2061,21 +2189,29 @@ func Run() int { return host() }`)
 	var externals sync.Map
 	externals.Store("main.host", reflect.ValueOf(func() int { return 99 }))
 	cfg := InterpConfig{Externals: &externals}
-	i, err := NewCompiler(ctx, pkg, nil).NewInterpWithConfig(cfg)
+	i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
 	cfg.Externals = nil
-	if i.record.loader != loader || i.config.Externals != &externals {
+	if i.record.Lookup != loader || i.config.Externals != &externals {
 		t.Fatal("interpreter did not retain its configured host bindings")
 	}
 	if loader.lookups == 0 {
 		t.Fatal("source compilation did not use its Context loader")
 	}
+	// Create the probe after compilation so the record cannot have cached it.
+	type hostType int
+	hostPkg := types.NewPackage("ixgo.test/configured", "configured")
+	loader.probe = types.NewNamed(types.NewTypeName(token.NoPos, hostPkg, "hostType", nil), types.Typ[types.Int], nil)
+	loader.probeType = reflect.TypeFor[hostType]()
 	lookups := loader.lookups
-	if _, ok, _ := i.record.LookupReflect(pkg.Pkg.Scope().Lookup("HostType").Type()); !ok || loader.lookups != lookups+1 {
-		t.Fatal("runtime type lookup did not use the source loader")
+	if got, _ := i.record.ToType(loader.probe); got != loader.probeType {
+		t.Fatalf("ToType = %v; want %v", got, loader.probeType)
+	}
+	if got := loader.lookups - lookups; got != 1 {
+		t.Fatalf("runtime loader queries = %d; want 1", got)
 	}
 	if host, ok := findExternValue(i.config.Externals, "main.host"); !ok || host.Interface().(func() int)() != 99 {
 		t.Fatal("runtime external lookup did not use its configured registry")
@@ -2087,10 +2223,15 @@ func Run() int { return host() }`)
 
 type countingReflectLoader struct {
 	Loader
-	lookups int
+	lookups   int
+	probe     types.Type
+	probeType reflect.Type
 }
 
 func (l *countingReflectLoader) LookupReflect(typ types.Type) (reflect.Type, bool) {
 	l.lookups++
+	if l.probe != nil && typ == l.probe {
+		return l.probeType, true
+	}
 	return l.Loader.LookupReflect(typ)
 }

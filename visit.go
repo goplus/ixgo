@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/load"
 	"github.com/visualfc/xtype"
 	"golang.org/x/tools/go/ssa"
@@ -93,11 +94,11 @@ func (visit *visitor) program() {
 			return
 		}
 		mmap := make(map[string]*function)
-		mset := visit.intp.record.methodSets.MethodSet(T)
-		checkXGo := visit.intp.record.checkXGo
+		mset := visit.intp.record.MethodSets.MethodSet(T)
+		checkXGo := visit.intp.record.CheckXGo
 		for i, n := 0, mset.Len(); i < n; i++ {
 			sel := mset.At(i)
-			if isGenericMethod(sel) {
+			if typesrecord.IsGenericMethod(sel) {
 				continue
 			}
 			obj := sel.Obj()
@@ -106,7 +107,7 @@ func (visit *visitor) program() {
 				if !chks[pkg.Path()] {
 					continue
 				}
-				if checkXGo && isXGoOverloadFunc(obj.Type().(*types.Signature)) {
+				if checkXGo && typesrecord.IsXGoOverloadFunc(obj.Type().(*types.Signature)) {
 					continue
 				}
 			}
@@ -305,8 +306,8 @@ func (visit *visitor) function(fn *ssa.Function) {
 	pfn.started = true
 	pfn.index = make(map[ssa.Value]uint32)
 	if len(fn.TypeArgs()) != 0 {
-		visit.intp.record.enterInstance(fn.TypeParams(), fn.TypeArgs())
-		defer visit.intp.record.leaveInstance()
+		visit.intp.record.EnterInstance(fn.TypeParams(), fn.TypeArgs())
+		defer visit.intp.record.LeaveInstance()
 	}
 	visit.intp.loadType(fn.Type())
 	for _, alloc := range fn.Locals {

@@ -128,25 +128,26 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
 		}
 	}
+	loader := ctx.Loader
 	settings.FileSet = fset
-	i := newRuntimeInterp(nil, settings)
+	i := newRuntimeInterp(settings)
 	i.gcEnabled = p.GC
 	i.observable = ctx.debugFunc != nil
-	d := &bytecodeDecoder{skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
+	d := &bytecodeDecoder{loader: loader, skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
 	finder := &bytecodeMethodFinder{err: &d.err, methods: make(map[string]*function)}
-	i.record = NewTypesRecord(i.rctx, nil, ctx.Loader, finder, nil, mode&CheckGopOverloadFunc != 0)
+	i.record = NewTypesRecord(newRuntimeReflectContext(mode), nil, loader, finder, nil, mode&CheckGopOverloadFunc != 0)
 	finder.record = i.record
 	for _, pkg := range p.Packages {
 		if pkg.Host && registerPkgs[pkg.Path] != nil {
-			if _, err = i.record.loader.Import(pkg.Path); err != nil {
+			if _, err = loader.Import(pkg.Path); err != nil {
 				return nil, fmt.Errorf("ixgo bytecode: host package %s: %w", pkg.Path, err)
 			}
 		}
 	}
-	if err := bindBytecodeHostTypes(i, p, td); err != nil {
+	if err := bindBytecodeHostTypes(i, loader, p, td); err != nil {
 		return nil, err
 	}
 	for id, node := range p.Types.Types {
@@ -168,7 +169,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 		}
 		if rt != nil {
 			i.preloadTypes[t] = rt
-			i.record.saveType(t, rt, false)
+			i.record.BindType(t, rt)
 		}
 	}
 	if ctx.MethodChecker != nil {
@@ -178,7 +179,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			prog.CreatePackage(pkg, nil, nil, true)
 		}
 		check := ctx.MethodChecker(ctx, prog)
-		i.rctx.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
+		i.record.Context.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
 			return m.Type != tyUnusedFunc && m.FuncId != -1 && check(t, m)
 		})
 	}
@@ -254,7 +255,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 		if rt.Name() == n.Name && rt.PkgPath() == n.Package {
 			continue
 		}
-		if _, host := i.record.loader.LookupReflect(named); host || n.Package == "" {
+		if _, host := i.record.Lookup.LookupReflect(named); host || n.Package == "" {
 			return nil, fmt.Errorf("ixgo bytecode: incompatible runtime type name")
 		}
 		// NamedTypeOf allocates writable descriptors for interpreted named types.
@@ -280,7 +281,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			}
 			if !ok {
 				if path, name, found := splitBytecodeGlobal(binding); found {
-					if pkg, found := i.record.loader.Installed(path); found {
+					if pkg, found := loader.Installed(path); found {
 						v, ok = pkg.Vars[name]
 					}
 				}
@@ -477,7 +478,7 @@ func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) f
 	}
 	// Host methods use registered runtime types; this path never invokes SSA.
 	if recv != nil {
-		if t, ok := f.record.loader.LookupReflect(recv.Type()); ok {
+		if t, ok := f.record.Lookup.LookupReflect(recv.Type()); ok {
 			if m, ok := reflectx.MethodByName(t, method.Name()); ok {
 				if rt.IsVariadic() {
 					return m.Func.CallSlice
@@ -544,7 +545,7 @@ func validateBytecodeFunction(fn *function) error {
 
 // Private host types can be reachable through public host fields and signatures
 // without having a registration entry of their own. Preserve their identities.
-func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
+func bindBytecodeHostTypes(i *Interp, loader Loader, p *bc.Program, td *bc.TypeDecoder) error {
 	sourcePackages := make(map[string]bool)
 	for _, pkg := range p.Packages {
 		if !pkg.Host {
@@ -622,9 +623,9 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 		if err != nil {
 			return err
 		}
-		rt, ok := i.record.loader.LookupReflect(typ)
-		if node.Package == reflect.TypeFor[_unused]().PkgPath() && node.Name == "_unused" {
-			rt, ok = reflect.TypeFor[_unused](), true
+		rt, ok := i.record.Lookup.LookupReflect(typ)
+		if node.Package == tyUnused.PkgPath() && node.Name == "_unused" {
+			rt, ok = tyUnused, true
 		}
 		if ok {
 			key := node.Package + "." + node.Name
@@ -643,7 +644,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 			visit(rt)
 		}
 		for _, ext := range p.Externals {
-			if host, ok := i.record.loader.Installed(ext.Package); ok {
+			if host, ok := loader.Installed(ext.Package); ok {
 				if v, ok := host.Funcs[ext.Name]; ok {
 					visit(v.Type())
 				}
@@ -666,7 +667,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 				if !pkg.Host {
 					continue
 				}
-				host, ok := i.record.loader.Installed(pkg.Path)
+				host, ok := loader.Installed(pkg.Path)
 				if !ok {
 					continue
 				}
@@ -705,9 +706,9 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 		if err != nil {
 			return err
 		}
-		host, ok := i.record.loader.LookupTypes(rt)
+		host, ok := i.record.Lookup.LookupTypes(rt)
 		if !ok {
-			if converter, yes := i.record.loader.(interface{ ToType(reflect.Type) types.Type }); yes {
+			if converter, yes := loader.(interface{ ToType(reflect.Type) types.Type }); yes {
 				host = converter.ToType(rt)
 			} else {
 				return fmt.Errorf("bytecode: host type metadata unavailable for %s.%s", node.Package, node.Name)
@@ -716,7 +717,7 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 		if !bytecodeHostTypeEqual(t, host, compared) {
 			return fmt.Errorf("bytecode: incompatible host type %s.%s", node.Package, node.Name)
 		}
-		i.record.saveType(t, rt, false)
+		i.record.BindType(t, rt)
 	}
 	return nil
 }
@@ -842,7 +843,7 @@ func bytecodeUnusedSignature(t types.Type) bool {
 		return false
 	}
 	n, ok := sig.Params().At(0).Type().(*types.Named)
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == reflect.TypeFor[_unused]().PkgPath() && n.Obj().Name() == "_unused"
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == tyUnused.PkgPath() && n.Obj().Name() == "_unused"
 }
 
 func splitBytecodeGlobal(symbol string) (path, name string, ok bool) {

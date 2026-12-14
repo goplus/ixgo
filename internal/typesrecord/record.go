@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package ixgo
+package typesrecord
 
 import (
 	"fmt"
@@ -35,17 +35,16 @@ import (
 )
 
 var (
-	tyEmptyStruct = reflect.TypeOf((*struct{})(nil)).Elem()
-	tyEmptyPtr    = reflect.TypeOf((*struct{})(nil))
-	tyEmptyMap    = reflect.TypeOf((*map[struct{}]struct{})(nil)).Elem()
-	tyEmptySlice  = reflect.TypeOf((*[]struct{})(nil)).Elem()
-	tyEmptyArray  = reflect.TypeOf((*[0]struct{})(nil)).Elem()
-	tyEmptyChan   = reflect.TypeOf((*chan struct{})(nil)).Elem()
-	tyEmptyFunc   = reflect.TypeOf((*func())(nil)).Elem()
-	tyUnusedFunc  = reflect.TypeOf((*func(_unused))(nil)).Elem()
+	tyEmptyStruct    = reflect.TypeOf((*struct{})(nil)).Elem()
+	tyEmptyPtr       = reflect.TypeOf((*struct{})(nil))
+	tyEmptyMap       = reflect.TypeOf((*map[struct{}]struct{})(nil)).Elem()
+	tyEmptySlice     = reflect.TypeOf((*[]struct{})(nil)).Elem()
+	tyEmptyArray     = reflect.TypeOf((*[0]struct{})(nil)).Elem()
+	tyEmptyChan      = reflect.TypeOf((*chan struct{})(nil)).Elem()
+	tyEmptyFunc      = reflect.TypeOf((*func())(nil)).Elem()
+	tyEmptyInterface = reflect.TypeFor[any]()
+	tyErrorInterface = reflect.TypeFor[error]()
 )
-
-type _unused struct{}
 
 /*
 	Array
@@ -173,16 +172,22 @@ var xtypeTypes = [...]reflect.Type{
 	types.UntypedString:  reflect.TypeOf(""),
 }
 
+// TypeLookup maps between Go types and registered host types.
+type TypeLookup interface {
+	LookupReflect(types.Type) (reflect.Type, bool)
+	LookupTypes(reflect.Type) (types.Type, bool)
+}
+
 type FindMethod interface {
 	FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value
 }
 
 // TypesRecord converts go/types types to runtime types and records their identity.
 type TypesRecord struct {
-	rctx          *reflectx.Context // reflectx context
-	methodSets    *typeutil.MethodSetCache
-	loader        Loader
-	finder        FindMethod
+	Context       *reflectx.Context
+	MethodSets    *typeutil.MethodSetCache
+	Lookup        TypeLookup
+	Finder        FindMethod
 	rcache        map[reflect.Type]types.Type
 	tcache        *typeutil.Map
 	ncache        *typeutil.Map //nested cache
@@ -192,7 +197,7 @@ type TypesRecord struct {
 	localWrappers map[mfnKey]*mfnValue // Interpreted promoted methods share wrappers and FuncIds within this interpreter.
 	nstack        nestedStack
 	ninst         int // nested instance counter
-	checkXGo      bool
+	CheckXGo      bool
 }
 
 type mfnKey struct {
@@ -271,17 +276,17 @@ func (cache *methodPathPrefixes) encode(index []int) string {
 }
 
 func (r *TypesRecord) Release() {
-	r.loader = nil
+	r.Lookup = nil
 	r.rcache = nil
 	r.tcache = nil
 	r.ncache = nil
-	r.finder = nil
+	r.Finder = nil
 	r.nested = nil
 	r.nestedPos = nil
 }
 
-// NewTypesRecord creates a runtime type converter using the supplied method-set cache.
-func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
+// New creates a type record using the supplied reflection context and method-set cache.
+func New(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
 		if named == nil || named.Obj() == nil {
@@ -291,15 +296,15 @@ func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache,
 		nestedPos[named.Obj().Pos()] = n
 	}
 	return &TypesRecord{
-		rctx:       rctx,
-		methodSets: methodSets,
-		loader:     loader,
-		finder:     finder,
+		Context:    rctx,
+		MethodSets: methodSets,
+		Lookup:     lookup,
+		Finder:     finder,
 		rcache:     make(map[reflect.Type]types.Type),
 		tcache:     &typeutil.Map{},
 		nested:     nested,
 		nestedPos:  nestedPos,
-		checkXGo:   checkXGo,
+		CheckXGo:   checkXGo,
 	}
 }
 
@@ -309,7 +314,7 @@ func (r *TypesRecord) LookupLocalTypes(rt reflect.Type) (typ types.Type, ok bool
 }
 
 func (r *TypesRecord) LookupTypes(rt reflect.Type) (typ types.Type, ok bool) {
-	typ, ok = r.loader.LookupTypes(rt)
+	typ, ok = r.Lookup.LookupTypes(rt)
 	if !ok {
 		typ, ok = r.rcache[rt]
 	}
@@ -327,7 +332,7 @@ func (r *TypesRecord) saveType(typ types.Type, rt reflect.Type, nested bool) {
 }
 
 func (r *TypesRecord) ToType(typ types.Type) (reflect.Type, bool) {
-	if rt, ok, nested := r.lookupCache(typ); ok {
+	if rt, ok, nested := r.LookupCache(typ); ok {
 		return rt, nested
 	}
 	var nested bool
@@ -379,7 +384,7 @@ func (r *TypesRecord) ToType(typ types.Type) (reflect.Type, bool) {
 		rt = reflect.FuncOf(in, out, b)
 	case *types.Tuple:
 		_, nested = r.ToTypeList(t)
-		rt = reflect.TypeOf((*_tuple)(nil)).Elem()
+		rt = TupleType()
 	case *types.Alias:
 		return r.ToType(types.Unalias(t))
 	default:
@@ -390,6 +395,9 @@ func (r *TypesRecord) ToType(typ types.Type) (reflect.Type, bool) {
 }
 
 type _tuple struct{}
+
+// TupleType returns the runtime placeholder for a go/types tuple.
+func TupleType() reflect.Type { return reflect.TypeFor[_tuple]() }
 
 func (r *TypesRecord) toInterfaceType(t *types.Interface) (reflect.Type, bool) {
 	n := t.NumMethods()
@@ -414,11 +422,11 @@ func (r *TypesRecord) toInterfaceType(t *types.Interface) (reflect.Type, bool) {
 	}
 	rctxInterfaceOfMu.Lock()
 	defer rctxInterfaceOfMu.Unlock()
-	return r.rctx.InterfaceOf(nil, ms), nested
+	return r.Context.InterfaceOf(nil, ms), nested
 }
 
 func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
-	if rt, ok := r.loader.LookupReflect(t); ok {
+	if rt, ok := r.Lookup.LookupReflect(t); ok {
 		return rt, false
 	}
 	ut := t.Underlying()
@@ -435,9 +443,9 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 	var methods []*types.Selection
 	if _, ok := ut.(*types.Interface); !ok {
 		var pcount, mcount int
-		methods, pcount, mcount = r.extractMethodSet(t)
+		methods, pcount, mcount = ExtractMethodSet(r, t)
 		if hasMethod = pcount > 0; hasMethod {
-			typ = r.rctx.NewMethodSet(typ, mcount, pcount)
+			typ = r.Context.NewMethodSet(typ, mcount, pcount)
 		}
 	}
 	r.saveType(t, typ, nested)
@@ -458,19 +466,19 @@ func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
 	return typ, nested
 }
 
-// extractMethodSet builds the combined method list for T. For each method in
+// ExtractMethodSet builds the combined method list for T. For each method in
 // the pointer-receiver set, it prefers the value-receiver selection when one
 // exists at an equal or shallower embedding depth (shorter Index), since that
 // selection is the canonical one for non-pointer dispatch.
 // Methods are matched by Object.Id so unexported methods from different
 // packages remain distinct (Go issue24693 / ixgo#515).
-func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection, pcount int, mcount int) {
-	pmset := r.methodSets.MethodSet(types.NewPointer(T))
+func ExtractMethodSet(r *TypesRecord, T types.Type) (methods []*types.Selection, pcount int, mcount int) {
+	pmset := r.MethodSets.MethodSet(types.NewPointer(T))
 	pcount = pmset.Len()
 	if pcount == 0 {
 		return
 	}
-	mset := r.methodSets.MethodSet(T)
+	mset := r.MethodSets.MethodSet(T)
 	mcount = mset.Len()
 	if !typesutil.SupportsGenericMethods {
 		methods = make([]*types.Selection, pcount)
@@ -500,7 +508,7 @@ func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection
 		if mcount == 0 {
 			for i, index, n := 0, 0, pcount; i < n; i++ {
 				meth := pmset.At(i)
-				if isGenericMethod(meth) {
+				if IsGenericMethod(meth) {
 					pcount--
 					continue
 				}
@@ -512,7 +520,7 @@ func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection
 			mcache := make(map[string]*types.Selection, mcount)
 			for i, n := 0, mcount; i < n; i++ {
 				meth := mset.At(i)
-				if isGenericMethod(meth) {
+				if IsGenericMethod(meth) {
 					mcount--
 					continue
 				}
@@ -520,7 +528,7 @@ func (r *TypesRecord) extractMethodSet(T types.Type) (methods []*types.Selection
 			}
 			for i, index, n := 0, 0, pcount; i < n; i++ {
 				meth := pmset.At(i)
-				if isGenericMethod(meth) {
+				if IsGenericMethod(meth) {
 					pcount--
 					continue
 				}
@@ -556,9 +564,9 @@ func (r *TypesRecord) toStructType(t *types.Struct, mset bool) (reflect.Type, bo
 	}
 	typ := r.toStruct(flds)
 	if mset {
-		methods, pcount, mcount := r.extractMethodSet(t)
+		methods, pcount, mcount := ExtractMethodSet(r, t)
 		if pcount > 0 {
-			typ = r.rctx.NewMethodSet(typ, mcount, pcount)
+			typ = r.Context.NewMethodSet(typ, mcount, pcount)
 			r.setMethods(typ, methods)
 		}
 	}
@@ -568,7 +576,7 @@ func (r *TypesRecord) toStructType(t *types.Struct, mset bool) (reflect.Type, bo
 func (r *TypesRecord) toStruct(flds []reflect.StructField) reflect.Type {
 	rctxStructOfMu.Lock()
 	defer rctxStructOfMu.Unlock()
-	return r.rctx.StructOf(flds)
+	return r.Context.StructOf(flds)
 }
 
 func (r *TypesRecord) toStructField(v *types.Var, typ reflect.Type, tag string) reflect.StructField {
@@ -675,7 +683,6 @@ var (
 )
 
 func (r *TypesRecord) isNativeMethodReceiver(declared types.Type, receiver reflect.Type) bool {
-	// Use the loader directly: r.LookupReflect also sees interpreter-created types.
 	declared = types.Unalias(declared)
 	if ptr, ok := declared.(*types.Pointer); ok {
 		declared = types.Unalias(ptr.Elem())
@@ -685,7 +692,8 @@ func (r *TypesRecord) isNativeMethodReceiver(declared types.Type, receiver refle
 		// error has no package path, so it cannot match a loader reflect type.
 		return true
 	}
-	native, ok := r.loader.LookupReflect(declared)
+	// Consult the host mapping to exclude interpreter-created types.
+	native, ok := r.Lookup.LookupReflect(declared)
 	return ok && native == receiver
 }
 
@@ -711,7 +719,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		idx := methods[i].Index()
 		var mid int
 		local := false
-		if r.checkXGo && isXGoOverloadFunc(sig) {
+		if r.CheckXGo && IsXGoOverloadFunc(sig) {
 			mid = -1
 		} else if len(idx) > 1 {
 			indirect := methods[i].Indirect()
@@ -753,7 +761,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 				mfn, mid, local = v.fn, v.id, true
 			}
 		} else {
-			mfn = r.finder.FindMethod(mtyp, fn)
+			mfn = r.Finder.FindMethod(mtyp, fn)
 		}
 		var pkgpath string
 		if pkg := fn.Pkg(); pkg != nil {
@@ -764,7 +772,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		ms[i].Local = local
 	}
 	rctxMethodMu.Lock()
-	err := r.rctx.SetRawMethods(typ, ms)
+	err := r.Context.SetRawMethods(typ, ms)
 	rctxMethodMu.Unlock()
 	if err != nil {
 		log.Fatalf("SetRawMethods %v err, %v\n", typ, err)
@@ -787,7 +795,7 @@ const (
 	overloadArgs = "__xgo_overload_args__"
 )
 
-func isXGoOverloadFunc(sig *types.Signature) bool {
+func IsXGoOverloadFunc(sig *types.Signature) bool {
 	if sig.Params().Len() == 1 {
 		if param := sig.Params().At(0); param.Name() == overloadArgs {
 			if typ, ok := param.Type().(*types.Interface); ok && typ.NumExplicitMethods() == 1 {
@@ -800,4 +808,14 @@ func isXGoOverloadFunc(sig *types.Signature) bool {
 		}
 	}
 	return false
+}
+
+// BindType records a runtime type resolved by the bytecode linker.
+func (r *TypesRecord) BindType(typ types.Type, rt reflect.Type) { r.saveType(typ, rt, false) }
+
+// ResetContext resets the reflection context under the method installation lock.
+func (r *TypesRecord) ResetContext() {
+	rctxMethodMu.Lock()
+	r.Context.Reset()
+	rctxMethodMu.Unlock()
 }

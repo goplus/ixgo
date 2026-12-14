@@ -398,7 +398,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 		}
 		return err
 	}
-	compiler := NewCompiler(r.ctx, pkg, nil)
+	compiler := NewCompiler(r.ctx, pkg)
 	i, err := compiler.newInterp(r.globalMap)
 	if err != nil {
 		return err
