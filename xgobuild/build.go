@@ -291,25 +291,57 @@ func (c *Context) importPath(path string) (pkg *types.Package, err error) {
 	return
 }
 
-// Seed the export reader with the loader's named types. Replacing a stub
-// after decoding cannot update types already used in signatures.
+// seedExport reports whether the export reader has a shared package for path.
+func (c *Context) seedExport(path string) bool {
+	if c.exportPkgs[path] != nil {
+		return true
+	}
+	if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
+		return false // Its export reader can complete the stub in place.
+	}
+	dep, err := c.Loader.Import(path)
+	if err != nil || dep == nil || !dep.Complete() {
+		return false
+	}
+	c.exportPkgs[path] = dep
+	return true
+}
+
 func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
 	if c.exportPkgs == nil {
 		c.exportPkgs = make(map[string]*types.Package)
 	}
 	maps.Copy(c.exportPkgs, c.pkgs)
 	for path := range p.Deps {
-		if c.exportPkgs[path] != nil {
-			continue
-		}
-		if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
-			continue // Its export reader can complete the stub in place.
-		}
-		if dep, err := c.Loader.Import(path); err == nil && dep != nil && dep.Complete() {
-			c.exportPkgs[path] = dep
+		c.seedExport(path)
+	}
+
+	// Decode with known complete packages. Keep shared stubs untouched until
+	// we know which dependencies the export data actually references.
+	imports := make(map[string]*types.Package, len(c.exportPkgs))
+	for path, pkg := range c.exportPkgs {
+		if pkg.Complete() {
+			imports[path] = pkg
 		}
 	}
-	return p.Import(c.FileSet, c.exportPkgs)
+	pkg, err := p.Import(c.FileSet, imports)
+	if err != nil || pkg == nil || !pkg.Complete() {
+		return pkg, err
+	}
+	// Replacing a package after decoding cannot rebind named types in
+	// signatures. Decode again only to reuse a stub or a dependency missing
+	// from Deps that the loader can supply.
+	retry := c.exportPkgs[p.Path] != nil
+	for _, dep := range pkg.Imports() {
+		if !dep.Complete() && c.seedExport(dep.Path()) {
+			retry = true
+		}
+	}
+	if retry {
+		return p.Import(c.FileSet, c.exportPkgs)
+	}
+	maps.Copy(c.exportPkgs, imports)
+	return pkg, nil
 }
 
 // Import returns a complete package for path. Partial dependencies from

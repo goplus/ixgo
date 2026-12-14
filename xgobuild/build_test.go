@@ -1027,28 +1027,23 @@ func TestImportIncompleteDependency(t *testing.T) {
 	}
 }
 
-func registerExportData(t *testing.T, pkg *types.Package, deps ...*types.Package) {
+func registerExportData(t *testing.T, pkg *types.Package, deps map[string]string) {
 	t.Helper()
 	pkg.MarkComplete()
 	var data bytes.Buffer
 	if err := gcexportdata.Write(&data, token.NewFileSet(), pkg); err != nil {
 		t.Fatal(err)
 	}
-	names := make(map[string]string)
-	for _, dep := range deps {
-		names[dep.Path()] = dep.Name()
-	}
 	ixgo.RegisterPackage(&ixgo.Package{
 		Path:   pkg.Path(),
 		Name:   pkg.Name(),
-		Deps:   names,
+		Deps:   deps,
 		Import: typesdata.ImportFunc(pkg.Path(), data.Bytes()),
 	})
 }
 
 func TestImportExportDependency(t *testing.T) {
-	ctx := ixgo.NewContext(NormalizeExport)
-	dep, err := ctx.Loader.Import("bytes")
+	dep, err := ixgo.NewContext(0).Loader.Import("bytes")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1059,12 +1054,15 @@ func TestImportExportDependency(t *testing.T) {
 	id := types.NewNamed(name, types.Typ[types.Int], nil)
 	inner.Scope().Insert(name)
 	inner.Scope().Insert(types.NewVar(token.NoPos, inner, "Buf", dep.Scope().Lookup("Buffer").Type()))
-	registerExportData(t, inner, dep)
+	registerExportData(t, inner, map[string]string{"bytes": "bytes"})
 
 	outer := types.NewPackage("ixgo.test/outer", "outer")
 	outer.Scope().Insert(types.NewVar(token.NoPos, outer, "Key", id))
 	outer.Scope().Insert(types.NewVar(token.NoPos, outer, "Buf", dep.Scope().Lookup("Buffer").Type()))
-	registerExportData(t, outer, dep, inner)
+	// The export data also mentions bytes, although only inner is declared.
+	registerExportData(t, outer, map[string]string{inner.Path(): inner.Name()})
+
+	ctx := ixgo.NewContext(NormalizeExport)
 	if err := ctx.RegisterPatch("bytes", "package bytes\nconst Patched = 1"); err != nil {
 		t.Fatal(err)
 	}
@@ -1081,6 +1079,34 @@ import (
 var key inner.ID = outer.Key
 var buf bytes.Buffer = outer.Buf
 println key, buf, inner.Buf, bytes.NewBuffer(nil), bytes.Patched
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportUnlistedDependency(t *testing.T) {
+	// Export data can reference a type that isn't listed in Package.Deps.
+	dep, err := ixgo.NewContext(0).Loader.Import("bytes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := types.NewPackage("ixgo.test/helper", "helper")
+	buf := types.NewPointer(dep.Scope().Lookup("Buffer").Type())
+	helper.Scope().Insert(types.NewVar(token.NoPos, helper, "Buf", buf))
+	registerExportData(t, helper, nil)
+
+	c := NewContext(ixgo.NewContext(0))
+	if _, err := c.Import(helper.Path()); err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.ParseFile("main.xgo", `
+import (
+	"ixgo.test/helper"
+	"bytes"
+)
+var _ *bytes.Buffer = helper.Buf
+var _ *bytes.Buffer = bytes.NewBuffer(nil)
 `)
 	if err != nil {
 		t.Fatal(err)
