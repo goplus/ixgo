@@ -1120,11 +1120,12 @@ func TestImportLookupDependency(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "dep.go"), src, 0600); err != nil {
 		t.Fatal(err)
 	}
+	lookup := func(_, pkgPath string) (string, bool) {
+		return dir, pkgPath == path
+	}
 	lookupContext := func() *Context {
 		ctx := ixgo.NewContext(0)
-		ctx.Lookup = func(_, pkgPath string) (string, bool) {
-			return dir, pkgPath == path
-		}
+		ctx.Lookup = lookup
 		return NewContext(ctx)
 	}
 
@@ -1145,6 +1146,32 @@ import (
 var _ reviewdep.ID = reviewhelper.Value
 var _ reviewdep.ID = reviewdep.NewID()
 `
+	const helperOnly = `
+import "ixgo.test/reviewhelper"
+println reviewhelper.Value
+`
+	// Export data alone suffices when the source only imports the helper.
+	ctx := ixgo.NewContext(0)
+	ctx.Lookup = func(_, pkgPath string) (string, bool) {
+		if pkgPath == path {
+			t.Errorf("unexpected lookup for %s", path)
+		}
+		return "", false
+	}
+	if _, err := BuildFile(ctx, "main.xgo", helperOnly); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewContext(ctx)
+	if _, err := c.ParseFile("main.xgo", helperOnly); err != nil {
+		t.Fatal(err)
+	}
+	// Reusing the context must not bind the next file to the first file's stub.
+	ctx.Lookup = lookup
+	if _, err := c.ParseFile("main.xgo", program); err != nil {
+		t.Fatalf("parsing both imports after helper alone: %v", err)
+	}
+
 	for _, first := range []string{helper.Path(), path} {
 		c := lookupContext()
 		if _, err := c.Import(first); err != nil {

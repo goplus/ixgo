@@ -29,6 +29,7 @@ import (
 	"github.com/goplus/ixgo/internal/typesutil"
 	"github.com/goplus/mod/modfile"
 	"github.com/goplus/xgo/ast"
+	"github.com/goplus/xgo/ast/mod"
 	"github.com/goplus/xgo/cl"
 	"github.com/goplus/xgo/parser"
 	"github.com/goplus/xgo/token"
@@ -200,6 +201,8 @@ type Context struct {
 	pkgs       map[string]*types.Package // explicit imports
 	exportPkgs map[string]*types.Package // shared by export readers, including incomplete packages
 	resetPkgs  []func()
+
+	lookupPaths map[string]bool // nil for standalone Import calls
 }
 
 // ClassInfo describes a file according to the package-level class registrations.
@@ -299,7 +302,11 @@ func (c *Context) seedExport(path string) bool {
 	if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
 		return false // Its export reader can complete the stub in place.
 	}
-	dep, err := c.importPath(path)
+	resolve := c.importPath
+	if c.lookupPaths != nil && !c.lookupPaths[path] {
+		resolve = c.Loader.Import
+	}
+	dep, err := resolve(path)
 	if err != nil || dep == nil || !dep.Complete() {
 		return false
 	}
@@ -502,6 +509,23 @@ func (c *Context) ParseFiles(files []string) (*Package, error) {
 func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) {
 	if c.Context.Mode&NormalizeExport != 0 {
 		defer c.rewindPkgs()
+	}
+	if c.Importer != nil {
+		// Hosts may report failed Lookup calls as errors. Only look up
+		// source for dependencies imported by this build.
+		local := *c
+		local.lookupPaths = make(map[string]bool)
+		deps := mod.Deps{HandlePkg: func(path string) { local.lookupPaths[path] = true }}
+		for _, pkg := range apkgs {
+			deps.Load(pkg, true)
+		}
+		// A later parse may explicitly import a dependency that was
+		// only a stub in this build's export data.
+		local.pkgs = maps.Clone(c.pkgs)
+		local.exportPkgs = maps.Clone(c.exportPkgs)
+		local.resetPkgs = nil
+		defer local.rewindPkgs()
+		c = &local
 	}
 	var pkgs []*gogen.Package
 	for _, apkg := range apkgs {
