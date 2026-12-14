@@ -154,7 +154,7 @@ func (r *TypesRecord) extractNamed(named *types.Named, totype bool) (pkgpath str
 }
 
 func (r *TypesRecord) LookupReflect(typ types.Type) (rt reflect.Type, ok bool, nested bool) {
-	rt, ok = r.loader.LookupReflect(typ)
+	rt, ok = r.lookup.LookupReflect(typ)
 	if !ok {
 		return LookupCache(r, typ)
 	}

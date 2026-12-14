@@ -28,9 +28,12 @@ import (
 type FindMethod = typesrecord.FindMethod
 type TypesRecord = typesrecord.TypesRecord
 
+// TypeLookup maps between Go types and registered host types.
+type TypeLookup = typesrecord.TypeLookup
+
 // NewTypesRecord creates a runtime type converter using the supplied method-set cache.
-func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader typesrecord.Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
-	return typesrecord.New(rctx, methodSets, loader, finder, nested, checkXGo)
+func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
+	return typesrecord.New(rctx, methodSets, lookup, finder, nested, checkXGo)
 }
 
 // Keep the package identity of this marker in bytecode artifacts.

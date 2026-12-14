@@ -172,8 +172,8 @@ var xtypeTypes = [...]reflect.Type{
 	types.UntypedString:  reflect.TypeOf(""),
 }
 
-// Loader resolves types registered with the host.
-type Loader interface {
+// TypeLookup maps between Go types and registered host types.
+type TypeLookup interface {
 	LookupReflect(types.Type) (reflect.Type, bool)
 	LookupTypes(reflect.Type) (types.Type, bool)
 }
@@ -186,7 +186,7 @@ type FindMethod interface {
 type TypesRecord struct {
 	rctx          *reflectx.Context // reflectx context
 	methodSets    *typeutil.MethodSetCache
-	loader        Loader
+	lookup        TypeLookup
 	finder        FindMethod
 	rcache        map[reflect.Type]types.Type
 	tcache        *typeutil.Map
@@ -276,7 +276,7 @@ func (cache *methodPathPrefixes) encode(index []int) string {
 }
 
 func (r *TypesRecord) Release() {
-	r.loader = nil
+	r.lookup = nil
 	r.rcache = nil
 	r.tcache = nil
 	r.ncache = nil
@@ -286,7 +286,7 @@ func (r *TypesRecord) Release() {
 }
 
 // New creates a runtime type converter using the supplied method-set cache.
-func New(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loader, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
+func New(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
 	nestedPos := make(map[token.Pos]int, len(nested))
 	for named, n := range nested {
 		if named == nil || named.Obj() == nil {
@@ -298,7 +298,7 @@ func New(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, loader Loa
 	return &TypesRecord{
 		rctx:       rctx,
 		methodSets: methodSets,
-		loader:     loader,
+		lookup:     lookup,
 		finder:     finder,
 		rcache:     make(map[reflect.Type]types.Type),
 		tcache:     &typeutil.Map{},
@@ -314,7 +314,7 @@ func (r *TypesRecord) LookupLocalTypes(rt reflect.Type) (typ types.Type, ok bool
 }
 
 func (r *TypesRecord) LookupTypes(rt reflect.Type) (typ types.Type, ok bool) {
-	typ, ok = r.loader.LookupTypes(rt)
+	typ, ok = r.lookup.LookupTypes(rt)
 	if !ok {
 		typ, ok = r.rcache[rt]
 	}
@@ -426,7 +426,7 @@ func (r *TypesRecord) toInterfaceType(t *types.Interface) (reflect.Type, bool) {
 }
 
 func (r *TypesRecord) toNamedType(t *types.Named) (reflect.Type, bool) {
-	if rt, ok := r.loader.LookupReflect(t); ok {
+	if rt, ok := r.lookup.LookupReflect(t); ok {
 		return rt, false
 	}
 	ut := t.Underlying()
@@ -683,7 +683,7 @@ var (
 )
 
 func (r *TypesRecord) isNativeMethodReceiver(declared types.Type, receiver reflect.Type) bool {
-	// Use the loader directly: r.LookupReflect also sees interpreter-created types.
+	// Use the host lookup directly: r.LookupReflect also sees interpreter-created types.
 	declared = types.Unalias(declared)
 	if ptr, ok := declared.(*types.Pointer); ok {
 		declared = types.Unalias(ptr.Elem())
@@ -693,7 +693,7 @@ func (r *TypesRecord) isNativeMethodReceiver(declared types.Type, receiver refle
 		// error has no package path, so it cannot match a loader reflect type.
 		return true
 	}
-	native, ok := r.loader.LookupReflect(declared)
+	native, ok := r.lookup.LookupReflect(declared)
 	return ok && native == receiver
 }
 
@@ -811,7 +811,7 @@ func IsXGoOverloadFunc(sig *types.Signature) bool {
 }
 
 // HostLoader returns the original loader supplied at construction.
-func HostLoader(r *TypesRecord) Loader { return r.loader }
+func HostLoader(r *TypesRecord) TypeLookup { return r.lookup }
 
 func SetMethodFinder(r *TypesRecord, finder FindMethod)  { r.finder = finder }
 func MethodFinder(r *TypesRecord) FindMethod             { return r.finder }
