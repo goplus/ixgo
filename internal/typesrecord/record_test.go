@@ -209,6 +209,37 @@ func TestRecordContextLifecycle(t *testing.T) {
 	}
 }
 
+func TestNestedIndexWithoutMetadata(t *testing.T) {
+	pkg := types.NewPackage("test/local", "local")
+	named := types.NewNamed(types.NewTypeName(1, pkg, "T", nil), types.Typ[types.Int], nil)
+	r := New(nil, nil, nil, nil, true, false)
+	if got := r.nestedIndex(named); got != 0 {
+		t.Fatalf("nestedIndex without metadata = %d; want 0", got)
+	}
+}
+
+type releaseMethodFinder struct{}
+
+func (releaseMethodFinder) FindMethod(reflect.Type, *types.Func) func([]reflect.Value) []reflect.Value {
+	return nil
+}
+
+func TestRecordRelease(t *testing.T) {
+	r := New(nil, &lookupOnlyLoader{}, releaseMethodFinder{}, nil, true, false)
+	goType, runtimeType := types.Typ[types.Int], reflect.TypeFor[int]()
+	r.BindType(goType, runtimeType)
+	if got, ok := r.LookupLocalTypes(runtimeType); !ok || got != goType {
+		t.Fatalf("type binding before Release = %v, %t", got, ok)
+	}
+	r.Release()
+	if r.Lookup != nil || r.Finder != nil {
+		t.Fatal("Release retained the host lookup or method finder")
+	}
+	if got, ok := r.LookupLocalTypes(runtimeType); ok {
+		t.Fatalf("Release retained type binding %v", got)
+	}
+}
+
 func TestLeaveInstanceWithoutEnter(t *testing.T) {
 	r := New(nil, nil, nil, nil, true, false)
 	r.EnterInstance(nil, nil)

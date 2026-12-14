@@ -4025,6 +4025,33 @@ func main() {}`
 	interp.UnsafeRelease()
 }
 
+func TestResetIcall(t *testing.T) {
+	interp, err := ixgo.NewContext(ixgo.SupportMultipleInterp).LoadInterp("reset_icall.go", `package main
+
+type Value struct{ n int }
+func (v *Value) Get() int { return v.n }
+func New() any { return &Value{n: 42} }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.UnsafeRelease()
+	v, err := interp.RunFunc("New")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(interface{ Get() int }).Get(); got != 42 {
+		t.Fatalf("Get() = %d; want 42", got)
+	}
+	if capacity, _, _ := ixgo.IcallStat(); capacity != 0 && interp.IcallAlloc() == 0 {
+		t.Fatal("expected an allocated icall slot before reset")
+	}
+	interp.ResetIcall()
+	if got := interp.IcallAlloc(); got != 0 {
+		t.Fatalf("IcallAlloc after reset = %d; want 0", got)
+	}
+}
+
 func TestInterpretedPromotedMethodSharing(t *testing.T) {
 	const src = `package main
 type Game struct{ name string }
