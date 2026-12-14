@@ -89,11 +89,10 @@ type namedBindings struct {
 	mainTypes *types.Package
 }
 
-// InterpConfig contains interpreter execution settings. NewInterpWithConfig
-// and LoadWithConfig copy the supplied configuration. Its zero-valued settings
-// apply as supplied, including a zero Mode, except for FileSet and Externals,
-// which fall back to the Context when nil. The compiler Context still supplies
-// compilation settings and hooks such as SetDebug and SetFuncHook.
+// InterpConfig contains interpreter execution settings. The interpreter copies
+// the supplied configuration. Zero-valued settings apply as supplied, including
+// a zero Mode. A nil FileSet falls back to the Context's file set. The compiler
+// Context supplies compilation settings and hooks such as SetDebug and SetFuncHook.
 type InterpConfig struct {
 	Mode             Mode
 	CallForPool      int
@@ -103,10 +102,6 @@ type InterpConfig struct {
 	// FileSet resolves source positions. Source compilation and bytecode
 	// loading supply their own position table when one is available.
 	FileSet *token.FileSet
-	// Externals maps qualified symbol names to reflect.Value overrides.
-	// These overrides apply only to bytecode linking. Nil uses the loading
-	// Context's registry. Source compilation uses the compiler Context's registry.
-	Externals *sync.Map
 }
 
 func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {

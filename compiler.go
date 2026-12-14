@@ -45,9 +45,6 @@ func (ctx *Context) runtimeConfig(settings *InterpConfig) InterpConfig {
 	if config.FileSet == nil {
 		config.FileSet = ctx.FileSet
 	}
-	if config.Externals == nil {
-		config.Externals = &ctx.override
-	}
 	return config
 }
 
@@ -349,7 +346,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		}
 	}
 	if dispatch {
-		i.captureBytecodeOrigin(ctx)
+		c.captureBytecodeOrigin(i)
 		c.bindBytecodeMembers(i, packages)
 	}
 	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, i.config.Mode&bytecodeStructuralMode)

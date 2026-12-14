@@ -68,7 +68,8 @@ type bytecodeEncoder struct {
 	err           error
 }
 type bytecodeDecoder struct {
-	loader            Loader
+	loader            bytecodeLinkLoader
+	overrides         *sync.Map
 	registers         []register
 	skipRuntimeChecks bool
 	externals         map[string]bc.External
@@ -351,7 +352,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 		return v
 	}
 	var resolved reflect.Value
-	if v, ok := findExternValue(d.interp.config.Externals, name); ok {
+	if v, ok := findExternValue(d.overrides, name); ok {
 		resolved = v
 	}
 	symbol, described := d.externals[name]
@@ -361,7 +362,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 			if recv, method, ok := strings.Cut(symbol.Name, "."); ok {
 				link.Recv, link.Method = strings.TrimSuffix(strings.TrimPrefix(recv, "("), ")"), method
 			}
-			resolved, _ = findExternLinkFunc(d.interp.config.Externals, d.loader, &link)
+			resolved, _ = findExternLinkFunc(d.overrides, d.loader, &link)
 		} else if symbol.Receiver != 0 {
 			rt := d.reflectType(symbol.Receiver)
 			if rt != nil {
@@ -398,7 +399,7 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 	return reflect.Value{}
 }
 func (d *bytecodeDecoder) directAdapter(name string) DirectCallAdapter {
-	if a, ok := lookupDirectCallBinding(d.interp.config.Externals, name); ok {
+	if a, ok := lookupDirectCallBinding(d.overrides, name); ok {
 		return a
 	}
 	d.err = fmt.Errorf("ixgo bytecode: unresolved direct adapter %q", name)

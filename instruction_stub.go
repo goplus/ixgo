@@ -40,7 +40,7 @@ type numericFrameStorage struct{}
 
 type bytecodeExecution struct{}
 
-func (*Interp) captureBytecodeOrigin(*Context) {}
+func (*Compiler) captureBytecodeOrigin(*Interp) {}
 
 func (*Compiler) bindBytecodeMembers(*Interp, []*ssa.Package) {}
 

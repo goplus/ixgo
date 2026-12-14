@@ -196,9 +196,8 @@ func TestDirectCallRegistrationMergesAndReplaces(t *testing.T) {
 		{key: "(" + pkgPath + ".T).M", want: valueMethod},
 		{key: "(*" + pkgPath + ".T).M", want: pointerMethod},
 	}
-	interp := newRuntimeInterp(NewContext(0).runtimeConfig(nil))
 	for _, test := range tests {
-		got, ok := lookupDirectCallBinding(interp.config.Externals, test.key)
+		got, ok := lookupDirectCallBinding(nil, test.key)
 		if !ok {
 			t.Fatalf("binding %q was not registered", test.key)
 		}

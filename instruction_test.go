@@ -5255,15 +5255,15 @@ func TestSharedMissingInitRule(t *testing.T) {
 		t.Fatal("direct initializer must not be omitted")
 	}
 	// Overrides disable direct adapters, even when they are not reflected functions.
-	i.config.Externals.Store(key, struct{}{})
+	ctx.override.Store(key, struct{}{})
 	if !skipMissingInit(i, fn, ctx) {
 		t.Fatal("disabled direct initializer without reflected code must be omitted")
 	}
-	i.config.Externals.Store(key, reflect.ValueOf(func() {}))
+	ctx.override.Store(key, reflect.ValueOf(func() {}))
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("reflected initializer must not be omitted")
 	}
-	i.config.Externals.Delete(key)
+	ctx.override.Delete(key)
 	directCallBindings.Delete(key)
 	fn.Blocks = []*ssa.BasicBlock{{}}
 	if skipMissingInit(i, fn, ctx) {

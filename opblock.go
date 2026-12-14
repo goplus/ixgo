@@ -335,8 +335,10 @@ func (p *function) PositionForPC(pc int) token.Position {
 // regIndex3 requires a non-nil SSA operand; use regIndex for optional operands.
 func findExternValue(externals *sync.Map, name string) (ext reflect.Value, ok bool) {
 	// check override value
-	if v, found := externals.Load(name); found {
-		ext, ok = v.(reflect.Value)
+	if externals != nil {
+		if v, found := externals.Load(name); found {
+			ext, ok = v.(reflect.Value)
+		}
 	}
 	if !ok {
 		// check extern value
@@ -347,20 +349,9 @@ func findExternValue(externals *sync.Map, name string) (ext reflect.Value, ok bo
 	return
 }
 
-func findExternLinkFunc(externals *sync.Map, loader Loader, link *load.Linkname) (ext reflect.Value, ok bool) {
+func findExternLinkFunc(externals *sync.Map, loader interface{ Installed(string) (*Package, bool) }, link *load.Linkname) (ext reflect.Value, ok bool) {
 	fullName := link.PkgPath + "." + link.Name
-	// check override value
-	if v, found := externals.Load(fullName); found {
-		ext, ok = v.(reflect.Value)
-	}
-	if ok {
-		return
-	}
-	// check extern value
-	if v, found := externValues.Load(fullName); found {
-		ext, ok = v.(reflect.Value)
-	}
-	if ok {
+	if ext, ok = findExternValue(externals, fullName); ok {
 		return
 	}
 	// check install pkg

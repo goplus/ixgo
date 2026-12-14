@@ -7,49 +7,41 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"io"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/reflectx"
-	"golang.org/x/tools/go/ssa"
 )
 
-// LoadBytecode reads and links compiled code into a new interpreter. It does not
-// run package initialization; call RunInit before calling program entry points.
-// validate controls checksum, structural and execution-time validation as
-// described by ReadBytecode. Compatibility is always checked on load.
-// Pass false only for trusted artifacts.
-func (ctx *Context) LoadBytecode(r io.Reader, validate bool) (*Interp, error) {
-	b, err := ReadBytecode(r, validate)
-	if err != nil {
-		return nil, err
-	}
-	return b.Load(ctx)
+// bytecodeLinkLoader supplies host type and symbol information during linking.
+type bytecodeLinkLoader interface {
+	TypeLookup
+	Installed(string) (*Package, bool)
 }
 
-// Load resolves all references and constructs fresh runtime execution plans.
-// Source-specific tracing, REPL evaluation and entry/leave hooks are rejected.
-func (b *Bytecode) Load(ctx *Context) (*Interp, error) { return b.load(ctx, nil) }
-
-// LoadWithConfig loads bytecode with explicit interpreter execution settings.
-func (b *Bytecode) LoadWithConfig(ctx *Context, config InterpConfig) (*Interp, error) {
-	return b.load(ctx, &config)
+type bytecodeLinkOptions struct {
+	settings          InterpConfig
+	loader            bytecodeLinkLoader
+	overrides         *sync.Map
+	debug             func(*DebugInfo)
+	importHostPackage func(path string) error
+	methodChecker     func(*token.FileSet, map[string]*types.Package) func(reflect.Type, reflectx.Method) bool
 }
 
-func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err error) {
+func linkBytecode(b *Bytecode, opts bytecodeLinkOptions) (interp *Interp, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			interp = nil
 			err = fmt.Errorf("ixgo bytecode load: %v", v)
 		}
 	}()
-	if b == nil || ctx == nil {
-		return nil, fmt.Errorf("ixgo bytecode: nil program or context")
+	if b == nil {
+		return nil, fmt.Errorf("ixgo bytecode: nil program")
 	}
 	p := &b.program
 	if !b.skipRuntimeChecks {
@@ -61,12 +53,12 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 	if err = bytecodeCompatibility(p); err != nil {
 		return nil, err
 	}
-	settings := ctx.runtimeConfig(config)
+	settings := opts.settings
 	mode := settings.Mode
 	if mode&EnableBytecodeDispatch == 0 {
 		return nil, fmt.Errorf("ixgo bytecode: loading requires EnableBytecodeDispatch")
 	}
-	if mode&EnableTracing != 0 || ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || settings.ExecutionTracker != nil {
+	if mode&EnableTracing != 0 || settings.ExecutionTracker != nil {
 		return nil, fmt.Errorf("ixgo bytecode: tracing, eval and execution hooks require source compilation")
 	}
 	// These options change register layouts or recovery protocols at compilation.
@@ -87,8 +79,6 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 	if fset, err = bc.DecodeFileSet(p.FileSet); err != nil {
 		return nil, fmt.Errorf("ixgo bytecode: source positions: %w", err)
 	}
-	ctx.loadPkgMu.Lock()
-	defer ctx.loadPkgMu.Unlock()
 	for _, pkg := range p.Packages {
 		td.EnsurePackage(pkg.Path, pkg.Name)
 	}
@@ -127,12 +117,12 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
 		}
 	}
-	loader := ctx.Loader
+	loader := opts.loader
 	settings.FileSet = fset
 	i := newRuntimeInterp(settings)
 	i.gcEnabled = p.GC
-	i.observable = ctx.debugFunc != nil
-	d := &bytecodeDecoder{loader: loader, skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
+	i.observable = opts.debug != nil
+	d := &bytecodeDecoder{loader: loader, overrides: opts.overrides, skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
@@ -140,8 +130,8 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 	i.record = NewTypesRecord(newRuntimeReflectContext(mode), nil, loader, finder, nil, mode&CheckGopOverloadFunc != 0)
 	finder.record = i.record
 	for _, pkg := range p.Packages {
-		if pkg.Host && registerPkgs[pkg.Path] != nil {
-			if _, err = loader.Import(pkg.Path); err != nil {
+		if pkg.Host && opts.importHostPackage != nil {
+			if err = opts.importHostPackage(pkg.Path); err != nil {
 				return nil, fmt.Errorf("ixgo bytecode: host package %s: %w", pkg.Path, err)
 			}
 		}
@@ -171,13 +161,8 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			i.record.BindType(t, rt)
 		}
 	}
-	if ctx.MethodChecker != nil {
-		prog := ssa.NewProgram(fset, 0)
-		// CreatePackage creates API shells without building executable SSA blocks.
-		for _, pkg := range td.Packages() {
-			prog.CreatePackage(pkg, nil, nil, true)
-		}
-		check := ctx.MethodChecker(ctx, prog)
+	if opts.methodChecker != nil {
+		check := opts.methodChecker(fset, td.Packages())
 		i.record.Context.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool {
 			return m.Type != tyUnusedFunc && m.FuncId != -1 && check(t, m)
 		})
@@ -278,7 +263,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 				binding = g.Binding
 			}
 			if !g.Host {
-				v, ok = findExternValue(settings.Externals, binding)
+				v, ok = findExternValue(opts.overrides, binding)
 			}
 			if !ok {
 				if path, name, found := splitBytecodeGlobal(binding); found {
@@ -323,7 +308,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 		}
 		fn.Instrs = make([]func(*frame), len(fn.Code))
 		for pc, x := range fn.Code {
-			fn.Instrs[pc] = bindInstruction(i, x, ctx.debugFunc)
+			fn.Instrs[pc] = bindInstruction(i, x, opts.debug)
 			if fn.Instrs[pc] == nil {
 				return nil, fmt.Errorf("ixgo bytecode: unsupported instruction %s", x.Op)
 			}
@@ -395,7 +380,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 	// pass supplies leaf bodies independent of file function order.
 	for pass := 0; pass < 2; pass++ {
 		for _, fn := range d.functions {
-			bindDispatch(fn, ctx.debugFunc)
+			bindDispatch(fn, opts.debug)
 		}
 	}
 	for j, f := range p.Functions {
@@ -546,7 +531,7 @@ func validateBytecodeFunction(fn *function) error {
 
 // Private host types can be reachable through public host fields and signatures
 // without having a registration entry of their own. Preserve their identities.
-func bindBytecodeHostTypes(i *Interp, loader Loader, p *bc.Program, td *bc.TypeDecoder) error {
+func bindBytecodeHostTypes(i *Interp, loader bytecodeLinkLoader, p *bc.Program, td *bc.TypeDecoder) error {
 	sourcePackages := make(map[string]bool)
 	for _, pkg := range p.Packages {
 		if !pkg.Host {

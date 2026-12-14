@@ -94,8 +94,10 @@ func directCallSymbol(pkgPath, selector string) string {
 }
 
 func lookupDirectCallBinding(externals *sync.Map, key string) (DirectCallAdapter, bool) {
-	if _, overridden := externals.Load(key); overridden {
-		return nil, false
+	if externals != nil {
+		if _, overridden := externals.Load(key); overridden {
+			return nil, false
+		}
 	}
 	if _, overridden := externValues.Load(key); overridden {
 		return nil, false

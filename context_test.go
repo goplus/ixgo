@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 	"testing"
 	"unsafe"
 
@@ -2186,17 +2185,13 @@ func Run() int { return host() }`)
 	ctx.RegisterExternal("main.host", func() int { return 42 })
 	loader := &countingReflectLoader{Loader: ctx.Loader}
 	ctx.Loader = loader
-	var externals sync.Map
-	externals.Store("main.host", reflect.ValueOf(func() int { return 99 }))
-	cfg := InterpConfig{Externals: &externals}
-	i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(cfg)
+	i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(InterpConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	cfg.Externals = nil
-	if i.record.Lookup != loader || i.config.Externals != &externals {
-		t.Fatal("interpreter did not retain its configured host bindings")
+	if i.record.Lookup != loader {
+		t.Fatal("interpreter did not retain its type loader")
 	}
 	if loader.lookups == 0 {
 		t.Fatal("source compilation did not use its Context loader")
@@ -2212,9 +2207,6 @@ func Run() int { return host() }`)
 	}
 	if got := loader.lookups - lookups; got != 1 {
 		t.Fatalf("runtime loader queries = %d; want 1", got)
-	}
-	if host, ok := findExternValue(i.config.Externals, "main.host"); !ok || host.Interface().(func() int)() != 99 {
-		t.Fatal("runtime external lookup did not use its configured registry")
 	}
 	if got, err := i.RunFunc("Run"); got != 42 || err != nil {
 		t.Fatalf("Run = %v, %v; want 42", got, err)

@@ -104,7 +104,7 @@ jobs:
             interp, err := ctx.LoadInterp(os.Args[3], nil)
             if err != nil { return err }
             defer interp.UnsafeRelease()
-            artifact, err := interp.ExportBytecode()
+            artifact, err := ixgo.ExportBytecode(interp)
             if err != nil { return err }
             data, err := artifact.MarshalBinary()
             if err != nil { return err }
