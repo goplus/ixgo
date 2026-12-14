@@ -21,7 +21,7 @@ import (
 // bytecodeLinkLoader supplies host type and symbol information during linking.
 type bytecodeLinkLoader interface {
 	TypeLookup
-	Installed(string) (*Package, bool)
+	installedHostPackages
 }
 
 type bytecodeLinkOptions struct {
@@ -475,14 +475,11 @@ func (f *bytecodeMethodFinder) FindMethod(rt reflect.Type, method *types.Func) f
 	}
 	// Registered host methods may belong to private receiver types that have no
 	// public type registration. Use the same symbol fallback as source execution.
-	if value, ok := externValues.Load(method.FullName()); ok {
-		v := value.(reflect.Value)
-		if v.Kind() == reflect.Func {
-			if v.Type().IsVariadic() {
-				return v.CallSlice
-			}
-			return v.Call
+	if v, ok := lookupRegisteredExternal(method.FullName()); ok && v.Kind() == reflect.Func {
+		if v.Type().IsVariadic() {
+			return v.CallSlice
 		}
+		return v.Call
 	}
 	err := fmt.Errorf("ixgo bytecode: unresolved method %s", method.FullName())
 	if f.err != nil {

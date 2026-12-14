@@ -2565,8 +2565,8 @@ func TestBytecodeRuntimeTypeShapes(t *testing.T) {
 func TestBytecodeDirectAdapterResolution(t *testing.T) {
 	const key = "ixgo.coverage.Adapter"
 	adapter := bytecodeCapturedDirectAdapter(1)
-	directCallBindings.Store(key, adapter)
-	defer directCallBindings.Delete(key)
+	hostBindings.adapters.Store(key, adapter)
+	defer hostBindings.adapters.Delete(key)
 	e := bytecodeEncoder{interp: &Interp{bytecodeOrigin: bytecodeOrigin{exportHost: bytecodeExportHost{adapters: make(map[bytecodeFunctionKey]string)}}}}
 	rememberBytecodeSymbol(e.interp.exportHost.adapters, key, reflect.ValueOf(adapter))
 	if got := e.directAdapter(adapter); got != key || e.err != nil {
@@ -3185,8 +3185,8 @@ func TestBytecodePrivateMethodSymbolFallback(t *testing.T) {
 				})
 				args[1] = reflect.ValueOf([]int{20, 22})
 			}
-			externValues.Store(method.FullName(), host)
-			defer externValues.Delete(method.FullName())
+			hostBindings.externals.Store(method.FullName(), host)
+			defer hostBindings.externals.Delete(method.FullName())
 			ctx := NewContext(0)
 			i := newRuntimeInterp(ctx.runtimeConfig(nil))
 			i.record = NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)
@@ -3207,8 +3207,8 @@ func TestBytecodePrivateMethodNonFunction(t *testing.T) {
 	pkg := types.NewPackage("ixgo.test/private", "private")
 	sig := types.NewSignatureType(nil, nil, nil, nil, nil, false)
 	method := types.NewFunc(0, pkg, "notFunction", sig)
-	externValues.Store(method.FullName(), reflect.ValueOf(42))
-	defer externValues.Delete(method.FullName())
+	hostBindings.externals.Store(method.FullName(), reflect.ValueOf(42))
+	defer hostBindings.externals.Delete(method.FullName())
 	d := bytecodeDecoder{interp: newRuntimeInterp(NewContext(0).runtimeConfig(nil))}
 	finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 	finder.FindMethod(reflect.TypeFor[int](), method)
@@ -3873,9 +3873,9 @@ func viaGlobal(p *int) int { return *p }
 	}
 	t.Cleanup(func() {
 		delete(registerPkgs, path)
-		directCallPackages.Delete(path)
-		directCallBindings.Delete(path + ".A")
-		directCallBindings.Delete(path + ".B")
+		hostBindings.packages.Delete(path)
+		hostBindings.adapters.Delete(path + ".A")
+		hostBindings.adapters.Delete(path + ".B")
 	})
 	for _, direct := range []bool{false, true} {
 		name := "reflected"

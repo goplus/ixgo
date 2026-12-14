@@ -156,11 +156,12 @@ func (c *Compiler) captureBytecodeOrigin(i *Interp) {
 		return true
 	}
 	ctx.override.Range(recordExternal)
-	externValues.Range(recordExternal)
+	rangeRegisteredExternals(func(name string, v reflect.Value) {
+		rememberBytecodeSymbol(h.funcs, name, v)
+	})
 	h.adapters = make(map[bytecodeFunctionKey]string)
-	directCallBindings.Range(func(k, v any) bool {
-		rememberBytecodeSymbol(h.adapters, k.(string), reflect.ValueOf(v))
-		return true
+	rangeDirectCallBindings(func(name string, adapter DirectCallAdapter) {
+		rememberBytecodeSymbol(h.adapters, name, reflect.ValueOf(adapter))
 	})
 	for name, value := range i.globals {
 		if ext, ok := findExternValue(&ctx.override, name); ok && ext.Kind() == reflect.Ptr && bytecodeGlobalStorage(ext) == bytecodeGlobalStorage(reflect.ValueOf(value)) {

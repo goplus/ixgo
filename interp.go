@@ -199,8 +199,7 @@ func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Va
 		}
 	}
 	name := fn.FullName()
-	if value, ok := externValues.Load(name); ok && value.(reflect.Value).Kind() == reflect.Func {
-		v := value.(reflect.Value)
+	if v, ok := lookupRegisteredExternal(name); ok && v.Kind() == reflect.Func {
 		if v.Type().IsVariadic() {
 			return func(args []reflect.Value) []reflect.Value {
 				return v.CallSlice(args)

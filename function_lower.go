@@ -127,6 +127,7 @@ func hasRefs(typ reflect.Type) bool {
 	return false
 }
 
+// regIndex3 requires a non-nil SSA operand; use regIndex for optional operands.
 func (p *compileFunction) regIndex3(v ssa.Value) (register, kind, value) {
 	instr := p.regInstr(v)
 	index := int(instr & 0xffffff)

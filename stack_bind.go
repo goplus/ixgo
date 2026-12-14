@@ -841,7 +841,8 @@ func bindInvoke(interp *Interp, instr funcInstr, mname string, ir, iv register, 
 	var first atomic.Pointer[methodBinding]
 	var methods sync.Map // map[reflect.Type]func(*frame)
 	return func(fr *frame) {
-		v := fr.reg(iv)
+		// Keep the receiver slot read in the cache-hit closure.
+		v := fr.stack[iv]
 		if v == nil {
 			panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
 		}
@@ -881,23 +882,23 @@ func bindInvoke(interp *Interp, instr funcInstr, mname string, ir, iv register, 
 				panic(fr.plainError(instr, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
 			if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
-				method = func(fr *frame) {
-					if dests == nil {
-						interp.invokeDirectCall(fr, adapter, ir, ia)
-						return
-					}
-					// Elided tuples still need a temporary result slot for adapters.
-					scratch := ir
-					if scratch < 0 {
-						scratch = iv
-					}
-					spare := fr.reg(scratch)
-					interp.invokeDirectCall(fr, adapter, scratch, ia)
-					values := fr.reg(scratch).(tuple)
-					fr.setReg(scratch, spare)
-					for j, dest := range dests {
-						if dest >= 0 {
-							fr.setReg(dest, values[j])
+				if dests == nil {
+					method = bindDirectCall(interp, adapter, ir, ia)
+				} else {
+					method = func(fr *frame) {
+						// Elided tuples still need a temporary result slot for adapters.
+						scratch := ir
+						if scratch < 0 {
+							scratch = iv
+						}
+						spare := fr.reg(scratch)
+						interp.invokeDirectCall(fr, adapter, scratch, ia)
+						values := fr.reg(scratch).(tuple)
+						fr.setReg(scratch, spare)
+						for j, dest := range dests {
+							if dest >= 0 {
+								fr.setReg(dest, values[j])
+							}
 						}
 					}
 				}

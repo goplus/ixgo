@@ -705,3 +705,44 @@ func BenchmarkDirectCall(b *testing.B) {
 		})
 	})
 }
+
+type lazyDirectCallReceiver struct{}
+
+func TestDirectCallLazyPackageRegistration(t *testing.T) {
+	const path = "ixgo.test/directcall-lazy"
+	const selector = "(*Receiver).Value"
+	receiver := reflect.TypeFor[*lazyDirectCallReceiver]()
+	t.Cleanup(func() {
+		delete(registerPkgs, path)
+		hostBindings.packages.Delete(path)
+		hostBindings.selectors.Delete(path)
+		hostBindings.adapters.Delete(directCallSymbol(path, selector))
+		hostBindings.methods.Delete(receiver)
+	})
+	loads := 0
+	RegisterPackageLazy(path, func() *Package {
+		loads++
+		return &Package{Path: path, Name: "lazy", NamedTypes: map[string]reflect.Type{
+			"Receiver": receiver.Elem(),
+		}}
+	})
+	var result int
+	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: func(DirectCallContext) { result = 42 }})
+	if loads != 0 {
+		t.Fatal("registering an adapter loaded the lazy package")
+	}
+	if _, ok := resolveInvokeDirectCall(receiver, "Value"); ok {
+		t.Fatal("receiver was indexed before package materialization")
+	}
+	if _, ok := LookupPackage(path); !ok || loads != 1 {
+		t.Fatalf("LookupPackage returned ok=%v with %d loads", ok, loads)
+	}
+	adapter, ok := resolveInvokeDirectCall(receiver, "Value")
+	if !ok {
+		t.Fatal("receiver was not indexed after package materialization")
+	}
+	adapter(DirectCallContext{})
+	if result != 42 {
+		t.Fatalf("adapter result = %d; want 42", result)
+	}
+}

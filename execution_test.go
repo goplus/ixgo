@@ -2480,7 +2480,7 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
  import "fmt"
  func Read(r io.Reader)string{b:=make([]byte,2);n,e:=r.Read(b);if n!=2||e!=nil{panic(fmt.Sprintf("n=%d err=%v",n,e))};s:=string(b);n,e=r.Read(b);if n!=1||e!=nil{panic("second read")};s+=string(b[:n]);n,e=r.Read(b);if n!=0||e!=io.EOF{panic("EOF")};return s}`
 	typ := reflect.TypeFor[*strings.Reader]()
-	old, exists := directCallMethods.Load(typ)
+	old, exists := hostBindings.methods.Load(typ)
 	methods := new(sync.Map)
 	calls := 0
 	methods.Store("Read", DirectCallAdapter(func(c DirectCallContext) {
@@ -2488,12 +2488,12 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
 		n, e := DirectCallArg[*strings.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
 		c.SetResult(tuple{n, e})
 	}))
-	directCallMethods.Store(typ, methods)
+	hostBindings.methods.Store(typ, methods)
 	defer func() {
 		if exists {
-			directCallMethods.Store(typ, old)
+			hostBindings.methods.Store(typ, old)
 		} else {
-			directCallMethods.Delete(typ)
+			hostBindings.methods.Delete(typ)
 		}
 	}()
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
