@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
@@ -20,7 +19,6 @@ import (
 type Compiler struct {
 	ctx     *Context
 	mainpkg *ssa.Package
-	rctx    *reflectx.Context
 	*functionIndex
 	replFunctions      map[*ssa.Function]*function
 	replInit           *replInitLayout
@@ -109,8 +107,8 @@ func (f compileMethodFinder) FindMethod(mtyp reflect.Type, method *types.Func) f
 }
 
 // NewCompiler creates a compiler for mainpkg. The compiler is single-use.
-func NewCompiler(ctx *Context, mainpkg *ssa.Package, rctx *reflectx.Context) *Compiler {
-	return &Compiler{ctx: ctx, mainpkg: mainpkg, rctx: rctx}
+func NewCompiler(ctx *Context, mainpkg *ssa.Package) *Compiler {
+	return &Compiler{ctx: ctx, mainpkg: mainpkg}
 }
 
 // NewInterp compiles the package and creates its runtime interpreter.
@@ -196,7 +194,6 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	c.functionIndex = &functionIndex{source: ctx, funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
 	defer func() {
 		c.freeFuncs = nil
-		c.rctx = nil
 		if !c.keepCompileRecords {
 			c.funcs = nil
 		}
@@ -210,9 +207,18 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		config.FileSet = prog.Fset
 		i.config = &config
 	}
+	// Reuse the program's method-set cache for compilation and runtime.
+	i.record = NewTypesRecord(
+		&prog.MethodSets,
+		ctx.Loader,
+		compileMethodFinder{c.functionIndex, i, prog},
+		ctx.nestedMap,
+		ctx.Mode&SupportMultipleInterp != 0,
+		ctx.Mode&CheckGopOverloadFunc != 0,
+	)
 	if ctx.MethodChecker != nil {
 		check := ctx.MethodChecker(ctx, prog)
-		i.rctx.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
+		i.record.Context.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
 			if method.Type == tyUnusedFunc || method.FuncId == -1 {
 				return false
 			}
@@ -223,10 +229,8 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	i.funcs = make([]*function, 0, len(mainpkg.Members)+8)
 	i.methods = nil
 	clear(i.msets)
-	// Reuse the program's method-set cache for compilation and runtime.
-	i.record = NewTypesRecord(i.rctx, &prog.MethodSets, ctx.Loader, compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
 	defer func() {
-		typesrecord.SetMethodFinder(i.record, i)
+		i.record.Finder = i
 	}()
 	c.loadPackageTypes(i.record)
 

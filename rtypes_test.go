@@ -2,7 +2,6 @@ package ixgo
 
 import (
 	"bytes"
-	"github.com/goplus/ixgo/internal/typesrecord"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -760,8 +759,7 @@ func mustPanic(t *testing.T, fn func()) {
 	fn()
 }
 
-func TestOffsetofAndOverload(t *testing.T) {
-
+func TestSelOffsetof(t *testing.T) {
 	pkg := types.NewPackage("p", "p")
 	x := types.NewField(token.NoPos, pkg, "X", types.Typ[types.Int], false)
 	inner := types.NewNamed(types.NewTypeName(token.NoPos, pkg, "Inner", nil), types.NewStruct([]*types.Var{x}, nil), nil)
@@ -777,22 +775,15 @@ func TestOffsetofAndOverload(t *testing.T) {
 	if _, err := selOffsetof(sizes, ptrOuter, []int{0, 0}, "X"); err == nil {
 		t.Fatal("expected pointer embed error")
 	}
+}
 
-	recv := types.NewVar(token.NoPos, pkg, "r", types.Typ[types.Int])
-	methSig := types.NewSignatureType(recv, nil, nil, nil, nil, false)
-	meth := types.NewFunc(token.NoPos, pkg, "M", methSig)
-	iface := types.NewInterfaceType([]*types.Func{meth}, nil)
-	iface.Complete()
-	param := types.NewVar(token.NoPos, pkg, "__xgo_overload_args__", iface)
-	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(param), nil, false)
-	if !typesrecord.IsXGoOverloadFunc(sig) {
-		t.Fatal("isXGoOverloadFunc")
+func TestLoc(t *testing.T) {
+	if got := loc(token.NewFileSet(), token.NoPos); got != "" {
+		t.Fatalf("loc(NoPos) = %q", got)
 	}
-	if typesrecord.IsXGoOverloadFunc(types.NewSignatureType(nil, nil, nil, nil, nil, false)) {
-		t.Fatal("empty sig")
-	}
-	_ = loc(token.NewFileSet(), token.NoPos)
 	fset := token.NewFileSet()
 	fset.AddFile("x.go", 1, 32)
-	_ = loc(fset, token.Pos(2))
+	if got := loc(fset, token.Pos(2)); got == "" {
+		t.Fatal("loc(valid position) = empty")
+	}
 }

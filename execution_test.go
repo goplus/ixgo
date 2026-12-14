@@ -2636,7 +2636,7 @@ func Run(n int) int { return helper(n) }
 					if err != nil {
 						t.Fatal(err)
 					}
-					i, err := NewCompiler(ctx, pkg, nil).NewInterpWithConfig(InterpConfig{Mode: tc.config | backend.mode | SupportMultipleInterp})
+					i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(InterpConfig{Mode: tc.config | backend.mode | SupportMultipleInterp})
 					if err != nil {
 						t.Fatal(err)
 					}

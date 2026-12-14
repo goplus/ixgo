@@ -246,11 +246,11 @@ func TestLoadTypeDeferStack(t *testing.T) {
 
 func TestTypesRecordSnapshotsCheckXGo(t *testing.T) {
 	ctx := NewContext(0)
-	without := NewTypesRecord(nil, nil, ctx.Loader, nil, nil, ctx.Mode&CheckGopOverloadFunc != 0)
+	without := NewTypesRecord(nil, ctx.Loader, nil, nil, true, ctx.Mode&CheckGopOverloadFunc != 0)
 	ctx.Mode |= CheckGopOverloadFunc
-	with := NewTypesRecord(nil, nil, ctx.Loader, nil, nil, ctx.Mode&CheckGopOverloadFunc != 0)
+	with := NewTypesRecord(nil, ctx.Loader, nil, nil, true, ctx.Mode&CheckGopOverloadFunc != 0)
 	ctx.Mode &^= CheckGopOverloadFunc
-	if typesrecord.CheckXGo(without) || !typesrecord.CheckXGo(with) {
-		t.Fatalf("checkXGo snapshots = %v, %v; want false, true", typesrecord.CheckXGo(without), typesrecord.CheckXGo(with))
+	if without.CheckXGo || !with.CheckXGo {
+		t.Fatalf("checkXGo snapshots = %v, %v; want false, true", without.CheckXGo, with.CheckXGo)
 	}
 }

@@ -87,7 +87,7 @@ func (r *TypesRecord) typeId(typ types.Type, t reflect.Type) string {
 
 // EnterInstance begins conversion for a generic instance. tp and args must
 // have the same length and order. Pair each call with LeaveInstance.
-func EnterInstance(r *TypesRecord, tp *types.TypeParamList, args []types.Type) {
+func (r *TypesRecord) EnterInstance(tp *types.TypeParamList, args []types.Type) {
 	r.ninst++
 	r.ncache = &typeutil.Map{}
 	for i := 0; i < tp.Len(); i++ {
@@ -99,7 +99,7 @@ func EnterInstance(r *TypesRecord, tp *types.TypeParamList, args []types.Type) {
 }
 
 // LeaveInstance ends type conversion for the current generic instance.
-func LeaveInstance(r *TypesRecord) {
+func (r *TypesRecord) LeaveInstance() {
 	r.ninst--
 	r.fntargs, r.ncache = r.nstack.Pop()
 }
@@ -153,15 +153,7 @@ func (r *TypesRecord) extractNamed(named *types.Named, totype bool) (pkgpath str
 	return
 }
 
-func (r *TypesRecord) LookupReflect(typ types.Type) (rt reflect.Type, ok bool, nested bool) {
-	rt, ok = r.lookup.LookupReflect(typ)
-	if !ok {
-		return LookupCache(r, typ)
-	}
-	return
-}
-
-func LookupCache(r *TypesRecord, typ types.Type) (rt reflect.Type, ok bool, nested bool) {
+func (r *TypesRecord) LookupCache(typ types.Type) (rt reflect.Type, ok bool, nested bool) {
 	if r.ninst > 0 {
 		if rt := r.ncache.At(typ); rt != nil {
 			return rt.(reflect.Type), true, true

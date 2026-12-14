@@ -114,7 +114,7 @@ func TestBytecodePublicSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if typesrecord.MethodFinder(i.record) != i || typesrecord.MethodSets(i.record) != &c.MainPkg().Prog.MethodSets {
+	if i.record.Finder != i || i.record.MethodSets != &c.MainPkg().Prog.MethodSets {
 		t.Fatal("type record did not retain the program method cache")
 	}
 	// Export uses the linked package and member snapshot after compilation.
@@ -1447,7 +1447,7 @@ func TestBytecodeTypesRoundTrip(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
+			record := NewTypesRecord(nil, ctx.Loader, bytecodeTypesFinder{}, nil, true, false)
 			rt, _ := record.ToType(node)
 			if rt.Name() != "Node" || rt.PkgPath() != p.Path() || rt.Field(0).Type.Elem() != rt || rt.Field(1).Tag != `json:"hidden"` {
 				t.Fatalf("unexpected reflect type %v", rt)
@@ -1540,7 +1540,7 @@ func TestBytecodeTypesLocalIdentity(t *testing.T) {
 			if err := ctx.Loader.SetImport(pkg.Path(), pkg, nil); err != nil {
 				t.Fatal(err)
 			}
-			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
+			record := NewTypesRecord(nil, ctx.Loader, bytecodeTypesFinder{}, nil, true, false)
 			var named []*types.Named
 			var reflected []reflect.Type
 			for _, id := range ids {
@@ -2497,8 +2497,8 @@ func (bytecodeShortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil
 
 func TestBytecodeRuntimeTupleType(t *testing.T) {
 	ctx := NewContext(0)
-	i := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
-	i.record = NewTypesRecord(i.rctx, nil, ctx.Loader, nil, nil, false)
+	i := newRuntimeInterp(ctx.runtimeConfig(nil))
+	i.record = NewTypesRecord(nil, ctx.Loader, nil, nil, i.config.Mode&SupportMultipleInterp != 0, false)
 	tuple := typesrecord.TupleType()
 	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
 	id := e.reflectType(tuple)
@@ -2802,8 +2802,8 @@ func TestBytecodeMethodFinderHostCoverage(t *testing.T) {
 			if !ok {
 				t.Fatal("missing runtime method")
 			}
-			d := bytecodeDecoder{interp: newRuntimeInterp(nil, ctx.runtimeConfig(nil))}
-			d.interp.record = NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)
+			d := bytecodeDecoder{interp: newRuntimeInterp(ctx.runtimeConfig(nil))}
+			d.interp.record = NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)
 			finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 			call := finder.FindMethod(runtimeMethod.Type, method)
 			if call == nil || d.err != nil {
@@ -2839,8 +2839,8 @@ func TestBytecodeMethodFinderUnresolvedCoverage(t *testing.T) {
 				recv = types.NewVar(token.NoPos, pkg, "receiver", tc.receiver)
 			}
 			method := types.NewFunc(token.NoPos, pkg, "Missing", types.NewSignatureType(recv, nil, nil, nil, nil, false))
-			d := bytecodeDecoder{interp: newRuntimeInterp(nil, ctx.runtimeConfig(nil))}
-			d.interp.record = NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)
+			d := bytecodeDecoder{interp: newRuntimeInterp(ctx.runtimeConfig(nil))}
+			d.interp.record = NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)
 			finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 			call := finder.FindMethod(reflect.TypeFor[func()](), method)
 			want := "ixgo bytecode: unresolved method " + method.FullName()
@@ -3188,8 +3188,8 @@ func TestBytecodePrivateMethodSymbolFallback(t *testing.T) {
 			externValues.Store(method.FullName(), host)
 			defer externValues.Delete(method.FullName())
 			ctx := NewContext(0)
-			i := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
-			i.record = NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)
+			i := newRuntimeInterp(ctx.runtimeConfig(nil))
+			i.record = NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)
 			d := bytecodeDecoder{interp: i}
 			finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 			call := finder.FindMethod(host.Type(), method)
@@ -3209,7 +3209,7 @@ func TestBytecodePrivateMethodNonFunction(t *testing.T) {
 	method := types.NewFunc(0, pkg, "notFunction", sig)
 	externValues.Store(method.FullName(), reflect.ValueOf(42))
 	defer externValues.Delete(method.FullName())
-	d := bytecodeDecoder{interp: newRuntimeInterp(nil, NewContext(0).runtimeConfig(nil))}
+	d := bytecodeDecoder{interp: newRuntimeInterp(NewContext(0).runtimeConfig(nil))}
 	finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 	finder.FindMethod(reflect.TypeFor[int](), method)
 	if d.err == nil {
@@ -3252,11 +3252,11 @@ func TestBytecodeReachableHostTypes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			loader.installed["host.test"] = tc.host
-			i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)}
+			i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)}
 			if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 				t.Fatal(err)
 			}
-			if got, _, _ := typesrecord.LookupCache(i.record, typ); got != target {
+			if got, _, _ := i.record.LookupCache(typ); got != target {
 				t.Fatalf("private host type identity lost: %v", got)
 			}
 			if got, _ := i.record.LookupLocalTypes(target); got != typ {
@@ -3293,14 +3293,14 @@ func TestBytecodeHostTypeBindingRejectsMismatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)}
+			i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)}
 			err = bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: table}, td)
 			if kind == "local" {
 				if err != nil {
 					t.Fatal(err)
 				}
 				typ, _ := td.Type(id)
-				if _, ok, _ := typesrecord.LookupCache(i.record, typ); ok {
+				if _, ok, _ := i.record.LookupCache(typ); ok {
 					t.Fatal("bound local type")
 				}
 			} else if err == nil {
@@ -3406,7 +3406,7 @@ func TestBytecodeHostTypeBindingAmbiguous(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)}
+	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)}
 	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err == nil || !strings.Contains(err.Error(), "ambiguous host type") {
 		t.Fatalf("got %v", err)
 	}
@@ -3419,7 +3419,7 @@ func TestBytecodeHostTypeBindingInvalidType(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &bc.Program{Types: bc.TypeTable{Types: []bc.TypeNode{{Kind: bc.TypeNamed, Package: "host.test", Name: "Missing"}}}}
-	if err := bindBytecodeHostTypes(newRuntimeInterp(nil, ctx.runtimeConfig(nil)), p, td); err == nil || !strings.Contains(err.Error(), "invalid type ID") {
+	if err := bindBytecodeHostTypes(newRuntimeInterp(ctx.runtimeConfig(nil)), p, td); err == nil || !strings.Contains(err.Error(), "invalid type ID") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -3521,12 +3521,12 @@ func TestBytecodeHostDirectMappingWins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)}
+	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)}
 	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
-	if got, _, _ := typesrecord.LookupCache(i.record, typ); got != rt {
+	if got, _, _ := i.record.LookupCache(typ); got != rt {
 		t.Fatal("direct mapping overwritten")
 	}
 }
@@ -3543,12 +3543,12 @@ func TestBytecodeUncachedHostMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)}
+	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)}
 	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
-	if got, _, _ := typesrecord.LookupCache(i.record, typ); got != rt {
+	if got, _, _ := i.record.LookupCache(typ); got != rt {
 		t.Fatal("uncached host not bound")
 	}
 }
@@ -3804,12 +3804,12 @@ func TestBytecodeHostPrivateMethodSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)}
+	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)}
 	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
-	if got, _, _ := typesrecord.LookupCache(i.record, typ); got != target {
+	if got, _, _ := i.record.LookupCache(typ); got != target {
 		t.Fatal("private method result not bound")
 	}
 }
@@ -3821,10 +3821,10 @@ func bytecodeCallPrivateMethod(v interface{ hidden() *bytecodePrivateHost }) *by
 
 func TestBytecodeRuntimeConstraintCache(t *testing.T) {
 	ctx := NewContext(EnableBytecodeDispatch)
-	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, nil, ctx.Loader, nil, nil, false)}
+	i := &Interp{config: &InterpConfig{Externals: &ctx.override}, record: NewTypesRecord(nil, ctx.Loader, nil, nil, true, false)}
 	constraint := types.NewInterfaceType(nil, []types.Type{types.NewUnion([]*types.Term{types.NewTerm(true, types.Typ[types.Int])})}).Complete()
 	rt := reflect.TypeFor[any]()
-	typesrecord.BindType(i.record, constraint, rt)
+	i.record.BindType(constraint, rt)
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
 	id := e.reflectType(rt)
 	if e.types.Err() != nil {
@@ -4086,7 +4086,7 @@ func Run() (int, int, int, int) { return g, linkhost.G, a(), linkhost.A() }
 		t.Fatal(err)
 	}
 	defer j.UnsafeRelease()
-	if typesrecord.HostLoader(j.record) != runnerLoader {
+	if j.record.Lookup != runnerLoader {
 		t.Fatal("loaded type record did not retain the runner loader")
 	}
 	check(j, Tuple{40, 30, 8, 8})
@@ -4098,8 +4098,8 @@ func TestBytecodeExternalFunctionPackageFallback(t *testing.T) {
 	ctx.Loader = &bytecodeHostBindingLoader{Loader: ctx.Loader, path: path, host: &Package{
 		Funcs: map[string]reflect.Value{"F": reflect.ValueOf(bytecodeCapturedHostFunc(42))},
 	}}
-	i := newRuntimeInterp(nil, ctx.runtimeConfig(nil))
-	i.record = NewTypesRecord(i.rctx, nil, ctx.Loader, nil, nil, false)
+	i := newRuntimeInterp(ctx.runtimeConfig(nil))
+	i.record = NewTypesRecord(nil, ctx.Loader, nil, nil, i.config.Mode&SupportMultipleInterp != 0, false)
 	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
 	id := e.reflectType(reflect.TypeFor[func() int]())
 	if id == 0 || e.err != nil || e.types.Err() != nil {
@@ -4434,7 +4434,7 @@ func TestBytecodeExportSourceCompileState(t *testing.T) {
 	}
 	defer i.UnsafeRelease()
 	ctx.Mode &^= EnableBytecodeDispatch
-	if err := NewCompiler(ctx, pkg, nil).CompileInto(i, nil); err != nil {
+	if err := NewCompiler(ctx, pkg).CompileInto(i, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := i.ExportBytecode(); b == nil || err != nil {
@@ -4629,7 +4629,7 @@ func TestBytecodeExportUsesConfigTracing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			i, err := NewCompiler(ctx, pkg, nil).NewInterpWithConfig(InterpConfig{Mode: mode | tc.config})
+			i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(InterpConfig{Mode: mode | tc.config})
 			if err != nil {
 				t.Fatal(err)
 			}

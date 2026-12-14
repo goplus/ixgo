@@ -21,7 +21,6 @@ import (
 	"reflect"
 
 	"github.com/goplus/ixgo/internal/typesrecord"
-	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -32,8 +31,9 @@ type TypesRecord = typesrecord.TypesRecord
 type TypeLookup = typesrecord.TypeLookup
 
 // NewTypesRecord creates a runtime type converter using the supplied method-set cache.
-func NewTypesRecord(rctx *reflectx.Context, methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
-	return typesrecord.New(rctx, methodSets, lookup, finder, nested, checkXGo)
+// When multipleInterp is true, the converter uses an independent reflection context.
+func NewTypesRecord(methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, multipleInterp, checkXGo bool) *TypesRecord {
+	return typesrecord.New(methodSets, lookup, finder, nested, multipleInterp, checkXGo)
 }
 
 // Keep the package identity of this marker in bytecode artifacts.

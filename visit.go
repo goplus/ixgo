@@ -94,8 +94,8 @@ func (visit *visitor) program() {
 			return
 		}
 		mmap := make(map[string]*function)
-		mset := typesrecord.MethodSets(visit.intp.record).MethodSet(T)
-		checkXGo := typesrecord.CheckXGo(visit.intp.record)
+		mset := visit.intp.record.MethodSets.MethodSet(T)
+		checkXGo := visit.intp.record.CheckXGo
 		for i, n := 0, mset.Len(); i < n; i++ {
 			sel := mset.At(i)
 			if typesrecord.IsGenericMethod(sel) {
@@ -306,8 +306,8 @@ func (visit *visitor) function(fn *ssa.Function) {
 	pfn.started = true
 	pfn.index = make(map[ssa.Value]uint32)
 	if len(fn.TypeArgs()) != 0 {
-		typesrecord.EnterInstance(visit.intp.record, fn.TypeParams(), fn.TypeArgs())
-		defer typesrecord.LeaveInstance(visit.intp.record)
+		visit.intp.record.EnterInstance(fn.TypeParams(), fn.TypeArgs())
+		defer visit.intp.record.LeaveInstance()
 	}
 	visit.intp.loadType(fn.Type())
 	for _, alloc := range fn.Locals {

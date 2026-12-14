@@ -18,10 +18,12 @@ package typesrecord
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
-
 	"reflect"
 	"testing"
+
+	"github.com/goplus/reflectx"
 )
 
 func TestMethodPathPrefixes(t *testing.T) {
@@ -167,14 +169,42 @@ func TestRecordUsesOriginalLoader(t *testing.T) {
 	native := types.NewNamed(types.NewTypeName(0, pkg, "Native", nil), types.Typ[types.Int], nil)
 	type Native int
 	loader := &lookupOnlyLoader{native, reflect.TypeFor[Native]()}
-	r := New(nil, nil, loader, nil, nil, false)
-	if HostLoader(r) != loader {
+	r := New(nil, loader, nil, nil, true, false)
+	if r.Lookup != loader {
 		t.Fatal("loader identity changed")
 	}
-	if got, ok, nested := r.LookupReflect(native); !ok || nested || got != loader.runtimeType {
-		t.Fatalf("LookupReflect = %v, %t, %t", got, ok, nested)
+	if got, _ := r.ToType(native); got != loader.runtimeType {
+		t.Fatalf("ToType = %v", got)
 	}
 	if got, ok := r.LookupTypes(loader.runtimeType); !ok || got != native {
 		t.Fatalf("LookupTypes = %v, %t", got, ok)
+	}
+}
+
+func TestIsXGoOverloadFunc(t *testing.T) {
+	pkg := types.NewPackage("p", "p")
+	recv := types.NewVar(token.NoPos, pkg, "r", types.Typ[types.Int])
+	methSig := types.NewSignatureType(recv, nil, nil, nil, nil, false)
+	meth := types.NewFunc(token.NoPos, pkg, "M", methSig)
+	iface := types.NewInterfaceType([]*types.Func{meth}, nil)
+	iface.Complete()
+	param := types.NewVar(token.NoPos, pkg, overloadArgs, iface)
+	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(param), nil, false)
+	if !IsXGoOverloadFunc(sig) {
+		t.Fatal("IsXGoOverloadFunc")
+	}
+	if IsXGoOverloadFunc(types.NewSignatureType(nil, nil, nil, nil, nil, false)) {
+		t.Fatal("empty signature")
+	}
+}
+
+func TestRecordContextLifecycle(t *testing.T) {
+	first := New(nil, nil, nil, nil, true, false)
+	second := New(nil, nil, nil, nil, true, false)
+	if first.Context == nil || second.Context == nil || first.Context == reflectx.Default || second.Context == reflectx.Default || first.Context == second.Context {
+		t.Fatal("expected independent reflection contexts")
+	}
+	if shared := New(nil, nil, nil, nil, false, false); shared.Context != reflectx.Default {
+		t.Fatal("expected the default reflection context")
 	}
 }

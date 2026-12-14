@@ -61,7 +61,6 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/gid"
 	"github.com/visualfc/xtype"
@@ -145,7 +144,6 @@ func (i *Interp) reportPanic(fr *frame, parent *function, source funcInstr, err 
 type Interp struct {
 	config       *InterpConfig
 	observable   bool
-	rctx         *reflectx.Context
 	record       *TypesRecord                            // lookup type and ToType
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
@@ -234,7 +232,7 @@ func (i *Interp) findSourceMethod(fn *types.Func) *function {
 		return nil
 	}
 	t := recv.Type()
-	sel := typesrecord.MethodSets(i.record).MethodSet(t).Lookup(fn.Pkg(), fn.Name())
+	sel := i.record.MethodSets.MethodSet(t).Lookup(fn.Pkg(), fn.Name())
 	if sel == nil {
 		return nil
 	}
@@ -246,7 +244,7 @@ func (i *Interp) findSourceMethod(fn *types.Func) *function {
 	rt := i.preloadTypes[t]
 	if rt == nil {
 		i.typesMutex.RLock()
-		rt, _, _ = typesrecord.LookupCache(i.record, t)
+		rt, _, _ = i.record.LookupCache(t)
 		i.typesMutex.RUnlock()
 	}
 	pfn, _ := i.findMethod(rt, fn.Name())
@@ -1529,7 +1527,7 @@ func doRecover(caller *frame) value {
 //
 
 func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
-	return NewCompiler(ctx, mainpkg, nil).NewInterp()
+	return NewCompiler(ctx, mainpkg).NewInterp()
 }
 
 func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
@@ -1544,7 +1542,7 @@ func (c *Compiler) newInterpConfigured(globals map[string]interface{}, settings 
 	if c.mainpkg != nil && c.mainpkg.Prog.Fset != nil {
 		config.FileSet = c.mainpkg.Prog.Fset
 	}
-	i := newRuntimeInterp(c.rctx, config)
+	i := newRuntimeInterp(config)
 	if err := c.compileInto(i, globals); err != nil {
 		return i, err
 	}
@@ -1565,16 +1563,7 @@ func (ctx *Context) runtimeConfig(settings *InterpConfig) InterpConfig {
 	return config
 }
 
-func newRuntimeInterp(rctx *reflectx.Context, config InterpConfig) *Interp {
-	if rctx == nil {
-		if config.Mode&SupportMultipleInterp != 0 {
-			rctx = reflectx.NewContext()
-		} else {
-			reflectx.ResetAll()
-			rctx = reflectx.Default
-			rctx.Reset()
-		}
-	}
+func newRuntimeInterp(config InterpConfig) *Interp {
 	// Allocate the interpreter and its private configuration together.
 	instance := new(struct {
 		interp Interp
@@ -1584,7 +1573,6 @@ func newRuntimeInterp(rctx *reflectx.Context, config InterpConfig) *Interp {
 	instance.interp = Interp{
 		config:       &instance.config,
 		execution:    config.ExecutionTracker,
-		rctx:         rctx,
 		globals:      make(map[string]value),
 		chkinit:      make(map[string]bool),
 		goroutines:   1,
@@ -1774,19 +1762,19 @@ func IcallCached() int {
 // IcallAlloc return reflectx icall allocate for this interp.
 // With -tags goplus.ifacefuncval there is no stub pool; the result is 0.
 func (i *Interp) IcallAlloc() int {
-	return i.rctx.IcallAlloc()
+	return i.record.Context.IcallAlloc()
 }
 
 // ResetIcall is reset reflectx icall, all methods invalid.
 // With -tags goplus.ifacefuncval it still invalidates methods (no stub pool).
 func (i *Interp) ResetIcall() {
-	i.rctx.Reset()
+	i.record.ResetContext()
 }
 
-// UnsafeRelease is unsafe release relectx icall.
+// UnsafeRelease releases reflectx icall slots owned by this interpreter.
 func (i *Interp) UnsafeRelease() {
-	if i.config.Mode&SupportMultipleInterp != 0 {
-		typesrecord.Reset(i.rctx)
+	if i.record != nil && i.record.Context != nil && i.record.Context != reflectx.Default {
+		i.record.ResetContext()
 	}
 	/*
 		i.record.Release()
