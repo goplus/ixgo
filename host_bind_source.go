@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/xtype"
 	"golang.org/x/tools/go/ssa"
@@ -105,6 +106,40 @@ func findExternFunc(interp *Interp, externals *sync.Map, loader Loader, fn *ssa.
 				ext, ok = m.Func, true
 			}
 		}
+	}
+	return
+}
+
+type installedHostPackages interface {
+	Installed(string) (*Package, bool)
+}
+
+func lookupHostPackage(loader installedHostPackages, path string) (hostPackageBindings, bool) {
+	pkg, ok := loader.Installed(path)
+	if !ok {
+		return hostPackageBindings{}, false
+	}
+	return hostPackageBindings{pkg.NamedTypes, pkg.AliasTypes, pkg.Interfaces, pkg.Funcs, pkg.Vars}, true
+}
+
+func findExternLinkFunc(externals *sync.Map, loader installedHostPackages, link *load.Linkname) (reflect.Value, bool) {
+	if ext, ok := findExternValue(externals, link.PkgPath+"."+link.Name); ok {
+		return ext, true
+	}
+	if pkg, ok := lookupHostPackage(loader, link.PkgPath); ok {
+		return pkg.linkFunction(link.Name, link.Recv, link.Method)
+	}
+	return reflect.Value{}, false
+}
+
+func findExternVar(externals *sync.Map, loader installedHostPackages, pkgPath string, name string) (ext reflect.Value, ok bool) {
+	fullName := pkgPath + "." + name
+	if ext, ok = findExternValue(externals, fullName); ok {
+		return
+	}
+	// check install pkg
+	if pkg, found := loader.Installed(pkgPath); found {
+		ext, ok = pkg.Vars[name]
 	}
 	return
 }

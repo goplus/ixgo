@@ -19,7 +19,6 @@ package ixgo
 import (
 	"bytes"
 	"context"
-	"flag"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -854,10 +853,6 @@ func (ctx *Context) NewInterp(mainPkg *ssa.Package) (*Interp, error) {
 	return NewInterp(ctx, mainPkg)
 }
 
-var (
-	testInit bool // fix testing second loading error "flag provided but not defined"
-)
-
 func (ctx *Context) TestPkg(pkg *ssa.Package, input string, args []string) error {
 	var failed bool
 	start := time.Now()
@@ -869,24 +864,7 @@ func (ctx *Context) TestPkg(pkg *ssa.Package, input string, args []string) error
 			fmt.Fprintf(os.Stdout, "ok\t%s %0.3fs\n", pkg.Pkg.Path(), sec)
 		}
 	}()
-	commandMu.Lock()
-	oldArgs := os.Args
-	oldFlagCommandLine := flag.CommandLine
-	os.Args = []string{input}
-	if args != nil && !testInit {
-		os.Args = append(os.Args, args...)
-	}
-	testInit = true
-	if !flag.Parsed() {
-		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
-	}
-	commandMu.Unlock()
-	defer func() {
-		commandMu.Lock()
-		os.Args = oldArgs
-		flag.CommandLine = oldFlagCommandLine
-		commandMu.Unlock()
-	}()
+	defer installCommandState(input, args, true).restore()
 	interp, err := NewInterp(ctx, pkg)
 	if err != nil {
 		failed = true

@@ -17,6 +17,17 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+func bytecodeHostFromLoader(loader Loader) bytecodeHost {
+	host := bytecodeHost{
+		lookup:    loader,
+		installed: func(path string) (hostPackageBindings, bool) { return lookupHostPackage(loader, path) },
+	}
+	if converter, ok := loader.(interface{ ToType(reflect.Type) types.Type }); ok {
+		host.toType = converter.ToType
+	}
+	return host
+}
+
 // BytecodeLoadOptions overrides the Context defaults when linking a program.
 type BytecodeLoadOptions struct {
 	// Config supplies execution settings. Nil uses the Context defaults.
@@ -59,7 +70,7 @@ func (ctx *Context) LinkBytecode(b *Bytecode, options *BytecodeLoadOptions) (*In
 	loader := ctx.Loader
 	opts := bytecodeLinkOptions{
 		settings:  ctx.runtimeConfig(config),
-		loader:    loader,
+		host:      bytecodeHostFromLoader(loader),
 		overrides: overrides,
 		debug:     ctx.debugFunc,
 		importHostPackage: func(path string) error {

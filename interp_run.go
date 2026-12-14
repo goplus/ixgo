@@ -53,28 +53,41 @@ func (i *Interp) runProgramWithContext(ctx context.Context, input string, args [
 }
 
 var (
-	commandMu sync.Mutex // command args mutex
+	commandMu sync.Mutex
+	testInit  bool // Only the first test package receives testing flags.
 )
 
-func (i *Interp) runProgramMain(input string, args []string) (exitCode int, err error) {
-	// reset os args and flag
+type commandState struct {
+	args  []string
+	flags *flag.FlagSet
+}
+
+func installCommandState(input string, args []string, testPackage bool) commandState {
 	commandMu.Lock()
-	oldArgs := os.Args
-	oldFlagCommandLine := flag.CommandLine
-	os.Args = []string{input}
-	if args != nil {
-		os.Args = append(os.Args, args...)
+	old := commandState{args: os.Args, flags: flag.CommandLine}
+	if testPackage {
+		if testInit {
+			args = nil
+		}
+		testInit = true
 	}
+	os.Args = append([]string{input}, args...)
 	if !flag.Parsed() {
-		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+		flag.CommandLine = flag.NewFlagSet(input, flag.ExitOnError)
 	}
 	commandMu.Unlock()
-	defer func() {
-		commandMu.Lock()
-		os.Args = oldArgs
-		flag.CommandLine = oldFlagCommandLine
-		commandMu.Unlock()
-	}()
+	return old
+}
+
+func (old commandState) restore() {
+	commandMu.Lock()
+	os.Args = old.args
+	flag.CommandLine = old.flags
+	commandMu.Unlock()
+}
+
+func (i *Interp) runProgramMain(input string, args []string) (exitCode int, err error) {
+	defer installCommandState(input, args, false).restore()
 	if err = i.RunInit(); err != nil {
 		return 2, err
 	}

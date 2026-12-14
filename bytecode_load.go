@@ -18,15 +18,16 @@ import (
 	"github.com/goplus/reflectx"
 )
 
-// bytecodeLinkLoader supplies host type and symbol information during linking.
-type bytecodeLinkLoader interface {
-	TypeLookup
-	installedHostPackages
+// bytecodeHost supplies host bindings without exposing the source package registry.
+type bytecodeHost struct {
+	lookup    TypeLookup
+	installed func(string) (hostPackageBindings, bool)
+	toType    func(reflect.Type) types.Type
 }
 
 type bytecodeLinkOptions struct {
 	settings          InterpConfig
-	loader            bytecodeLinkLoader
+	host              bytecodeHost
 	overrides         *sync.Map
 	debug             func(*DebugInfo)
 	importHostPackage func(path string) error
@@ -117,17 +118,17 @@ func linkBytecode(b *Bytecode, opts bytecodeLinkOptions) (interp *Interp, err er
 			return nil, fmt.Errorf("ixgo bytecode: invalid member kind")
 		}
 	}
-	loader := opts.loader
+	host := opts.host
 	settings.FileSet = fset
 	i := newRuntimeInterp(settings)
 	i.gcEnabled = p.GC
 	i.observable = opts.debug != nil
-	d := &bytecodeDecoder{loader: loader, overrides: opts.overrides, skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
+	d := &bytecodeDecoder{host: host, overrides: opts.overrides, skipRuntimeChecks: b.skipRuntimeChecks, interp: i, types: td, externals: make(map[string]bc.External), externalsCache: make(map[string]reflect.Value)}
 	for _, x := range p.Externals {
 		d.externals[x.Symbol] = x
 	}
 	finder := &bytecodeMethodFinder{err: &d.err, methods: make(map[string]*function)}
-	i.record = NewTypesRecord(newRuntimeReflectContext(mode), nil, loader, finder, nil, mode&CheckGopOverloadFunc != 0)
+	i.record = NewTypesRecord(newRuntimeReflectContext(mode), nil, host.lookup, finder, nil, mode&CheckGopOverloadFunc != 0)
 	finder.record = i.record
 	for _, pkg := range p.Packages {
 		if pkg.Host && opts.importHostPackage != nil {
@@ -136,7 +137,7 @@ func linkBytecode(b *Bytecode, opts bytecodeLinkOptions) (interp *Interp, err er
 			}
 		}
 	}
-	if err := bindBytecodeHostTypes(i, loader, p, td); err != nil {
+	if err := bindBytecodeHostTypes(i, host, p, td); err != nil {
 		return nil, err
 	}
 	for id, node := range p.Types.Types {
@@ -267,7 +268,7 @@ func linkBytecode(b *Bytecode, opts bytecodeLinkOptions) (interp *Interp, err er
 			}
 			if !ok {
 				if path, name, found := splitBytecodeGlobal(binding); found {
-					if pkg, found := loader.Installed(path); found {
+					if pkg, found := host.installed(path); found {
 						v, ok = pkg.Vars[name]
 					}
 				}
@@ -528,7 +529,7 @@ func validateBytecodeFunction(fn *function) error {
 
 // Private host types can be reachable through public host fields and signatures
 // without having a registration entry of their own. Preserve their identities.
-func bindBytecodeHostTypes(i *Interp, loader bytecodeLinkLoader, p *bc.Program, td *bc.TypeDecoder) error {
+func bindBytecodeHostTypes(i *Interp, hostBindings bytecodeHost, p *bc.Program, td *bc.TypeDecoder) error {
 	sourcePackages := make(map[string]bool)
 	for _, pkg := range p.Packages {
 		if !pkg.Host {
@@ -627,7 +628,7 @@ func bindBytecodeHostTypes(i *Interp, loader bytecodeLinkLoader, p *bc.Program, 
 			visit(rt)
 		}
 		for _, ext := range p.Externals {
-			if host, ok := loader.Installed(ext.Package); ok {
+			if host, ok := hostBindings.installed(ext.Package); ok {
 				if v, ok := host.Funcs[ext.Name]; ok {
 					visit(v.Type())
 				}
@@ -650,7 +651,7 @@ func bindBytecodeHostTypes(i *Interp, loader bytecodeLinkLoader, p *bc.Program, 
 				if !pkg.Host {
 					continue
 				}
-				host, ok := loader.Installed(pkg.Path)
+				host, ok := hostBindings.installed(pkg.Path)
 				if !ok {
 					continue
 				}
@@ -691,8 +692,8 @@ func bindBytecodeHostTypes(i *Interp, loader bytecodeLinkLoader, p *bc.Program, 
 		}
 		host, ok := i.record.Lookup.LookupTypes(rt)
 		if !ok {
-			if converter, yes := loader.(interface{ ToType(reflect.Type) types.Type }); yes {
-				host = converter.ToType(rt)
+			if hostBindings.toType != nil {
+				host = hostBindings.toType(rt)
 			} else {
 				return fmt.Errorf("bytecode: host type metadata unavailable for %s.%s", node.Package, node.Name)
 			}

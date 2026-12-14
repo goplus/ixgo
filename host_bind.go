@@ -22,7 +22,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 )
 
@@ -201,48 +200,27 @@ func findExternValue(externals *sync.Map, name string) (reflect.Value, bool) {
 	return lookupRegisteredExternal(name)
 }
 
-type installedHostPackages interface {
-	Installed(string) (*Package, bool)
+// hostPackageBindings is a borrowed view of the symbols and types used by the linker.
+type hostPackageBindings struct {
+	NamedTypes, AliasTypes, Interfaces map[string]reflect.Type
+	Funcs, Vars                        map[string]reflect.Value
 }
 
-func findExternLinkFunc(externals *sync.Map, loader installedHostPackages, link *load.Linkname) (ext reflect.Value, ok bool) {
-	fullName := link.PkgPath + "." + link.Name
-	if ext, ok = findExternValue(externals, fullName); ok {
-		return
+func (pkg hostPackageBindings) linkFunction(name, recv, method string) (reflect.Value, bool) {
+	if recv == "" {
+		ext, ok := pkg.Funcs[name]
+		return ext, ok
 	}
-	// check install pkg
-	if pkg, found := loader.Installed(link.PkgPath); found {
-		if recv := link.Recv; recv != "" {
-			var star bool
-			if recv[0] == '*' {
-				star = true
-				recv = recv[1:]
-			}
-			if typ, ok := pkg.NamedTypes[recv]; ok {
-				if star {
-					typ = reflect.PtrTo(typ)
-				}
-				if m, ok := reflectx.MethodByName(typ, link.Method); ok {
-					return m.Func, true
-				}
-			}
-			return
+	name, pointer := strings.CutPrefix(recv, "*")
+	if typ, ok := pkg.NamedTypes[name]; ok {
+		if pointer {
+			typ = reflect.PtrTo(typ)
 		}
-		ext, ok = pkg.Funcs[link.Name]
+		if m, ok := reflectx.MethodByName(typ, method); ok {
+			return m.Func, true
+		}
 	}
-	return
-}
-
-func findExternVar(externals *sync.Map, loader installedHostPackages, pkgPath string, name string) (ext reflect.Value, ok bool) {
-	fullName := pkgPath + "." + name
-	if ext, ok = findExternValue(externals, fullName); ok {
-		return
-	}
-	// check install pkg
-	if pkg, found := loader.Installed(pkgPath); found {
-		ext, ok = pkg.Vars[name]
-	}
-	return
+	return reflect.Value{}, false
 }
 
 func checkFuncCompatible(t1, t2 reflect.Type) bool {

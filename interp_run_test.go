@@ -123,3 +123,41 @@ func TestRunInterpForwardsBackgroundPanic(t *testing.T) {
 		t.Fatal("background panic was not forwarded")
 	}
 }
+
+func TestTestPkgCommandState(t *testing.T) {
+	oldArgs, oldFlags, oldTestInit := os.Args, flag.CommandLine, testInit
+	defer func() { os.Args, flag.CommandLine, testInit = oldArgs, oldFlags, oldTestInit }()
+	testInit = false
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"first", []string{"first", "-test.v"}},
+		{"second", []string{"second"}},
+	} {
+		ctx := NewContext(0)
+		var args []string
+		flags := flag.NewFlagSet("host", flag.ContinueOnError)
+		flag.CommandLine = flags
+		var flagName string
+		ctx.RegisterExternal("main.observe", func() {
+			args, flagName = slices.Clone(os.Args), flag.CommandLine.Name()
+		})
+		pkg, err := ctx.LoadFile("main.go", `package main
+func observe()
+func main() { observe() }
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ctx.TestPkg(pkg, tc.name, []string{"-test.v"}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(args, tc.want) || flagName != tc.name {
+			t.Fatalf("%s package observed args %q, flag set %q; want %q, %q", tc.name, args, flagName, tc.want, tc.name)
+		}
+		if !slices.Equal(os.Args, oldArgs) || flag.CommandLine != flags {
+			t.Fatal("TestPkg left host state installed")
+		}
+	}
+}

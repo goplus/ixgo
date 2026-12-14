@@ -3253,7 +3253,7 @@ func TestBytecodeReachableHostTypes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			loader.installed["host.test"] = tc.host
 			i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
-			if err := bindBytecodeHostTypes(i, ctx.Loader, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+			if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 				t.Fatal(err)
 			}
 			if got, _, _ := i.record.LookupCache(typ); got != target {
@@ -3294,7 +3294,7 @@ func TestBytecodeHostTypeBindingRejectsMismatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
-			err = bindBytecodeHostTypes(i, ctx.Loader, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: table}, td)
+			err = bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: table}, td)
 			if kind == "local" {
 				if err != nil {
 					t.Fatal(err)
@@ -3407,7 +3407,7 @@ func TestBytecodeHostTypeBindingAmbiguous(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
-	if err := bindBytecodeHostTypes(i, ctx.Loader, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err == nil || !strings.Contains(err.Error(), "ambiguous host type") {
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err == nil || !strings.Contains(err.Error(), "ambiguous host type") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -3419,7 +3419,7 @@ func TestBytecodeHostTypeBindingInvalidType(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &bc.Program{Types: bc.TypeTable{Types: []bc.TypeNode{{Kind: bc.TypeNamed, Package: "host.test", Name: "Missing"}}}}
-	if err := bindBytecodeHostTypes(newRuntimeInterp(ctx.runtimeConfig(nil)), ctx.Loader, p, td); err == nil || !strings.Contains(err.Error(), "invalid type ID") {
+	if err := bindBytecodeHostTypes(newRuntimeInterp(ctx.runtimeConfig(nil)), bytecodeHostFromLoader(ctx.Loader), p, td); err == nil || !strings.Contains(err.Error(), "invalid type ID") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -3522,7 +3522,7 @@ func TestBytecodeHostDirectMappingWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
-	if err := bindBytecodeHostTypes(i, ctx.Loader, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
@@ -3544,7 +3544,7 @@ func TestBytecodeUncachedHostMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
-	if err := bindBytecodeHostTypes(i, ctx.Loader, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
@@ -3805,7 +3805,7 @@ func TestBytecodeHostPrivateMethodSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
-	if err := bindBytecodeHostTypes(i, ctx.Loader, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
@@ -4110,7 +4110,7 @@ func TestBytecodeExternalFunctionPackageFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	// With no external symbol descriptor, decode resolves the qualified name.
-	d := bytecodeDecoder{interp: i, loader: ctx.Loader, types: td, externalsCache: make(map[string]reflect.Value)}
+	d := bytecodeDecoder{interp: i, host: bytecodeHostFromLoader(ctx.Loader), types: td, externalsCache: make(map[string]reflect.Value)}
 	v := d.value(bc.Value{Kind: bc.ValueExternal, Type: id, Text: path + ".F"})
 	f, ok := v.(func() int)
 	if d.err != nil || !ok {

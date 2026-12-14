@@ -15,7 +15,6 @@ import (
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/typesrecord"
-	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/xtype"
 )
@@ -68,7 +67,7 @@ type bytecodeEncoder struct {
 	err           error
 }
 type bytecodeDecoder struct {
-	loader            bytecodeLinkLoader
+	host              bytecodeHost
 	overrides         *sync.Map
 	registers         []register
 	skipRuntimeChecks bool
@@ -358,11 +357,15 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 	symbol, described := d.externals[name]
 	if !resolved.IsValid() && described {
 		if symbol.Link {
-			link := load.Linkname{PkgPath: symbol.Package, Name: symbol.Name}
-			if recv, method, ok := strings.Cut(symbol.Name, "."); ok {
-				link.Recv, link.Method = strings.TrimSuffix(strings.TrimPrefix(recv, "("), ")"), method
+			if ext, ok := findExternValue(d.overrides, symbol.Package+"."+symbol.Name); ok {
+				resolved = ext
+			} else if pkg, ok := d.host.installed(symbol.Package); ok {
+				var recv, method string
+				if r, m, ok := strings.Cut(symbol.Name, "."); ok {
+					recv, method = strings.TrimSuffix(strings.TrimPrefix(r, "("), ")"), m
+				}
+				resolved, _ = pkg.linkFunction(symbol.Name, recv, method)
 			}
-			resolved, _ = findExternLinkFunc(d.overrides, d.loader, &link)
 		} else if symbol.Receiver != 0 {
 			rt := d.reflectType(symbol.Receiver)
 			if rt != nil {
@@ -370,13 +373,13 @@ func (d *bytecodeDecoder) externalFunction(name string) reflect.Value {
 					resolved = m.Func
 				}
 			}
-		} else if pkg, ok := d.loader.Installed(symbol.Package); ok {
+		} else if pkg, ok := d.host.installed(symbol.Package); ok {
 			resolved = pkg.Funcs[symbol.Name]
 		}
 	}
 	if !resolved.IsValid() {
 		if j := strings.LastIndexByte(name, '.'); j > 0 {
-			if p, ok := d.loader.Installed(name[:j]); ok {
+			if p, ok := d.host.installed(name[:j]); ok {
 				resolved = p.Funcs[name[j+1:]]
 			}
 		}
