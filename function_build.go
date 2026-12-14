@@ -23,6 +23,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/goplus/reflectx"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 const fnBase = 100
@@ -162,4 +165,77 @@ func (p *function) installGCLiveness(plan *gcLivenessPlan, eager bool) {
 		p.gcReady[pc].Store(true)
 	}
 	p.gcPlan = nil
+}
+
+func (i *Interp) beginSourceBuild(observable bool) Mode {
+	i.beginSourceBytecodeCompile()
+	mode := i.config.Mode
+	i.observable = observable || mode&EnableTracing != 0
+	return mode
+}
+
+func (i *Interp) bindSourceTypes(fset *token.FileSet, methods *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {
+	if fset != nil && i.config.FileSet != fset {
+		config := *i.config
+		config.FileSet = fset
+		i.config = &config
+	}
+	var rctx *reflectx.Context
+	if i.record != nil && i.record.Context != nil {
+		// Keep existing method slots alive across CompileInto.
+		rctx = i.record.Context
+	} else {
+		rctx = newRuntimeReflectContext(i.config.Mode)
+	}
+	i.record = NewTypesRecord(rctx, methods, lookup, finder, nested, checkXGo)
+	return i.record
+}
+
+func (i *Interp) bindSourceMethodChecker(check func(reflect.Type, reflectx.Method) bool) {
+	i.record.Context.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
+		return method.Type != tyUnusedFunc && method.FuncId != -1 && check(typ, method)
+	})
+}
+
+func (i *Interp) finishSourceTypeBindings() { i.record.Finder = i }
+
+func (i *Interp) bindSourceGlobal(name string, typ reflect.Type, host reflect.Value) {
+	if host.Kind() == reflect.Ptr && host.Elem().Type() == typ {
+		i.globals[name] = host.Interface()
+		i.markGlobalInitialized(name)
+	} else {
+		i.globals[name] = reflect.New(typ).Interface()
+	}
+}
+
+func (i *Interp) hasGlobal(name string) bool {
+	_, ok := i.globals[name]
+	return ok
+}
+
+func (i *Interp) bindSourceGlobalLink(local, target string, host reflect.Value) bool {
+	if host.Kind() == reflect.Ptr {
+		i.globals[local] = host.Interface()
+		i.markGlobalInitialized(target)
+		return true
+	}
+	if v, ok := i.globals[target]; ok {
+		i.globals[local] = v
+		return true
+	}
+	return false
+}
+
+func (i *Interp) markGlobalInitialized(name string) { i.chkinit[name] = true }
+
+func (i *Interp) hasGlobalInitConflict(local, target string) bool {
+	return i.chkinit[local] && i.chkinit[target]
+}
+
+func (i *Interp) enableGCLiveness() { i.gcEnabled = true }
+
+func (p *function) reserveTrackingSlot() {
+	if p.Interp.execution != nil {
+		p.appendFrameSlot(nil)
+	}
 }

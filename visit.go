@@ -21,7 +21,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"log"
 	"reflect"
 	"slices"
 
@@ -258,7 +257,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	if fn.Blocks == nil {
 		visit.markExternal(fn)
 		if visit.intp.config.Mode&ExperimentalSupportGC != 0 && !visit.intp.gcEnabled && isRuntimeGCFunction(fn) {
-			visit.intp.gcEnabled = true
+			visit.intp.enableGCLiveness()
 		}
 		if _, ok := visit.pkgs[fn.Pkg]; ok {
 			if _, ok := findExternFunc(visit.intp, &visit.compiler.ctx.override, visit.compiler.ctx.Loader, fn); !ok {
@@ -318,10 +317,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	for _, p := range fn.FreeVars {
 		pfn.regIndex(p)
 	}
-	if visit.intp.execution != nil {
-		// Reserve tracking state after the fixed call slots.
-		f.appendFrameSlot(nil)
-	}
+	f.reserveTrackingSlot()
 
 	instructionExecution := instructionSupported && visit.intp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
 	if instructionExecution {
@@ -404,75 +400,19 @@ func (visit *visitor) function(fn *ssa.Function) {
 			if evalCall := visit.compiler.ctx.evalCallFn; evalCall != nil {
 				if call, ok := instr.(*ssa.Call); ok {
 					ir := pfn.regIndex(call)
-					results := call.Call.Signature().Results()
-					ofn := ifn
-					switch results.Len() {
-					case 0:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							evalCall(call)
-						}
-					case 1:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							evalCall(call, fr.reg(ir))
-						}
-					default:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							// Elided calls leave ir unset; evalCallFn only
-							// records calls with no referrers, which are not elided.
-							if r, ok := fr.reg(ir).(tuple); ok {
-								evalCall(call, r...)
-							}
-						}
-					}
+					ifn = bindEvalCall(ifn, evalCall, call, ir, call.Call.Signature().Results().Len())
 				}
 			}
 			if visit.intp.config.Mode&EnableTracing != 0 {
-				ofn := ifn
 				var text string
 				if v, ok := instr.(ssa.Value); ok {
 					text = fmt.Sprintf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
 				} else {
 					text = fmt.Sprintf("\t%-20T %v\n", instr, instr)
 				}
+				_, returns := instr.(*ssa.Return)
 				f.addTraceInstruction(instr.String())
-				ifn = func(fr *frame) {
-					log.Print(text)
-					ofn(fr)
-				}
-				if index == 0 {
-					ofn := ifn
-					bi := b.Index
-					common := b.Comment
-					ifn = func(fr *frame) {
-						log.Printf(".%v %v\n", bi, common)
-						ofn(fr)
-					}
-				}
-				if index == 0 && b.Index == 0 {
-					ofn := ifn
-					ifn = func(fr *frame) {
-						log.Printf("Entering %v%v.", fr.pfn.metadata.name, loc(fr.pfn.metadata.fileSet, fr.pfn.metadata.entryPos))
-						ofn(fr)
-					}
-				}
-				if _, ok := instr.(*ssa.Return); ok {
-					ofn := ifn
-					ifn = func(fr *frame) {
-						ofn(fr)
-						if caller := fr.caller; caller != nil && caller.pfn != nil {
-							p, pc := caller.pfn, int(caller.ipc)-1
-							if pc >= 0 && pc < len(p.metadata.traceInstructions) {
-								log.Printf("Leaving %v, resuming %v call %v%v.\n",
-									fr.pfn.metadata.name, p.metadata.name, p.metadata.traceInstructions[pc], loc(p.metadata.fileSet, p.PosForPC(pc)))
-								return
-							}
-						}
-						log.Printf("Leaving %v.\n", fr.pfn.metadata.name)
-					}
-				}
+				ifn = bindTraceInstruction(ifn, text, index == 0, b.Index, b.Comment, returns)
 			}
 			Instrs[index] = ifn
 			ssaInstrs[index] = instr
@@ -494,21 +434,13 @@ func (visit *visitor) function(fn *ssa.Function) {
 	// Wrap after return injection: the first instruction can itself be Return.
 	fset := visit.compiler.ctx.FileSet
 	if entry != nil {
-		first := f.Instrs[0]
-		f.replaceInstruction(0, func(fr *frame) {
+		f.installEntryHook(func(fr *Frame) {
 			entry(&FuncInfo{Function: fn, Frame: fr, fset: fset})
-			first(fr)
 		})
 	}
 	if leave != nil {
-		first := f.Instrs[0]
-		f.replaceInstruction(0, func(fr *frame) {
-			// Registered first, so the hook runs after user defers.
-			pushDeferAt(&fr._defer, &_defer{
-				fn:   reflect.ValueOf(leave),
-				args: []value{&FuncInfo{Function: fn, Frame: fr, fset: fset}},
-			})
-			first(fr)
+		f.installLeaveHook(reflect.ValueOf(leave), func(fr *Frame) value {
+			return &FuncInfo{Function: fn, Frame: fr, fset: fset}
 		})
 	}
 	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
@@ -524,13 +456,6 @@ func (visit *visitor) function(fn *ssa.Function) {
 	pfn.finishMetadata()
 }
 
-func loc(fset *token.FileSet, pos token.Pos) string {
-	if pos == token.NoPos {
-		return ""
-	}
-	return " at " + fset.Position(pos).String()
-}
-
 // injectMissingRunDefers runs after all blocks are compiled. Yield
 // closures are visited recursively as *ssa.Function operands during the
 // block loop, so they have already marked needInject by this point.
@@ -542,7 +467,6 @@ func injectMissingRunDefers(pfn *compileFunction) (regs []register, pcs []int) {
 		return nil, nil
 	}
 	regs = namedResultRegs(pfn)
-	wrap := wrapReturnReloadNamedResults(regs)
 	fn := pfn.Fn
 	for i, instr := range pfn.ssaInstrs {
 		ret, ok := instr.(*ssa.Return)
@@ -550,34 +474,9 @@ func injectMissingRunDefers(pfn *compileFunction) (regs []register, pcs []int) {
 			continue
 		}
 		pcs = append(pcs, i)
-		orig := pfn.fn.Instrs[i]
-		pfn.fn.replaceInstruction(i, wrap(func(fr *frame) {
-			if fr._defer != nil {
-				fr.runDefers()
-			}
-			orig(fr)
-		}))
+		pfn.fn.installDeferredReturn(i, regs)
 	}
 	return regs, pcs
-}
-
-func wrapReturnReloadNamedResults(regs []register) func(func(*frame)) func(*frame) {
-	if regs == nil {
-		return func(ret func(*frame)) func(*frame) { return ret }
-	}
-	return func(ret func(*frame)) func(*frame) {
-		return func(fr *frame) {
-			ret(fr)
-			for i, reg := range regs {
-				if reg < 0 {
-					continue
-				}
-				if ptr := fr.reg(reg); ptr != nil {
-					fr.stack[i] = reflect.ValueOf(ptr).Elem().Interface()
-				}
-			}
-		}
-	}
 }
 
 func namedResultRegs(pfn *compileFunction) []register {

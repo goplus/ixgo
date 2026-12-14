@@ -406,6 +406,21 @@ func main() { if helper() != 42 { panic("result") } }`,
 			want: []string{"entry:main", "entry:helper", "entry:cleanup", "leave:cleanup", "leave:helper", "leave:main"},
 		},
 		{
+			name: "named_result_with_range_defer",
+			source: `package main
+func each(yield func(int) bool) { yield(2) }
+func helper() (n int) {
+ for v := range each { defer func() { n += v }() }
+ return 40
+}
+func main() { if helper() != 42 { panic("result") } }`,
+			want: []string{
+				"entry:main", "entry:helper", "entry:each", "entry:helper$1",
+				"leave:helper$1", "leave:each", "entry:helper$1$1", "leave:helper$1$1",
+				"leave:helper", "leave:main",
+			},
+		},
+		{
 			name: "panic_without_user_defer",
 			source: `package main
 func helper() { panic("boom") }

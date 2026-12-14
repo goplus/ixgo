@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 
 	"github.com/goplus/ixgo/load"
-	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -218,9 +217,8 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	ctx, mainpkg := c.ctx, c.mainpkg
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
-	i.beginSourceBytecodeCompile()
-	i.observable = ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.evalMode || ctx.evalCallFn != nil || i.config.Mode&EnableTracing != 0
-	dispatch := i.config.Mode&EnableBytecodeDispatch != 0
+	mode := i.beginSourceBuild(ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.evalMode || ctx.evalCallFn != nil)
+	dispatch := mode&EnableBytecodeDispatch != 0
 	c.functionIndex = &functionIndex{source: ctx, funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
 	defer func() {
 		c.freeFuncs = nil
@@ -230,43 +228,15 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	}()
 
 	prog := mainpkg.Prog
-	if prog.Fset != nil && i.config.FileSet != prog.Fset {
-		// CompileInto can replace the program. Publish a new snapshot for its
-		// positions while keeping the interpreter's execution settings.
-		config := *i.config
-		config.FileSet = prog.Fset
-		i.config = &config
-	}
-	var rctx *reflectx.Context
-	if i.record != nil && i.record.Context != nil {
-		// Keep existing method slots alive across CompileInto.
-		rctx = i.record.Context
-	} else {
-		rctx = newRuntimeReflectContext(i.config.Mode)
-	}
-	i.record = NewTypesRecord(
-		rctx,
-		&prog.MethodSets,
-		ctx.Loader,
-		compileMethodFinder{c.functionIndex, i, prog},
-		ctx.nestedMap,
-		ctx.Mode&CheckGopOverloadFunc != 0,
-	)
+	record := i.bindSourceTypes(prog.Fset, &prog.MethodSets, ctx.Loader,
+		compileMethodFinder{c.functionIndex, i, prog}, ctx.nestedMap, ctx.Mode&CheckGopOverloadFunc != 0)
 	if ctx.MethodChecker != nil {
-		check := ctx.MethodChecker(ctx, prog)
-		i.record.Context.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
-			if method.Type == tyUnusedFunc || method.FuncId == -1 {
-				return false
-			}
-			return check(typ, method)
-		})
+		i.bindSourceMethodChecker(ctx.MethodChecker(ctx, prog))
 	}
 
 	i.beginFunctionBindings(len(mainpkg.Members) + 8)
-	defer func() {
-		i.record.Finder = i
-	}()
-	c.loadPackageTypes(i.record)
+	defer i.finishSourceTypeBindings()
+	c.loadPackageTypes(record)
 
 	var pkgs []*ssa.Package
 	var links []*load.LinkSym
@@ -283,12 +253,8 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 			}
 			typ := i.preToType(deref(v.Type()))
 			key := v.String()
-			if ext, ok := findExternValue(&ctx.override, key); ok && ext.Kind() == reflect.Ptr && ext.Elem().Type() == typ {
-				i.globals[key] = ext.Interface()
-				i.chkinit[key] = true
-			} else {
-				i.globals[key] = reflect.New(typ).Interface()
-			}
+			ext, _ := findExternValue(&ctx.override, key)
+			i.bindSourceGlobal(key, typ, ext)
 		}
 	}
 	for _, sp := range ctx.pkgs {
@@ -298,15 +264,11 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 			}
 			localName := link.PkgPath + "." + link.Name
 			targetName := link.Linkname.PkgPath + "." + link.Linkname.Name
-			if _, ok := i.globals[localName]; !ok {
+			if !i.hasGlobal(localName) {
 				continue
 			}
-			if ext, ok := findExternVar(&ctx.override, ctx.Loader, link.Linkname.PkgPath, link.Linkname.Name); ok && ext.Kind() == reflect.Ptr {
-				i.globals[localName] = ext.Interface()
-				i.chkinit[targetName] = true
-				links = append(links, link)
-			} else if v, ok := i.globals[targetName]; ok {
-				i.globals[localName] = v
+			ext, _ := findExternVar(&ctx.override, ctx.Loader, link.Linkname.PkgPath, link.Linkname.Name)
+			if i.bindSourceGlobalLink(localName, targetName, ext) {
 				links = append(links, link)
 			}
 		}
@@ -321,7 +283,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	for _, link := range links {
 		localName := link.PkgPath + "." + link.Name
 		targetName := link.Linkname.PkgPath + "." + link.Linkname.Name
-		if i.chkinit[localName] && i.chkinit[targetName] {
+		if i.hasGlobalInitConflict(localName, targetName) {
 			return fmt.Errorf("duplicated definition of symbol %v, from %v and %v", targetName, link.PkgPath, link.Linkname.PkgPath)
 		}
 	}
@@ -345,7 +307,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		c.captureBytecodeOrigin(i)
 		c.bindBytecodeMembers(i, packages)
 	}
-	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, i.config.Mode&bytecodeStructuralMode)
+	i.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, mode&bytecodeStructuralMode)
 	return nil
 }
 
