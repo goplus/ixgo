@@ -2,6 +2,7 @@ package ixgo
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -328,6 +329,24 @@ func main() {}
 	}
 	if _, err := interp.RunFunc("missing"); err == nil {
 		t.Fatal("missing func")
+	}
+}
+
+func TestPanicFuncRewritesUncaughtError(t *testing.T) {
+	ctx := NewContext(0)
+	want := errors.New("rewritten panic")
+	ctx.SetPanic(func(info *PanicInfo) {
+		info.Error = want
+	})
+	i, err := ctx.LoadInterp("panic_rewrite.go", `package main
+func Run(host func()) { host() }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if _, err := i.RunFunc("Run", func() { panic("host failure") }); err != want {
+		t.Fatalf("RunFunc error = %v; want %v", err, want)
 	}
 }
 

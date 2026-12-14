@@ -377,7 +377,8 @@ func (f functionInfo) String() string   { return f.fn.metadata.name }
 func (f functionInfo) Type() types.Type { return f.fn.metadata.signature }
 func (f functionInfo) Pos() token.Pos   { return f.fn.metadata.entryPos }
 
-// Parent returns the function associated with the diagnostic, or nil if unknown.
+// Parent returns the executable function metadata associated with the diagnostic,
+// or nil if unknown. The result is never an SSA object.
 func (i *PanicInfo) Parent() FunctionInfo {
 	if i == nil || i.parent == nil {
 		return nil

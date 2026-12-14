@@ -1721,7 +1721,7 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 				if entry.fn != nil {
 					source = functionInfo{entry.fn}
 				}
-				i.reportPanic(fr, entry.fn, source, err)
+				err = i.reportPanic(fr, entry.fn, source, err)
 			}
 		}
 	}()
