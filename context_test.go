@@ -2112,9 +2112,17 @@ func Run() int { return host() }`)
 	if loader.lookups == 0 {
 		t.Fatal("source compilation did not use its Context loader")
 	}
+	// Create the probe after compilation so the record cannot have cached it.
+	type hostType int
+	hostPkg := types.NewPackage("ixgo.test/configured", "configured")
+	loader.probe = types.NewNamed(types.NewTypeName(token.NoPos, hostPkg, "hostType", nil), types.Typ[types.Int], nil)
+	loader.probeType = reflect.TypeFor[hostType]()
 	lookups := loader.lookups
-	if got, _ := i.record.ToType(pkg.Pkg.Scope().Lookup("HostType").Type()); got == nil || loader.lookups < lookups {
-		t.Fatal("runtime type lookup did not use the source loader")
+	if got, _ := i.record.ToType(loader.probe); got != loader.probeType {
+		t.Fatalf("ToType = %v; want %v", got, loader.probeType)
+	}
+	if got := loader.lookups - lookups; got != 1 {
+		t.Fatalf("runtime loader queries = %d; want 1", got)
 	}
 	if host, ok := findExternValue(i.config.Externals, "main.host"); !ok || host.Interface().(func() int)() != 99 {
 		t.Fatal("runtime external lookup did not use its configured registry")
@@ -2126,10 +2134,15 @@ func Run() int { return host() }`)
 
 type countingReflectLoader struct {
 	Loader
-	lookups int
+	lookups   int
+	probe     types.Type
+	probeType reflect.Type
 }
 
 func (l *countingReflectLoader) LookupReflect(typ types.Type) (reflect.Type, bool) {
 	l.lookups++
+	if l.probe != nil && typ == l.probe {
+		return l.probeType, true
+	}
 	return l.Loader.LookupReflect(typ)
 }
