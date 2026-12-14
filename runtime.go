@@ -18,15 +18,20 @@ package ixgo
 
 import (
 	"bytes"
+	"context"
+	"flag"
 	"fmt"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -357,6 +362,194 @@ func (fr *frame) gcFrames() {
 		// Match gc's SSA registers, hidden caches and Phi scratch clears.
 		if fr.pfn.hasGCRegs || len(fr.pfn.cacheRegs) != 0 || len(fr.phiVals) != 0 {
 			fr.gc()
+		}
+	}
+}
+
+func (i *Interp) runProgram(ctx context.Context, input string, args []string) (int, error) {
+	if ctx == nil {
+		return i.runProgramMain(input, args)
+	}
+	return i.runProgramWithContext(ctx, input, args)
+}
+
+func (i *Interp) runProgramWithContext(ctx context.Context, input string, args []string) (int, error) {
+	type result struct {
+		code int
+		err  error
+	}
+	ch := make(chan result, 1)
+	state := &interpRun{panics: make(chan PanicError), done: make(chan struct{})}
+	if !i.run.CompareAndSwap(nil, state) {
+		return 2, fmt.Errorf("ixgo: interpreter is already running")
+	}
+	defer func() { close(state.done); i.run.CompareAndSwap(state, nil) }()
+	go func() {
+		code, err := i.runProgramMain(input, args)
+		ch <- result{code, err}
+	}()
+	select {
+	case <-ctx.Done():
+		i.Abort()
+		select {
+		case <-time.After(time.Second):
+			return 2, fmt.Errorf("interrupt timeout: all goroutines are asleep - deadlock!")
+		case r := <-ch:
+			return r.code, ctx.Err()
+		}
+	case r := <-ch:
+		return r.code, r.err
+	case e := <-state.panics:
+		if v, ok := e.Value.(exitPanic); ok {
+			return int(v), nil
+		}
+		i.Abort()
+		return 2, e
+	}
+}
+
+var (
+	commandMu sync.Mutex
+	testInit  bool // Only the first test package receives testing flags.
+)
+
+type commandState struct {
+	args  []string
+	flags *flag.FlagSet
+}
+
+func installCommandState(input string, args []string, testPackage bool) commandState {
+	commandMu.Lock()
+	old := commandState{args: os.Args, flags: flag.CommandLine}
+	if testPackage {
+		if testInit {
+			args = nil
+		}
+		testInit = true
+	}
+	os.Args = append([]string{input}, args...)
+	if !flag.Parsed() {
+		flag.CommandLine = flag.NewFlagSet(input, flag.ExitOnError)
+	}
+	commandMu.Unlock()
+	return old
+}
+
+func (old commandState) restore() {
+	commandMu.Lock()
+	os.Args = old.args
+	flag.CommandLine = old.flags
+	commandMu.Unlock()
+}
+
+func (i *Interp) runProgramMain(input string, args []string) (exitCode int, err error) {
+	defer installCommandState(input, args, false).restore()
+	if err = i.RunInit(); err != nil {
+		return 2, err
+	}
+	return i.RunMain()
+}
+
+type interpRun struct {
+	panics chan PanicError
+	done   chan struct{}
+}
+
+func (i *Interp) startGo(root *frame, run func()) {
+	state := i.run.Load()
+	atomic.AddInt32(&i.goroutines, 1)
+	go i.runGo(state, root, run)
+}
+
+func (i *Interp) runGo(state *interpRun, root *frame, run func()) {
+	defer atomic.AddInt32(&i.goroutines, -1)
+	if state != nil {
+		defer func() {
+			if e := recover(); e != nil {
+				select {
+				case state.panics <- PanicError{stack: debugStack(root), Value: e}:
+				case <-state.done:
+				}
+			}
+		}()
+	}
+	run()
+}
+
+// replInitLayout records the boundary after saved global initializers and the
+// positions of explicit init calls, which SSA emits after variable initialization.
+type replInitLayout struct {
+	start, block int
+	calls        []int
+}
+
+// replContinuation keeps the main frame and the PC to resume in the next revision.
+type replContinuation struct {
+	fr *frame
+	pc int
+}
+
+// resumeRepl runs an initializer or resumes main using the previous revision's locals.
+func (pfn *function) resumeRepl(previous *replContinuation, init *replInitLayout) (_ *replContinuation, err error) {
+	defer func() {
+		switch p := recover().(type) {
+		case nil:
+		case exitPanic:
+			err = ExitError(int(p))
+		default:
+			err = fmt.Errorf("%v", p)
+		}
+	}()
+	fr := pfn.allocFrame(rootFrame())
+	if init != nil {
+		fr.ipc, fr.block = int32(init.start), int32(init.block)
+	} else if previous != nil {
+		// main has no call slots; skip its leading tracking state.
+		dst, src := fr.stack, previous.fr.stack
+		if pfn.Interp.execution != nil {
+			dst = dst[int(fr.pfn.executionReg())+1:]
+		}
+		if previous.fr.pfn.Interp.execution != nil {
+			src = src[int(previous.fr.pfn.executionReg())+1:]
+		}
+		copy(dst, src)
+		fr.ipc = int32(previous.pc)
+	}
+	if tracker := pfn.Interp.execution; tracker != nil {
+		tracker.enter(fr)
+		defer tracker.leave(fr)
+	}
+	var pc, skipped int
+	for fr.ipc != -1 {
+		if init != nil && skipped < len(init.calls) && int(fr.ipc) == init.calls[skipped] {
+			skipped++
+			fr.ipc++
+			continue
+		}
+		fn := fr.pfn.Instrs[fr.ipc]
+		pc = int(fr.ipc)
+		fr.ipc++
+		fn(fr)
+	}
+	if init != nil && skipped != len(init.calls) {
+		return nil, fmt.Errorf("REPL skipped %d of %d previous init calls", skipped, len(init.calls))
+	}
+	return &replContinuation{fr: fr, pc: pc}, nil
+}
+
+func (pfn *function) replFunctionValue(signature types.Type) Value {
+	return pfn.makeFunction(pfn.Interp.toType(signature), nil).Interface()
+}
+
+func (i *Interp) saveReplGlobals(dst map[string]Value) {
+	maps.Copy(dst, i.globals)
+}
+
+// restoreReplGlobals reuses storage for symbols present in the new revision.
+func (i *Interp) restoreReplGlobals(saved map[string]Value) {
+	for name, slot := range saved {
+		if _, ok := i.globals[name]; ok {
+			i.globals[name] = slot
 		}
 	}
 }
