@@ -290,7 +290,7 @@ func (c *Context) importPath(path string) (pkg *types.Package, err error) {
 }
 
 func (c *Context) Import(path string) (*types.Package, error) {
-	if pkg, ok := c.pkgs[path]; ok {
+	if pkg := c.pkgs[path]; pkg != nil && pkg.Complete() {
 		return pkg, nil
 	}
 	// import types and skip patch

@@ -1005,6 +1005,23 @@ func TestDqlXGo(t *testing.T) {
 	}
 }
 
+func TestImportIncompleteDependency(t *testing.T) {
+	c := NewContext(ixgo.NewContext(0))
+	// Reading another package's export data can leave a partial dependency.
+	c.pkgs["bytes"] = types.NewPackage("bytes", "bytes")
+
+	pkg, err := c.Import("bytes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pkg.Complete() || pkg.Scope().Lookup("NewBuffer") == nil {
+		t.Fatal("explicit import did not load the full bytes package")
+	}
+	if c.pkgs["bytes"] != pkg {
+		t.Fatal("complete package was not cached")
+	}
+}
+
 func TestBuildDirAndParseAPIs(t *testing.T) {
 	dir := t.TempDir()
 	src := []byte("echo \"hi\"\n")
