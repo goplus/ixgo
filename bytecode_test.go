@@ -3480,7 +3480,7 @@ func TestBytecodePrunedPrivateMethod(t *testing.T) {
 		pkg.Scope().Insert(obj)
 		arg := types.Type(types.Typ[types.Int])
 		if placeholder {
-			p := types.NewPackage(reflect.TypeFor[_unused]().PkgPath(), "ixgo")
+			p := types.NewPackage(tyUnused.PkgPath(), "ixgo")
 			arg = types.NewNamed(types.NewTypeName(0, p, "_unused", nil), types.NewStruct(nil, nil), nil)
 		}
 		sig := types.NewSignatureType(types.NewVar(0, pkg, "", n), nil, nil, types.NewTuple(types.NewVar(0, nil, "", arg)), nil, false)

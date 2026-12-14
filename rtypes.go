@@ -28,8 +28,29 @@ import (
 	"sync"
 
 	"github.com/goplus/ixgo/internal/aliasload"
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/internal/typesutil"
 	"golang.org/x/tools/go/types/typeutil"
+)
+
+type FindMethod = typesrecord.FindMethod
+type TypesRecord = typesrecord.TypesRecord
+
+// TypeLookup maps between Go types and registered host types.
+type TypeLookup = typesrecord.TypeLookup
+
+// NewTypesRecord creates a runtime type converter using the supplied method-set cache.
+// When multipleInterp is true, the converter uses an independent reflection context.
+func NewTypesRecord(methodSets *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, multipleInterp, checkXGo bool) *TypesRecord {
+	return typesrecord.New(methodSets, lookup, finder, nested, multipleInterp, checkXGo)
+}
+
+// _unused marks placeholder signatures for linker-pruned private methods.
+type _unused struct{}
+
+var (
+	tyUnused     = reflect.TypeFor[_unused]()
+	tyUnusedFunc = reflect.TypeFor[func(_unused)]()
 )
 
 var (

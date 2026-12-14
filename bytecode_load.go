@@ -628,8 +628,8 @@ func bindBytecodeHostTypes(i *Interp, p *bc.Program, td *bc.TypeDecoder) error {
 			return err
 		}
 		rt, ok := bytecodeHostLoader(i.record).LookupReflect(typ)
-		if node.Package == reflect.TypeFor[_unused]().PkgPath() && node.Name == "_unused" {
-			rt, ok = reflect.TypeFor[_unused](), true
+		if node.Package == tyUnused.PkgPath() && node.Name == "_unused" {
+			rt, ok = tyUnused, true
 		}
 		if ok {
 			key := node.Package + "." + node.Name
@@ -847,7 +847,7 @@ func bytecodeUnusedSignature(t types.Type) bool {
 		return false
 	}
 	n, ok := sig.Params().At(0).Type().(*types.Named)
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == reflect.TypeFor[_unused]().PkgPath() && n.Obj().Name() == "_unused"
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == tyUnused.PkgPath() && n.Obj().Name() == "_unused"
 }
 
 func splitBytecodeGlobal(symbol string) (path, name string, ok bool) {
