@@ -517,7 +517,7 @@ func validateBytecodeFunction(fn *function) error {
 
 // Private host types can be reachable through public host fields and signatures
 // without having a registration entry of their own. Preserve their identities.
-func bindBytecodeHostTypes(i *Interp, hostBindings bytecodeHost, p *bc.Program, td *bc.TypeDecoder) error {
+func bindBytecodeHostTypes(i *Interp, host bytecodeHost, p *bc.Program, td *bc.TypeDecoder) error {
 	sourcePackages := make(map[string]bool)
 	for _, pkg := range p.Packages {
 		if !pkg.Host {
@@ -616,11 +616,11 @@ func bindBytecodeHostTypes(i *Interp, hostBindings bytecodeHost, p *bc.Program, 
 			visit(rt)
 		}
 		for _, ext := range p.Externals {
-			if host, ok := hostBindings.installed(ext.Package); ok {
-				if v, ok := host.Funcs[ext.Name]; ok {
+			if bindings, ok := host.installed(ext.Package); ok {
+				if v, ok := bindings.Funcs[ext.Name]; ok {
 					visit(v.Type())
 				}
-				if v, ok := host.Vars[ext.Name]; ok {
+				if v, ok := bindings.Vars[ext.Name]; ok {
 					visit(v.Type())
 				}
 			}
@@ -639,23 +639,23 @@ func bindBytecodeHostTypes(i *Interp, hostBindings bytecodeHost, p *bc.Program, 
 				if !pkg.Host {
 					continue
 				}
-				host, ok := hostBindings.installed(pkg.Path)
+				bindings, ok := host.installed(pkg.Path)
 				if !ok {
 					continue
 				}
-				for _, rt := range host.NamedTypes {
+				for _, rt := range bindings.NamedTypes {
 					visit(rt)
 				}
-				for _, rt := range host.AliasTypes {
+				for _, rt := range bindings.AliasTypes {
 					visit(rt)
 				}
-				for _, rt := range host.Interfaces {
+				for _, rt := range bindings.Interfaces {
 					visit(rt)
 				}
-				for _, v := range host.Funcs {
+				for _, v := range bindings.Funcs {
 					visit(v.Type())
 				}
-				for _, v := range host.Vars {
+				for _, v := range bindings.Vars {
 					visit(v.Type())
 				}
 			}
@@ -678,15 +678,15 @@ func bindBytecodeHostTypes(i *Interp, hostBindings bytecodeHost, p *bc.Program, 
 		if err != nil {
 			return err
 		}
-		host, ok := i.record.Lookup.LookupTypes(rt)
+		hostType, ok := i.record.Lookup.LookupTypes(rt)
 		if !ok {
-			if hostBindings.toType != nil {
-				host = hostBindings.toType(rt)
+			if host.toType != nil {
+				hostType = host.toType(rt)
 			} else {
 				return fmt.Errorf("bytecode: host type metadata unavailable for %s.%s", node.Package, node.Name)
 			}
 		}
-		if !bytecodeHostTypeEqual(t, host, compared) {
+		if !bytecodeHostTypeEqual(t, hostType, compared) {
 			return fmt.Errorf("bytecode: incompatible host type %s.%s", node.Package, node.Name)
 		}
 		i.record.BindType(t, rt)

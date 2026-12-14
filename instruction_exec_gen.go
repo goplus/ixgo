@@ -37,25 +37,15 @@ func main() {
 		check(err)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || !strings.HasPrefix(fn.Name.Name, "makeBinOp") {
+			if !ok || !strings.HasPrefix(fn.Name.Name, "bindBinOp") {
 				continue
 			}
-			op := ops[strings.TrimPrefix(fn.Name.Name, "makeBinOp")]
+			op := ops[strings.TrimPrefix(fn.Name.Name, "bindBinOp")]
 			if op == "" {
 				fail(name, fn, "unsupported binary operation")
 			}
-			body := skipBinaryPrologue(name, fn)
 			fmt.Fprintf(&out, "case token.%s:\n", op)
-			for _, stmt := range body {
-				rewriteStatement(name, fn, stmt, false)
-				ast.Inspect(stmt, func(n ast.Node) bool {
-					if _, ok := n.(*ast.ReturnStmt); ok {
-					}
-					return true
-				})
-				check(format.Node(&out, fset, stmt))
-				out.WriteByte('\n')
-			}
+			emitBinderBody(&out, fset, name, fn)
 		}
 	}
 	out.WriteString("}\nreturn nil\n}\n")
@@ -68,22 +58,12 @@ func main() {
 			if !ok {
 				continue
 			}
-			op := strings.TrimPrefix(fn.Name.Name, "makeUnOp")
+			op := strings.TrimPrefix(fn.Name.Name, "bindUnOp")
 			if op != "SUB" && op != "XOR" && op != "NOT" {
 				continue
 			}
 			fmt.Fprintf(&out, "case token.%s:\n", op)
-			body := skipUnaryPrologue(name, fn)
-			for _, stmt := range body {
-				rewriteStatement(name, fn, stmt, true)
-				ast.Inspect(stmt, func(n ast.Node) bool {
-					if _, ok := n.(*ast.ReturnStmt); ok {
-					}
-					return true
-				})
-				check(format.Node(&out, fset, stmt))
-				out.WriteByte('\n')
-			}
+			emitBinderBody(&out, fset, name, fn)
 		}
 	}
 	// MUL and ARROW have no reference lowering body suitable for extraction; keep their templates here.
@@ -184,7 +164,7 @@ func scalarChangeKinds(fset *token.FileSet) []string {
 	check(err)
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "makeBinOpEQL" {
+		if !ok || fn.Name.Name != "bindBinOpEQL" {
 			continue
 		}
 		for _, stmt := range fn.Body.List {
@@ -210,90 +190,29 @@ func scalarChangeKinds(fset *token.FileSet) []string {
 		}
 		fail(name, fn, "scalar equality case missing")
 	}
-	failText(name + ": makeBinOpEQL missing")
+	failText(name + ": bindBinOpEQL missing")
 	return nil
 }
 
-func skipBinaryPrologue(file string, fn *ast.FuncDecl) []ast.Stmt {
-	if len(fn.Body.List) < 3 || !isShortAssign(fn.Body.List[0], "ir", "pfn.regIndex", "instr") || !isShortAssign(fn.Body.List[1], "ix,kx,vx", "pfn.regIndex3", "instr.X") || !isShortAssign(fn.Body.List[2], "iy,ky,vy", "pfn.regIndex3", "instr.Y") {
-		fail(file, fn, "expected prologue: regIndex(instr), regIndex3(instr.X), regIndex3(instr.Y)")
+// The register and constant inputs are already defined by the instruction
+// factory. Bind the remaining type parameters and copy the specialized body.
+func emitBinderBody(out *bytes.Buffer, fset *token.FileSet, file string, fn *ast.FuncDecl) {
+	fields := fn.Type.Params.List
+	if len(fields) != 4 || exprString(fields[3].Type) != "reflect.Type" {
+		fail(file, fn, "expected register, kind, value and type parameters")
 	}
-	return fn.Body.List[3:]
-}
-
-func skipUnaryPrologue(file string, fn *ast.FuncDecl) []ast.Stmt {
-	if len(fn.Body.List) < 2 || !isShortAssign(fn.Body.List[0], "ir", "pfn.regIndex", "instr") || !isShortAssign(fn.Body.List[1], "ix,kx,vx", "pfn.regIndex3", "instr.X") {
-		fail(file, fn, "expected prologue: regIndex(instr), regIndex3(instr.X)")
+	switch names := fields[3].Names; {
+	case len(names) == 1 && names[0].Name == "typ":
+		out.WriteString("typ := aux.Type\n")
+	case len(names) == 2 && names[0].Name == "xtyp" && names[1].Name == "ytyp":
+		out.WriteString("xtyp := aux.Type\nytyp := aux.RightType\n")
+	default:
+		fail(file, fn, "unexpected type parameters")
 	}
-	return fn.Body.List[2:]
-}
-
-func isShortAssign(stmt ast.Stmt, names, fun, arg string) bool {
-	a, ok := stmt.(*ast.AssignStmt)
-	if !ok || a.Tok != token.DEFINE {
-		return false
+	for _, stmt := range fn.Body.List {
+		check(format.Node(out, fset, stmt))
+		out.WriteByte('\n')
 	}
-	want := strings.Split(names, ",")
-	if len(a.Lhs) != len(want) || len(a.Rhs) != 1 {
-		return false
-	}
-	for i, name := range want {
-		id, ok := a.Lhs[i].(*ast.Ident)
-		if !ok || id.Name != name {
-			return false
-		}
-	}
-	call, ok := a.Rhs[0].(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 || exprString(call.Fun) != fun || exprString(call.Args[0]) != arg {
-		return false
-	}
-	return true
-}
-
-func rewriteStatement(file string, fn *ast.FuncDecl, stmt ast.Stmt, unary bool) {
-	ast.Inspect(stmt, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || exprString(call.Fun) != "pfn.fn.Interp.preToType" {
-			return true
-		}
-		if len(call.Args) != 1 {
-			fail(file, fn, "malformed preToType call: expected one type expression")
-		}
-		arg := call.Args[0]
-		if exprString(arg) != "instr.Type()" && exprString(arg) != "instr.X.Type()" && exprString(arg) != "instr.Y.Type()" {
-			fail(file, fn, "malformed preToType call: expected instr.Type(), instr.X.Type(), or instr.Y.Type()")
-		}
-		if parent := findAssignment(stmt, call); parent != nil {
-			for i, rhs := range parent.Rhs {
-				if rhs == call {
-					field := "Type"
-					if exprString(arg) == "instr.Y.Type()" {
-						field = "RightType"
-					}
-					parent.Rhs[i] = &ast.SelectorExpr{X: ast.NewIdent("aux"), Sel: ast.NewIdent(field)}
-				}
-			}
-			return true
-		}
-		fail(file, fn, "malformed preToType call: must be a direct assignment value")
-		return true
-	})
-	_ = unary
-}
-
-func findAssignment(root ast.Node, target *ast.CallExpr) *ast.AssignStmt {
-	var found *ast.AssignStmt
-	ast.Inspect(root, func(n ast.Node) bool {
-		if a, ok := n.(*ast.AssignStmt); ok {
-			for _, rhs := range a.Rhs {
-				if rhs == target {
-					found = a
-				}
-			}
-		}
-		return found == nil
-	})
-	return found
 }
 
 func exprString(expr ast.Expr) string {

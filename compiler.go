@@ -721,7 +721,13 @@ func lookupHostPackage(loader installedHostPackages, path string) (hostPackageBi
 	if !ok {
 		return hostPackageBindings{}, false
 	}
-	return hostPackageBindings{pkg.NamedTypes, pkg.AliasTypes, pkg.Interfaces, pkg.Funcs, pkg.Vars}, true
+	return hostPackageBindings{
+		NamedTypes: pkg.NamedTypes,
+		AliasTypes: pkg.AliasTypes,
+		Interfaces: pkg.Interfaces,
+		Funcs:      pkg.Funcs,
+		Vars:       pkg.Vars,
+	}, true
 }
 
 func findExternLinkFunc(externals *sync.Map, loader installedHostPackages, link *load.Linkname) (reflect.Value, bool) {

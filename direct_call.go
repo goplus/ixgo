@@ -221,7 +221,9 @@ func lookupRegisteredExternal(name string) (reflect.Value, bool) {
 
 func rangeRegisteredExternals(visit func(string, reflect.Value)) {
 	hostBindings.externals.Range(func(k, v any) bool {
-		visit(k.(string), v.(reflect.Value))
+		if value, ok := v.(reflect.Value); ok {
+			visit(k.(string), value)
+		}
 		return true
 	})
 }
