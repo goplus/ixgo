@@ -120,16 +120,20 @@ func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {
 	return out.Write(data)
 }
 
-func (i *Interp) handlePanic(fr *frame, fn funcInstr, err error) error {
-	fset := i.sourceFileSet()
-	if fr != nil && fr.pfn != nil && fr.pfn.metadata.fileSet != nil {
-		fset = fr.pfn.metadata.fileSet
-	} else if bf, ok := fn.(functionInfo); ok {
-		fset = bf.fn.metadata.fileSet
-	} else if sf, ok := fn.(*ssa.Function); ok && sf != nil && sf.Prog != nil {
-		fset = sf.Prog.Fset
+func (i *Interp) handlePanic(fr *frame, source funcInstr, err error) error {
+	var parent *function
+	if fr != nil {
+		parent = fr.pfn
 	}
-	info := &PanicInfo{funcInstr: fn, Frame: fr, fset: fset, Error: err}
+	return i.reportPanic(fr, parent, source, err)
+}
+
+func (i *Interp) reportPanic(fr *frame, parent *function, source funcInstr, err error) error {
+	fset := i.sourceFileSet()
+	if parent != nil && parent.metadata.fileSet != nil {
+		fset = parent.metadata.fileSet
+	}
+	info := &PanicInfo{funcInstr: source, Frame: fr, parent: parent, fset: fset, Error: err}
 	i.config.PanicFunc(info)
 	if info.Error != nil {
 		return info.Error
@@ -1717,7 +1721,7 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 				if entry.fn != nil {
 					source = functionInfo{entry.fn}
 				}
-				i.handlePanic(fr, source, err)
+				err = i.reportPanic(fr, entry.fn, source, err)
 			}
 		}
 	}()

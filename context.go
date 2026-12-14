@@ -338,8 +338,9 @@ type Frame = frame
 type PanicInfo struct {
 	funcInstr
 	*Frame
-	fset  *token.FileSet
-	Error error // PanicError / FatalError / PlainError / RuntimeError
+	parent *function
+	fset   *token.FileSet
+	Error  error // PanicError / FatalError / PlainError / RuntimeError
 }
 
 // FileSet returns the source file set for this diagnostic. Use it to resolve
@@ -376,26 +377,13 @@ func (f functionInfo) String() string   { return f.fn.metadata.name }
 func (f functionInfo) Type() types.Type { return f.fn.metadata.signature }
 func (f functionInfo) Pos() token.Pos   { return f.fn.metadata.entryPos }
 
-// Parent returns the function associated with the diagnostic, or nil if unknown.
+// Parent returns the executable function metadata associated with the diagnostic,
+// or nil if unknown. The result is never an SSA object.
 func (i *PanicInfo) Parent() FunctionInfo {
-	if i == nil {
+	if i == nil || i.parent == nil {
 		return nil
 	}
-	if fn, ok := i.funcInstr.(functionInfo); ok {
-		return fn
-	}
-	if fn, ok := i.funcInstr.(*ssa.Function); ok && fn != nil {
-		return fn
-	}
-	if source, ok := i.funcInstr.(interface{ Parent() *ssa.Function }); ok {
-		if fn := source.Parent(); fn != nil {
-			return fn
-		}
-	}
-	if i.Frame != nil && i.Frame.pfn != nil {
-		return functionInfo{i.Frame.pfn}
-	}
-	return nil
+	return functionInfo{fn: i.parent}
 }
 
 // FunctionName identifies the executing function without exposing compiler objects.
