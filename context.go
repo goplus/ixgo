@@ -839,74 +839,7 @@ func (ctx *Context) RunPkg(mainPkg *ssa.Package, input string, args []string) (e
 }
 
 func (ctx *Context) RunInterp(interp *Interp, input string, args []string) (exitCode int, err error) {
-	if ctx.RunContext != nil {
-		return ctx.runInterpWithContext(interp, input, args, ctx.RunContext)
-	}
-	return ctx.runInterp(interp, input, args)
-}
-
-func (p *Context) runInterpWithContext(interp *Interp, input string, args []string, ctx context.Context) (int, error) {
-	type result struct {
-		code int
-		err  error
-	}
-	ch := make(chan result, 1)
-	state := &interpRun{panics: make(chan PanicError), done: make(chan struct{})}
-	if !interp.run.CompareAndSwap(nil, state) {
-		return 2, fmt.Errorf("ixgo: interpreter is already running")
-	}
-	defer func() { close(state.done); interp.run.CompareAndSwap(state, nil) }()
-	go func() {
-		code, err := p.runInterp(interp, input, args)
-		ch <- result{code, err}
-	}()
-	select {
-	case <-ctx.Done():
-		interp.Abort()
-		select {
-		case <-time.After(time.Second):
-			return 2, fmt.Errorf("interrupt timeout: all goroutines are asleep - deadlock!")
-		case r := <-ch:
-			return r.code, ctx.Err()
-		}
-	case r := <-ch:
-		return r.code, r.err
-	case e := <-state.panics:
-		if v, ok := e.Value.(exitPanic); ok {
-			return int(v), nil
-		}
-		interp.Abort()
-		return 2, e
-	}
-}
-
-var (
-	commandMu sync.Mutex // command args mutex
-)
-
-func (ctx *Context) runInterp(interp *Interp, input string, args []string) (exitCode int, err error) {
-	// reset os args and flag
-	commandMu.Lock()
-	oldArgs := os.Args
-	oldFlagCommandLine := flag.CommandLine
-	os.Args = []string{input}
-	if args != nil {
-		os.Args = append(os.Args, args...)
-	}
-	if !flag.Parsed() {
-		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
-	}
-	commandMu.Unlock()
-	defer func() {
-		commandMu.Lock()
-		os.Args = oldArgs
-		flag.CommandLine = oldFlagCommandLine
-		commandMu.Unlock()
-	}()
-	if err = interp.RunInit(); err != nil {
-		return 2, err
-	}
-	return interp.RunMain()
+	return interp.runProgram(ctx.RunContext, input, args)
 }
 
 func (ctx *Context) RunFunc(mainPkg *ssa.Package, fnname string, args ...Value) (ret Value, err error) {

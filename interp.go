@@ -1509,32 +1509,6 @@ func (i *Interp) UnsafeRelease() {
 	*/
 }
 
-type interpRun struct {
-	panics chan PanicError
-	done   chan struct{}
-}
-
-func (i *Interp) startGo(root *frame, run func()) {
-	state := i.run.Load()
-	atomic.AddInt32(&i.goroutines, 1)
-	go i.runGo(state, root, run)
-}
-
-func (i *Interp) runGo(state *interpRun, root *frame, run func()) {
-	defer atomic.AddInt32(&i.goroutines, -1)
-	if state != nil {
-		defer func() {
-			if e := recover(); e != nil {
-				select {
-				case state.panics <- PanicError{stack: debugStack(root), Value: e}:
-				case <-state.done:
-				}
-			}
-		}()
-	}
-	run()
-}
-
 func (i *Interp) Abort() {
 	atomic.StoreInt32(&i.exited, 1)
 }
