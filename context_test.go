@@ -2235,3 +2235,26 @@ func (l *countingReflectLoader) LookupReflect(typ types.Type) (reflect.Type, boo
 	}
 	return l.Loader.LookupReflect(typ)
 }
+
+func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
+	if level == 0 {
+		fmt.Printf("--- %v ---\n", block.Parent())
+	}
+	fmt.Printf("%v.%v %v    Jump:%v Idom:%v\n", strings.Repeat("  ", level), block.Index, block.Comment, block.Succs, block.Idom())
+	for _, instr := range block.Instrs {
+		var head string
+		if instr == pc {
+			head = " " + strings.Repeat("    ", level) + "=>"
+		} else {
+			head = "   " + strings.Repeat("    ", level)
+		}
+		if value, ok := instr.(ssa.Value); ok {
+			fmt.Printf("%v %-20T %-4v = %v %v\n", head, instr, value.Name(), instr, value.Type())
+		} else {
+			fmt.Printf("%v %-20T   %v\n", head, instr, instr)
+		}
+	}
+	for _, v := range block.Dominees() {
+		dumpBlock(v, level+1, pc)
+	}
+}

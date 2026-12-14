@@ -24,16 +24,11 @@ import (
 	"log"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/load"
 	"github.com/visualfc/xtype"
 	"golang.org/x/tools/go/ssa"
-)
-
-const (
-	fnBase = 100
 )
 
 func (c *Compiler) checkPackages(intp *Interp, prog *ssa.Program, pkgs []*ssa.Package) (err error) {
@@ -115,7 +110,7 @@ func (visit *visitor) program() {
 			mmap[obj.Name()] = visit.compiler.functionRecord(visit.intp, fn).fn
 			visit.function(fn)
 		}
-		visit.intp.msets[typ] = mmap
+		visit.intp.bindMethodSet(typ, mmap)
 	}
 
 	exportedTypeHack := func(t *ssa.Type) {
@@ -315,13 +310,8 @@ func (visit *visitor) function(fn *ssa.Function) {
 		visit.intp.loadType(deref(alloc.Type()))
 	}
 	f := pfn.fn
-	f.metadata.name = fnPath
 	entry, leave := visit.compiler.ctx.entryFunc, visit.compiler.ctx.leaveFunc
-	if leave != nil || visit.intp.execution != nil {
-		// Mark this before visiting callees, including recursive calls, so
-		// call compilation does not select a NoRecover execution path.
-		f.Recover = make([]func(*frame), 0)
-	}
+	f.beginBody(fnPath, leave != nil || visit.intp.execution != nil)
 	for _, p := range fn.Params {
 		pfn.regIndex(p)
 	}
@@ -330,7 +320,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	if visit.intp.execution != nil {
 		// Reserve tracking state after the fixed call slots.
-		f.stack = append(f.stack, nil)
+		f.appendFrameSlot(nil)
 	}
 
 	instructionExecution := instructionSupported && visit.intp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
@@ -447,7 +437,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 				} else {
 					text = fmt.Sprintf("\t%-20T %v\n", instr, instr)
 				}
-				f.metadata.traceInstructions = append(f.metadata.traceInstructions, instr.String())
+				f.addTraceInstruction(instr.String())
 				ifn = func(fr *frame) {
 					log.Print(text)
 					ofn(fr)
@@ -488,16 +478,13 @@ func (visit *visitor) function(fn *ssa.Function) {
 			ssaInstrs[index] = instr
 			index++
 		}
-		offset := len(f.Instrs)
-		f.Blocks = append(f.Blocks, offset)
-		f.Instrs = append(f.Instrs, Instrs[:index]...)
 		pfn.ssaInstrs = pfn.ssaInstrs[:sourceStart+index]
-		if instructionSupported && visit.intp.config.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
-			f.Code = append(f.Code, descriptions[:index]...)
+		offset := f.appendBlock(Instrs[:index])
+		if instructionSupported && descriptions != nil {
+			f.appendDescriptions(descriptions[:index])
 		}
 		if b == fn.Recover && visit.intp.config.Mode&DisableRecover == 0 {
-			f.Recover = f.Instrs[offset:]
-			f.setBytecodeRecover(int32(offset))
+			f.installRecover(offset)
 		}
 	}
 	if leave != nil {
@@ -508,21 +495,21 @@ func (visit *visitor) function(fn *ssa.Function) {
 	fset := visit.compiler.ctx.FileSet
 	if entry != nil {
 		first := f.Instrs[0]
-		f.Instrs[0] = func(fr *frame) {
+		f.replaceInstruction(0, func(fr *frame) {
 			entry(&FuncInfo{Function: fn, Frame: fr, fset: fset})
 			first(fr)
-		}
+		})
 	}
 	if leave != nil {
 		first := f.Instrs[0]
-		f.Instrs[0] = func(fr *frame) {
+		f.replaceInstruction(0, func(fr *frame) {
 			// Registered first, so the hook runs after user defers.
 			pushDeferAt(&fr._defer, &_defer{
 				fn:   reflect.ValueOf(leave),
 				args: []value{&FuncInfo{Function: fn, Frame: fr, fset: fset}},
 			})
 			first(fr)
-		}
+		})
 	}
 	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
 		visit.intp.config.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
@@ -531,9 +518,9 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	captureBytecodeExport(pfn, namedResults, injectReturns)
 	finishDispatch(pfn)
-	f.base = visit.base
-	visit.base += len(pfn.ssaInstrs) + 2
-	pfn.initPool()
+	visit.base = f.assignPCs(visit.base, len(pfn.ssaInstrs))
+	pfn.planCleanup()
+	f.finishFrameLayout(pfn.elidedTuples)
 	pfn.finishMetadata()
 }
 
@@ -564,12 +551,12 @@ func injectMissingRunDefers(pfn *compileFunction) (regs []register, pcs []int) {
 		}
 		pcs = append(pcs, i)
 		orig := pfn.fn.Instrs[i]
-		pfn.fn.Instrs[i] = wrap(func(fr *frame) {
+		pfn.fn.replaceInstruction(i, wrap(func(fr *frame) {
 			if fr._defer != nil {
 				fr.runDefers()
 			}
 			orig(fr)
-		})
+		}))
 	}
 	return regs, pcs
 }
@@ -632,13 +619,7 @@ func namedResultAlloc(fn *ssa.Function, res *types.Var) *ssa.Alloc {
 // finishMetadata snapshots locations after instruction elision and return wrapping.
 func (c *compileFunction) finishMetadata() {
 	p, fn := c.fn, c.Fn
-	p.metadata.shortName, p.metadata.signature, p.metadata.entryPos = fn.Name(), fn.Signature, fn.Pos()
-	p.metadata.fileSet = fn.Prog.Fset
-	if strings.HasSuffix(p.metadata.name, "$thunk") {
-		p.metadata.interfaceThunk = isInterfaceThunk(fn.Signature)
-	}
-	p.metadata.entry = fn.Prog.Fset.Position(fn.Pos())
-	p.metadata.sourcePositions = make([]token.Pos, len(c.ssaInstrs))
+	positions := make([]token.Pos, len(c.ssaInstrs))
 	for pc, instr := range c.ssaInstrs {
 		if instr == nil {
 			continue
@@ -648,6 +629,7 @@ func (c *compileFunction) finishMetadata() {
 		if _, ok := instr.(*ssa.RunDefers); ok && fn.Syntax() != nil {
 			pos = fn.Syntax().End()
 		}
-		p.metadata.sourcePositions[pc] = pos
+		positions[pc] = pos
 	}
+	p.setSourceMetadata(fn.Name(), fn.Signature, fn.Pos(), fn.Prog.Fset, positions)
 }

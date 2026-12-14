@@ -13,6 +13,44 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// NewInterp compiles the SSA package and creates its runtime interpreter.
+func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
+	return NewCompiler(ctx, mainpkg).NewInterp()
+}
+
+func (c *Compiler) newInterp(globals map[string]interface{}) (*Interp, error) {
+	return c.newInterpConfigured(globals, nil)
+}
+
+func (c *Compiler) newInterpConfigured(globals map[string]interface{}, settings *InterpConfig) (*Interp, error) {
+	if err := c.beginCompile(); err != nil {
+		return nil, err
+	}
+	config := c.ctx.runtimeConfig(settings)
+	if c.mainpkg != nil && c.mainpkg.Prog.Fset != nil {
+		config.FileSet = c.mainpkg.Prog.Fset
+	}
+	i := newRuntimeInterp(config)
+	if err := c.compileInto(i, globals); err != nil {
+		return i, err
+	}
+	return i, nil
+}
+
+func (ctx *Context) runtimeConfig(settings *InterpConfig) InterpConfig {
+	config := InterpConfig{Mode: ctx.Mode, CallForPool: ctx.callForPool, Output: ctx.output, PanicFunc: ctx.panicFunc, ExecutionTracker: ctx.execution}
+	if settings != nil {
+		config = *settings
+	}
+	if config.FileSet == nil {
+		config.FileSet = ctx.FileSet
+	}
+	if config.Externals == nil {
+		config.Externals = &ctx.override
+	}
+	return config
+}
+
 // Compiler compiles an SSA package into the runtime-bound function backend.
 // The compiled functions keep their existing Interp ownership so the stack
 // backend does not add a runtime indirection to instruction execution.
@@ -62,12 +100,10 @@ func (c *functionIndex) functionRecord(i *Interp, fn *ssa.Function) *compileFunc
 	}
 	f = &c.freeFuncs[0]
 	c.freeFuncs = c.freeFuncs[1:]
-	nres := fn.Signature.Results().Len()
-	p := &function{Interp: i, functionCode: functionCode{narg: len(fn.Params), nenv: len(fn.FreeVars), nres: nres, stack: make([]value, nres)}}
+	p := i.reserveFunction(len(fn.Params), len(fn.FreeVars), fn.Signature.Results().Len())
 	// An existing nil record marks an external function with no body to lower.
 	*f = compileFunction{functions: c, fn: p, Fn: fn, started: seen}
 	c.funcs[fn] = f
-	i.funcs = append(i.funcs, p)
 	return f
 }
 
@@ -93,13 +129,10 @@ type compileMethodFinder struct {
 
 func (f compileMethodFinder) FindMethod(mtyp reflect.Type, method *types.Func) func([]reflect.Value) []reflect.Value {
 	i := f.interp
-	if i.methods[method] == nil {
+	if !i.hasMethodBinding(method) {
 		if recv := method.Signature().Recv(); recv != nil {
 			if fn := f.prog.LookupMethod(recv.Type(), method.Pkg(), method.Name()); fn != nil {
-				if i.methods == nil {
-					i.methods = make(map[*types.Func]*function)
-				}
-				i.methods[method] = f.functions.functionRecord(i, fn).fn
+				i.bindMethod(method, f.functions.functionRecord(i, fn).fn)
 			}
 		}
 	}
@@ -232,9 +265,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 		})
 	}
 
-	i.funcs = make([]*function, 0, len(mainpkg.Members)+8)
-	i.methods = nil
-	clear(i.msets)
+	i.beginFunctionBindings(len(mainpkg.Members) + 8)
 	defer func() {
 		i.record.Finder = i
 	}()
@@ -327,13 +358,12 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 
 // bindMainMembers records the executable package-level entry points.
 func (c *Compiler) bindMainMembers(i *Interp, pkg *ssa.Package) {
-	i.entries = make(map[string]namedEntry)
-	i.mainTypes = pkg.Pkg
+	i.beginEntryBindings(pkg.Pkg)
 	for name, m := range pkg.Members {
 		switch m := m.(type) {
 		case *ssa.Function:
 			if fn := c.functionBinding(m); fn != nil {
-				i.entries[name] = namedEntry{fn, m.Type()}
+				i.bindEntry(name, fn, m.Type())
 			}
 		}
 	}

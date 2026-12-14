@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
@@ -183,8 +182,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			return m.Type != tyUnusedFunc && m.FuncId != -1 && check(t, m)
 		})
 	}
-	i.mainTypes = mainTypes
-	i.entries = make(map[string]namedEntry)
+	i.beginEntryBindings(mainTypes)
 	base := fnBase
 	for _, f := range p.Functions {
 		t, e := td.Type(f.Signature)
@@ -204,8 +202,12 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 		if f.Member != "" && td.Package(f.Package) == nil {
 			return nil, fmt.Errorf("ixgo bytecode: invalid member package")
 		}
-		fn := &function{Interp: i, functionCode: functionCode{narg: f.Args, nres: f.Results, nenv: f.Env, stack: make([]value, len(f.Stack)), Blocks: append([]int(nil), f.Blocks...), cacheRegs: d.registersFromWire(f.CacheRegs), localRefs: d.registersFromWire(f.LocalRefs), childFrameReg: f.ChildFrame, hasGCRegs: f.HasGC, base: base}}
-		base += len(f.Code) + 2
+		fn := newFunction(i, f.Args, f.Env, f.Results, len(f.Stack))
+		base = fn.assignPCs(base, len(f.Code))
+		fn.Blocks = append([]int(nil), f.Blocks...)
+		fn.cacheRegs = d.registersFromWire(f.CacheRegs)
+		fn.localRefs = d.registersFromWire(f.LocalRefs)
+		fn.childFrameReg, fn.hasGCRegs = f.ChildFrame, f.HasGC
 		fn.metadata = functionMetadata{shortName: f.Name, signature: sig, name: f.NameMetadata, entry: f.Entry, entryPos: f.EntryPos, fileSet: fset, sourcePositions: append([]token.Pos(nil), f.Positions...), interfaceThunk: f.InterfaceThunk}
 		for _, r := range f.ClearRanges {
 			if r[0] < 0 || r[1] < r[0] || int(r[1]) > len(f.Stack) {
@@ -213,7 +215,6 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			}
 			fn.clearRanges = append(fn.clearRanges, stackRange{r[0], r[1]})
 		}
-		fn.frameCacheSafe = len(fn.clearRanges) == 0 && len(fn.localRefs) == 0
 		if f.Recover {
 			if f.RecoverPC < 0 || int(f.RecoverPC) >= len(f.Code) {
 				return nil, fmt.Errorf("ixgo bytecode: invalid recover entry")
@@ -222,7 +223,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			fn.setBytecodeRecover(f.RecoverPC)
 		}
 		if f.Member != "" && f.Package == p.Main {
-			i.entries[f.Member] = namedEntry{fn, sig}
+			i.bindEntry(f.Member, fn, sig)
 		}
 		d.functions = append(d.functions, fn)
 		// Declaration methods and selection wrappers share a stable receiver key.
@@ -348,7 +349,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 			}
 		}
 		if f.Recover {
-			fn.Recover = fn.Instrs[f.RecoverPC:]
+			fn.installRecover(int(f.RecoverPC))
 		}
 		if f.HasGC && p.GC {
 			if b.skipRuntimeChecks {
@@ -367,7 +368,7 @@ func (b *Bytecode) load(ctx *Context, config *InterpConfig) (interp *Interp, err
 				}
 			}
 		}
-		fn.pool = &sync.Pool{New: func() any { return &frame{pfn: fn, stack: append([]value(nil), fn.stack...)} }}
+		fn.initFramePool()
 	}
 	for _, m := range p.Methods {
 		rt := d.reflectType(m.Type)
