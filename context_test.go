@@ -878,7 +878,7 @@ func main() {}
 	}
 	// Force the legacy one-argument decoder; frontend-rewritten calls use the
 	// multi-argument protocol in ordinary execution.
-	if got := interp.makeBuiltinByStack(ctx, builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
+	if got := lowerBuiltin(interp, ctx, builtin, call.Common().Args[:1], 0, nil, call.Pos()); got == nil {
 		t.Fatal("missing fallback instruction")
 	}
 	_ = fn

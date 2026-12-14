@@ -20,13 +20,9 @@ import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
-func makeTypeChangeInstr(pfn *compileFunction, instr *ssa.ChangeType) func(fr *frame) {
-	typ := pfn.fn.Interp.preToType(instr.Type())
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
+func bindTypeChange(ir, ix register, kx kind, vx value, typ reflect.Type) func(fr *frame) {
 	if kx.isStatic() {
 		var v interface{}
 		if vx == nil {
@@ -298,13 +294,8 @@ func makeTypeChangeInstr(pfn *compileFunction, instr *ssa.ChangeType) func(fr *f
 	panic("unreachable")
 }
 
-func makeConvertInstr(pfn *compileFunction, interp *Interp, instr *ssa.Convert) func(fr *frame) {
-	typ := interp.preToType(instr.Type())
-	xtyp := interp.preToType(instr.X.Type())
-	kind := typ.Kind()
-	xkind := xtyp.Kind()
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
+func bindConvert(ir, ix register, kx kind, vx value, typ, xtyp reflect.Type) func(fr *frame) {
+	kind, xkind := typ.Kind(), xtyp.Kind()
 	switch kind {
 	case reflect.UnsafePointer:
 		if xkind == reflect.Uintptr {

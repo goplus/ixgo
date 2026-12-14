@@ -398,7 +398,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 			if instructionExecution {
 				descriptions[index], ifn = compileInstruction(pfn, instr)
 			} else {
-				ifn = makeInstr(visit.compiler, visit.intp, pfn, instr)
+				ifn = lowerStackInstr(visit.intp, pfn, instr)
 			}
 			if ifn == nil {
 				continue

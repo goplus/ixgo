@@ -20,13 +20,9 @@ import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
-func makeUnOpSUB(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.fn.Interp.preToType(instr.Type())
+func bindUnOpSUB(ir, ix register, kx kind, vx value, typ reflect.Type) func(fr *frame) {
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:
@@ -336,10 +332,7 @@ func makeUnOpSUB(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
 	}
 	panic("unreachable")
 }
-func makeUnOpXOR(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.fn.Interp.preToType(instr.Type())
+func bindUnOpXOR(ir, ix register, kx kind, vx value, typ reflect.Type) func(fr *frame) {
 	if typ.PkgPath() == "" {
 		switch typ.Kind() {
 		case reflect.Int:

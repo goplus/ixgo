@@ -18,16 +18,9 @@ package ixgo
 
 import (
 	"reflect"
-
-	"golang.org/x/tools/go/ssa"
 )
 
-func makeBinOpEQL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
+func bindBinOpEQL(ir, ix, iy register, kx, ky kind, vx, vy value, xtyp, ytyp reflect.Type) func(fr *frame) {
 	if xtyp == nil && ytyp == nil {
 		return func(fr *frame) {
 			fr.setReg(ir, true)
@@ -119,12 +112,7 @@ func makeBinOpEQL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	}
 }
 
-func makeBinOpNEQ(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
+func bindBinOpNEQ(ir, ix, iy register, kx, ky kind, vx, vy value, xtyp, ytyp reflect.Type) func(fr *frame) {
 	if xtyp == nil && ytyp == nil {
 		return func(fr *frame) {
 			fr.setReg(ir, false)

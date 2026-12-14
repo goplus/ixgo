@@ -657,9 +657,6 @@ func BenchmarkDirectCall(b *testing.B) {
 			ctx.SetResult((*directcalltest.Counter).Value(DirectCallArg[*directcalltest.Counter](ctx, 0)))
 		},
 	})
-	result := types.NewVar(token.NoPos, nil, "", types.Typ[types.Int])
-	method := types.NewFunc(token.NoPos, nil, "Value", types.NewSignature(nil, types.NewTuple(), types.NewTuple(result), false))
-	methodCall := &ssa.CallCommon{Method: method}
 	var counter directcalltest.Counter
 	methodFrame := &frame{stack: []value{&counter, nil}}
 	methodArgs := []register{0}
@@ -678,7 +675,7 @@ func BenchmarkDirectCall(b *testing.B) {
 
 	b.Run("dynamic_direct", func(b *testing.B) {
 		b.Run("cached", func(b *testing.B) {
-			call := makeCallMethodInstr(interp, nil, methodCall, 1, 0, nil, nil)
+			call := bindInvoke(interp, nil, "Value", 1, 0, nil, nil)
 			b.ReportAllocs()
 			for b.Loop() {
 				call(methodFrame)
@@ -695,7 +692,7 @@ func BenchmarkDirectCall(b *testing.B) {
 	fallbackFrame := &frame{stack: []value{&fallback, nil}}
 	b.Run("dynamic_fallback", func(b *testing.B) {
 		b.Run("cached", func(b *testing.B) {
-			call := makeCallMethodInstr(interp, nil, methodCall, 1, 0, nil, nil)
+			call := bindInvoke(interp, nil, "Value", 1, 0, nil, nil)
 			b.ReportAllocs()
 			for b.Loop() {
 				call(fallbackFrame)

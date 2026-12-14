@@ -1240,7 +1240,7 @@ func TestMakeInstrRejectsUnknownInstruction(t *testing.T) {
 			t.Fatal("makeInstr accepted an unknown instruction")
 		}
 	}()
-	makeInstr(nil, nil, nil, nil)
+	lowerStackInstr(nil, nil, nil)
 }
 
 func TestSetDebugSnapshot(t *testing.T) {

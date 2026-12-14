@@ -47,21 +47,21 @@ func main() {
 	var buf bytes.Buffer
 	buf.WriteString(pkg_head)
 
-	makeFuncOp(&buf, "makeBinOpADD", "+", json(ints, floats, comps, str))
-	makeFuncOp(&buf, "makeBinOpSUB", "-", json(ints, floats, comps))
-	makeFuncOp(&buf, "makeBinOpMUL", "*", json(ints, floats, comps))
-	makeFuncOp(&buf, "makeBinOpQUO", "/", json(ints, floats, comps))
+	makeFuncOp(&buf, "bindBinOpADD", "+", json(ints, floats, comps, str))
+	makeFuncOp(&buf, "bindBinOpSUB", "-", json(ints, floats, comps))
+	makeFuncOp(&buf, "bindBinOpMUL", "*", json(ints, floats, comps))
+	makeFuncOp(&buf, "bindBinOpQUO", "/", json(ints, floats, comps))
 
-	makeFuncOp(&buf, "makeBinOpREM", "%", json(ints))
-	makeFuncOp(&buf, "makeBinOpAND", "&", json(ints))
-	makeFuncOp(&buf, "makeBinOpOR", "|", json(ints))
-	makeFuncOp(&buf, "makeBinOpXOR", "^", json(ints))
-	makeFuncOp(&buf, "makeBinOpANDNOT", "&^", json(ints))
+	makeFuncOp(&buf, "bindBinOpREM", "%", json(ints))
+	makeFuncOp(&buf, "bindBinOpAND", "&", json(ints))
+	makeFuncOp(&buf, "bindBinOpOR", "|", json(ints))
+	makeFuncOp(&buf, "bindBinOpXOR", "^", json(ints))
+	makeFuncOp(&buf, "bindBinOpANDNOT", "&^", json(ints))
 
-	makeFuncCmp(&buf, "makeBinOpLSS", "<", json(ints, floats, str))
-	makeFuncCmp(&buf, "makeBinOpLEQ", "<=", json(ints, floats, str))
-	makeFuncCmp(&buf, "makeBinOpGTR", ">", json(ints, floats, str))
-	makeFuncCmp(&buf, "makeBinOpGEQ", ">=", json(ints, floats, str))
+	makeFuncCmp(&buf, "bindBinOpLSS", "<", json(ints, floats, str))
+	makeFuncCmp(&buf, "bindBinOpLEQ", "<=", json(ints, floats, str))
+	makeFuncCmp(&buf, "bindBinOpGTR", ">", json(ints, floats, str))
+	makeFuncCmp(&buf, "bindBinOpGEQ", ">=", json(ints, floats, str))
 
 	data, err := format.Source(buf.Bytes())
 	if err != nil {
@@ -166,24 +166,15 @@ import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 `
 
 var func_head_op = `
-func $NAME(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.fn.Interp.preToType(instr.Type())
+func $NAME(ir, ix, iy register, kx, ky kind, vx, vy value, typ reflect.Type) func(fr *frame) {
 `
 
 var func_head_cmp = `
-func $NAME(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	typ := pfn.fn.Interp.preToType(instr.X.Type())
+func $NAME(ir, ix, iy register, kx, ky kind, vx, vy value, typ reflect.Type) func(fr *frame) {
 `
 
 func get_func_case1_div() string {

@@ -1,34 +1,12 @@
-/*
- * Copyright (c) 2022 The GoPlus Authors (goplus.org). All rights reserved.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package ixgo
 
 import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
-func makeBinOpSHL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
+func bindBinOpSHL(ir, ix, iy register, kx, ky kind, vx, vy value, xtyp, ytyp reflect.Type) func(fr *frame) {
 	xkind := xtyp.Kind()
 	ykind := ytyp.Kind()
 	if kx == kindConst && ky == kindConst {
@@ -2412,12 +2390,7 @@ func makeBinOpSHL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
 	panic("unreachable")
 }
 
-func makeBinOpSHR(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
+func bindBinOpSHR(ir, ix, iy register, kx, ky kind, vx, vy value, xtyp, ytyp reflect.Type) func(fr *frame) {
 	xkind := xtyp.Kind()
 	ykind := ytyp.Kind()
 	if kx == kindConst && ky == kindConst {

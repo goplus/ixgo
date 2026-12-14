@@ -49,7 +49,7 @@ func main() {
 	var lbuf bytes.Buffer
 	makeFuncSHL(&lbuf, kinds)
 	buf.Write(lbuf.Bytes())
-	r := strings.NewReplacer("makeBinOpSHL", "makeBinOpSHR", "<<", ">>")
+	r := strings.NewReplacer("bindBinOpSHL", "bindBinOpSHR", "<<", ">>")
 	r.WriteString(&buf, lbuf.String())
 
 	data, err := format.Source(buf.Bytes())
@@ -191,17 +191,11 @@ import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 `
 
 var func_head_op = `
-func makeBinOpSHL(pfn *compileFunction, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.fn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.fn.Interp.preToType(instr.Y.Type())
+func bindBinOpSHL(ir, ix, iy register, kx, ky kind, vx, vy value, xtyp, ytyp reflect.Type) func(fr *frame) {
 	xkind := xtyp.Kind()
 	ykind := ytyp.Kind()
 `

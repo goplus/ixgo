@@ -46,8 +46,8 @@ func main() {
 	var buf bytes.Buffer
 	buf.WriteString(pkg_head)
 
-	makeFuncOp(&buf, "makeUnOpSUB", "-", "Neg", json(ints, floats, comps))
-	makeFuncOp(&buf, "makeUnOpXOR", "^", "Xor", json(ints))
+	makeFuncOp(&buf, "bindUnOpSUB", "-", "Neg", json(ints, floats, comps))
+	makeFuncOp(&buf, "bindUnOpXOR", "^", "Xor", json(ints))
 
 	data, err := format.Source(buf.Bytes())
 	if err != nil {
@@ -109,15 +109,11 @@ import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 `
 
 var func_head_op = `
-func $NAME(pfn *compileFunction, instr *ssa.UnOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.fn.Interp.preToType(instr.Type())
+func $NAME(ir, ix register, kx kind, vx value, typ reflect.Type) func(fr *frame) {
 `
 
 var func_case1 = `case reflect.Int:

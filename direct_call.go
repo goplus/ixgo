@@ -185,11 +185,7 @@ func staticDirectAdapter(fn *ssa.Function, source *Context) (DirectCallAdapter, 
 	return lookupDirectCallBinding(&source.override, fn.String())
 }
 
-func makeStaticDirectCallInstr(interp *Interp, fn *ssa.Function, result register, args []register, source *Context) func(*frame) {
-	adapter, ok := staticDirectAdapter(fn, source)
-	if !ok {
-		return nil
-	}
+func bindDirectCall(interp *Interp, adapter DirectCallAdapter, result register, args []register) func(*frame) {
 	return func(fr *frame) {
 		interp.invokeDirectCall(fr, adapter, result, args)
 	}

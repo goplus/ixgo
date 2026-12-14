@@ -4552,7 +4552,7 @@ func TestInstructionRejectsStackLowering(t *testing.T) {
 			t.Fatalf("panic=%v", got)
 		}
 	}()
-	makeInstr(nil, &Interp{config: &InterpConfig{Mode: EnableInstructionExecution}}, nil, nil)
+	lowerStackInstr(&Interp{config: &InterpConfig{Mode: EnableInstructionExecution}}, nil, nil)
 }
 
 func TestInstructionExclusiveGCAndDebug(t *testing.T) {
