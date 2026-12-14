@@ -1113,6 +1113,56 @@ var _ *bytes.Buffer = bytes.NewBuffer(nil)
 	}
 }
 
+func TestImportIdentityAcrossParses(t *testing.T) {
+	identity := types.NewPackage("ixgo.test/identity", "identity")
+	name := types.NewTypeName(token.NoPos, identity, "ID", nil)
+	types.NewNamed(name, types.Typ[types.Int], nil)
+	identity.Scope().Insert(name)
+	registerExportData(t, identity, nil)
+
+	c := NewContext(ixgo.NewContext(0))
+	parse := func(file string) types.Type {
+		t.Helper()
+		pkg, err := c.ParseFile(file, `
+import "ixgo.test/identity"
+var Value identity.ID
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkg.MainPkg().Types.Scope().Lookup("Value").Type()
+	}
+	first, second := parse("a.xgo"), parse("b.xgo")
+	if !types.Identical(first, second) {
+		t.Error("identity.ID changed between parses")
+	}
+	pkg, err := c.Import(identity.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !types.Identical(first, pkg.Scope().Lookup("ID").Type()) {
+		t.Error("Import returned a different identity.ID than ParseFile")
+	}
+}
+
+func TestImportUnusedDependency(t *testing.T) {
+	const unused = "ixgo.test/unused"
+	helper := types.NewPackage("ixgo.test/inthelper", "inthelper")
+	helper.Scope().Insert(types.NewVar(token.NoPos, helper, "Value", types.Typ[types.Int]))
+	registerExportData(t, helper, map[string]string{unused: "unused"})
+
+	ctx := ixgo.NewContext(0)
+	ctx.Lookup = func(_, path string) (string, bool) {
+		if path == unused {
+			t.Errorf("unexpected lookup for unused dependency %s", path)
+		}
+		return "", false
+	}
+	if _, err := NewContext(ctx).Import(helper.Path()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestImportLookupDependency(t *testing.T) {
 	const path = "ixgo.test/reviewdep"
 	dir := t.TempDir()

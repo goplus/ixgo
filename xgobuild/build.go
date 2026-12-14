@@ -295,16 +295,18 @@ func (c *Context) importPath(path string) (pkg *types.Package, err error) {
 }
 
 // seedExport reports whether the export reader has a shared package for path.
-func (c *Context) seedExport(path string) bool {
+// Deps can list unused packages. Only consult the host for a dependency
+// once the export data references it.
+func (c *Context) seedExport(path string, referenced bool) bool {
 	if c.exportPkgs[path] != nil {
 		return true
 	}
 	if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
 		return false // Its export reader can complete the stub in place.
 	}
-	resolve := c.importPath
-	if c.lookupPaths != nil && !c.lookupPaths[path] {
-		resolve = c.Loader.Import
+	resolve := c.Loader.Import
+	if referenced && (c.lookupPaths == nil || c.lookupPaths[path]) {
+		resolve = c.importPath
 	}
 	dep, err := resolve(path)
 	if err != nil || dep == nil || !dep.Complete() {
@@ -320,7 +322,7 @@ func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
 	}
 	maps.Copy(c.exportPkgs, c.pkgs)
 	for path := range p.Deps {
-		c.seedExport(path)
+		c.seedExport(path, false)
 	}
 
 	// Decode with known complete packages. Keep shared stubs untouched until
@@ -336,11 +338,11 @@ func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
 		return pkg, err
 	}
 	// Replacing a package after decoding cannot rebind named types in
-	// signatures. Decode again only to reuse a stub or a dependency missing
-	// from Deps that the loader can supply.
+	// signatures. Decode again to reuse an existing stub or a dependency
+	// resolved after the first read.
 	retry := c.exportPkgs[p.Path] != nil
 	for _, dep := range pkg.Imports() {
-		if !dep.Complete() && c.seedExport(dep.Path()) {
+		if !dep.Complete() && c.seedExport(dep.Path(), true) {
 			retry = true
 		}
 	}
@@ -507,10 +509,10 @@ func (c *Context) ParseFiles(files []string) (*Package, error) {
 }
 
 func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) {
-	if c.Context.Mode&NormalizeExport != 0 {
-		defer c.rewindPkgs()
-	}
 	if c.Importer != nil {
+		// Standalone imports may have installed temporary patches.
+		defer c.rewindPkgs()
+
 		// Hosts may report failed Lookup calls as errors. Only look up
 		// source for dependencies imported by this build.
 		local := *c
@@ -524,8 +526,46 @@ func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) 
 		local.pkgs = maps.Clone(c.pkgs)
 		local.exportPkgs = maps.Clone(c.exportPkgs)
 		local.resetPkgs = nil
-		defer local.rewindPkgs()
-		c = &local
+
+		built, err := local.compilePackages(apkgs)
+		if err != nil {
+			return nil, err
+		}
+		// After removing local patches, retain packages whose named types
+		// can be shared across parses without keeping any stubs.
+		checked := make(map[*types.Package]bool)
+		for path, pkg := range local.pkgs {
+			if c.pkgs[path] != pkg && hasCompleteImports(pkg, checked) {
+				c.pkgs[path] = pkg
+			}
+		}
+		return built, nil
+	}
+	return c.compilePackages(apkgs)
+}
+
+// hasCompleteImports checks the entire import graph because a complete
+// package can still refer to an incomplete dependency from export data.
+func hasCompleteImports(pkg *types.Package, checked map[*types.Package]bool) bool {
+	if v, ok := checked[pkg]; ok {
+		return v
+	}
+	if pkg == nil || !pkg.Complete() {
+		return false
+	}
+	checked[pkg] = false // Break cycles in custom import graphs.
+	for _, dep := range pkg.Imports() {
+		if !hasCompleteImports(dep, checked) {
+			return false
+		}
+	}
+	checked[pkg] = true
+	return true
+}
+
+func (c *Context) compilePackages(apkgs map[string]*ast.Package) (*Package, error) {
+	if c.Context.Mode&NormalizeExport != 0 {
+		defer c.rewindPkgs()
 	}
 	var pkgs []*gogen.Package
 	for _, apkg := range apkgs {
