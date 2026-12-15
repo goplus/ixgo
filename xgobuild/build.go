@@ -296,17 +296,20 @@ func (c *Context) importPath(path string) (pkg *types.Package, err error) {
 }
 
 // seedExport reports whether the export reader has a shared package for path.
-// Deps can list unused packages. Only consult the host for a dependency
-// once the export data references it.
-func (c *Context) seedExport(path string, referenced bool) bool {
+func (c *Context) seedExport(path string) bool {
 	if c.exportPkgs[path] != nil {
 		return true
 	}
-	if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
-		return false // Its export reader can complete the stub in place.
-	}
+	explicit := c.lookupPaths == nil || c.lookupPaths[path]
 	resolve := c.Loader.Import
-	if referenced && (c.lookupPaths == nil || c.lookupPaths[path]) {
+	if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
+		if !explicit {
+			return false // Leave the dependency as a stub until it is imported.
+		}
+		// A registered reader may fail or return an incomplete package.
+		// Bind signatures to the actual result, including a loader fallback.
+		resolve = c.Import
+	} else if explicit {
 		resolve = c.importPath
 	}
 	dep, err := resolve(path)
@@ -322,12 +325,9 @@ func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
 		c.exportPkgs = make(map[string]*types.Package)
 	}
 	maps.Copy(c.exportPkgs, c.pkgs)
-	for path := range p.Deps {
-		c.seedExport(path, false)
-	}
 
-	// Decode with known complete packages. Keep shared stubs untouched until
-	// we know which dependencies the export data actually references.
+	// Use the export data to discover dependencies. Loading all of p.Deps
+	// could trigger source lookups for imports used only in function bodies.
 	imports := make(map[string]*types.Package, len(c.exportPkgs))
 	for path, pkg := range c.exportPkgs {
 		if pkg.Complete() {
@@ -343,7 +343,7 @@ func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
 	// resolved after the first read.
 	retry := c.exportPkgs[p.Path] != nil
 	for _, dep := range pkg.Imports() {
-		if !dep.Complete() && c.seedExport(dep.Path(), true) {
+		if !dep.Complete() && c.seedExport(dep.Path()) {
 			retry = true
 		}
 	}
@@ -511,36 +511,40 @@ func (c *Context) ParseFiles(files []string) (*Package, error) {
 }
 
 func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) {
-	if c.Importer != nil {
-		// Standalone imports may have installed temporary patches.
-		defer c.rewindPkgs()
+	// Hosts may report failed Lookup calls as errors. Only look up
+	// source for dependencies imported by this build.
+	local := *c
+	local.lookupPaths = make(map[string]bool)
+	deps := mod.Deps{HandlePkg: func(path string) { local.lookupPaths[path] = true }}
+	for _, pkg := range apkgs {
+		deps.Load(pkg, true)
+	}
+	local.pkgs = maps.Clone(c.pkgs)
+	local.exportPkgs = maps.Clone(c.exportPkgs)
+	local.resetPkgs = nil
+	defer c.rewindPkgs() // patches installed by standalone imports
+	defer local.rewindPkgs()
 
-		// Hosts may report failed Lookup calls as errors. Only look up
-		// source for dependencies imported by this build.
-		local := *c
-		local.lookupPaths = make(map[string]bool)
-		deps := mod.Deps{HandlePkg: func(path string) { local.lookupPaths[path] = true }}
-		for _, pkg := range apkgs {
-			deps.Load(pkg, true)
+	// Resolve previously shared stubs before handing out any cached package
+	// that refers to them. This also applies when only the static loader is used.
+	for path := range local.lookupPaths {
+		if stub := local.exportPkgs[path]; stub != nil && !stub.Complete() {
+			if _, err := local.Import(path); err != nil {
+				return nil, fmt.Errorf("import %q: %w", path, err)
+			}
 		}
-		// A later parse may explicitly import a dependency that was
-		// only a stub in this build's export data.
-		local.pkgs = maps.Clone(c.pkgs)
-		local.exportPkgs = maps.Clone(c.exportPkgs)
-		local.resetPkgs = nil
-		for path := range local.lookupPaths {
-			local.reopenExports(path)
-		}
+	}
 
-		built, err := local.compilePackages(apkgs)
+	var pkgs []*gogen.Package
+	for _, apkg := range apkgs {
+		pkg, err := local.loadPackage(apkg)
 		if err != nil {
 			return nil, err
 		}
-		// Keep stubs in the export cache only. They cannot satisfy Import.
-		c.pkgs, c.exportPkgs = local.pkgs, local.exportPkgs
-		return built, nil
+		pkgs = append(pkgs, pkg)
 	}
-	return c.compilePackages(apkgs)
+	c.pkgs, c.exportPkgs = local.pkgs, local.exportPkgs
+	return &Package{c.FileSet, pkgs}, nil
 }
 
 // A registered export reader may have already bound signatures to an
@@ -551,36 +555,43 @@ func (c *Context) reopenExports(path string) {
 	if stub == nil || stub.Complete() {
 		return
 	}
-	if p, ok := ixgo.LookupPackage(path); ok && p.Import != nil {
-		return // This reader can finish the stub in place.
-	}
 	delete(c.exportPkgs, path)
-	for owner, pkg := range c.pkgs {
-		if !slices.Contains(pkg.Imports(), stub) {
+	for owner, pkg := range c.exportPkgs {
+		// Only the root of a decoded export gets an Imports list. Intermediate
+		// stubs may already contain declarations that refer to the old package.
+		affected := slices.Contains(pkg.Imports(), stub)
+		if pkg.Complete() && !affected {
 			continue
 		}
-		delete(c.pkgs, owner)
 		partial := types.NewPackage(pkg.Path(), pkg.Name())
 		for _, id := range pkg.Scope().Names() {
 			obj, ok := pkg.Scope().Lookup(id).(*types.TypeName)
-			if ok && !obj.IsAlias() && !usesIncomplete(obj.Type(), make(map[types.Type]bool)) {
+			if !ok {
+				continue
+			}
+			if usesPackage(obj.Type(), path, make(map[types.Type]bool)) {
+				affected = true
+			} else if !obj.IsAlias() {
 				partial.Scope().Insert(obj)
 			}
 		}
-		c.exportPkgs[owner] = partial
+		if affected {
+			delete(c.pkgs, owner)
+			c.exportPkgs[owner] = partial
+		}
 	}
 }
 
 // A named type can reference a stub through its fields, methods or constraints.
-func usesIncomplete(t types.Type, seen map[types.Type]bool) bool {
+func usesPackage(t types.Type, path string, seen map[types.Type]bool) bool {
 	if seen[t] {
 		return false
 	}
 	seen[t] = true
-	uses := func(t types.Type) bool { return usesIncomplete(t, seen) }
+	uses := func(t types.Type) bool { return usesPackage(t, path, seen) }
 	switch t := types.Unalias(t).(type) {
 	case *types.Named:
-		if p := t.Obj().Pkg(); p != nil && !p.Complete() {
+		if p := t.Obj().Pkg(); p != nil && p.Path() == path {
 			return true
 		}
 		for arg := range t.TypeArgs().Types() {
@@ -641,21 +652,6 @@ func usesIncomplete(t types.Type, seen map[types.Type]bool) bool {
 		}
 	}
 	return false
-}
-
-func (c *Context) compilePackages(apkgs map[string]*ast.Package) (*Package, error) {
-	if c.Context.Mode&NormalizeExport != 0 {
-		defer c.rewindPkgs()
-	}
-	var pkgs []*gogen.Package
-	for _, apkg := range apkgs {
-		pkg, err := c.loadPackage(apkg)
-		if err != nil {
-			return nil, err
-		}
-		pkgs = append(pkgs, pkg)
-	}
-	return &Package{c.FileSet, pkgs}, nil
 }
 
 func (c *Context) loadPackage(apkg *ast.Package) (*gogen.Package, error) {
