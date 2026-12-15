@@ -20,6 +20,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -744,5 +745,22 @@ func TestDirectCallLazyPackageRegistration(t *testing.T) {
 	adapter(DirectCallContext{})
 	if result != 42 {
 		t.Fatalf("adapter result = %d; want 42", result)
+	}
+}
+
+// TestOverrideBareInterp verifies the override helpers tolerate an Interp built
+// without a runtimeConfig, like the direct-call benchmarks construct.
+func TestOverrideBareInterp(t *testing.T) {
+	interp := &Interp{preloadTypes: map[types.Type]reflect.Type{
+		types.Typ[types.Int]: reflect.TypeOf(int(0)),
+	}}
+	if m := interp.overrideMap(); m != nil {
+		t.Fatal("bare interp overrideMap should be nil")
+	}
+	if ext, ok := findOverrideInvokeMethod(interp, reflect.TypeOf(&strings.Reader{}), "Len"); ok || ext.IsValid() {
+		t.Fatalf("bare interp resolved an override: %v", ext)
+	}
+	if v := interp.overrideVersion(); v != hostBindings.externalVer.Load() {
+		t.Fatalf("overrideVersion mismatch: %d", v)
 	}
 }
