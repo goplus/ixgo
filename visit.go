@@ -268,7 +268,6 @@ func (visit *visitor) function(fn *ssa.Function) {
 						if typ != ftyp {
 							ext = xtype.ConvertFuncValue(xtype.TypeOfType(typ), ext)
 						}
-						visit.compiler.ctx.overrides.Store(true)
 						visit.compiler.ctx.override.Store(fnPath, ext)
 						return
 					}
@@ -277,12 +276,10 @@ func (visit *visitor) function(fn *ssa.Function) {
 					typ := visit.intp.preToType(fn.Type())
 					numOut := typ.NumOut()
 					if numOut == 0 {
-						visit.compiler.ctx.overrides.Store(true)
 						visit.compiler.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
 							return
 						}))
 					} else {
-						visit.compiler.ctx.overrides.Store(true)
 						visit.compiler.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
 							results = make([]reflect.Value, numOut)
 							for i := 0; i < numOut; i++ {

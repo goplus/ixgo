@@ -791,27 +791,51 @@ func findUserMethod(interp *Interp, typ reflect.Type, name string) (ext reflect.
 // looks for an override registered on the type that actually declares the
 // method. The invoke-site receiver (e.g. *main.W embedding *net.Dialer) would
 // otherwise miss the key the override is registered under.
+//
+// The walk is breadth-first so the shallowest promotion wins, matching Go's
+// selector rule, and it tracks visited types because mutually recursive
+// embedding is legal Go.
 func findDeclaredOverride(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, idx []int, ok bool) {
-	t := typ
-	if t.Kind() == reflect.Ptr {
-		t = t.Elem()
+	structOf := func(t reflect.Type) reflect.Type {
+		if t.Kind() == reflect.Ptr {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct {
+			return nil
+		}
+		return t
 	}
-	if t.Kind() != reflect.Struct {
+	start := structOf(typ)
+	if start == nil {
 		return
 	}
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.Anonymous {
-			continue
-		}
-		if _, has := reflectx.MethodByName(f.Type, name); has {
-			if ext, ok = findOverrideInvokeMethod(interp, f.Type, name); ok {
-				return ext, []int{i}, true
+	visited := map[reflect.Type]bool{start: true}
+	type item struct {
+		typ reflect.Type
+		idx []int
+	}
+	level := []item{{start, nil}}
+	for len(level) > 0 {
+		var next []item
+		for _, it := range level {
+			for i := 0; i < it.typ.NumField(); i++ {
+				f := it.typ.Field(i)
+				if !f.Anonymous {
+					continue
+				}
+				childIdx := append(append([]int(nil), it.idx...), i)
+				if _, has := reflectx.MethodByName(f.Type, name); has {
+					if ext, ok = findOverrideInvokeMethod(interp, f.Type, name); ok {
+						return ext, childIdx, true
+					}
+				}
+				if t := structOf(f.Type); t != nil && !visited[t] {
+					visited[t] = true
+					next = append(next, item{t, childIdx})
+				}
 			}
 		}
-		if ext, idx, ok = findDeclaredOverride(interp, f.Type, name); ok {
-			return ext, append([]int{i}, idx...), true
-		}
+		level = next
 	}
 	return
 }
@@ -873,20 +897,34 @@ func findExternMethodNative(typ reflect.Type, name string) (ext reflect.Value, o
 // replacement does not take the receiver its key declares, instead of failing
 // deep in the call path with an opaque reflect error.
 func checkOverrideReceiver(ext reflect.Value, star string, typ reflect.Type, key string) {
+	if ext.Kind() != reflect.Func {
+		panic(fmt.Sprintf("ixgo: override %s is not a func (%s)", key, ext.Kind()))
+	}
 	expected := typ
 	if star == "*" {
 		expected = reflect.PtrTo(typ)
 	}
-	rt := ext.Type()
-	got := reflect.Type(nil)
-	if rt.NumIn() > 0 {
-		got = rt.In(0)
-	}
+	got := ext.Type().In(0)
 	// An empty interface receiver accepts any value, so the call cannot fail
 	// on assignability; typed receivers must match what the key declares.
-	if rt.NumIn() == 0 || (got != expected && !(got.Kind() == reflect.Interface && got.NumMethod() == 0)) {
-		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %v", key, expected, got))
+	if got != expected && !isEmptyInterface(got) {
+		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %s", key, expected, got))
 	}
+}
+
+func isEmptyInterface(t reflect.Type) bool {
+	return t.Kind() == reflect.Interface && t.NumMethod() == 0
+}
+
+// loadOverride looks up an override key in the per-Context map first and then
+// in the process-global registry (package-level RegisterExternal).
+func loadOverride(interp *Interp, key string) (ext reflect.Value, ok bool) {
+	if v, found := interp.overrideMap().Load(key); found {
+		if ext, ok = v.(reflect.Value); ok {
+			return
+		}
+	}
+	return lookupRegisteredExternal(key)
 }
 
 // findOverrideInvokeMethod lets RegisterExternal intercept method dispatch on
@@ -895,11 +933,6 @@ func checkOverrideReceiver(ext reflect.Value, star string, typ reflect.Type, key
 // back to native methods or direct-call adapters. Methods defined by the
 // interpreted program itself (msets) take precedence and are not overridable.
 func findOverrideInvokeMethod(interp *Interp, typ reflect.Type, name string) (ext reflect.Value, ok bool) {
-	// Fast path: skip key construction entirely when no override was ever
-	// registered (the common case, and the hot path for invoke dispatch).
-	if !interp.overrideEnabled() {
-		return
-	}
 	star := ""
 	if typ.Kind() == reflect.Ptr {
 		star = "*"
@@ -909,12 +942,9 @@ func findOverrideInvokeMethod(interp *Interp, typ reflect.Type, name string) (ex
 		return
 	}
 	key := "(" + star + typ.PkgPath() + "." + typ.Name() + ")." + name
-	if v, found := interp.overrideMap().Load(key); found {
-		ext, ok = v.(reflect.Value)
-		if ok {
-			checkOverrideReceiver(ext, star, typ, key)
-			return
-		}
+	if ext, ok = loadOverride(interp, key); ok {
+		checkOverrideReceiver(ext, star, typ, key)
+		return
 	}
 	// A value-receiver method is also callable through a pointer, so a
 	// pointer-key miss falls back to the value form (directcall generators
@@ -922,11 +952,8 @@ func findOverrideInvokeMethod(interp *Interp, typ reflect.Type, name string) (ex
 	// then adapted to the pointer the invoke site actually holds.
 	if star == "*" {
 		vkey := "(" + typ.PkgPath() + "." + typ.Name() + ")." + name
-		if v, found := interp.overrideMap().Load(vkey); found {
-			ext, ok = v.(reflect.Value)
-			if ok {
-				ext = adaptValueReceiverOverride(ext, typ, vkey)
-			}
+		if ext, ok = loadOverride(interp, vkey); ok {
+			ext = adaptValueReceiverOverride(ext, typ, vkey)
 		}
 	}
 	return
@@ -946,12 +973,15 @@ type invokeCacheEntry struct {
 // replacement whose signature does not take a value receiver is a user
 // configuration error and panics with the key in the message.
 func adaptValueReceiverOverride(ext reflect.Value, typ reflect.Type, key string) reflect.Value {
+	if ext.Kind() != reflect.Func {
+		panic(fmt.Sprintf("ixgo: override %s is not a func (%s)", key, ext.Kind()))
+	}
 	rt := ext.Type()
 	if rt.NumIn() == 0 {
 		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got no parameters", key, typ))
 	}
-	if rt.In(0) != typ {
-		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %s", key, typ, rt.In(0)))
+	if got := rt.In(0); got != typ && !isEmptyInterface(got) {
+		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %s", key, typ, got))
 	}
 	ins := make([]reflect.Type, rt.NumIn())
 	ins[0] = reflect.PtrTo(typ)
@@ -965,7 +995,7 @@ func adaptValueReceiverOverride(ext reflect.Value, typ reflect.Type, key string)
 	wt := reflect.FuncOf(ins, outs, rt.IsVariadic())
 	return reflect.MakeFunc(wt, func(args []reflect.Value) []reflect.Value {
 		if args[0].IsNil() {
-			panic("value method called using nil pointer")
+			panic("invalid memory address or nil pointer dereference")
 		}
 		args[0] = args[0].Elem()
 		return ext.Call(args)

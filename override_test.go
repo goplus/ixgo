@@ -169,8 +169,10 @@ func main() {
 	}
 }
 
-// TestOverrideFallbackMiss verifies that a pointer receiver whose value-form
-// override does not exist falls through to the native method.
+// TestOverrideFallbackMiss verifies that the pointer-key miss on
+// (*strings.Reader).Len falls back to the value key, misses there too (no
+// value-form override is registered), and runs the native method. The
+// unrelated net.Dial override only keeps the lookup path enabled.
 func TestOverrideFallbackMiss(t *testing.T) {
 	const source = `package main
 import "strings"
@@ -284,7 +286,7 @@ func main() {
 }
 
 // TestOverrideNoStrictNoResult covers the NoStrict stub path for a function
-// with no results, which also marks the override map dirty (visit.go).
+// with no results.
 func TestOverrideNoStrictNoResult(t *testing.T) {
 	const source = `package main
 func f()
@@ -301,6 +303,30 @@ func main() {
 // TestOverrideDirectMethodCall verifies an override on a direct (non-interface)
 // method call: callDescription.prepare falls back through findExternMethod and
 // the override wins over the native method.
+func TestOverrideDeferredInvoke(t *testing.T) {
+	const source = `package main
+import ("context"; "net")
+func main() {
+	var id interface{ DialContext(ctx context.Context, network, address string) (net.Conn, error) } = &net.Dialer{}
+	defer id.DialContext(context.Background(), "tcp", "127.0.0.1:1")
+}
+`
+	ctx := ixgo.NewContext(0)
+	called := false
+	ctx.RegisterExternal("(*net.Dialer).DialContext", func(d *net.Dialer, c context.Context, network, address string) (net.Conn, error) {
+		called = true
+		return nil, fmt.Errorf("patched defer")
+	})
+	defer ctx.RegisterExternal("(*net.Dialer).DialContext", nil)
+
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("deferred invoke not overridden")
+	}
+}
+
 func TestOverrideDirectMethodCall(t *testing.T) {
 	const source = `package main
 import ("context"; "net")
@@ -414,6 +440,128 @@ func main() {
 // when the invoked method is promoted and thus missing from the method set.
 // The empty-interface replacement receiver is legal because it cannot fail on
 // assignability.
+// TestOverrideMutualEmbedding verifies that mutually recursive embedding (legal
+// Go) terminates: the declaring-type walk tracks visited types and skips the
+// whole lookup when no override is registered.
+func TestOverrideMutualEmbedding(t *testing.T) {
+	const source = `package main
+import "strings"
+type A struct{ *B }
+type B struct{ *A; *strings.Reader }
+func build() *A {
+	a := &A{}
+	a.B = &B{A: a, Reader: strings.NewReader("hi")}
+	return a
+}
+func main() {
+	var id interface{ Len() int } = build()
+	println("LEN:", id.Len())
+}
+`
+	// No override registered: the native method runs and the walk exits early.
+	ctx := ixgo.NewContext(0)
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 2") {
+		t.Errorf("mutual embedding native dispatch changed: %q", got)
+	}
+
+	// An unrelated override keeps the latch on; the walk must still terminate.
+	ctx2 := ixgo.NewContext(0)
+	ctx2.RegisterExternal("net.Dial", func(network, address string) (net.Conn, error) {
+		return nil, fmt.Errorf("x")
+	})
+	defer ctx2.RegisterExternal("net.Dial", nil)
+	out.Reset()
+	ctx2.SetPrintOutput(&out)
+	if _, err := ctx2.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 2") {
+		t.Errorf("mutual embedding with latch on changed: %q", got)
+	}
+
+	// An override on the declaring type intercepts the call without recursing
+	// forever.
+	ctx3 := ixgo.NewContext(0)
+	ctx3.RegisterExternal("(*strings.Reader).Len", func(r *strings.Reader) int { return 999 })
+	defer ctx3.RegisterExternal("(*strings.Reader).Len", nil)
+	out.Reset()
+	ctx3.SetPrintOutput(&out)
+	if _, err := ctx3.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 999") {
+		t.Errorf("mutual embedding override missed: %q", got)
+	}
+}
+
+// TestOverrideGlobalInterfaceInvoke verifies that a process-global
+// RegisterExternal also intercepts interface dispatch, not just direct calls.
+func TestOverrideGlobalInterfaceInvoke(t *testing.T) {
+	const source = `package main
+import "strings"
+func main() {
+	var r interface{ Len() int } = strings.NewReader("hi")
+	println("LEN:", r.Len())
+}
+`
+	ixgo.RegisterExternal("(*strings.Reader).Len", func(r *strings.Reader) int { return 777 })
+	defer ixgo.RegisterExternal("(*strings.Reader).Len", nil)
+
+	ctx := ixgo.NewContext(0)
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "LEN: 777") {
+		t.Errorf("global override not applied to interface invoke: %q", got)
+	}
+}
+
+// TestOverrideNonFuncOverride verifies that a non-func value registered under a
+// method key fails with a message naming the key instead of an opaque reflect
+// panic.
+func TestOverrideNonFuncOverride(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	v := 42
+	ctx.RegisterExternal("(time.Time).Year", &v)
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(time.Time).Year") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
+
+// TestOverrideNonFuncFallbackOverride verifies the same key-naming panic on the
+// value-key fallback path when the registered value is not a func.
+func TestOverrideNonFuncFallbackOverride(t *testing.T) {
+	const source = `package main
+import "time"
+func main() {
+	var id interface{ Year() int } = &time.Time{}
+	println("YEAR:", id.Year())
+}
+`
+	ctx := ixgo.NewContext(0)
+	v := 42
+	ctx.RegisterExternal("(time.Time).Year", &v)
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(time.Time).Year") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
+
 func TestOverrideInterpretedCallSiteKey(t *testing.T) {
 	const source = `package main
 import "strings"

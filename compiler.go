@@ -46,7 +46,6 @@ func (ctx *Context) runtimeConfig(settings *InterpConfig) InterpConfig {
 		config = *settings
 	}
 	config.Override = &ctx.override
-	config.Overrides = &ctx.overrides
 	config.OverrideVer = &ctx.overrideVer
 	if config.FileSet == nil {
 		config.FileSet = ctx.FileSet

@@ -109,7 +109,6 @@ type Context struct {
 	execution     *ExecutionTracker                                // optional execution tracking session
 	pkgs          map[string]*SourcePackage                        // imports
 	override      sync.Map                                         // map[string]reflect.Value, override function
-	overrides     atomic.Bool                                      // monotonic latch: any override ever registered (never cleared)
 	overrideVer   atomic.Uint64                                    // bumped on every override store/delete; invalidates invoke caches
 	nestedMap     map[*types.Named]int                             // nested named index
 	rootp         atomic.Pointer[string]                           // project root
@@ -408,7 +407,17 @@ type funcInstr interface {
 	String() string
 }
 
-// RegisterExternal register external value must variable address or func.
+// RegisterExternal registers an external variable address or func for this
+// Context; pass a nil value to remove the key.
+//
+// Besides direct calls and variable references, a method-shaped key such as
+// "(*net.Dialer).DialContext" or "(time.Time).Year" overrides interface
+// method dispatch: interpreted methods (msets) win first, then the override,
+// then direct-call adapters, then the native method. A pointer key also
+// matches a value-receiver replacement (the receiver is dereferenced), and
+// the replacement's first parameter must match the key's receiver type (an
+// empty interface is also accepted) or the interpreter panics naming the key.
+// Later registrations take effect on already-compiled invoke sites.
 func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	if i == nil {
 		if _, loaded := ctx.override.LoadAndDelete(key); loaded {
@@ -419,7 +428,6 @@ func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	v := reflect.ValueOf(i)
 	switch v.Kind() {
 	case reflect.Func, reflect.Ptr:
-		ctx.overrides.Store(true)
 		ctx.override.Store(key, v)
 		ctx.overrideVer.Add(1)
 	default:

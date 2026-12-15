@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/goplus/reflectx"
 )
@@ -73,11 +74,12 @@ func (i *Interp) trackDeferFrame(fr *frame) {
 var hostBindings hostBindingRegistry
 
 type hostBindingRegistry struct {
-	externals sync.Map // qualified symbol -> reflect.Value
-	adapters  sync.Map // qualified symbol -> DirectCallAdapter
-	packages  sync.Map // package path -> struct{}
-	methods   sync.Map // receiver type -> *sync.Map (method -> DirectCallAdapter)
-	selectors sync.Map // package path -> *sync.Map (selector -> struct{})
+	externals   sync.Map      // qualified symbol -> reflect.Value
+	adapters    sync.Map      // qualified symbol -> DirectCallAdapter
+	packages    sync.Map      // package path -> struct{}
+	methods     sync.Map      // receiver type -> *sync.Map (method -> DirectCallAdapter)
+	selectors   sync.Map      // package path -> *sync.Map (selector -> struct{})
+	externalVer atomic.Uint64 // bumped on global external store/delete; invalidates invoke caches
 }
 
 func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
@@ -90,16 +92,21 @@ func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[s
 	}
 }
 
-// RegisterExternal is register external variable address or func
+// RegisterExternal registers an external variable address or func for the
+// whole process. Method-shaped keys such as "(*net.Dialer).DialContext"
+// override interface dispatch as well as direct calls.
 func RegisterExternal(key string, i interface{}) {
 	if i == nil {
-		hostBindings.externals.Delete(key)
+		if _, loaded := hostBindings.externals.LoadAndDelete(key); loaded {
+			hostBindings.externalVer.Add(1)
+		}
 		return
 	}
 	v := reflect.ValueOf(i)
 	switch v.Kind() {
 	case reflect.Func, reflect.Ptr:
 		hostBindings.externals.Store(key, v)
+		hostBindings.externalVer.Add(1)
 	default:
 		log.Printf("register external must variable address or func. not %v\n", v.Kind())
 	}
