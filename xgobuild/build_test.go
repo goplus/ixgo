@@ -1114,25 +1114,49 @@ var _ *bytes.Buffer = bytes.NewBuffer(nil)
 }
 
 func TestImportIdentityAcrossParses(t *testing.T) {
-	identity := types.NewPackage("ixgo.test/identity", "identity")
-	name := types.NewTypeName(token.NoPos, identity, "ID", nil)
-	types.NewNamed(name, types.Typ[types.Int], nil)
-	identity.Scope().Insert(name)
-	registerExportData(t, identity, nil)
+	const depPath = "ixgo.test/separate"
+	const depSource = "package separate\ntype ID int\n"
+	// Export identity with a dependency that the importing context cannot
+	// resolve yet. Only some of its declarations depend on separate.ID.
+	src := ixgo.NewContext(0)
+	if err := src.AddImportFile(depPath, "separate.go", depSource); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.AddImportFile("ixgo.test/identity", "identity.go", `package identity
+import "ixgo.test/separate"
+type ID int
+var Other separate.ID
+type List[T ~int | ~string] []T
+type Box struct { Values List[separate.ID] }
+type Node struct { Next *Node; IDs map[ID]List[ID] }
+type Reader interface { Read() separate.ID }
+type Handle int
+func (Handle) Get() separate.ID { return Other }
+`); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := src.Loader.Import("ixgo.test/identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerExportData(t, identity, map[string]string{depPath: "separate"})
 
-	c := NewContext(ixgo.NewContext(0))
-	parse := func(file string) types.Type {
+	ctx := ixgo.NewContext(0)
+	ctx.Lookup = func(string, string) (string, bool) { return "", false }
+	c := NewContext(ctx)
+	parse := func(file, src string) types.Type {
 		t.Helper()
-		pkg, err := c.ParseFile(file, `
-import "ixgo.test/identity"
-var Value identity.ID
-`)
+		pkg, err := c.ParseFile(file, src)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return pkg.MainPkg().Types.Scope().Lookup("Value").Type()
 	}
-	first, second := parse("a.xgo"), parse("b.xgo")
+	const source = `
+import "ixgo.test/identity"
+var Value identity.ID
+`
+	first, second := parse("a.xgo", source), parse("b.xgo", source)
 	if !types.Identical(first, second) {
 		t.Error("identity.ID changed between parses")
 	}
@@ -1142,6 +1166,28 @@ var Value identity.ID
 	}
 	if !types.Identical(first, pkg.Scope().Lookup("ID").Type()) {
 		t.Error("Import returned a different identity.ID than ParseFile")
+	}
+	if _, err := c.Import(depPath); err == nil {
+		t.Error("incomplete dependency satisfied an explicit import")
+	}
+
+	// Resolving Other later must not change the independent ID declaration.
+	if err := ctx.AddImportFile(depPath, "separate.go", depSource); err != nil {
+		t.Fatal(err)
+	}
+	third := parse("c.xgo", `
+import "ixgo.test/identity"
+import "ixgo.test/separate"
+var Value identity.ID
+var _ separate.ID = identity.Other
+var _ separate.ID = identity.Box{}.Values[0]
+var _ separate.ID = identity.Handle(0).Get()
+var reader identity.Reader
+var _ separate.ID = reader.Read()
+var _ identity.ID = identity.Node{}.IDs[0][0]
+`)
+	if !types.Identical(first, third) {
+		t.Error("identity.ID changed after resolving separate")
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 	"go/types"
 	"maps"
 	"os"
+	"slices"
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/ixgo"
@@ -373,6 +374,7 @@ func (c *Context) Import(path string) (*types.Package, error) {
 	if pkg == nil || !pkg.Complete() {
 		return nil, fmt.Errorf("incomplete import of %q", path)
 	}
+	c.reopenExports(path)
 	c.pkgs[path] = pkg
 	if sp := c.Context.SourcePackage(path + "@patch"); sp != nil {
 		sp.Importer = c
@@ -526,41 +528,119 @@ func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) 
 		local.pkgs = maps.Clone(c.pkgs)
 		local.exportPkgs = maps.Clone(c.exportPkgs)
 		local.resetPkgs = nil
+		for path := range local.lookupPaths {
+			local.reopenExports(path)
+		}
 
 		built, err := local.compilePackages(apkgs)
 		if err != nil {
 			return nil, err
 		}
-		// After removing local patches, retain packages whose named types
-		// can be shared across parses without keeping any stubs.
-		checked := make(map[*types.Package]bool)
-		for path, pkg := range local.pkgs {
-			if c.pkgs[path] != pkg && hasCompleteImports(pkg, checked) {
-				c.pkgs[path] = pkg
-			}
-		}
+		// Keep stubs in the export cache only. They cannot satisfy Import.
+		c.pkgs, c.exportPkgs = local.pkgs, local.exportPkgs
 		return built, nil
 	}
 	return c.compilePackages(apkgs)
 }
 
-// hasCompleteImports checks the entire import graph because a complete
-// package can still refer to an incomplete dependency from export data.
-func hasCompleteImports(pkg *types.Package, checked map[*types.Package]bool) bool {
-	if v, ok := checked[pkg]; ok {
-		return v
+// A registered export reader may have already bound signatures to an
+// incomplete dependency. Before using its source, reopen just those exports.
+// The reader fills in missing declarations and reuses predeclared types.
+func (c *Context) reopenExports(path string) {
+	stub := c.exportPkgs[path]
+	if stub == nil || stub.Complete() {
+		return
 	}
-	if pkg == nil || !pkg.Complete() {
+	if p, ok := ixgo.LookupPackage(path); ok && p.Import != nil {
+		return // This reader can finish the stub in place.
+	}
+	delete(c.exportPkgs, path)
+	for owner, pkg := range c.pkgs {
+		if !slices.Contains(pkg.Imports(), stub) {
+			continue
+		}
+		delete(c.pkgs, owner)
+		partial := types.NewPackage(pkg.Path(), pkg.Name())
+		for _, id := range pkg.Scope().Names() {
+			obj, ok := pkg.Scope().Lookup(id).(*types.TypeName)
+			if ok && !obj.IsAlias() && !usesIncomplete(obj.Type(), make(map[types.Type]bool)) {
+				partial.Scope().Insert(obj)
+			}
+		}
+		c.exportPkgs[owner] = partial
+	}
+}
+
+// A named type can reference a stub through its fields, methods or constraints.
+func usesIncomplete(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] {
 		return false
 	}
-	checked[pkg] = false // Break cycles in custom import graphs.
-	for _, dep := range pkg.Imports() {
-		if !hasCompleteImports(dep, checked) {
-			return false
+	seen[t] = true
+	uses := func(t types.Type) bool { return usesIncomplete(t, seen) }
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		if p := t.Obj().Pkg(); p != nil && !p.Complete() {
+			return true
+		}
+		for arg := range t.TypeArgs().Types() {
+			if uses(arg) {
+				return true
+			}
+		}
+		if t != t.Origin() {
+			return uses(t.Origin())
+		}
+		for param := range t.TypeParams().TypeParams() {
+			if uses(param) {
+				return true
+			}
+		}
+		for method := range t.Methods() {
+			if uses(method.Type()) {
+				return true
+			}
+		}
+		return uses(t.Underlying())
+	case *types.TypeParam:
+		return uses(t.Constraint())
+	case *types.Map:
+		return uses(t.Key()) || uses(t.Elem())
+	case interface{ Elem() types.Type }:
+		return uses(t.Elem())
+	case *types.Struct:
+		for field := range t.Fields() {
+			if uses(field.Type()) {
+				return true
+			}
+		}
+	case *types.Signature:
+		return uses(t.Params()) || uses(t.Results())
+	case *types.Tuple:
+		for v := range t.Variables() {
+			if uses(v.Type()) {
+				return true
+			}
+		}
+	case *types.Interface:
+		for m := range t.ExplicitMethods() {
+			if uses(m.Type()) {
+				return true
+			}
+		}
+		for e := range t.EmbeddedTypes() {
+			if uses(e) {
+				return true
+			}
+		}
+	case *types.Union:
+		for term := range t.Terms() {
+			if uses(term.Type()) {
+				return true
+			}
 		}
 	}
-	checked[pkg] = true
-	return true
+	return false
 }
 
 func (c *Context) compilePackages(apkgs map[string]*ast.Package) (*Package, error) {
