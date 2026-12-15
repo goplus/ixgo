@@ -5,7 +5,6 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"math"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"unsafe"
+
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 type dispatchRuntimeCall struct {
@@ -567,7 +568,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction, debugSlots ...func
 			return p, true
 		}
 		p.fset = interp.sourceFileSet()
-		p.position, p.tracker = p.fset.Position(aux.Pos), interp.execution
+		p.position, p.tracker = p.fset.Position(aux.Pos), interp.config.ExecutionTracker
 		if p.tracker != nil && !p.tracker.accepts(p.position) {
 			p.tracker = nil
 		}

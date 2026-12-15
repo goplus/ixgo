@@ -506,16 +506,16 @@ func (pfn *function) resumeRepl(previous *replContinuation, init *replInitLayout
 	} else if previous != nil {
 		// main has no call slots; skip its leading tracking state.
 		dst, src := fr.stack, previous.fr.stack
-		if pfn.Interp.execution != nil {
+		if pfn.Interp.config.ExecutionTracker != nil {
 			dst = dst[int(fr.pfn.executionReg())+1:]
 		}
-		if previous.fr.pfn.Interp.execution != nil {
+		if previous.fr.pfn.Interp.config.ExecutionTracker != nil {
 			src = src[int(previous.fr.pfn.executionReg())+1:]
 		}
 		copy(dst, src)
 		fr.ipc = int32(previous.pc)
 	}
-	if tracker := pfn.Interp.execution; tracker != nil {
+	if tracker := pfn.Interp.config.ExecutionTracker; tracker != nil {
 		tracker.enter(fr)
 		defer tracker.leave(fr)
 	}

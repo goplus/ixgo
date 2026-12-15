@@ -982,7 +982,7 @@ func captureBytecodeExport(p *compileFunction, namedResults []register, injectRe
 
 func (c *Compiler) captureBytecodeSnapshot(i *Interp) {
 	ctx := c.ctx
-	i.exportRestricted = i.config.Mode&EnableTracing != 0 || i.execution != nil ||
+	i.exportRestricted = i.config.Mode&EnableTracing != 0 || i.config.ExecutionTracker != nil ||
 		ctx.evalMode || ctx.evalCallFn != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil
 	if i.exportRestricted {
 		return

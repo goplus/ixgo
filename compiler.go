@@ -364,7 +364,7 @@ func (p *compileFunction) planCleanup() {
 	} else {
 		keep = make([]bool, n)
 	}
-	if f.Interp.execution != nil {
+	if f.Interp.config.ExecutionTracker != nil {
 		// The tracker clears references on leave; retain its state for reuse.
 		keep[f.executionReg()] = true
 	}
