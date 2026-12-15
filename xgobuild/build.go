@@ -308,17 +308,21 @@ func (c *Context) seedExport(path string) bool {
 	return true
 }
 
+// resolveExportDependency chooses how to load a dependency referenced by export data.
+// A nil package and nil error defer resolution to the export reader, which can create a stub.
 func (c *Context) resolveExportDependency(path string) (*types.Package, error) {
 	dep, registered := ixgo.LookupPackage(path)
 	hasExport := registered && dep.Import != nil
 	if c.lookupPaths != nil && !c.lookupPaths[path] {
 		if hasExport {
-			return nil, nil // Let the export reader supply a stub.
+			return nil, nil
 		}
 		return c.Loader.Import(path)
 	}
 	if hasExport {
-		return c.Import(path) // Use the registered reader and its fallback.
+		// The registered reader can fail or return an incomplete package.
+		// Use Import so signatures bind to the actual package, including a fallback.
+		return c.Import(path)
 	}
 	return c.importPath(path)
 }
@@ -513,8 +517,8 @@ func (c *Context) ParseFiles(files []string) (*Package, error) {
 	return c.LoadPackages(pkgs)
 }
 
-// loadContext stages cache updates and limits host lookups to explicit imports.
-// Hosts may surface failed lookups as errors.
+// loadContext stages cache updates and records the build's explicit imports.
+// Resolution uses this set to avoid speculative host lookups that could report errors.
 func (c *Context) loadContext(apkgs map[string]*ast.Package) Context {
 	local := *c
 	local.lookupPaths = make(map[string]bool)
