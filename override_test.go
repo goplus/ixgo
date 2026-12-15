@@ -300,9 +300,8 @@ func main() {
 	}
 }
 
-// TestOverrideDirectMethodCall verifies an override on a direct (non-interface)
-// method call: callDescription.prepare falls back through findExternMethod and
-// the override wins over the native method.
+// TestOverrideDeferredInvoke verifies that a deferred interface method call
+// (defer id.Method(...)) is intercepted by the override.
 func TestOverrideDeferredInvoke(t *testing.T) {
 	const source = `package main
 import ("context"; "net")
@@ -327,6 +326,8 @@ func main() {
 	}
 }
 
+// TestOverrideDirectMethodCall verifies an override on a direct (non-interface)
+// method call: the compile-time method resolution consults the override map.
 func TestOverrideDirectMethodCall(t *testing.T) {
 	const source = `package main
 import ("context"; "net")
@@ -435,14 +436,8 @@ func main() {
 	}
 }
 
-// TestOverrideInterpretedCallSiteKey verifies that an override registered under
-// the call-site key of an interpreted type (the embedding receiver) is reached
-// when the invoked method is promoted and thus missing from the method set.
-// The empty-interface replacement receiver is legal because it cannot fail on
-// assignability.
 // TestOverrideMutualEmbedding verifies that mutually recursive embedding (legal
-// Go) terminates: the declaring-type walk tracks visited types and skips the
-// whole lookup when no override is registered.
+// Go) terminates: the declaring-type walk tracks visited types.
 func TestOverrideMutualEmbedding(t *testing.T) {
 	const source = `package main
 import "strings"
@@ -458,7 +453,7 @@ func main() {
 	println("LEN:", id.Len())
 }
 `
-	// No override registered: the native method runs and the walk exits early.
+	// No override registered: the native method runs.
 	ctx := ixgo.NewContext(0)
 	var out bytes.Buffer
 	ctx.SetPrintOutput(&out)
@@ -469,7 +464,7 @@ func main() {
 		t.Errorf("mutual embedding native dispatch changed: %q", got)
 	}
 
-	// An unrelated override keeps the latch on; the walk must still terminate.
+	// An unrelated override is registered; the walk must still terminate.
 	ctx2 := ixgo.NewContext(0)
 	ctx2.RegisterExternal("net.Dial", func(network, address string) (net.Conn, error) {
 		return nil, fmt.Errorf("x")
@@ -585,6 +580,49 @@ func main() {
 	}
 }
 
+// TestOverrideExactKeyNoParams verifies that a zero-parameter replacement
+// registered under an exact method key fails with a message naming the key.
+func TestOverrideExactKeyNoParams(t *testing.T) {
+	const source = `package main
+import "strings"
+func main() {
+	var r interface{ Len() int } = strings.NewReader("hi")
+	println("LEN:", r.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*strings.Reader).Len", func() int { return 999 })
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "(*strings.Reader).Len") {
+		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
+
+// TestOverrideNilEmbeddedReceiver verifies the nil-receiver guard when the
+// embedding pointer is nil on the promoted-method override path.
+func TestOverrideNilEmbeddedReceiver(t *testing.T) {
+	const source = `package main
+import "strings"
+type W struct{ *strings.Reader }
+func main() {
+	var w *W
+	var id interface{ Len() int } = w
+	println("LEN:", id.Len())
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterExternal("(*strings.Reader).Len", func(r *strings.Reader) int { return 999 })
+	_, err := ctx.RunFile("main.go", source, nil)
+	if err == nil || !strings.Contains(err.Error(), "nil pointer") {
+		t.Fatalf("expected nil-pointer panic, got %v", err)
+	}
+}
+
+// TestOverrideInterpretedCallSiteKey verifies that an override registered under
+// the call-site key of an interpreted type (the embedding receiver) is reached
+// when the invoked method is promoted and thus missing from the method set.
+// The empty-interface replacement receiver is legal because it cannot fail on
+// assignability.
 func TestOverrideInterpretedCallSiteKey(t *testing.T) {
 	const source = `package main
 import "strings"

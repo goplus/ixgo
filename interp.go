@@ -108,8 +108,12 @@ type InterpConfig struct {
 	FileSet *token.FileSet
 }
 
-// overrideMap returns the override map shared with the owning Context.
+// overrideMap returns the override map shared with the owning Context, or nil
+// when the interpreter was built without a Context-supplied config.
 func (i *Interp) overrideMap() *sync.Map {
+	if i.config == nil {
+		return nil
+	}
 	return i.config.Override
 }
 
@@ -117,7 +121,11 @@ func (i *Interp) overrideMap() *sync.Map {
 // cached invoke executors. The Context and process-global versions are packed
 // into one value; both counters are monotonic and fit in 32 bits.
 func (i *Interp) overrideVersion() uint64 {
-	return i.config.OverrideVer.Load()<<32 | hostBindings.externalVer.Load()
+	var ctxVer uint64
+	if i.config != nil && i.config.OverrideVer != nil {
+		ctxVer = i.config.OverrideVer.Load()
+	}
+	return ctxVer<<32 | hostBindings.externalVer.Load()
 }
 
 func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {

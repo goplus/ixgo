@@ -857,12 +857,17 @@ func adaptEmbeddedOverride(ext reflect.Value, typ reflect.Type, idx []int) refle
 	wt := reflect.FuncOf(ins, outs, rt.IsVariadic())
 	return reflect.MakeFunc(wt, func(args []reflect.Value) []reflect.Value {
 		rcv := args[0]
-		if rcv.Kind() == reflect.Ptr {
-			rcv = rcv.Elem()
+		for _, i := range idx {
+			if rcv.Kind() == reflect.Ptr {
+				if rcv.IsNil() {
+					panic("invalid memory address or nil pointer dereference")
+				}
+				rcv = rcv.Elem()
+			}
+			rcv = rcv.Field(i)
 		}
-		embedded := rcv.FieldByIndex(idx)
 		callArgs := make([]reflect.Value, len(args))
-		callArgs[0] = embedded
+		callArgs[0] = rcv
 		copy(callArgs[1:], args[1:])
 		return ext.Call(callArgs)
 	})
@@ -905,6 +910,9 @@ func checkOverrideReceiver(ext reflect.Value, star string, typ reflect.Type, key
 		expected = reflect.PtrTo(typ)
 	}
 	rt := ext.Type()
+	if rt.NumIn() == 0 {
+		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got no parameters", key, expected))
+	}
 	got := rt.In(0)
 	if got == typFramePtr {
 		// Externs registered with the hidden interpreter frame parameter
@@ -928,9 +936,11 @@ func isEmptyInterface(t reflect.Type) bool {
 // loadOverride looks up an override key in the per-Context map first and then
 // in the process-global registry (package-level RegisterExternal).
 func loadOverride(interp *Interp, key string) (ext reflect.Value, ok bool) {
-	if v, found := interp.overrideMap().Load(key); found {
-		if ext, ok = v.(reflect.Value); ok {
-			return
+	if m := interp.overrideMap(); m != nil {
+		if v, found := m.Load(key); found {
+			if ext, ok = v.(reflect.Value); ok {
+				return
+			}
 		}
 	}
 	return lookupRegisteredExternal(key)
@@ -979,7 +989,7 @@ func hasFrameParam(ext reflect.Value) bool {
 // replacement, using the frame-aware call path when the extern takes the
 // hidden interpreter frame parameter.
 func makeInvokeExternalCall(interp *Interp, ext reflect.Value, ir register, ia, dests []register) func(*frame) {
-	if typ := ext.Type(); typ.NumIn() > 0 && typ.In(0) == typFramePtr {
+	if hasFrameParam(ext) {
 		return func(fr *frame) {
 			interp.callExternalWithFrameByStack(fr, ext, ir, ia, dests)
 		}
@@ -1177,8 +1187,8 @@ func bindInvoke(interp *Interp, instr funcInstr, mname string, ir, iv register, 
 		}
 		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
 		bound := method
-		if first.Load() == nil {
-			first.CompareAndSwap(nil, &methodBinding{rtype, ver, bound})
+		if b := first.Load(); b == nil || b.typ != rtype || b.ver != ver {
+			first.Store(&methodBinding{rtype, ver, bound})
 		}
 		bound(fr)
 	}

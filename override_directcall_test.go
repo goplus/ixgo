@@ -1,5 +1,3 @@
-//go:build patchdirectcall
-
 /*
  * Copyright (c) 2026 The GoPlus Authors (goplus.org). All rights reserved.
  *
@@ -18,44 +16,68 @@
 
 package ixgo_test
 
-// TestOverrideInterfaceWithDirectCall verifies that a RegisterExternal
-// override beats an adapter-bound method reached through interface dispatch.
-// The CLI links directcall packages, so a bypass here would be fail-open.
-//
-// This file carries the patchdirectcall build tag: linking directcall
-// packages registers global direct-call bindings, which would change how the
-// instruction description tests classify calls. Run it explicitly with
-// go test -tags patchdirectcall -run TestOverrideInterfaceWithDirectCall.
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo"
-	_ "github.com/goplus/ixgo/directcall/strings"
 	_ "github.com/goplus/ixgo/pkg"
+	odchost "github.com/goplus/ixgo/testdata/override_directcall/host"
 )
 
+const overrideDirectCallHostPkgPath = "github.com/goplus/ixgo/testdata/override_directcall/host"
+
+// TestOverrideInterfaceWithDirectCall verifies that a RegisterExternal
+// override beats a direct-call adapter reached through interface dispatch.
+// The adapter is registered dynamically for a test-only host package, so the
+// global direct-call registry stays isolated from other tests.
 func TestOverrideInterfaceWithDirectCall(t *testing.T) {
+	ixgo.RegisterPackage(&ixgo.Package{
+		Name:          "host",
+		Path:          overrideDirectCallHostPkgPath,
+		Interfaces:    map[string]reflect.Type{},
+		NamedTypes:    map[string]reflect.Type{"T": reflect.TypeOf(odchost.T{})},
+		AliasTypes:    map[string]reflect.Type{},
+		Vars:          map[string]reflect.Value{},
+		Funcs:         map[string]reflect.Value{},
+		TypedConsts:   map[string]ixgo.TypedConst{},
+		UntypedConsts: map[string]ixgo.UntypedConst{},
+	})
+	ixgo.RegisterDirectCalls(overrideDirectCallHostPkgPath, map[string]ixgo.DirectCallAdapter{
+		"(*T).Value": func(ctx ixgo.DirectCallContext) { ctx.SetResult(777) },
+	})
+
 	const source = `package main
-import "strings"
+import host "github.com/goplus/ixgo/testdata/override_directcall/host"
 func main() {
-	var r interface{ Len() int } = strings.NewReader("hi")
-	println("LEN:", r.Len())
+	var id interface{ Value() int } = &host.T{}
+	println("V:", id.Value())
 }
 `
+	// Without an override the adapter runs.
 	ctx := ixgo.NewContext(0)
-	ctx.RegisterExternal("(*strings.Reader).Len", func(r *strings.Reader) int {
-		return 999
-	})
-	defer ctx.RegisterExternal("(*strings.Reader).Len", nil)
-
 	var out bytes.Buffer
 	ctx.SetPrintOutput(&out)
 	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); !strings.Contains(got, "LEN: 999") {
+	if got := out.String(); !strings.Contains(got, "V: 777") {
+		t.Fatalf("adapter not used without override: %q", got)
+	}
+
+	// The override wins over the adapter.
+	ctx2 := ixgo.NewContext(0)
+	ctx2.RegisterExternal("(*"+overrideDirectCallHostPkgPath+".T).Value", func(v interface{}) int {
+		return 999
+	})
+	out.Reset()
+	ctx2.SetPrintOutput(&out)
+	if _, err := ctx2.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "V: 999") {
 		t.Errorf("adapter-bound interface invoke not patched: %q", got)
 	}
 }
