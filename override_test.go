@@ -599,6 +599,27 @@ func main() {
 	if got := out.String(); !strings.Contains(got, "PTR2-OK: true") {
 		t.Errorf("frame extern value-key fallback failed: %q", got)
 	}
+
+	// A promoted method from an embedded type whose declaring extern is
+	// frame-prefixed must stay frame-aware through the embedded adaption.
+	const embeddedSource = `package main
+import "reflect"
+type W struct{ reflect.Value }
+func main() {
+	w := &W{reflect.ValueOf((*int)(nil))}
+	var id interface{ Pointer() uintptr } = w
+	println("EMBED-PTR-OK:", id.Pointer() == 0)
+}
+`
+	out.Reset()
+	ctx3 := ixgo.NewContext(0)
+	ctx3.SetPrintOutput(&out)
+	if _, err := ctx3.RunFile("main.go", embeddedSource, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "EMBED-PTR-OK: true") {
+		t.Errorf("frame extern embedded adaption failed: %q", got)
+	}
 }
 
 // TestOverridePolymorphicInvokeSites verifies that one invoke site seeing
