@@ -560,7 +560,8 @@ func main() {
 // TestOverrideGlobalFrameExtern verifies that a process-global extern with the
 // hidden interpreter frame parameter ((reflect.Value).Pointer) still works
 // through interface dispatch: it is accepted by receiver validation and called
-// through the frame-aware path.
+// through the frame-aware path, including the pointer-receiver value-key
+// fallback.
 func TestOverrideGlobalFrameExtern(t *testing.T) {
 	const source = `package main
 import "reflect"
@@ -577,6 +578,52 @@ func main() {
 	}
 	if got := out.String(); !strings.Contains(got, "PTR-OK: true") {
 		t.Errorf("frame extern via interface failed: %q", got)
+	}
+
+	// A *reflect.Value receiver misses the pointer key and falls back to the
+	// value-form frame extern, which the adaption must keep frame-aware.
+	const pointerSource = `package main
+import "reflect"
+func main() {
+	v := reflect.ValueOf((*int)(nil))
+	var id interface{ Pointer() uintptr } = &v
+	println("PTR2-OK:", id.Pointer() == 0)
+}
+`
+	out.Reset()
+	ctx2 := ixgo.NewContext(0)
+	ctx2.SetPrintOutput(&out)
+	if _, err := ctx2.RunFile("main.go", pointerSource, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "PTR2-OK: true") {
+		t.Errorf("frame extern value-key fallback failed: %q", got)
+	}
+}
+
+// TestOverridePolymorphicInvokeSites verifies that one invoke site seeing
+// multiple receiver types keeps resolving each type correctly.
+func TestOverridePolymorphicInvokeSites(t *testing.T) {
+	const source = `package main
+import ("bytes"; "strings")
+func main() {
+	xs := []interface{ Len() int }{strings.NewReader("hi"), bytes.NewBufferString("abc"), strings.NewReader("abcd")}
+	for _, x := range xs {
+		println("N:", x.Len())
+	}
+}
+`
+	ctx := ixgo.NewContext(0)
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	for _, want := range []string{"N: 2", "N: 3", "N: 4"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("polymorphic invoke site missing %q: %q", want, got)
+		}
 	}
 }
 

@@ -119,13 +119,13 @@ func (i *Interp) overrideMap() *sync.Map {
 
 // overrideVersion returns the current override version used to invalidate
 // cached invoke executors. The Context and process-global versions are packed
-// into one value; both counters are monotonic and fit in 32 bits.
+// into one value; both counters are monotonic and the low word is masked.
 func (i *Interp) overrideVersion() uint64 {
 	var ctxVer uint64
 	if i.config != nil && i.config.OverrideVer != nil {
 		ctxVer = i.config.OverrideVer.Load()
 	}
-	return ctxVer<<32 | hostBindings.externalVer.Load()
+	return ctxVer<<32 | hostBindings.externalVer.Load()&0xffffffff
 }
 
 func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {

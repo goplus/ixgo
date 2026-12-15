@@ -845,9 +845,16 @@ func findDeclaredOverride(interp *Interp, typ reflect.Type, name string) (ext re
 // before forwarding to the replacement.
 func adaptEmbeddedOverride(ext reflect.Value, typ reflect.Type, idx []int) reflect.Value {
 	rt := ext.Type()
+	base := 0
+	if rt.NumIn() > 0 && rt.In(0) == typFramePtr {
+		base = 1
+	}
 	ins := make([]reflect.Type, rt.NumIn())
-	ins[0] = typ
-	for i := 1; i < rt.NumIn(); i++ {
+	for i := 0; i < base; i++ {
+		ins[i] = rt.In(i)
+	}
+	ins[base] = typ
+	for i := base + 1; i < rt.NumIn(); i++ {
 		ins[i] = rt.In(i)
 	}
 	outs := make([]reflect.Type, rt.NumOut())
@@ -856,7 +863,7 @@ func adaptEmbeddedOverride(ext reflect.Value, typ reflect.Type, idx []int) refle
 	}
 	wt := reflect.FuncOf(ins, outs, rt.IsVariadic())
 	return reflect.MakeFunc(wt, func(args []reflect.Value) []reflect.Value {
-		rcv := args[0]
+		rcv := args[base]
 		for _, i := range idx {
 			if rcv.Kind() == reflect.Ptr {
 				if rcv.IsNil() {
@@ -867,8 +874,9 @@ func adaptEmbeddedOverride(ext reflect.Value, typ reflect.Type, idx []int) refle
 			rcv = rcv.Field(i)
 		}
 		callArgs := make([]reflect.Value, len(args))
-		callArgs[0] = rcv
-		copy(callArgs[1:], args[1:])
+		copy(callArgs[:base], args[:base])
+		callArgs[base] = rcv
+		copy(callArgs[base+1:], args[base+1:])
 		return ext.Call(callArgs)
 	})
 }
@@ -1017,15 +1025,22 @@ func adaptValueReceiverOverride(ext reflect.Value, typ reflect.Type, key string)
 		panic(fmt.Sprintf("ixgo: override %s is not a func (%s)", key, ext.Kind()))
 	}
 	rt := ext.Type()
-	if rt.NumIn() == 0 {
+	base := 0
+	if rt.NumIn() > 0 && rt.In(0) == typFramePtr {
+		base = 1
+	}
+	if rt.NumIn() <= base {
 		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got no parameters", key, typ))
 	}
-	if got := rt.In(0); got != typ && !isEmptyInterface(got) {
+	if got := rt.In(base); got != typ && !isEmptyInterface(got) {
 		panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got %s", key, typ, got))
 	}
 	ins := make([]reflect.Type, rt.NumIn())
-	ins[0] = reflect.PtrTo(typ)
-	for i := 1; i < rt.NumIn(); i++ {
+	for i := 0; i < base; i++ {
+		ins[i] = rt.In(i)
+	}
+	ins[base] = reflect.PtrTo(typ)
+	for i := base + 1; i < rt.NumIn(); i++ {
 		ins[i] = rt.In(i)
 	}
 	outs := make([]reflect.Type, rt.NumOut())
@@ -1034,10 +1049,11 @@ func adaptValueReceiverOverride(ext reflect.Value, typ reflect.Type, key string)
 	}
 	wt := reflect.FuncOf(ins, outs, rt.IsVariadic())
 	return reflect.MakeFunc(wt, func(args []reflect.Value) []reflect.Value {
-		if args[0].IsNil() {
+		recv := args[base]
+		if recv.IsNil() {
 			panic("invalid memory address or nil pointer dereference")
 		}
-		args[0] = args[0].Elem()
+		args[base] = recv.Elem()
 		return ext.Call(args)
 	})
 }
@@ -1187,7 +1203,7 @@ func bindInvoke(interp *Interp, instr funcInstr, mname string, ir, iv register, 
 		}
 		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
 		bound := method
-		if b := first.Load(); b == nil || b.typ != rtype || b.ver != ver {
+		if b := first.Load(); b == nil || b.ver != ver {
 			first.Store(&methodBinding{rtype, ver, bound})
 		}
 		bound(fr)

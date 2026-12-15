@@ -412,12 +412,16 @@ type funcInstr interface {
 //
 // Besides direct calls and variable references, a method-shaped key such as
 // "(*net.Dialer).DialContext" or "(time.Time).Year" overrides interface
-// method dispatch: interpreted methods (msets) win first, then the override,
-// then direct-call adapters, then the native method. A pointer key also
-// matches a value-receiver replacement (the receiver is dereferenced), and
-// the replacement's first parameter must match the key's receiver type (an
-// empty interface is also accepted) or the interpreter panics naming the key.
-// Later registrations take effect on already-compiled invoke sites.
+// method dispatch. When the receiver type has no interpreted method set, the
+// precedence is override, then direct-call adapter, then native method; an
+// interpreted method (msets) always wins. A value-form registration "(T).M"
+// also covers invoke sites holding *T (the pointer is dereferenced first);
+// a pointer key "(*T).M" requires a *T replacement. The replacement's
+// receiver parameter must match the key's receiver type (an empty interface
+// is also accepted) or the interpreter panics naming the key. A per-Context
+// registration wins over a process-global RegisterExternal key; the nil form
+// removes only the Context entry. Later registrations take effect on
+// already-compiled invoke sites.
 func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	if i == nil {
 		if _, loaded := ctx.override.LoadAndDelete(key); loaded {

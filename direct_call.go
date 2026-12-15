@@ -94,7 +94,9 @@ func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[s
 
 // RegisterExternal registers an external variable address or func for the
 // whole process. Method-shaped keys such as "(*net.Dialer).DialContext"
-// override interface dispatch as well as direct calls.
+// override interface dispatch as well as direct calls. A per-Context
+// Context.RegisterExternal with the same key takes precedence; passing nil
+// here removes the global entry.
 func RegisterExternal(key string, i interface{}) {
 	if i == nil {
 		if _, loaded := hostBindings.externals.LoadAndDelete(key); loaded {
