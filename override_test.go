@@ -19,6 +19,7 @@ package ixgo_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"fmt"
 	"net"
 	"strings"
@@ -762,5 +763,74 @@ func main() {
 	_, err := ctx.RunFile("main.go", source, nil)
 	if err == nil || !strings.Contains(err.Error(), "(*net.Dialer).DialContext") {
 		t.Fatalf("expected panic naming the key, got %v", err)
+	}
+}
+
+// TestOverrideVariadicInvokeAdapter verifies variadic arguments reach the
+// replacement intact through the invoke adapters: reflect.MakeFunc delivers
+// the variadic tail as a slice, so forwarding must use CallSlice.
+func TestOverrideVariadicInvokeAdapter(t *testing.T) {
+	const directSource = `package main
+import "database/sql"
+func main() {
+	var db *sql.DB
+	var id interface{ Exec(string, ...any) (sql.Result, error) } = db
+	_, _ = id.Exec("q", 1, 2)
+	println("DONE")
+}
+`
+	const embeddedSource = `package main
+import "database/sql"
+type W struct{ *sql.DB }
+func main() {
+	w := &W{}
+	var id interface{ Exec(string, ...any) (sql.Result, error) } = w
+	_, _ = id.Exec("q", 1, 2)
+	println("DONE")
+}
+`
+	const valueSource = `package main
+import "database/sql"
+func main() {
+	var db sql.DB
+	var id interface{ Exec(string, ...any) (sql.Result, error) } = &db
+	_, _ = id.Exec("q", 1, 2)
+	println("DONE")
+}
+`
+	cases := []struct {
+		name     string
+		key      string
+		receiver bool // replacement takes *sql.DB (pointer) or sql.DB (value)
+		source   string
+	}{
+		{"direct", "(*database/sql.DB).Exec", true, directSource},
+		{"embedded", "(*database/sql.DB).Exec", true, embeddedSource},
+		{"value-fallback", "(database/sql.DB).Exec", false, valueSource},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := ixgo.NewContext(0)
+			got := -1
+			if c.receiver {
+				ctx.RegisterExternal(c.key, func(db *sql.DB, query string, v ...any) (sql.Result, error) {
+					got = len(v)
+					return nil, nil
+				})
+			} else {
+				ctx.RegisterExternal(c.key, func(db sql.DB, query string, v ...any) (sql.Result, error) {
+					got = len(v)
+					return nil, nil
+				})
+			}
+			var out bytes.Buffer
+			ctx.SetPrintOutput(&out)
+			if _, err := ctx.RunFile("main.go", c.source, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got != 2 {
+				t.Errorf("variadic args not preserved: replacement saw %d args, output %q", got, out.String())
+			}
+		})
 	}
 }

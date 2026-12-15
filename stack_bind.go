@@ -877,6 +877,9 @@ func adaptEmbeddedOverride(ext reflect.Value, typ reflect.Type, idx []int) refle
 		copy(callArgs[:base], args[:base])
 		callArgs[base] = rcv
 		copy(callArgs[base+1:], args[base+1:])
+		if rt.IsVariadic() {
+			return ext.CallSlice(callArgs)
+		}
 		return ext.Call(callArgs)
 	})
 }
@@ -1054,6 +1057,9 @@ func adaptValueReceiverOverride(ext reflect.Value, typ reflect.Type, key string)
 			panic("invalid memory address or nil pointer dereference")
 		}
 		args[base] = recv.Elem()
+		if rt.IsVariadic() {
+			return ext.CallSlice(args)
+		}
 		return ext.Call(args)
 	})
 }
