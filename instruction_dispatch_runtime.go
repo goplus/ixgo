@@ -685,9 +685,11 @@ func resolveDispatchRuntimeInvoke(fr *frame, p *dispatchRuntimeInvoke) *dispatch
 					panic(fr.plainError(&p.source, fmt.Sprintf("no code for method: %v.%v", rtype, p.method)))
 				}
 				method.external = ext
+				method.withFrame = hasFrameParam(ext)
 			}
 		} else if ext, found := findOverrideInvokeMethod(p.interp, rtype, p.method); found {
 			method.external = ext
+			method.withFrame = hasFrameParam(ext)
 		} else if adapter, ok := resolveInvokeDirectCall(rtype, p.method); ok {
 			method.adapter = adapter
 		} else {

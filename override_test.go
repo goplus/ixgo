@@ -562,6 +562,29 @@ func main() {
 	}
 }
 
+// TestOverrideGlobalFrameExtern verifies that a process-global extern with the
+// hidden interpreter frame parameter ((reflect.Value).Pointer) still works
+// through interface dispatch: it is accepted by receiver validation and called
+// through the frame-aware path.
+func TestOverrideGlobalFrameExtern(t *testing.T) {
+	const source = `package main
+import "reflect"
+func main() {
+	var v interface{ Pointer() uintptr } = reflect.ValueOf((*int)(nil))
+	println("PTR-OK:", v.Pointer() == 0)
+}
+`
+	ctx := ixgo.NewContext(0)
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
+	if _, err := ctx.RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "PTR-OK: true") {
+		t.Errorf("frame extern via interface failed: %q", got)
+	}
+}
+
 func TestOverrideInterpretedCallSiteKey(t *testing.T) {
 	const source = `package main
 import "strings"

@@ -904,7 +904,16 @@ func checkOverrideReceiver(ext reflect.Value, star string, typ reflect.Type, key
 	if star == "*" {
 		expected = reflect.PtrTo(typ)
 	}
-	got := ext.Type().In(0)
+	rt := ext.Type()
+	got := rt.In(0)
+	if got == typFramePtr {
+		// Externs registered with the hidden interpreter frame parameter
+		// carry the receiver as the next argument.
+		if rt.NumIn() < 2 {
+			panic(fmt.Sprintf("ixgo: override %s must take a %s receiver, got only the frame", key, expected))
+		}
+		got = rt.In(1)
+	}
 	// An empty interface receiver accepts any value, so the call cannot fail
 	// on assignability; typed receivers must match what the key declares.
 	if got != expected && !isEmptyInterface(got) {
@@ -957,6 +966,27 @@ func findOverrideInvokeMethod(interp *Interp, typ reflect.Type, name string) (ex
 		}
 	}
 	return
+}
+
+// hasFrameParam reports whether an extern takes the hidden interpreter frame
+// parameter as its first argument.
+func hasFrameParam(ext reflect.Value) bool {
+	typ := ext.Type()
+	return typ.NumIn() > 0 && typ.In(0) == typFramePtr
+}
+
+// makeInvokeExternalCall builds the invoke executor for an override or extern
+// replacement, using the frame-aware call path when the extern takes the
+// hidden interpreter frame parameter.
+func makeInvokeExternalCall(interp *Interp, ext reflect.Value, ir register, ia, dests []register) func(*frame) {
+	if typ := ext.Type(); typ.NumIn() > 0 && typ.In(0) == typFramePtr {
+		return func(fr *frame) {
+			interp.callExternalWithFrameByStack(fr, ext, ir, ia, dests)
+		}
+	}
+	return func(fr *frame) {
+		interp.callExternalByStack(fr, ext, ir, ia, dests)
+	}
 }
 
 // invokeCacheEntry is a cached per-receiver invoke executor paired with the
@@ -1113,14 +1143,10 @@ func bindInvoke(interp *Interp, instr funcInstr, mname string, ir, iv register, 
 				if !found {
 					panic(fr.plainError(instr, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 				}
-				method = func(fr *frame) {
-					interp.callExternalByStack(fr, ext, ir, ia, dests)
-				}
+				method = makeInvokeExternalCall(interp, ext, ir, ia, dests)
 			}
 		} else if ext, found := findOverrideInvokeMethod(interp, rtype, mname); found {
-			method = func(fr *frame) {
-				interp.callExternalByStack(fr, ext, ir, ia, dests)
-			}
+			method = makeInvokeExternalCall(interp, ext, ir, ia, dests)
 		} else if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
 			if dests == nil {
 				method = bindDirectCall(interp, adapter, ir, ia)
@@ -1147,9 +1173,7 @@ func bindInvoke(interp *Interp, instr funcInstr, mname string, ir, iv register, 
 			if !found {
 				panic(fr.plainError(instr, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
-			method = func(fr *frame) {
-				interp.callExternalByStack(fr, ext, ir, ia, dests)
-			}
+			method = makeInvokeExternalCall(interp, ext, ir, ia, dests)
 		}
 		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
 		bound := method

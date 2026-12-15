@@ -1259,14 +1259,10 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 				if !found {
 					panic(fr.plainError(sourceInfo, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 				}
-				method = func(fr *frame) {
-					interp.callExternalByStack(fr, ext, ir, ia, dests)
-				}
+				method = makeInvokeExternalCall(interp, ext, ir, ia, dests)
 			}
 		} else if ext, found := findOverrideInvokeMethod(interp, rtype, mname); found {
-			method = func(fr *frame) {
-				interp.callExternalByStack(fr, ext, ir, ia, dests)
-			}
+			method = makeInvokeExternalCall(interp, ext, ir, ia, dests)
 		} else if adapter, ok := resolveInvokeDirectCall(rtype, mname); ok {
 			method = makeInvokeAdapterMethod(interp, adapter, ir, iv, ia, dests)
 		} else {
@@ -1274,9 +1270,7 @@ func makeInvokeInstruction(interp *Interp, d typedInstruction, aux invokeCallAux
 			if !found {
 				panic(fr.plainError(sourceInfo, fmt.Sprintf("no code for method: %v.%v", rtype, mname)))
 			}
-			method = func(fr *frame) {
-				interp.callExternalByStack(fr, ext, ir, ia, dests)
-			}
+			method = makeInvokeExternalCall(interp, ext, ir, ia, dests)
 		}
 		methods.Store(rtype, invokeCacheEntry{fn: method, ver: ver})
 		method(fr)
