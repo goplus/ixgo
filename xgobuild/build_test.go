@@ -17,6 +17,7 @@
 package xgobuild
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"go/constant"
@@ -30,10 +31,12 @@ import (
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/xgobuild/typesdata"
 	"github.com/goplus/mod/modfile"
 	"github.com/goplus/xgo/parser"
 	"github.com/goplus/xgo/parser/fsx"
 	"github.com/goplus/xgo/parser/fsx/memfs"
+	"golang.org/x/tools/go/gcexportdata"
 
 	_ "github.com/goplus/ixgo/pkg/bytes"
 	_ "github.com/goplus/ixgo/xgobuild/pkg/dql"
@@ -1002,6 +1005,506 @@ func TestDqlXGo(t *testing.T) {
 	_, err := ctx.RunFile("main.xgo", dqlXGo, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestImportIncompleteDependency(t *testing.T) {
+	c := NewContext(ixgo.NewContext(0))
+	c.pkgs["bytes"] = types.NewPackage("bytes", "bytes")
+
+	pkg, err := c.Import("bytes")
+	if err != nil {
+		t.Fatalf("Import(bytes): %v", err)
+	}
+	if !pkg.Complete() {
+		t.Fatal("Import(bytes) returned an incomplete package")
+	}
+	if pkg.Scope().Lookup("NewBuffer") == nil {
+		t.Fatal("missing bytes.NewBuffer")
+	}
+	if again, err := c.Import("bytes"); err != nil || again != pkg {
+		t.Fatalf("second Import(bytes) = %p, %v, want %p, nil", again, err, pkg)
+	}
+}
+
+func registerExportData(t *testing.T, pkg *types.Package, deps map[string]string) {
+	t.Helper()
+	pkg.MarkComplete()
+	var data bytes.Buffer
+	if err := gcexportdata.Write(&data, token.NewFileSet(), pkg); err != nil {
+		t.Fatal(err)
+	}
+	ixgo.RegisterPackage(&ixgo.Package{
+		Path:   pkg.Path(),
+		Name:   pkg.Name(),
+		Deps:   deps,
+		Import: typesdata.ImportFunc(pkg.Path(), data.Bytes()),
+	})
+}
+
+// registerSourceExports records all direct imports in Deps, including imports
+// used only inside function bodies, just as the package exporter does.
+func registerSourceExports(t *testing.T, files map[string]string, paths ...string) {
+	t.Helper()
+	src := ixgo.NewContext(0)
+	for p, code := range files {
+		if err := src.AddImportFile(p, "src.go", code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range paths {
+		pkg := src.SourcePackage(path)
+		if err := pkg.Load(); err != nil {
+			t.Fatal(err)
+		}
+		deps := make(map[string]string)
+		for _, dep := range pkg.Package.Imports() {
+			deps[dep.Path()] = dep.Name()
+		}
+		registerExportData(t, pkg.Package, deps)
+	}
+}
+
+func TestImportExportDependency(t *testing.T) {
+	dep, err := ixgo.NewContext(0).Loader.Import("bytes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The outer package uses both a loader-backed type and a type from
+	// another export reader. Importing either dependency must preserve it.
+	inner := types.NewPackage("ixgo.test/inner", "inner")
+	name := types.NewTypeName(token.NoPos, inner, "ID", nil)
+	id := types.NewNamed(name, types.Typ[types.Int], nil)
+	inner.Scope().Insert(name)
+	inner.Scope().Insert(types.NewVar(token.NoPos, inner, "Buf", dep.Scope().Lookup("Buffer").Type()))
+	registerExportData(t, inner, map[string]string{"bytes": "bytes"})
+
+	outer := types.NewPackage("ixgo.test/outer", "outer")
+	outer.Scope().Insert(types.NewVar(token.NoPos, outer, "Key", id))
+	outer.Scope().Insert(types.NewVar(token.NoPos, outer, "Buf", dep.Scope().Lookup("Buffer").Type()))
+	// The export data also mentions bytes, although only inner is declared.
+	registerExportData(t, outer, map[string]string{inner.Path(): inner.Name()})
+
+	ctx := ixgo.NewContext(NormalizeExport)
+	if err := ctx.RegisterPatch("bytes", "package bytes\nconst Patched = 1"); err != nil {
+		t.Fatal(err)
+	}
+	c := NewContext(ctx)
+	if _, err := c.Import(outer.Path()); err != nil {
+		t.Fatalf("Import(outer): %v", err)
+	}
+	_, err = c.ParseFile("main.xgo", `
+import (
+	"ixgo.test/outer"
+	"ixgo.test/inner"
+	"bytes"
+)
+var key inner.ID = outer.Key
+var buf bytes.Buffer = outer.Buf
+println key, buf, inner.Buf, bytes.NewBuffer(nil), bytes.Patched
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportUnlistedDependency(t *testing.T) {
+	// Export data can reference a type that isn't listed in Package.Deps.
+	dep, err := ixgo.NewContext(0).Loader.Import("bytes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := types.NewPackage("ixgo.test/helper", "helper")
+	buf := types.NewPointer(dep.Scope().Lookup("Buffer").Type())
+	helper.Scope().Insert(types.NewVar(token.NoPos, helper, "Buf", buf))
+	registerExportData(t, helper, nil)
+
+	c := NewContext(ixgo.NewContext(0))
+	if _, err := c.Import(helper.Path()); err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.ParseFile("main.xgo", `
+import (
+	"ixgo.test/helper"
+	"bytes"
+)
+var _ *bytes.Buffer = helper.Buf
+var _ *bytes.Buffer = bytes.NewBuffer(nil)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportIdentityAcrossParses(t *testing.T) {
+	const depPath = "ixgo.test/separate"
+	const depSource = "package separate\ntype ID int\n"
+	// Export identity with a dependency that the importing context cannot
+	// resolve yet. Only some of its declarations depend on separate.ID.
+	src := ixgo.NewContext(0)
+	if err := src.AddImportFile(depPath, "separate.go", depSource); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.AddImportFile("ixgo.test/identity", "identity.go", `package identity
+import "ixgo.test/separate"
+type ID int
+var Other separate.ID
+type List[T ~int | ~string] []T
+type Box struct { Values List[separate.ID] }
+type Node struct { Next *Node; IDs map[ID]List[ID] }
+type Reader interface { Read() separate.ID }
+type Handle int
+func (Handle) Get() separate.ID { return Other }
+`); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := src.Loader.Import("ixgo.test/identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerExportData(t, identity, map[string]string{depPath: "separate"})
+
+	ctx := ixgo.NewContext(0)
+	ctx.Lookup = func(string, string) (string, bool) { return "", false }
+	c := NewContext(ctx)
+	parse := func(file, src string) types.Type {
+		t.Helper()
+		pkg, err := c.ParseFile(file, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkg.MainPkg().Types.Scope().Lookup("Value").Type()
+	}
+	const source = `
+import "ixgo.test/identity"
+var Value identity.ID
+`
+	first, second := parse("a.xgo", source), parse("b.xgo", source)
+	if !types.Identical(first, second) {
+		t.Error("identity.ID changed between parses")
+	}
+	pkg, err := c.Import(identity.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !types.Identical(first, pkg.Scope().Lookup("ID").Type()) {
+		t.Error("Import returned a different identity.ID than ParseFile")
+	}
+	if _, err := c.Import(depPath); err == nil {
+		t.Error("incomplete dependency satisfied an explicit import")
+	}
+
+	// Resolving Other later must not change the independent ID declaration.
+	if err := ctx.AddImportFile(depPath, "separate.go", depSource); err != nil {
+		t.Fatal(err)
+	}
+	third := parse("c.xgo", `
+import "ixgo.test/identity"
+import "ixgo.test/separate"
+var Value identity.ID
+var _ separate.ID = identity.Other
+var _ separate.ID = identity.Box{}.Values[0]
+var _ separate.ID = identity.Handle(0).Get()
+var reader identity.Reader
+var _ separate.ID = reader.Read()
+var _ identity.ID = identity.Node{}.IDs[0][0]
+`)
+	if !types.Identical(first, third) {
+		t.Error("identity.ID changed after resolving separate")
+	}
+}
+
+func TestImportNestedDependencyAcrossParses(t *testing.T) {
+	const (
+		base       = "ixgo.test/nested/"
+		leafSource = "package leaf\ntype ID int\nfunc NewID() ID { return 1 }"
+	)
+	// Top's export data contains mid.Box, while viaalias refers only to
+	// mid.Alias and mid.Key. Neither export includes mid.NewBox or leaf.NewID.
+	registerSourceExports(t, map[string]string{
+		base + "leaf": leafSource,
+		base + "mid": `package mid
+import "ixgo.test/nested/leaf"
+type Key int
+type Box struct { ID leaf.ID }
+type Alias = leaf.ID
+func NewBox() Box { return Box{} }`,
+		base + "top": `package top
+import "ixgo.test/nested/mid"
+var Item mid.Box
+var Key mid.Key`,
+		base + "viaalias": `package viaalias
+import "ixgo.test/nested/mid"
+var Item mid.Alias
+var Key mid.Key`,
+	}, base+"mid", base+"top", base+"viaalias")
+
+	for _, tc := range []struct {
+		name  string
+		mode  ixgo.Mode
+		first string
+	}{
+		{"transitive", 0, "import \"ixgo.test/nested/top\"\nvar K = top.Key"},
+		{"alias", 0, "import \"ixgo.test/nested/viaalias\"\nvar K = viaalias.Key"},
+		{"static", StaticLoad, "import \"ixgo.test/nested/mid\"\nvar K mid.Key"},
+	} {
+		for _, order := range [][2]string{{"mid", "leaf"}, {"leaf", "mid"}} {
+			t.Run(tc.name+"/"+order[0]+"-first", func(t *testing.T) {
+				ctx := ixgo.NewContext(tc.mode)
+				c := NewContext(ctx)
+				first, err := c.ParseFile("first.xgo", tc.first)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.mode == StaticLoad {
+					// A failed explicit import must leave the cache ready for a retry.
+					if _, err := c.ParseFile("missing.xgo", `import "ixgo.test/nested/leaf"
+var _ leaf.ID`); err == nil {
+						t.Fatal("a stub satisfied the missing import")
+					}
+				}
+				if err := ctx.AddImportFile(base+"leaf", "leaf.go", leafSource); err != nil {
+					t.Fatal(err)
+				}
+				program := fmt.Sprintf(`import %q
+import %q
+var K mid.Key
+var a mid.Alias
+var _ leaf.ID = a
+var _ leaf.ID = mid.Box{}.ID
+var _ leaf.ID = mid.NewBox().ID
+var _ leaf.ID = leaf.NewID()
+`, base+order[0], base+order[1])
+				second, err := c.ParseFile("second.xgo", program)
+				if err != nil {
+					t.Fatal(err)
+				}
+				key := func(p *Package) types.Type { return p.MainPkg().Types.Scope().Lookup("K").Type() }
+				if !types.Identical(key(first), key(second)) {
+					t.Error("resolving leaf changed the unrelated type mid.Key")
+				}
+			})
+		}
+	}
+}
+
+func TestImportUnusedDependency(t *testing.T) {
+	const unused = "ixgo.test/unused"
+	helper := types.NewPackage("ixgo.test/inthelper", "inthelper")
+	helper.Scope().Insert(types.NewVar(token.NoPos, helper, "Value", types.Typ[types.Int]))
+	registerExportData(t, helper, map[string]string{unused: "unused"})
+
+	ctx := ixgo.NewContext(0)
+	ctx.Lookup = func(_, path string) (string, bool) {
+		if path == unused {
+			t.Errorf("unexpected lookup for unused dependency %s", path)
+		}
+		return "", false
+	}
+	if _, err := NewContext(ctx).Import(helper.Path()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportImplementationOnlyDependency(t *testing.T) {
+	const (
+		leaf      = "ixgo.test/impl/leaf"
+		middle    = "ixgo.test/impl/middle"
+		helper    = "ixgo.test/impl/helper"
+		leafSrc   = "package leaf\ntype ID int\nconst X ID = 1"
+		middleSrc = `package middle
+import "ixgo.test/impl/leaf"
+var X = leaf.X`
+	)
+	registerSourceExports(t, map[string]string{
+		leaf:   leafSrc,
+		middle: middleSrc,
+		helper: `package helper
+import "ixgo.test/impl/middle"
+func Value() int { return int(middle.X) }`,
+	}, helper)
+
+	ctx := ixgo.NewContext(0)
+	if err := ctx.AddImportFile(middle, "middle.go", middleSrc); err != nil {
+		t.Fatal(err)
+	}
+	ctx.Lookup = func(_, path string) (string, bool) {
+		if path == leaf {
+			t.Errorf("unexpected lookup for %s", path)
+		}
+		return "", false
+	}
+	if _, err := BuildFile(ctx, "first.xgo", `import "ixgo.test/impl/helper"
+var _ int = helper.Value()`); err != nil {
+		t.Fatal(err)
+	}
+	// An early load would leave middle.X with an invalid type.
+	if err := ctx.AddImportFile(leaf, "leaf.go", leafSrc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildFile(ctx, "second.xgo", `import "ixgo.test/impl/middle"
+import "ixgo.test/impl/leaf"
+var _ leaf.ID = middle.X`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportLookupDependency(t *testing.T) {
+	const path = "ixgo.test/reviewdep"
+	dir := t.TempDir()
+	src := []byte("package reviewdep\ntype ID int\nfunc NewID() ID { return 1 }\n")
+	if err := os.WriteFile(filepath.Join(dir, "dep.go"), src, 0600); err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(_, pkgPath string) (string, bool) {
+		return dir, pkgPath == path
+	}
+	lookupContext := func() *Context {
+		ctx := ixgo.NewContext(0)
+		ctx.Lookup = lookup
+		return NewContext(ctx)
+	}
+
+	// Produce export data without warming the importing context's cache.
+	dep, err := lookupContext().Import(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := types.NewPackage("ixgo.test/reviewhelper", "reviewhelper")
+	helper.Scope().Insert(types.NewVar(token.NoPos, helper, "Value", dep.Scope().Lookup("ID").Type()))
+	registerExportData(t, helper, map[string]string{path: dep.Name()})
+
+	const program = `
+import (
+	"ixgo.test/reviewhelper"
+	"ixgo.test/reviewdep"
+)
+var _ reviewdep.ID = reviewhelper.Value
+var _ reviewdep.ID = reviewdep.NewID()
+`
+	const helperOnly = `
+import "ixgo.test/reviewhelper"
+println reviewhelper.Value
+`
+	// Export data alone suffices when the source only imports the helper.
+	ctx := ixgo.NewContext(0)
+	ctx.Lookup = func(_, pkgPath string) (string, bool) {
+		if pkgPath == path {
+			t.Errorf("unexpected lookup for %s", path)
+		}
+		return "", false
+	}
+	if _, err := BuildFile(ctx, "main.xgo", helperOnly); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewContext(ctx)
+	if _, err := c.ParseFile("main.xgo", helperOnly); err != nil {
+		t.Fatal(err)
+	}
+	// Reusing the context must not bind the next file to the first file's stub.
+	ctx.Lookup = lookup
+	if _, err := c.ParseFile("main.xgo", program); err != nil {
+		t.Fatalf("parsing both imports after helper alone: %v", err)
+	}
+
+	for _, first := range []string{helper.Path(), path} {
+		c := lookupContext()
+		if _, err := c.Import(first); err != nil {
+			t.Fatalf("Import(%q): %v", first, err)
+		}
+		if _, err := c.ParseFile("main.xgo", program); err != nil {
+			t.Errorf("importing %s first: %v", first, err)
+		}
+	}
+}
+
+func TestImportIncompleteResult(t *testing.T) {
+	const path = "ixgo.test/partial"
+	ixgo.RegisterPackage(&ixgo.Package{
+		Path: path,
+		Name: "partial",
+		Import: func(*token.FileSet, map[string]*types.Package) (*types.Package, error) {
+			return types.NewPackage(path, "partial"), nil
+		},
+	})
+	ctx := ixgo.NewContext(StaticLoad | NormalizeExport)
+	if err := ctx.RegisterPatch(path, "package partial\nconst Value = 1"); err != nil {
+		t.Fatal(err)
+	}
+	dep := types.NewPackage(path, "partial")
+	if err := ctx.Loader.SetImport(path, dep, nil); err != nil {
+		t.Fatal(err)
+	}
+	c := NewContext(ctx)
+	defer c.rewindPkgs()
+	if _, err := c.Import(path); err == nil {
+		t.Fatal("expected an error when both importers return incomplete packages")
+	}
+	if c.pkgs[path] != nil || len(c.resetPkgs) != 0 {
+		t.Fatal("incomplete package was cached or patched")
+	}
+	dep.MarkComplete()
+	if got, err := c.Import(path); err != nil || got != dep {
+		t.Fatalf("retry: got %p, want %p, err=%v", got, dep, err)
+	}
+	if _, err := c.Import(path); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.resetPkgs) != 1 {
+		t.Fatalf("patch applied %d times, want once", len(c.resetPkgs))
+	}
+}
+
+func TestImportFallbackDependency(t *testing.T) {
+	const depSrc = `package dep
+type ID int
+func NewID() ID { return 1 }
+`
+	for _, result := range []string{"incomplete", "error"} {
+		base := "ixgo.test/fallback/" + result
+		dep, helper := base+"/dep", base+"/helper"
+		registerSourceExports(t, map[string]string{
+			dep:    depSrc,
+			helper: fmt.Sprintf("package helper\nimport %q\nvar Value dep.ID", dep),
+		}, helper)
+		read := typesdata.ImportFunc(dep, nil) // empty export data returns an error
+		if result == "incomplete" {
+			read = func(*token.FileSet, map[string]*types.Package) (*types.Package, error) {
+				return types.NewPackage(dep, "dep"), nil
+			}
+		}
+		ixgo.RegisterPackage(&ixgo.Package{Path: dep, Name: "dep", Import: read})
+
+		for _, tc := range []struct {
+			name, first, second string
+			cached              bool
+		}{
+			{"helper-first", helper, dep, false},
+			{"dep-first", dep, helper, false},
+			{"cached-helper", helper, dep, true},
+		} {
+			t.Run(result+"/"+tc.name, func(t *testing.T) {
+				ctx := ixgo.NewContext(0)
+				c := NewContext(ctx)
+				if tc.cached {
+					if _, err := c.ParseFile("first.xgo", fmt.Sprintf("import %q\nvar _ = helper.Value", helper)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := ctx.AddImportFile(dep, "dep.go", depSrc); err != nil {
+					t.Fatal(err)
+				}
+				src := fmt.Sprintf(`import %q
+import %q
+var _ dep.ID = helper.Value
+var _ dep.ID = dep.NewID()
+`, tc.first, tc.second)
+				if _, err := c.ParseFile("main.xgo", src); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
 	}
 }
 
