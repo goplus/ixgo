@@ -2,7 +2,7 @@
 
 package ixgo
 
-import "golang.org/x/tools/go/ssa"
+import "go/types"
 
 const instructionSupported = false
 
@@ -10,24 +10,12 @@ const instructionSupported = false
 // in the instruction-tagged build.
 type typedInstruction struct{}
 
-func describeCallResults(*function, ssa.Value) []register { return nil }
-func bindRuntimeRegisters(*typedInstruction)              {}
+func bindRuntimeRegisters(*typedInstruction) {}
 
-func describeInstruction(*function, ssa.Instruction, []*ssa.Value, []register) typedInstruction {
-	return typedInstruction{}
-}
-
-func makeInstruction(*Interp, typedInstruction) func(*frame) { return nil }
-
-func planInstructionLayout(*function, *visitor) {}
-
-func compileInstruction(*function, ssa.Instruction) (typedInstruction, func(*frame)) {
-	panic("instruction backend requires the instruction build tag")
-}
+func makeInstruction(*Interp, typedInstruction, ...func(*DebugInfo)) func(*frame) { return nil }
 
 type dispatchInstruction struct{}
 
-func finishDispatch(*function)   {}
 func runBytecodeDispatch(*frame) { panic("instruction backend requires the instruction build tag") }
 
 type numericPlan struct{}
@@ -41,6 +29,7 @@ func (*function) clearBytecodeExecution()      {}
 func (*function) setBytecodeRecover(int32)     {}
 func (*function) bytecodeRecoverOffset() int32 { return 0 }
 
-type bytecodeOrigin struct{}
+type bytecodeBindings struct{}
 
-func (o *bytecodeOrigin) hasLoadedBytecode() bool { return false }
+func (*bytecodeBindings) hasLoadedBytecode() bool                    { return false }
+func (*bytecodeBindings) lookupBytecodeMethod(*types.Func) *function { return nil }

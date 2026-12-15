@@ -18,7 +18,10 @@ package ixgo_test
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -47,6 +50,106 @@ func TestReplExpr(t *testing.T) {
 		}
 		if fmt.Sprint(v) != result[i] {
 			t.Fatalf("expr:%v dump:%v src:%v", expr, v, repl.Source())
+		}
+	}
+}
+
+func TestReplCallResults(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	for _, tc := range []struct{ input, want string }{
+		{`func one() int { return 42 }`, `[]`},
+		{`func pair() (int, string) { return 42, "ok" }`, `[]`},
+		{`func emptyInterface() interface{} { return nil }`, `[]`},
+		{`emptyInterface()`, `[<nil> interface {}]`},
+		{`one()`, `[42 int]`},
+		{`pair()`, `[42 int ok string]`},
+		{`n, word := pair()`, `[]`},
+		{`n`, `[42 int]`},
+		{`word`, `[ok string]`},
+	} {
+		_, values, err := r.Eval(tc.input)
+		if got := fmt.Sprint(values); err != nil || got != tc.want {
+			t.Fatalf("Eval(%q) = %s, %v; want %s", tc.input, got, err, tc.want)
+		}
+	}
+}
+
+func TestReplCompilerSymbol(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	if r.Compiler() != nil {
+		t.Fatal("unexpected compiler before first evaluation")
+	}
+	for _, expr := range []string{"var N = 2", "N += 3"} {
+		if _, _, err := r.Eval(expr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, v, ok := r.InspectSymbol("N")
+	if !ok || m != r.Compiler().MainPkg().Members["N"] || *v.(*int) != 5 {
+		t.Fatalf("InspectSymbol(N) = %v, %v, %v", m, v, ok)
+	}
+}
+
+func TestReplInspectLocalAndImportedSymbols(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	const path = "example.com/inspect"
+	if err := ctx.AddImportFile(path, "inspect.go", `package inspect
+const Answer = 42
+var Counter = 7
+type Number int
+func Double(n int) int { return 2 * n }
+func Host(n int) int
+`); err != nil {
+		t.Fatal(err)
+	}
+	ctx.RegisterExternal(path+".Host", func(n int) int { return n + 1 })
+	r := ixgo.NewRepl(ctx)
+	assertMissing := func(key string) {
+		t.Helper()
+		if m, v, ok := r.InspectSymbol(key); m != nil || v != nil || ok {
+			t.Fatalf("InspectSymbol(%q) = %v, %v, %t; want missing", key, m, v, ok)
+		}
+	}
+	assertMissing("Local")
+	for _, src := range []string{`import "example.com/inspect"`, `const Local = 42`, `type Number = int`, `func Double(n int) int { return 2*n }`, `func Identity[T any](x T) T { return x }`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	assertMissing("inspect.Missing")
+	for _, tc := range []struct {
+		key  string
+		want any
+	}{
+		{"Local", int64(42)}, {path + ".Answer", int64(42)},
+		{"Number", "int"}, {"inspect.Number", "inspect.Number"},
+		{"Double", 42}, {"inspect.Double", 42}, {"inspect.Host", 22},
+		{"inspect.Counter", 7},
+	} {
+		m, v, ok := r.InspectSymbol(tc.key)
+		if !ok || m == nil {
+			t.Errorf("InspectSymbol(%q) = %v, %v, %t", tc.key, m, v, ok)
+			continue
+		}
+		switch x := v.(type) {
+		case constant.Value:
+			v = constant.Val(x)
+		case reflect.Type:
+			v = x.String()
+		case func(int) int:
+			v = x(21)
+		case *int:
+			v = *x
+		}
+		if !reflect.DeepEqual(v, tc.want) {
+			t.Errorf("InspectSymbol(%q) value = %v; want %v", tc.key, v, tc.want)
+		}
+	}
+	// Host remains a source declaration after its external binding is removed.
+	ctx.RegisterExternal(path+".Host", nil)
+	for _, key := range []string{"Identity", "inspect.Host"} {
+		if m, v, ok := r.InspectSymbol(key); m == nil || v != nil || ok {
+			t.Errorf("InspectSymbol(%q) = %v, %v, %t; want source only", key, m, v, ok)
 		}
 	}
 }
@@ -157,7 +260,7 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 	ixgo.RegisterPackage(&ixgo.Package{
 		Name:   "replinit",
 		Path:   "test/replinit",
-		Source: "package replinit\nvar Value = 0\nfunc init() { Value = 42 }\n",
+		Source: "package replinit\nconst C = 7\ntype T int\nfunc Add(n int) int { return Value+n }\nvar Value = 0\nfunc init() { Value = 42 }\n",
 	})
 	repl := ixgo.NewRepl(ixgo.NewContext(0))
 	for _, expr := range []string{
@@ -174,6 +277,21 @@ func TestReplImportRunsPackageInit(t *testing.T) {
 		if expr == `replinit.Value` && fmt.Sprint(got) != `[42 int]` {
 			t.Fatalf("expr:%v dump:%v", expr, got)
 		}
+	}
+	for _, key := range []string{"replinit.Value", "test/replinit.Value"} {
+		_, addr, ok := repl.InspectSymbol(key)
+		if !ok || *addr.(*int) != 42 {
+			t.Fatalf("InspectSymbol(%q) = %v, %v", key, addr, ok)
+		}
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.Add"); !ok || v.(func(int) int)(1) != 43 {
+		t.Fatalf("InspectSymbol(replinit.Add) = %v, %v", v, ok)
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.C"); !ok || constant.Val(v.(constant.Value)) != int64(7) {
+		t.Fatalf("InspectSymbol(replinit.C) = %v, %v", v, ok)
+	}
+	if _, v, ok := repl.InspectSymbol("replinit.T"); !ok || v.(reflect.Type).Kind() != reflect.Int {
+		t.Fatalf("InspectSymbol(replinit.T) = %v, %v", v, ok)
 	}
 }
 
@@ -542,4 +660,180 @@ func TestReplLiteral(t *testing.T) {
 			t.Fatalf("expr:%v dump:%v src:%v", expr, v, repl.Source())
 		}
 	}
+}
+
+func TestReplInspectGenericType(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	if err := ctx.AddImportFile("example.com/boxes", "boxes.go", `package boxes; type Box[T any] struct{ Value T }`); err != nil {
+		t.Fatal(err)
+	}
+	r := ixgo.NewRepl(ctx)
+	for _, src := range []string{`import "example.com/boxes"`, `type Box[T any] struct{ Value T }`, `type Alias[T any] = Box[T]`, `type IntBox = Box[int]`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	for _, key := range []string{"Box", "Alias", "boxes.Box"} {
+		if m, v, ok := r.InspectSymbol(key); m == nil || v != nil || ok {
+			t.Fatalf("InspectSymbol(%q) = %v, %v, %t", key, m, v, ok)
+		}
+	}
+	if typ, ok := r.Interp().GetSymbol("Box"); typ != nil || ok {
+		t.Fatalf("GetSymbol(Box) = %v, %t", typ, ok)
+	}
+	if _, v, ok := r.InspectSymbol("IntBox"); !ok || v.(reflect.Type).Field(0).Type.Kind() != reflect.Int {
+		t.Fatalf("InspectSymbol(IntBox) = %v, %t", v, ok)
+	}
+	if _, _, err := r.Eval(`var n = IntBox{Value: 42}.Value`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplInitAfterDeclaration(t *testing.T) {
+	checkReplInitAfterDeclaration(t, 0)
+}
+
+func checkReplInitAfterDeclaration(t *testing.T, mode ixgo.Mode) {
+	t.Helper()
+	r := ixgo.NewRepl(ixgo.NewContext(mode))
+	for _, tc := range []struct{ source, want string }{
+		{`var calls int`, `[]`},
+		{`func next() int { calls++; return 40 + calls }`, `[]`},
+		{`var first = next()`, `[]`},
+		{`var initCalls int`, `[]`},
+		{`func init() { initCalls++ }`, `[]`},
+		{`var a = 1`, `[]`},
+		{`var b = next()`, `[]`},
+		{`var c = (a == 1 && b == 42) || false`, `[]`},
+		{`first`, `[41 int]`},
+		{`a`, `[1 int]`},
+		{`b`, `[42 int]`},
+		{`c`, `[true bool]`},
+		{`calls`, `[2 int]`},
+		{`initCalls`, `[1 int]`},
+	} {
+		if _, got, err := r.Eval(tc.source); err != nil || fmt.Sprint(got) != tc.want {
+			t.Fatalf("Eval(%q) = %v, %v; want %s", tc.source, got, err, tc.want)
+		}
+	}
+}
+
+func TestReplInitFailure(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	if _, _, err := r.Eval(`var count = 1`); err != nil {
+		t.Fatal(err)
+	}
+	previous := r.Interp()
+	if _, _, err := r.Eval(`func init() { count++; panic("failed init") }`); err == nil || !strings.Contains(err.Error(), "failed init") {
+		t.Fatalf("Eval(init) error = %v", err)
+	}
+	if r.Interp() != previous {
+		t.Fatal("failed init replaced the interpreter")
+	}
+	if _, _, err := r.Eval(`func init() { count++ }`); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, err := r.Eval(`count`); err != nil || fmt.Sprint(got) != "[3 int]" {
+		t.Fatalf("Eval(count) = %v, %v; want [3 int]", got, err)
+	}
+}
+
+func TestReplReservedNames(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	for _, name := range []string{"__ixgo_repl_init_boundary__", "__ixgo_repl_used__", "__ixgo_repl_eval__"} {
+		if _, _, err := r.Eval("var " + name + " int"); err == nil || !strings.Contains(err.Error(), name+" is reserved by the REPL") {
+			t.Fatalf("Eval(declaring %s) error = %v", name, err)
+		}
+		if _, got, err := r.Eval(fmt.Sprintf("%q", name)); err != nil || len(got) != 1 || got[0].Value != name {
+			t.Fatalf("Eval(string containing %s) = %v, %v", name, got, err)
+		}
+	}
+}
+
+func TestReplEvalModeDisabled(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	r := ixgo.NewRepl(ctx)
+	if _, _, err := r.Eval("var value = 42"); err != nil {
+		t.Fatal(err)
+	}
+	ctx.SetEvalMode(false)
+	if _, _, err := r.Eval("value"); err == nil || !strings.Contains(err.Error(), "requires eval mode") {
+		t.Fatalf("Eval with mode disabled error = %v", err)
+	}
+	ctx.SetEvalMode(true)
+	if _, got, err := r.Eval("value"); err != nil || fmt.Sprint(got) != "[42 int]" {
+		t.Fatalf("Eval after enabling mode = %v, %v", got, err)
+	}
+}
+
+func TestReplBackgroundResults(t *testing.T) {
+	r := ixgo.NewRepl(ixgo.NewContext(0))
+	for _, src := range []string{
+		`func result() int { return 99 }`,
+		`func workers() int {
+			start := make(chan struct{})
+			done := make(chan struct{}, 2)
+			for i := 0; i < 2; i++ {
+				go func() {
+					<-start
+					for j := 0; j < 100; j++ { result() }
+					done <- struct{}{}
+				}()
+			}
+			close(start)
+			<-done
+			<-done
+			return 42
+		}`,
+	} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	// A consumed return value produces no foreground result. Background
+	// results must not appear in its place.
+	if _, got, err := r.Eval(`n := workers()`); err != nil || len(got) != 0 {
+		t.Fatalf("Eval(n := workers()) = %v, %v; want no results", got, err)
+	}
+	if _, got, err := r.Eval(`n`); err != nil || fmt.Sprint(got) != "[42 int]" {
+		t.Fatalf("Eval(n) = %v, %v; want [42 int]", got, err)
+	}
+}
+
+func TestReplIndependentResults(t *testing.T) {
+	first := ixgo.NewRepl(ixgo.NewContext(0))
+	second := ixgo.NewRepl(ixgo.NewContext(0))
+	for _, tc := range []struct {
+		r           *ixgo.Repl
+		input, want string
+	}{
+		{first, `var value = 41`, `[]`},
+		{second, `var value = 42`, `[]`},
+		{first, `value`, `[41 int]`},
+		{second, `value`, `[42 int]`},
+	} {
+		if _, got, err := tc.r.Eval(tc.input); err != nil || fmt.Sprint(got) != tc.want {
+			t.Fatalf("Eval(%q) = %v, %v; want %s", tc.input, got, err, tc.want)
+		}
+	}
+}
+
+func TestReplResumeWithTrackingChanges(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	r := ixgo.NewRepl(ctx)
+	check := func(source, want string) {
+		t.Helper()
+		if _, got, err := r.Eval(source); err != nil || fmt.Sprint(got) != want {
+			t.Fatalf("Eval(%q) = %v, %v; want %s", source, got, err, want)
+		}
+	}
+	check(`local := 40`, `[]`)
+	check(`var global = 2`, `[]`)
+	tracker := ixgo.NewExecutionTracker(nil)
+	defer tracker.Close()
+	ctx.SetExecutionTracker(tracker)
+	check(`local + global`, `[42 int]`)
+	check(`local++`, `[]`)
+	ctx.SetExecutionTracker(nil)
+	check(`local + global`, `[43 int]`)
 }

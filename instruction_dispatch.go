@@ -3,11 +3,11 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
 	"sync/atomic"
 
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/visualfc/xtype"
 )
 
@@ -139,6 +139,14 @@ func lowerValueDispatch(d *typedInstruction, op dispatchOpcode) dispatchInstruct
 func canDispatch(d typedInstruction) bool { return d.Op > obj.OpInvalid && d.Op <= obj.OpDebugRef }
 
 func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction, bool) {
+	var interp *Interp
+	if len(context) > 0 {
+		interp = context[0]
+	}
+	return lowerDispatchBound(d, interp, nil)
+}
+
+func lowerDispatchBound(d *typedInstruction, interp *Interp, debug func(*DebugInfo)) (dispatchInstruction, bool) {
 	if d == nil || (d.Aux == nil && d.Op != obj.OpRunDefers) {
 		return dispatchInstruction{}, false
 	}
@@ -161,11 +169,7 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 		}
 		out.op, out.aux = dispatchObject, plan
 	case obj.OpCall, obj.OpGo, obj.OpDefer, obj.OpMakeClosure, obj.OpPanic, obj.OpSelect, obj.OpTypeAssert, obj.OpDebugRef:
-		var interp *Interp
-		if len(context) > 0 {
-			interp = context[0]
-		}
-		plan, ok := bindDispatchRuntime(interp, d)
+		plan, ok := bindDispatchRuntime(interp, d, debug)
 		if !ok {
 			return out, false
 		}
@@ -291,8 +295,8 @@ func lowerDispatch(d *typedInstruction, context ...*Interp) (dispatchInstruction
 }
 
 // bindDispatch builds runtime dispatch entries from resolved descriptions.
-func bindDispatch(p *function) {
-	if p.Interp.ctx.Mode&EnableBytecodeDispatch == 0 {
+func bindDispatch(p *function, debug ...func(*DebugInfo)) {
+	if p.Interp.config.Mode&EnableBytecodeDispatch == 0 {
 		return
 	}
 	if cap(p.dispatch) < len(p.Code) {
@@ -302,7 +306,7 @@ func bindDispatch(p *function) {
 	}
 	marker := reflect.ValueOf(executeDispatchedInstruction).Pointer()
 	for pc := range p.Code {
-		entry, ok := lowerDispatch(&p.Code[pc], p.Interp)
+		entry, ok := lowerDispatchBound(&p.Code[pc], p.Interp, boundDebugFunc(debug))
 		if !ok {
 			panic("unsupported direct bytecode instruction: " + p.Code[pc].Op.String())
 		}
@@ -320,8 +324,7 @@ func bindDispatch(p *function) {
 
 // Inline only total integer operations: they cannot panic or expose a child frame.
 func inlineDispatchLeaf(caller *function, d *typedInstruction) (dispatchInstruction, bool) {
-	ctx := caller.Interp.ctx
-	if ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || caller.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 || d.Op != obj.OpCall {
+	if caller.Interp.observable || caller.Interp.config.ExecutionTracker != nil || d.Op != obj.OpCall {
 		return dispatchInstruction{}, false
 	}
 	call, ok := d.Aux.(bodyCallAux)

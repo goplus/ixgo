@@ -21,21 +21,17 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"log"
 	"reflect"
-	"strings"
+	"slices"
 
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/load"
 	"github.com/visualfc/xtype"
 	"golang.org/x/tools/go/ssa"
 )
 
-const (
-	fnBase = 100
-)
-
-func checkPackages(intp *Interp, pkgs []*ssa.Package) (err error) {
-	if intp.ctx.Mode&DisableRecover == 0 {
+func (c *Compiler) checkPackages(intp *Interp, prog *ssa.Program, pkgs []*ssa.Package) (err error) {
+	if intp.config.Mode&DisableRecover == 0 {
 		defer func() {
 			if v := recover(); v != nil {
 				if e, ok := v.(error); ok {
@@ -47,11 +43,11 @@ func checkPackages(intp *Interp, pkgs []*ssa.Package) (err error) {
 		}()
 	}
 	visit := visitor{
-		intp: intp,
-		prog: intp.mainpkg.Prog,
-		pkgs: make(map[*ssa.Package]bool),
-		seen: make(map[*ssa.Function]bool),
-		base: fnBase,
+		compiler: c,
+		intp:     intp,
+		prog:     prog,
+		pkgs:     make(map[*ssa.Package]bool),
+		base:     fnBase,
 	}
 	for _, pkg := range pkgs {
 		visit.pkgs[pkg] = true
@@ -61,11 +57,11 @@ func checkPackages(intp *Interp, pkgs []*ssa.Package) (err error) {
 }
 
 type visitor struct {
-	intp *Interp
-	prog *ssa.Program
-	pkgs map[*ssa.Package]bool
-	seen map[*ssa.Function]bool
-	base int
+	compiler *Compiler
+	intp     *Interp
+	prog     *ssa.Program
+	pkgs     map[*ssa.Package]bool
+	base     int
 }
 
 func (visit *visitor) program() {
@@ -92,11 +88,11 @@ func (visit *visitor) program() {
 			return
 		}
 		mmap := make(map[string]*function)
-		mset := visit.prog.MethodSets.MethodSet(T)
-		checkXGo := visit.intp.ctx.Mode&CheckGopOverloadFunc != 0
+		mset := visit.intp.record.MethodSets.MethodSet(T)
+		checkXGo := visit.intp.record.CheckXGo
 		for i, n := 0, mset.Len(); i < n; i++ {
 			sel := mset.At(i)
-			if isGenericMethod(sel) {
+			if typesrecord.IsGenericMethod(sel) {
 				continue
 			}
 			obj := sel.Obj()
@@ -105,15 +101,15 @@ func (visit *visitor) program() {
 				if !chks[pkg.Path()] {
 					continue
 				}
-				if checkXGo && isXGoOverloadFunc(obj.Type().(*types.Signature)) {
+				if checkXGo && typesrecord.IsXGoOverloadFunc(obj.Type().(*types.Signature)) {
 					continue
 				}
 			}
 			fn := visit.prog.MethodValue(sel)
-			mmap[obj.Name()] = visit.intp.loadFunction(fn)
+			mmap[obj.Name()] = visit.compiler.functionRecord(visit.intp, fn).fn
 			visit.function(fn)
 		}
-		visit.intp.msets[typ] = mmap
+		visit.intp.bindMethodSet(typ, mmap)
 	}
 
 	exportedTypeHack := func(t *ssa.Type) {
@@ -139,15 +135,41 @@ func (visit *visitor) program() {
 	for _, T := range visit.prog.RuntimeTypes() {
 		methodsOf(T)
 	}
-	if visit.intp.gcEnabled {
-		for _, pfn := range visit.intp.funcs {
-			pfn.initGCLiveness()
+	// Type conversion reserves reflection targets, including methods not
+	// reached by source calls. Every pending non-generic record must become
+	// started in visit.function; otherwise this drain must fail loudly rather
+	// than spin forever. Lower remaining targets before publishing.
+	for {
+		pending := false
+		for fn, f := range visit.compiler.funcs {
+			if f != nil && !f.started && !hasTypeParam(fn.Type()) {
+				visit.function(fn)
+				if !f.started {
+					panic(fmt.Errorf("function %v was not lowered", fn))
+				}
+				pending = true
+			}
+		}
+		if !pending {
+			break
+		}
+	}
+	visit.finishGCLiveness()
+}
+
+func (visit *visitor) finishGCLiveness() {
+	// Finish after lowering reflected methods, which may enable GC.
+	if visit.intp.gcEnabled || visit.intp.config.Mode&EnableBytecodeDispatch != 0 {
+		for _, pfn := range visit.compiler.funcs {
+			if pfn != nil && pfn.index != nil {
+				pfn.initGCLiveness(visit.intp.gcEnabled)
+			}
 		}
 	}
 }
 
 func (visit *visitor) findLinkSym(fn *ssa.Function) (*load.LinkSym, bool) {
-	if sp, ok := visit.intp.ctx.pkgs[fn.Pkg.Pkg.Path()]; ok {
+	if sp, ok := visit.compiler.ctx.pkgs[fn.Pkg.Pkg.Path()]; ok {
 		for _, link := range sp.Links {
 			if link.Name == fn.Name() {
 				return link, true
@@ -192,7 +214,7 @@ func wrapMethodType(sig *types.Signature) *types.Signature {
 }
 
 func (visit *visitor) findLinkFunc(sym *load.LinkSym) (ext reflect.Value, ok bool) {
-	ext, ok = findExternLinkFunc(visit.intp, &sym.Linkname)
+	ext, ok = findExternLinkFunc(&visit.compiler.ctx.override, visit.compiler.ctx.Loader, &sym.Linkname)
 	if ok {
 		return
 	}
@@ -203,33 +225,42 @@ func (visit *visitor) findLinkFunc(sym *load.LinkSym) (ext reflect.Value, ok boo
 			sig = wrapMethodType(sig)
 		}
 		typ := visit.intp.preToType(sig)
-		pfn := visit.intp.loadFunction(link)
+		pfn := visit.compiler.functionRecord(visit.intp, link).fn
 		ext = pfn.makeFunction(typ, nil)
 		ok = true
 	}
 	return
 }
 
+func (visit *visitor) markExternal(fn *ssa.Function) {
+	if f := visit.compiler.funcs[fn]; f != nil {
+		f.started = true
+	} else {
+		visit.compiler.funcs[fn] = nil
+	}
+}
+
 func (visit *visitor) function(fn *ssa.Function) {
-	if visit.seen[fn] {
+	if f, seen := visit.compiler.funcs[fn]; seen && (f == nil || f.started) {
 		return
 	}
 	if hasTypeParam(fn.Type()) {
 		return
 	}
-	visit.seen[fn] = true
 	fnPath := fn.String()
-	if value, ok := visit.intp.ctx.override.Load(fnPath); ok &&
+	if value, ok := visit.compiler.ctx.override.Load(fnPath); ok &&
 		visit.intp.preToType(fn.Type()) == value.(reflect.Value).Type() {
+		visit.markExternal(fn)
 		fn.Blocks = nil
 		return
 	}
 	if fn.Blocks == nil {
-		if visit.intp.ctx.Mode&ExperimentalSupportGC != 0 && !visit.intp.gcEnabled && isRuntimeGCFunction(fn) {
-			visit.intp.gcEnabled = true
+		visit.markExternal(fn)
+		if visit.intp.config.Mode&ExperimentalSupportGC != 0 && !visit.intp.gcEnabled && isRuntimeGCFunction(fn) {
+			visit.intp.enableGCLiveness()
 		}
 		if _, ok := visit.pkgs[fn.Pkg]; ok {
-			if _, ok := findExternFunc(visit.intp, fn); !ok {
+			if _, ok := findExternFunc(visit.intp, &visit.compiler.ctx.override, visit.compiler.ctx.Loader, fn); !ok {
 				if sym, ok := visit.findLinkSym(fn); ok {
 					if ext, ok := visit.findLinkFunc(sym); ok {
 						typ := visit.intp.preToType(fn.Type())
@@ -237,22 +268,22 @@ func (visit *visitor) function(fn *ssa.Function) {
 						if typ != ftyp {
 							ext = xtype.ConvertFuncValue(xtype.TypeOfType(typ), ext)
 						}
-						visit.intp.ctx.overrides.Store(true)
-						visit.intp.ctx.override.Store(fnPath, ext)
+						visit.compiler.ctx.overrides.Store(true)
+						visit.compiler.ctx.override.Store(fnPath, ext)
 						return
 					}
 				}
-				if visit.intp.ctx.Mode&EnableNoStrict != 0 {
+				if visit.compiler.ctx.Mode&EnableNoStrict != 0 {
 					typ := visit.intp.preToType(fn.Type())
 					numOut := typ.NumOut()
 					if numOut == 0 {
-						visit.intp.ctx.overrides.Store(true)
-						visit.intp.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
+						visit.compiler.ctx.overrides.Store(true)
+						visit.compiler.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
 							return
 						}))
 					} else {
-						visit.intp.ctx.overrides.Store(true)
-						visit.intp.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
+						visit.compiler.ctx.overrides.Store(true)
+						visit.compiler.ctx.override.Store(fnPath, reflect.MakeFunc(typ, func(args []reflect.Value) (results []reflect.Value) {
 							results = make([]reflect.Value, numOut)
 							for i := 0; i < numOut; i++ {
 								results[i] = reflect.New(typ.Out(i)).Elem()
@@ -260,51 +291,54 @@ func (visit *visitor) function(fn *ssa.Function) {
 							return
 						}))
 					}
-					println(fmt.Sprintf("ixgo warning: %v: %v missing function body", visit.intp.ctx.FileSet.Position(fn.Pos()), fnPath))
+					println(fmt.Sprintf("ixgo warning: %v: %v missing function body", visit.compiler.ctx.FileSet.Position(fn.Pos()), fnPath))
 					return
 				}
-				panic(fmt.Errorf("%v: %v missing function body", visit.intp.ctx.FileSet.Position(fn.Pos()), fnPath))
+				panic(fmt.Errorf("%v: %v missing function body", visit.compiler.ctx.FileSet.Position(fn.Pos()), fnPath))
 			}
 		}
 		return
 	}
+	pfn := visit.compiler.functionRecord(visit.intp, fn)
+	pfn.started = true
+	pfn.index = make(map[ssa.Value]uint32)
 	if len(fn.TypeArgs()) != 0 {
-		visit.intp.record.EnterInstance(fn)
-		defer visit.intp.record.LeaveInstance(fn)
+		visit.intp.record.EnterInstance(fn.TypeParams(), fn.TypeArgs())
+		defer visit.intp.record.LeaveInstance()
 	}
 	visit.intp.loadType(fn.Type())
 	for _, alloc := range fn.Locals {
 		visit.intp.loadType(alloc.Type())
 		visit.intp.loadType(deref(alloc.Type()))
 	}
-	pfn := visit.intp.loadFunction(fn)
-	entry, leave := visit.intp.ctx.entryFunc, visit.intp.ctx.leaveFunc
-	if leave != nil || visit.intp.execution != nil {
-		// Mark this before visiting callees, including recursive calls, so
-		// call compilation does not select a NoRecover execution path.
-		pfn.Recover = make([]func(*frame), 0)
-	}
+	f := pfn.fn
+	entry, leave := visit.compiler.ctx.entryFunc, visit.compiler.ctx.leaveFunc
+	f.beginBody(fnPath, leave != nil || visit.intp.config.ExecutionTracker != nil)
 	for _, p := range fn.Params {
 		pfn.regIndex(p)
 	}
 	for _, p := range fn.FreeVars {
 		pfn.regIndex(p)
 	}
-	if visit.intp.execution != nil {
-		// Reserve tracking state after the fixed call slots.
-		pfn.stack = append(pfn.stack, nil)
-	}
+	f.reserveTrackingSlot()
 
-	instructionExecution := instructionSupported && visit.intp.ctx.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
+	instructionExecution := instructionSupported && visit.intp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
 	if instructionExecution {
 		planInstructionLayout(pfn, visit)
 	}
 	var buf [32]*ssa.Value // avoid alloc in common case
+	var instructionBuffer [32]func(*frame)
 	for _, b := range fn.Blocks {
-		Instrs := make([]func(*frame), len(b.Instrs))
-		ssaInstrs := make([]ssa.Instruction, len(b.Instrs))
+		Instrs := instructionBuffer[:]
+		if len(b.Instrs) > len(Instrs) {
+			Instrs = make([]func(*frame), len(b.Instrs))
+		}
+		// Reserve a block-sized window, then keep only the instructions emitted.
+		sourceStart := len(pfn.ssaInstrs)
+		pfn.ssaInstrs = slices.Grow(pfn.ssaInstrs, len(b.Instrs))
+		ssaInstrs := pfn.ssaInstrs[sourceStart : sourceStart+len(b.Instrs)]
 		var descriptions []typedInstruction
-		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
+		if instructionSupported && visit.intp.config.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
 			descriptions = make([]typedInstruction, len(b.Instrs))
 		}
 		var index int
@@ -353,12 +387,12 @@ func (visit *visitor) function(fn *ssa.Function) {
 			if instructionExecution {
 				descriptions[index], ifn = compileInstruction(pfn, instr)
 			} else {
-				ifn = makeInstr(visit.intp, pfn, instr)
+				ifn = lowerStackInstr(visit.intp, pfn, instr)
 			}
 			if ifn == nil {
 				continue
 			}
-			if !instructionExecution && instructionSupported && visit.intp.ctx.Mode&EnableInstructionDescriptions != 0 {
+			if !instructionExecution && instructionSupported && visit.intp.config.Mode&EnableInstructionDescriptions != 0 {
 				var dests []register
 				if call, ok := instr.(ssa.Value); ok {
 					dests = describeCallResults(pfn, call)
@@ -366,149 +400,63 @@ func (visit *visitor) function(fn *ssa.Function) {
 				descriptions[index] = describeInstruction(pfn, instr, instr.Operands(buf[:0]), dests)
 				bindRuntimeRegisters(&descriptions[index])
 			}
-			if visit.intp.ctx.evalMode && fn.String() == "main.init" {
-				if visit.intp.ctx.evalInit == nil {
-					visit.intp.ctx.evalInit = make(map[string]bool)
-				}
-				if call, ok := instr.(*ssa.Call); ok {
-					key := call.String()
-					if strings.HasPrefix(key, "init#") {
-						if visit.intp.ctx.evalInit[key] {
-							ifn = func(fr *frame) {}
-						} else {
-							visit.intp.ctx.evalInit[key] = true
-						}
-					}
-				}
-			}
-			if visit.intp.ctx.evalCallFn != nil {
+			if evalCall := visit.compiler.ctx.evalCallFn; evalCall != nil {
 				if call, ok := instr.(*ssa.Call); ok {
 					ir := pfn.regIndex(call)
-					results := call.Call.Signature().Results()
-					ofn := ifn
-					switch results.Len() {
-					case 0:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							visit.intp.ctx.evalCallFn(visit.intp, call)
-						}
-					case 1:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							visit.intp.ctx.evalCallFn(visit.intp, call, fr.reg(ir))
-						}
-					default:
-						ifn = func(fr *frame) {
-							ofn(fr)
-							// Elided calls leave ir unset; evalCallFn only
-							// records calls with no referrers, which are not elided.
-							if r, ok := fr.reg(ir).(tuple); ok {
-								visit.intp.ctx.evalCallFn(visit.intp, call, r...)
-							}
-						}
-					}
+					ifn = bindEvalCall(ifn, evalCall, call, ir, call.Call.Signature().Results().Len())
 				}
 			}
-			if visit.intp.ctx.Mode&EnableTracing != 0 {
-				ofn := ifn
-				ifn = func(fr *frame) {
-					if v, ok := instr.(ssa.Value); ok {
-						log.Printf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
-					} else {
-						log.Printf("\t%-20T %v\n", instr, instr)
-					}
-					ofn(fr)
+			if visit.intp.config.Mode&EnableTracing != 0 {
+				var text string
+				if v, ok := instr.(ssa.Value); ok {
+					text = fmt.Sprintf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
+				} else {
+					text = fmt.Sprintf("\t%-20T %v\n", instr, instr)
 				}
-				if index == 0 {
-					ofn := ifn
-					bi := b.Index
-					common := b.Comment
-					ifn = func(fr *frame) {
-						log.Printf(".%v %v\n", bi, common)
-						ofn(fr)
-					}
-				}
-				if index == 0 && b.Index == 0 {
-					ofn := ifn
-					ifn = func(fr *frame) {
-						log.Printf("Entering %v%v.", fr.pfn.Fn, loc(fr.pfn.Interp.ctx.FileSet, fr.pfn.Fn.Pos()))
-						ofn(fr)
-					}
-				}
-				if _, ok := instr.(*ssa.Return); ok {
-					ofn := ifn
-					ifn = func(fr *frame) {
-						ofn(fr)
-						var caller ssa.Instruction
-						if fr.caller != nil {
-							caller = fr.caller.pfn.InstrForPC(int(fr.caller.ipc) - 1)
-						}
-						if caller == nil {
-							log.Printf("Leaving %v.\n", fr.pfn.Fn)
-						} else {
-							log.Printf("Leaving %v, resuming %v call %v%v.\n",
-								fr.pfn.Fn, fr.caller.pfn.Fn, caller, loc(fr.pfn.Interp.ctx.FileSet, caller.Pos()))
-						}
-					}
-				}
+				_, returns := instr.(*ssa.Return)
+				f.addTraceInstruction(instr.String())
+				ifn = bindTraceInstruction(ifn, text, index == 0, b.Index, b.Comment, returns)
 			}
 			Instrs[index] = ifn
 			ssaInstrs[index] = instr
 			index++
 		}
-		offset := len(pfn.Instrs)
-		pfn.Blocks = append(pfn.Blocks, offset)
-		pfn.Instrs = append(pfn.Instrs, Instrs[:index]...)
-		pfn.ssaInstrs = append(pfn.ssaInstrs, ssaInstrs[:index]...)
-		if instructionSupported && visit.intp.ctx.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
-			pfn.Code = append(pfn.Code, descriptions[:index]...)
+		pfn.ssaInstrs = pfn.ssaInstrs[:sourceStart+index]
+		offset := f.appendBlock(Instrs[:index])
+		if instructionSupported && descriptions != nil {
+			f.appendDescriptions(descriptions[:index])
 		}
-		if b == fn.Recover && visit.intp.ctx.Mode&DisableRecover == 0 {
-			pfn.Recover = pfn.Instrs[offset:]
-			pfn.setBytecodeRecover(int32(offset))
+		if b == fn.Recover && visit.intp.config.Mode&DisableRecover == 0 {
+			f.installRecover(offset)
 		}
 	}
 	if leave != nil {
 		pfn.needInject = true
 	}
-	injectMissingRunDefers(pfn)
+	namedResults, injectReturns := injectMissingRunDefers(pfn)
 	// Wrap after return injection: the first instruction can itself be Return.
-	fset := visit.intp.ctx.FileSet
+	fset := visit.compiler.ctx.FileSet
 	if entry != nil {
-		first := pfn.Instrs[0]
-		pfn.Instrs[0] = func(fr *frame) {
-			entry(&FuncInfo{Function: pfn.Fn, Frame: fr, fset: fset})
-			first(fr)
-		}
+		f.installEntryHook(func(fr *Frame) {
+			entry(&FuncInfo{Function: fn, Frame: fr, fset: fset})
+		})
 	}
 	if leave != nil {
-		first := pfn.Instrs[0]
-		pfn.Instrs[0] = func(fr *frame) {
-			// Registered first, so the hook runs after user defers.
-			pushDeferAt(&fr._defer, &_defer{
-				fn:   reflect.ValueOf(leave),
-				args: []value{&FuncInfo{Function: pfn.Fn, Frame: fr, fset: fset}},
-			})
-			first(fr)
-		}
+		f.installLeaveHook(reflect.ValueOf(leave), func(fr *Frame) value {
+			return &FuncInfo{Function: fn, Frame: fr, fset: fset}
+		})
 	}
-	if (!instructionExecution || visit.intp.ctx.Mode&EnableBytecodeDispatch != 0) && visit.intp.ctx.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
-		visit.intp.ctx.Mode&EnableTracing == 0 && visit.intp.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
-		visit.intp.ctx.evalCallFn == nil && visit.intp.ctx.debugFunc == nil {
-		applyMemoPlugin(pfn, fn)
+	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.config.ExecutionTracker == nil &&
+		visit.intp.config.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
+		visit.compiler.ctx.evalCallFn == nil && visit.compiler.ctx.debugFunc == nil {
+		applyMemoPlugin(pfn)
 	}
+	captureBytecodeExport(pfn, namedResults, injectReturns)
 	finishDispatch(pfn)
-	pfn.base = visit.base
-	visit.base += len(pfn.ssaInstrs) + 2
-	pfn.initPool()
+	visit.base = f.assignPCs(visit.base, len(pfn.ssaInstrs))
+	pfn.planCleanup()
+	f.finishFrameLayout(pfn.elidedTuples)
 	pfn.finishMetadata()
-}
-
-func loc(fset *token.FileSet, pos token.Pos) string {
-	if pos == token.NoPos {
-		return ""
-	}
-	return " at " + fset.Position(pos).String()
 }
 
 // injectMissingRunDefers runs after all blocks are compiled. Yield
@@ -517,48 +465,24 @@ func loc(fset *token.FileSet, pos token.Pos) string {
 // x/tools often omits RunDefers on the enclosing function when the only
 // defers live in range-over-func yield bodies. Functions with an injected
 // leave hook also need RunDefers even if they have no source-level defers.
-func injectMissingRunDefers(pfn *function) {
+func injectMissingRunDefers(pfn *compileFunction) (regs []register, pcs []int) {
 	if !pfn.needInject || pfn.hasRunDefers {
-		return
+		return nil, nil
 	}
-	wrap := wrapReturnReloadNamedResults(pfn)
+	regs = namedResultRegs(pfn)
 	fn := pfn.Fn
 	for i, instr := range pfn.ssaInstrs {
 		ret, ok := instr.(*ssa.Return)
 		if !ok || ret.Parent() == nil || ret.Block() == fn.Recover {
 			continue
 		}
-		orig := pfn.Instrs[i]
-		pfn.Instrs[i] = wrap(func(fr *frame) {
-			if fr._defer != nil {
-				fr.runDefers()
-			}
-			orig(fr)
-		})
+		pcs = append(pcs, i)
+		pfn.fn.installDeferredReturn(i, regs)
 	}
+	return regs, pcs
 }
 
-func wrapReturnReloadNamedResults(pfn *function) func(func(*frame)) func(*frame) {
-	regs := namedResultRegs(pfn)
-	if regs == nil {
-		return func(ret func(*frame)) func(*frame) { return ret }
-	}
-	return func(ret func(*frame)) func(*frame) {
-		return func(fr *frame) {
-			ret(fr)
-			for i, reg := range regs {
-				if reg < 0 {
-					continue
-				}
-				if ptr := fr.reg(reg); ptr != nil {
-					fr.stack[i] = reflect.ValueOf(ptr).Elem().Interface()
-				}
-			}
-		}
-	}
-}
-
-func namedResultRegs(pfn *function) []register {
+func namedResultRegs(pfn *compileFunction) []register {
 	results := pfn.Fn.Signature.Results()
 	if results.Len() == 0 {
 		return nil
@@ -595,16 +519,10 @@ func namedResultAlloc(fn *ssa.Function, res *types.Var) *ssa.Alloc {
 }
 
 // finishMetadata snapshots locations after instruction elision and return wrapping.
-func (p *function) finishMetadata() {
-	fn := p.Fn
-	p.metadata.name = fn.String()
-	p.metadata.fileSet = fn.Prog.Fset
-	if strings.HasSuffix(p.metadata.name, "$thunk") {
-		p.metadata.interfaceThunk = isInterfaceThunk(fn.Signature)
-	}
-	p.metadata.entry = fn.Prog.Fset.Position(fn.Pos())
-	p.metadata.sourcePositions = make([]token.Pos, len(p.ssaInstrs))
-	for pc, instr := range p.ssaInstrs {
+func (c *compileFunction) finishMetadata() {
+	p, fn := c.fn, c.Fn
+	positions := make([]token.Pos, len(c.ssaInstrs))
+	for pc, instr := range c.ssaInstrs {
 		if instr == nil {
 			continue
 		}
@@ -613,6 +531,192 @@ func (p *function) finishMetadata() {
 		if _, ok := instr.(*ssa.RunDefers); ok && fn.Syntax() != nil {
 			pos = fn.Syntax().End()
 		}
-		p.metadata.sourcePositions[pc] = pos
+		positions[pc] = pos
+	}
+	p.setSourceMetadata(fn.Name(), fn.Signature, fn.Pos(), fn.Prog.Fset, positions)
+}
+
+func isRuntimeGCFunction(fn *ssa.Function) bool {
+	return fn != nil && fn.Name() == "GC" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime"
+}
+
+func (pfn *compileFunction) compileGCLiveness() *gcLivenessPlan {
+	plan := &gcLivenessPlan{points: make([]gcLivenessPoint, len(pfn.ssaInstrs))}
+	for _, encoded := range pfn.index {
+		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
+		if !vk.isStatic() && isGCRegisterKind(rk) {
+			plan.registers = append(plan.registers, register(encoded&0xffffff))
+		}
+	}
+	slices.Sort(plan.registers)
+	plan.registers = slices.Compact(plan.registers)
+	liveIn := make(map[*ssa.BasicBlock]map[register]bool)
+	regFor := func(v ssa.Value) register {
+		encoded, ok := pfn.index[v]
+		if !ok {
+			return -1
+		}
+		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
+		if vk.isStatic() || !isGCRegisterKind(rk) {
+			return -1
+		}
+		return register(encoded & 0xffffff)
+	}
+	add := func(dst, src map[register]bool) {
+		for reg := range src {
+			dst[reg] = true
+		}
+	}
+	liveOut := func(b *ssa.BasicBlock) map[register]bool {
+		live := make(map[register]bool)
+		for _, succ := range b.Succs {
+			add(live, liveIn[succ])
+			for i, pred := range succ.Preds {
+				if pred != b {
+					continue
+				}
+				for _, instr := range succ.Instrs {
+					phi, ok := instr.(*ssa.Phi)
+					if !ok {
+						break
+					}
+					if reg := regFor(phi.Edges[i]); reg >= 0 {
+						live[reg] = true
+					}
+				}
+			}
+		}
+		return live
+	}
+	var ops []*ssa.Value
+	transfer := func(live map[register]bool, instr ssa.Instruction) {
+		if v, ok := instr.(ssa.Value); ok {
+			if reg := regFor(v); reg >= 0 {
+				delete(live, reg)
+			}
+		}
+		if _, ok := instr.(*ssa.Phi); !ok {
+			ops = closureLivenessOperands(instr, ops[:0])
+			for _, op := range ops {
+				if *op != nil {
+					if reg := regFor(*op); reg >= 0 {
+						live[reg] = true
+					}
+				}
+			}
+		}
+		// A recovered panic resumes in an otherwise disconnected block.
+		if pfn.Fn.Recover != nil && instr.Block() != pfn.Fn.Recover {
+			add(live, liveIn[pfn.Fn.Recover])
+		}
+	}
+	for _, b := range pfn.Fn.Blocks {
+		liveIn[b] = make(map[register]bool)
+	}
+	for changed := true; changed; {
+		changed = false
+		for i := len(pfn.Fn.Blocks) - 1; i >= 0; i-- {
+			b := pfn.Fn.Blocks[i]
+			live := liveOut(b)
+			for j := len(b.Instrs) - 1; j >= 0; j-- {
+				transfer(live, b.Instrs[j])
+			}
+			for reg := range live {
+				if !liveIn[b][reg] {
+					liveIn[b][reg] = true
+					changed = true
+				}
+			}
+		}
+	}
+	regsFor := func(live map[register]bool) []register {
+		var regs []register
+		for reg := range live {
+			regs = append(regs, reg)
+		}
+		slices.Sort(regs)
+		return regs
+	}
+	plan.recover = regsFor(liveIn[pfn.Fn.Recover])
+	plan.blocks = make([]gcLivenessBlock, 0, len(pfn.Fn.Blocks))
+	plan.uses = make([]register, 0, len(pfn.ssaInstrs))
+	for _, b := range pfn.Fn.Blocks {
+		block := gcLivenessBlock{
+			liveOut:   regsFor(liveOut(b)),
+			isRecover: b == pfn.Fn.Recover,
+			transfers: make([]gcLivenessTransfer, len(b.Instrs)),
+		}
+		for i, instr := range b.Instrs {
+			tr := gcLivenessTransfer{def: -1, useStart: len(plan.uses)}
+			if v, ok := instr.(ssa.Value); ok {
+				tr.def = regFor(v)
+			}
+			if _, ok := instr.(*ssa.Phi); !ok {
+				ops = closureLivenessOperands(instr, ops[:0])
+				for _, op := range ops {
+					if *op != nil {
+						if reg := regFor(*op); reg >= 0 {
+							plan.uses = append(plan.uses, reg)
+						}
+					}
+				}
+			}
+			tr.useEnd = len(plan.uses)
+			block.transfers[i] = tr
+		}
+		plan.blocks = append(plan.blocks, block)
+	}
+	// Instructions retain block order after elision. Walk each original block
+	// once to map execution PCs without a per-instruction hash table.
+	cursors := make([]int, len(plan.blocks))
+	for pc, instr := range pfn.ssaInstrs {
+		point := gcLivenessPoint{block: -1}
+		if instr != nil && instr.Block() != nil {
+			block := instr.Block()
+			for cursors[block.Index] < len(block.Instrs) {
+				index := cursors[block.Index]
+				cursors[block.Index]++
+				if block.Instrs[index] == instr {
+					point = gcLivenessPoint{block: block.Index, instr: index}
+					break
+				}
+			}
+		}
+		plan.points[pc] = point
+	}
+	plan.captures, plan.byResult = pfn.describeClosureCaptures()
+	return plan
+}
+
+func (pfn *compileFunction) describeClosureCaptures() ([]closureCapture, map[int]int) {
+	var caps []closureCapture
+	byResult := make(map[int]int)
+	for _, block := range pfn.Fn.Blocks {
+		for _, instr := range block.Instrs {
+			mc, ok := instr.(*ssa.MakeClosure)
+			if !ok {
+				continue
+			}
+			encoded, allocated := pfn.index[mc]
+			if !allocated {
+				continue
+			}
+			c := closureCapture{result: int(encoded & 0xffffff)}
+			for _, b := range mc.Bindings {
+				if b == nil {
+					continue
+				}
+				c.binds = append(c.binds, int(pfn.index[b]&0xffffff))
+			}
+			byResult[c.result] = len(caps)
+			caps = append(caps, c)
+		}
+	}
+	return caps, byResult
+}
+
+func (pfn *compileFunction) initGCLiveness(eager bool) {
+	if pfn.fn.hasGCRegs {
+		pfn.fn.installGCLiveness(pfn.compileGCLiveness(), eager)
 	}
 }

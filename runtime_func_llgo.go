@@ -13,10 +13,7 @@ import (
 	"github.com/goplus/ixgo/x/abi"
 )
 
-const (
-	Compiler = "llgo"
-	IsLLGo   = true
-)
+const IsLLGo = true
 
 func init() {
 	RegisterExternal("(reflect.Value).Pointer", func(fr *frame, v reflect.Value) uintptr {

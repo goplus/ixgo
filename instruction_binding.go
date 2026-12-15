@@ -3,9 +3,11 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
+	"go/types"
 	"reflect"
+
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 // numericBindingInput contains the compiler-independent inputs needed to rebuild
@@ -23,8 +25,7 @@ type numericBoundary struct {
 }
 
 func numericBindingEnabled(p *function) bool {
-	ctx := p.Interp.ctx
-	if p.nenv != 0 || p.Recover != nil || ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || p.Interp.execution != nil || ctx.evalMode || ctx.evalCallFn != nil || ctx.Mode&EnableTracing != 0 {
+	if p.nenv != 0 || p.Recover != nil || p.Interp.observable || p.Interp.config.ExecutionTracker != nil {
 		return false
 	}
 	// Wrappers can run injected defers or reload named results.
@@ -37,14 +38,14 @@ func numericBindingEnabled(p *function) bool {
 }
 
 // bindInstruction selects an executor using resolved runtime descriptions only.
-func bindInstruction(interp *Interp, d typedInstruction) func(*frame) {
-	if interp.ctx.Mode&EnableBytecodeDispatch != 0 && canDispatch(d) {
+func bindInstruction(interp *Interp, d typedInstruction, debug ...func(*DebugInfo)) func(*frame) {
+	if interp.config.Mode&EnableBytecodeDispatch != 0 && canDispatch(d) {
 		if !supportedDispatchDescription(&d) {
 			return nil
 		}
 		return executeDispatchedInstruction
 	}
-	return makeInstruction(interp, d)
+	return makeInstruction(interp, d, debug...)
 }
 
 // Keep unsupported operator shapes and missing interface operands as load-time errors.
@@ -101,4 +102,24 @@ func supportedDispatchDescription(d *typedInstruction) bool {
 		return r >= 0
 	}
 	return true
+}
+
+// bytecodeBindings holds the executable method index shared with the linker.
+// A non-nil map also identifies linked programs that define no methods.
+type bytecodeBindings struct {
+	loadedMethods map[string]*function
+}
+
+func (b *bytecodeBindings) hasLoadedBytecode() bool { return b.loadedMethods != nil }
+
+func bytecodeMethodKey(t types.Type, name string) string {
+	return types.TypeString(t, func(p *types.Package) string { return p.Path() }) + "." + name
+}
+func (o *bytecodeBindings) lookupBytecodeMethod(method *types.Func) *function {
+	if len(o.loadedMethods) != 0 {
+		if recv := method.Signature().Recv(); recv != nil {
+			return o.loadedMethods[bytecodeMethodKey(recv.Type(), method.Name())]
+		}
+	}
+	return nil
 }

@@ -20,15 +20,9 @@ import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
-func makeBinOpSHL(pfn *function, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.Interp.preToType(instr.Y.Type())
+func bindBinOpSHL(ir, ix, iy register, kx, ky kind, vx, vy value, xtyp, ytyp reflect.Type) func(fr *frame) {
 	xkind := xtyp.Kind()
 	ykind := ytyp.Kind()
 	if kx == kindConst && ky == kindConst {
@@ -2412,12 +2406,7 @@ func makeBinOpSHL(pfn *function, instr *ssa.BinOp) func(fr *frame) {
 	panic("unreachable")
 }
 
-func makeBinOpSHR(pfn *function, instr *ssa.BinOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	iy, ky, vy := pfn.regIndex3(instr.Y)
-	xtyp := pfn.Interp.preToType(instr.X.Type())
-	ytyp := pfn.Interp.preToType(instr.Y.Type())
+func bindBinOpSHR(ir, ix, iy register, kx, ky kind, vx, vy value, xtyp, ytyp reflect.Type) func(fr *frame) {
 	xkind := xtyp.Kind()
 	ykind := ytyp.Kind()
 	if kx == kindConst && ky == kindConst {

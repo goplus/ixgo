@@ -20,13 +20,9 @@ import (
 	"reflect"
 
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
-func makeUnOpNOT(pfn *function, instr *ssa.UnOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.Interp.preToType(instr.Type())
+func bindUnOpNOT(ir, ix register, kx kind, vx value, typ reflect.Type) func(fr *frame) {
 	if typ.PkgPath() == "" {
 		if kx == kindConst {
 			v := !vx.(bool)
@@ -52,23 +48,13 @@ func makeUnOpNOT(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 	}
 }
 
-func makeUnOpMUL(pfn *function, instr *ssa.UnOp) func(fr *frame) {
-	// Range over *[N]T with only an index (or no variables) does not evaluate
-	// *p when len is constant. x/tools still emits an unused deref as the
-	// range operand; skip only that trailing load, unless the operand itself
-	// has a call or receive that must panic. The skipped instruction never
-	// writes a register, so debug inspection of the elided *p sees nil.
-	if skipArrayRangeDeref(instr) {
-		return nil
-	}
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
+func bindUnOpMUL(ir, ix register, kx kind, vx value, source funcInstr) func(fr *frame) {
 	if kx == kindGlobal {
 		v := reflect.ValueOf(vx)
 		return func(fr *frame) {
 			elem := v.Elem()
 			if !elem.IsValid() {
-				panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+				panic(fr.runtimeError(source, "invalid memory address or nil pointer dereference"))
 			}
 			fr.setReg(ir, elem.Interface())
 		}
@@ -76,21 +62,18 @@ func makeUnOpMUL(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 	return func(fr *frame) {
 		elem := reflect.ValueOf(fr.reg(ix)).Elem()
 		if !elem.IsValid() {
-			panic(fr.runtimeError(instr, "invalid memory address or nil pointer dereference"))
+			panic(fr.runtimeError(source, "invalid memory address or nil pointer dereference"))
 		}
 		fr.setReg(ir, elem.Interface())
 	}
 }
 
-func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
-	ir := pfn.regIndex(instr)
-	ix, kx, vx := pfn.regIndex3(instr.X)
-	typ := pfn.Interp.preToType(instr.X.Type()).Elem()
+func bindUnOpARROW(ir, ix register, kx kind, vx value, typ reflect.Type, commaOK bool) func(fr *frame) {
 	if kx == kindGlobal {
 		x := reflect.ValueOf(vx)
-		if instr.CommaOk {
+		if commaOK {
 			return func(fr *frame) {
-				if pfn.Interp.gcEnabled {
+				if fr.pfn.Interp.gcEnabled {
 					fr.gcFrames()
 				}
 				v, ok := x.Recv()
@@ -101,7 +84,7 @@ func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 			}
 		}
 		return func(fr *frame) {
-			if pfn.Interp.gcEnabled {
+			if fr.pfn.Interp.gcEnabled {
 				fr.gcFrames()
 			}
 			v, ok := x.Recv()
@@ -111,10 +94,10 @@ func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 			fr.setReg(ir, v.Interface())
 		}
 	}
-	if instr.CommaOk {
+	if commaOK {
 		return func(fr *frame) {
 			x := reflect.ValueOf(fr.reg(ix))
-			if pfn.Interp.gcEnabled {
+			if fr.pfn.Interp.gcEnabled {
 				fr.gcFrames()
 			}
 			v, ok := x.Recv()
@@ -126,7 +109,7 @@ func makeUnOpARROW(pfn *function, instr *ssa.UnOp) func(fr *frame) {
 	}
 	return func(fr *frame) {
 		x := reflect.ValueOf(fr.reg(ix))
-		if pfn.Interp.gcEnabled {
+		if fr.pfn.Interp.gcEnabled {
 			fr.gcFrames()
 		}
 		v, ok := x.Recv()

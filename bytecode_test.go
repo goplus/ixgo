@@ -8,6 +8,7 @@ import (
 	"encoding/gob"
 	"encoding/json"
 	"fmt"
+	"github.com/goplus/ixgo/internal/typesrecord"
 	"go/ast"
 	"go/constant"
 	"go/format"
@@ -21,6 +22,8 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"unsafe"
 
@@ -28,7 +31,6 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
-	"golang.org/x/tools/go/types/typeutil"
 )
 
 func TestBytecodeRoundTrip(t *testing.T) {
@@ -51,7 +53,7 @@ func TestBytecodeRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b, err := i.ExportBytecode()
+			b, err := ExportBytecode(i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,10 +66,20 @@ func TestBytecodeRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer j.UnsafeRelease()
+			type functionIdentity struct {
+				name, shortName string
+				entry           token.Position
+			}
+			wantFunctions := make(map[functionIdentity]int)
+			for _, f := range b.program.Functions {
+				wantFunctions[functionIdentity{f.NameMetadata, f.Name, f.Entry}]++
+			}
+			gotFunctions := make(map[functionIdentity]int)
 			for _, f := range j.funcs {
-				if len(f.Fn.Blocks) != 0 {
-					t.Fatal("loaded function has SSA body")
-				}
+				gotFunctions[functionIdentity{f.metadata.name, f.metadata.shortName, f.metadata.entry}]++
+			}
+			if !reflect.DeepEqual(gotFunctions, wantFunctions) {
+				t.Fatalf("loaded function metadata = %v, want %v", gotFunctions, wantFunctions)
 			}
 			if err = j.RunInit(); err != nil {
 				t.Fatal(err)
@@ -97,32 +109,41 @@ func TestBytecodePublicSymbols(t *testing.T) {
  const Complex=2+3i
  var V=41
  func Add(n int)int{return n+1}`
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("symbols.go", source)
+	ctx := NewContext(DisableMemo | EnableBytecodeDispatch)
+	c, i, err := loadTestCompiler(ctx, "symbols.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	if i.record.Finder != i || i.record.MethodSets != &c.MainPkg().Prog.MethodSets {
+		t.Fatal("type record did not retain the program method cache")
+	}
+	// Export uses the linked package and member snapshot after compilation.
+	pkg := c.MainPkg()
+	members := pkg.Members
+	pkg.Members = nil
+	t.Cleanup(func() { pkg.Members = members })
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := b.Load(NewContext(DisableMemo | EnableBytecodeDispatch))
+	j, err := NewContext(DisableMemo|EnableBytecodeDispatch).LinkBytecode(b, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = j.RunInit(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := j.GetType("Item"); !ok {
+	if _, ok := j.GetSymbol("Item"); !ok {
 		t.Fatal("missing Item type")
 	}
-	if _, ok := j.GetConst("Complex"); !ok {
+	if _, ok := j.GetSymbol("Complex"); !ok {
 		t.Fatal("missing complex constant")
 	}
-	v, ok := j.GetVarAddr("V")
+	v, ok := j.GetSymbol("V")
 	if !ok || *v.(*int) != 41 {
 		t.Fatalf("global %v,%v", v, ok)
 	}
-	f, ok := j.GetFunc("Add")
+	f, ok := j.GetSymbol("Add")
 	if !ok || f.(func(int) int)(41) != 42 {
 		t.Fatal("invalid function symbol")
 	}
@@ -137,7 +158,7 @@ func TestBytecodeRangeFunctionDefers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +187,7 @@ func TestBytecodeRangeFunctionDefers(t *testing.T) {
 		if err != nil || got != 42 {
 			t.Fatalf("generation %d: got %v,%v", generation, got, err)
 		}
-		b, err = j.ExportBytecode()
+		b, err = ExportBytecode(j)
 		j.UnsafeRelease()
 		if err != nil {
 			t.Fatal(err)
@@ -184,7 +205,7 @@ func Run()int { x:=40; x+=2; return x }
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,11 +245,11 @@ func Run(){panic("line")}
 			positions = append(positions, f.PositionForPC(pc))
 		}
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := b.Load(NewContext(mode))
+	j, err := NewContext(mode).LinkBytecode(b, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,11 +294,11 @@ func Run() {
 			t.Fatal(err)
 		}
 		defer original.UnsafeRelease()
-		b, err := original.ExportBytecode()
+		b, err := ExportBytecode(original)
 		if err != nil {
 			t.Fatal(err)
 		}
-		i, err := b.Load(ctx)
+		i, err := ctx.LinkBytecode(b, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +332,7 @@ const Fraction = 1.0 / 3
 		t.Fatal(err)
 	}
 	defer original.UnsafeRelease()
-	b, err := original.ExportBytecode()
+	b, err := ExportBytecode(original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,14 +346,16 @@ const Fraction = 1.0 / 3
 	}
 	defer i.UnsafeRelease()
 	for _, name := range []string{"Integer", "Float", "Typed", "Fraction"} {
-		want, _ := original.GetConst(name)
-		got, ok := i.GetConst(name)
+		wantValue, _ := original.GetSymbol(name)
+		want := wantValue.(constant.Value)
+		gotValue, ok := i.GetSymbol(name)
 		if !ok {
-			t.Errorf("GetConst(%q): missing constant", name)
+			t.Errorf("GetSymbol(%q): missing constant", name)
 			continue
 		}
+		got := gotValue.(constant.Value)
 		if got.Kind() != want.Kind() || got.ExactString() != want.ExactString() {
-			t.Errorf("GetConst(%q) = %s (%s), want %s (%s)", name, got.ExactString(), got.Kind(), want.ExactString(), want.Kind())
+			t.Errorf("GetSymbol(%q) = %s (%s), want %s (%s)", name, got.ExactString(), got.Kind(), want.ExactString(), want.Kind())
 		}
 	}
 }
@@ -343,16 +366,16 @@ func TestBytecodeRepeatedLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := b.Load(NewContext(mode))
+	a, err := NewContext(mode).LinkBytecode(b, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.UnsafeRelease()
-	c, err := b.Load(NewContext(mode))
+	c, err := NewContext(mode).LinkBytecode(b, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,11 +411,11 @@ func TestBytecodeGenericLocalIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := b.Load(NewContext(mode))
+	j, err := NewContext(mode).LinkBytecode(b, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,12 +444,12 @@ func Run(n int) int {
 	runtime.GC()
 	return s + read()
 }`
-			i, err := NewContext(mode).LoadInterp("gc_metadata.go", source)
+			compiler, i, err := loadTestCompiler(NewContext(mode), "gc_metadata.go", source)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			b, err := i.ExportBytecode()
+			b, err := ExportBytecode(i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -456,7 +479,7 @@ func Run(n int) int {
 				t.Fatal("small function did not export eager GC rows")
 			}
 			load := func() *Interp {
-				j, err := b.Load(NewContext(mode))
+				j, err := NewContext(mode).LinkBytecode(b, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -468,7 +491,7 @@ func Run(n int) int {
 			if err != nil {
 				t.Fatal(err)
 			}
-			u, err := unchecked.Load(NewContext(mode))
+			u, err := NewContext(mode).LinkBytecode(unchecked, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -484,7 +507,7 @@ func Run(n int) int {
 			}
 			original, first, second := find(i), find(a), find(c)
 			pc := -1
-			for n, ins := range original.ssaInstrs {
+			for n, ins := range compiler.testCompile(original).ssaInstrs {
 				if call, ok := ins.(*ssa.Call); ok {
 					if callee := call.Call.StaticCallee(); callee != nil && callee.String() == "runtime.GC" {
 						pc = n
@@ -544,7 +567,7 @@ func TestBytecodeConcurrentValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +582,7 @@ func TestBytecodeConcurrentValidation(t *testing.T) {
 	}
 	// Compatibility is checked for every load, independently of cached structure.
 	b.program.GoVersion = "incompatible"
-	if _, err := b.Load(NewContext(mode)); err == nil {
+	if _, err := NewContext(mode).LinkBytecode(b, nil); err == nil {
 		t.Fatal("cached validation bypassed compatibility")
 	}
 }
@@ -811,7 +834,7 @@ func BenchmarkBytecodePersistenceExecution(b *testing.B) {
 				}
 				if loaded {
 					b.Cleanup(i.UnsafeRelease)
-					program, err := i.ExportBytecode()
+					program, err := ExportBytecode(i)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -870,7 +893,7 @@ func BenchmarkBytecodeLoading(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		program, err := i.ExportBytecode()
+		program, err := ExportBytecode(i)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -900,9 +923,9 @@ func BenchmarkBytecodeLoading(b *testing.B) {
 					case "bytecode", "bytecode-unchecked":
 						j, err = ctx.LoadBytecode(bytes.NewReader(data), kind == "bytecode")
 					case "link-unchecked":
-						j, err = unchecked.Load(ctx)
+						j, err = ctx.LinkBytecode(unchecked, nil)
 					case "link":
-						j, err = program.Load(ctx)
+						j, err = ctx.LinkBytecode(program, nil)
 					}
 					if err != nil {
 						b.Fatal(err)
@@ -922,7 +945,7 @@ func BenchmarkBytecodeStartup(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	program, err := programInterp.ExportBytecode()
+	program, err := ExportBytecode(programInterp)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -1029,7 +1052,7 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
  func Recur(n int)int {if n<2{return n};return Recur(n-1)+Recur(n-2)}
  func Entry()int {return int(Run(8))+Recur(9)}
  `
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1042,7 +1065,7 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 	expected := make(map[*function]*numericPlan)
 	for _, p := range i.funcs {
 		if p.numeric != nil {
-			inputs[p] = describeNumericBinding(p)
+			inputs[p] = describeNumericBinding(compiler.testCompile(p))
 			expected[p] = p.numeric
 		}
 	}
@@ -1050,7 +1073,6 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 		t.Fatal("missing numeric inputs")
 	}
 	for _, p := range i.funcs {
-		p.functionCompilation = functionCompilation{}
 		p.numeric = nil
 	}
 	for _, p := range i.funcs {
@@ -1083,13 +1105,13 @@ func TestNumericBindingWithoutCompilerState(t *testing.T) {
 }
 
 func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_wrapped.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
-	input := describeNumericBinding(p)
+	p := testMainFunc(i, "Run")
+	input := describeNumericBinding(compiler.testCompile(p))
 	if p.numeric == nil {
 		t.Fatal("missing initial numeric plan")
 	}
@@ -1108,13 +1130,13 @@ func TestNumericBindingPreservesWrappedExecution(t *testing.T) {
 }
 
 func TestNumericBindingRequiresCompleteInput(t *testing.T) {
-	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("binding_missing.go", `package main;func Run(n int)int{return n+1}`)
+	compiler, i, err := loadTestCompiler(NewContext(DisableMemo|EnableBytecodeDispatch), "binding_missing.go", `package main;func Run(n int)int{return n+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	p := i.funcs[i.mainpkg.Func("Run")]
-	input := describeNumericBinding(p)
+	p := testMainFunc(i, "Run")
+	input := describeNumericBinding(compiler.testCompile(p))
 	input.boundaries = nil
 	bindNumericPlan(p, input)
 	if p.numeric != nil {
@@ -1163,14 +1185,14 @@ func TestNumericShiftBoundaryRoundTrip(t *testing.T) {
 	const source = `package main
  func Run(x,n int)int {s:=0;for j:=0;j<20;j++ {s=((s+x)<<n)>>n};return s}`
 	mode := DisableMemo | EnableBytecodeDispatch
-	i, err := NewContext(mode).LoadInterp("shift.go", source)
+	compiler, i, err := loadTestCompiler(NewContext(mode), "shift.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
 	found, skipped := 0, 0
 	for _, f := range i.funcs {
-		input := describeNumericBinding(f)
+		input := describeNumericBinding(compiler.testCompile(f))
 		for pc := range f.Code {
 			d := &f.Code[pc]
 			a, ok := d.Aux.(binaryOpAux)
@@ -1198,7 +1220,7 @@ func TestNumericShiftBoundaryRoundTrip(t *testing.T) {
 	if found < 2 || skipped == 0 {
 		t.Fatalf("shift=%d native=%d", found, skipped)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1271,7 +1293,7 @@ func Run() []interface{} { return []interface{}{methods(),reflectCall(),genericR
 				t.Fatalf("panic result: %v, %v", panicWant, panicErr)
 			}
 			var wire bytes.Buffer
-			b, err := old.ExportBytecode()
+			b, err := ExportBytecode(old)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1425,11 +1447,7 @@ func TestBytecodeTypesRoundTrip(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			prog := ssa.NewProgram(token.NewFileSet(), 0)
-			for _, pkg := range d.Packages() {
-				prog.CreatePackage(pkg, nil, nil, true)
-			}
-			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
 			rt, _ := record.ToType(node)
 			if rt.Name() != "Node" || rt.PkgPath() != p.Path() || rt.Field(0).Type.Elem() != rt || rt.Field(1).Tag != `json:"hidden"` {
 				t.Fatalf("unexpected reflect type %v", rt)
@@ -1522,9 +1540,7 @@ func TestBytecodeTypesLocalIdentity(t *testing.T) {
 			if err := ctx.Loader.SetImport(pkg.Path(), pkg, nil); err != nil {
 				t.Fatal(err)
 			}
-			prog := ssa.NewProgram(token.NewFileSet(), 0)
-			prog.CreatePackage(pkg, nil, nil, true)
-			record := NewTypesRecord(ctx, reflectx.NewContext(), prog, ctx.Loader, bytecodeTypesFinder{}, nil)
+			record := NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, bytecodeTypesFinder{}, nil, false)
 			var named []*types.Named
 			var reflected []reflect.Type
 			for _, id := range ids {
@@ -1580,7 +1596,7 @@ func TestBytecodeCodecExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1601,7 +1617,7 @@ func BenchmarkBytecodeCodec(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	program, err := i.ExportBytecode()
+	program, err := ExportBytecode(i)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -1674,7 +1690,7 @@ func TestBytecodeInvalidProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1718,7 +1734,7 @@ func TestBytecodeInvalidRuntimeNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1748,7 +1764,7 @@ func TestBytecodeInvalidRuntimeNames(t *testing.T) {
 func TestBytecodeMemoGobAndBinding(t *testing.T) {
 	for _, kind := range []uint8{interpreterMemoScalar, interpreterMemoAccumulator, interpreterMemoReceiver} {
 		t.Run(string(rune('0'+kind)), func(t *testing.T) {
-			p := &function{functionExecution: functionExecution{
+			p := &function{functionCode: functionCode{
 				Instrs: []func(*frame){func(fr *frame) { fr.stack[0] = 42; fr.ipc = -1 }},
 				Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 3), narg: 1, nres: 1,
 			}}
@@ -1776,7 +1792,6 @@ func TestBytecodeMemoGobAndBinding(t *testing.T) {
 				t.Fatalf("round trip differs: %#v / %#v", wire, decoded)
 			}
 			p.memoDescription = nil
-			p.functionCompilation = functionCompilation{}
 			if err := bindBytecodeMemo(p, &decoded, map[uint32]*function{0: p}); err != nil {
 				t.Fatal(err)
 			}
@@ -1792,7 +1807,7 @@ func TestBytecodeMemoGobAndBinding(t *testing.T) {
 
 func TestBytecodeMemoScalarWithoutSSA(t *testing.T) {
 	calls := 0
-	p := &function{functionExecution: functionExecution{
+	p := &function{functionCode: functionCode{
 		Instrs: []func(*frame){func(fr *frame) { calls++; fr.stack[0] = fr.stack[1].(int) * 2; fr.ipc = -1 }},
 		Code:   []typedInstruction{{Op: obj.OpReturn}}, stack: make([]value, 2), nres: 1, narg: 1,
 	}}
@@ -1819,7 +1834,7 @@ func TestBytecodeMemoInvalidPlan(t *testing.T) {
 		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{99}}},
 		{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Affine: []bool{true}, Additive: []bool{false}, Bitwise: []bool{false}}, Updates: []bc.MemoReceiverUpdate{{PC: 0, Field: 0, Op: token.QUO}}},
 	} {
-		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, nres: 1, narg: 1, stack: make([]value, 2)}}
+		p := &function{functionCode: functionCode{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, nres: 1, narg: 1, stack: make([]value, 2)}}
 		if err := bindBytecodeMemo(p, d, map[uint32]*function{0: p}); err == nil {
 			t.Fatalf("accepted invalid plan %+v", d)
 		}
@@ -1876,7 +1891,7 @@ func Run(n int) uint64 {p:=&S{x:7};p.f(n);return p.x}`, interpreterMemoReceiver}
 			if !installed {
 				t.Fatal("expected memo not installed")
 			}
-			b, err := i.ExportBytecode()
+			b, err := ExportBytecode(i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1945,7 +1960,7 @@ func TestBytecodeCrossProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1985,7 +2000,7 @@ func TestBytecodeReexport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		original, err := i.ExportBytecode()
+		original, err := ExportBytecode(i)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2004,7 +2019,7 @@ func TestBytecodeReexport(t *testing.T) {
 			if got, err := loaded.RunFunc("Count"); err != nil || got != 12 {
 				t.Fatalf("fresh global: %v %v", got, err)
 			}
-			exported, err := loaded.ExportBytecode()
+			exported, err := ExportBytecode(loaded)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2040,25 +2055,25 @@ func TestBytecodeReexportPreservesDescription(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer i.UnsafeRelease()
-		b, err := i.ExportBytecode()
+		b, err := ExportBytecode(i)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return b
 	}
 	original, replacement := compile("42"), compile("99")
-	loaded, err := original.Load(NewContext(mode))
+	loaded, err := NewContext(mode).LinkBytecode(original, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer loaded.UnsafeRelease()
 	// The caller owns the wrapper and may replace its entire value.
 	*original = Bytecode{program: replacement.program}
-	exported, err := loaded.ExportBytecode()
+	exported, err := ExportBytecode(loaded)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reloaded, err := exported.Load(NewContext(mode))
+	reloaded, err := NewContext(mode).LinkBytecode(exported, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2192,7 +2207,7 @@ func TestBytecodeGoVersionCompatibility(t *testing.T) {
 			if got := bytecodeGoVersionCompatible(tt.file, tt.current); got != tt.want {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
-			p := bc.Program{Version: bc.Version, GoVersion: tt.file, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: Compiler}
+			p := bc.Program{Version: bc.Version, GoVersion: tt.file, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler}
 			if tt.current == runtime.Version() && (bytecodeCompatibility(&p) == nil) != tt.want {
 				t.Fatal("runtime compatibility mismatch")
 			}
@@ -2216,7 +2231,7 @@ func TestBytecodeFieldLayoutBinding(t *testing.T) {
 	for _, fallback := range []bool{false, true} {
 		for _, mutation := range []string{"offset", "index", "source", "type"} {
 			t.Run(fmt.Sprint(fallback, "/", mutation), func(t *testing.T) {
-				b, err := i.ExportBytecode()
+				b, err := ExportBytecode(i)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -2261,7 +2276,7 @@ func TestBytecodeFieldLayoutBinding(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				loaded, err := b.Load(NewContext(mode))
+				loaded, err := NewContext(mode).LinkBytecode(b, nil)
 				if mutation != "offset" {
 					if err == nil {
 						loaded.UnsafeRelease()
@@ -2313,7 +2328,7 @@ func TestBytecodeSliceBoundaryRegisters(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2355,7 +2370,7 @@ func TestBytecodeFieldReceiverMismatch(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer i.UnsafeRelease()
-				b, err := i.ExportBytecode()
+				b, err := ExportBytecode(i)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -2399,7 +2414,7 @@ func TestBytecodeFieldReceiverMismatch(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				loaded, err := b.Load(NewContext(mode))
+				loaded, err := NewContext(mode).LinkBytecode(b, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -2424,7 +2439,7 @@ func TestBytecodePublicFailurePaths(t *testing.T) {
 	if _, err := nilProgram.WriteTo(&bytes.Buffer{}); err == nil {
 		t.Fatal("nil write")
 	}
-	if _, err := nilProgram.Load(NewContext(EnableBytecodeDispatch)); err == nil {
+	if _, err := NewContext(EnableBytecodeDispatch).LinkBytecode(nilProgram, nil); err == nil {
 		t.Fatal("nil load")
 	}
 	if _, err := NewContext(EnableBytecodeDispatch).LoadBytecode(strings.NewReader("bad"), true); err == nil {
@@ -2436,20 +2451,20 @@ func TestBytecodePublicFailurePaths(t *testing.T) {
 	}
 	defer i.UnsafeRelease()
 	export := func() *Bytecode {
-		b, err := i.ExportBytecode()
+		b, err := ExportBytecode(i)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return b
 	}
-	if _, err := export().Load(nil); err == nil {
+	if _, err := (*Context)(nil).LinkBytecode(export(), nil); err == nil {
 		t.Fatal("nil context")
 	}
 	if _, err := export().WriteTo(bytecodeShortWriter{}); err != io.ErrShortWrite {
 		t.Fatalf("short write: %v", err)
 	}
 	for _, mode := range []Mode{0, EnableBytecodeDispatch | EnableTracing, EnableBytecodeDispatch | EnableCachedReg, EnableBytecodeDispatch | OptionLoadRutimeImethod} {
-		if _, err := export().Load(NewContext(mode)); err == nil {
+		if _, err := NewContext(mode).LinkBytecode(export(), nil); err == nil {
 			t.Fatalf("accepted mode %v", mode)
 		}
 	}
@@ -2468,7 +2483,7 @@ func TestBytecodePublicFailurePaths(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := export()
 			tc.change(&b.program)
-			if loaded, err := b.Load(NewContext(DisableMemo | EnableBytecodeDispatch)); err == nil {
+			if loaded, err := NewContext(DisableMemo|EnableBytecodeDispatch).LinkBytecode(b, nil); err == nil {
 				loaded.UnsafeRelease()
 				t.Fatal("accepted invalid program")
 			}
@@ -2479,6 +2494,30 @@ func TestBytecodePublicFailurePaths(t *testing.T) {
 type bytecodeShortWriter struct{}
 
 func (bytecodeShortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestBytecodeRuntimeTupleType(t *testing.T) {
+	ctx := NewContext(0)
+	i := newRuntimeInterp(ctx.runtimeConfig(nil))
+	i.record = NewTypesRecord(newRuntimeReflectContext(i.config.Mode), nil, ctx.Loader, nil, nil, false)
+	tuple := typesrecord.TupleType()
+	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+	id := e.reflectType(tuple)
+	if id == 0 || e.err != nil || e.types.Err() != nil {
+		t.Fatalf("encode tuple: id=%d, encoder=%v, type table=%v", id, e.err, e.types.Err())
+	}
+	td, err := bc.NewTypeDecoder(e.types.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, err := td.Type(id)
+	if got, ok := typ.(*types.Tuple); err != nil || !ok || got.Len() != 0 {
+		t.Fatalf("decoded type = %T (%v), %v; want an empty tuple", typ, typ, err)
+	}
+	d := bytecodeDecoder{interp: i, types: td}
+	if got := d.reflectType(id); got != tuple || d.err != nil {
+		t.Fatalf("runtime tuple = %v, %v; want %v", got, d.err, tuple)
+	}
+}
 
 func TestBytecodeRuntimeTypeShapes(t *testing.T) {
 	i, err := NewContext(DisableMemo|EnableBytecodeDispatch).LoadInterp("types.go", `package main;func Run(){}`)
@@ -2526,9 +2565,10 @@ func TestBytecodeRuntimeTypeShapes(t *testing.T) {
 func TestBytecodeDirectAdapterResolution(t *testing.T) {
 	const key = "ixgo.coverage.Adapter"
 	adapter := bytecodeCapturedDirectAdapter(1)
-	directCallBindings.Store(key, adapter)
-	defer directCallBindings.Delete(key)
-	e := bytecodeEncoder{}
+	hostBindings.adapters.Store(key, adapter)
+	defer hostBindings.adapters.Delete(key)
+	e := bytecodeEncoder{interp: &Interp{bytecodeSnapshot: bytecodeSnapshot{exportHost: bytecodeExportHost{adapters: make(map[bytecodeFunctionKey]string)}}}}
+	rememberBytecodeSymbol(e.interp.exportHost.adapters, key, reflect.ValueOf(adapter))
 	if got := e.directAdapter(adapter); got != key || e.err != nil {
 		t.Fatalf("%q %v", got, e.err)
 	}
@@ -2638,7 +2678,7 @@ func TestBytecodeBindingOrigin(t *testing.T) {
 		}
 	}
 	check(i, false)
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2654,26 +2694,26 @@ func TestBytecodeBindingOrigin(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		loaded, err := artifact.Load(NewContext(DisableMemo | EnableBytecodeDispatch))
+		loaded, err := NewContext(DisableMemo|EnableBytecodeDispatch).LinkBytecode(artifact, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		check(loaded, true)
 		loaded.UnsafeRelease()
 	}
-	b, err = i.ExportBytecode()
+	b, err = ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.program.Functions[0].Code[0].RuntimeBound = false
-	if loaded, err := b.Load(NewContext(DisableMemo | EnableBytecodeDispatch)); err == nil {
+	if loaded, err := NewContext(DisableMemo|EnableBytecodeDispatch).LinkBytecode(b, nil); err == nil {
 		loaded.UnsafeRelease()
 		t.Fatal("accepted unbound artifact")
 	}
 }
 
 func TestBytecodeAuxiliaryErrorBranches(t *testing.T) {
-	e := bytecodeEncoder{types: bc.NewTypeEncoder()}
+	e := bytecodeEncoder{interp: &Interp{}, types: bc.NewTypeEncoder()}
 	if e.runtimeSourceType(999) != types.Typ[types.Invalid] {
 		t.Fatal("invalid type fallback")
 	}
@@ -2762,8 +2802,9 @@ func TestBytecodeMethodFinderHostCoverage(t *testing.T) {
 			if !ok {
 				t.Fatal("missing runtime method")
 			}
-			d := bytecodeDecoder{interp: &Interp{ctx: ctx}}
-			finder := bytecodeMethodFinder{decoder: &d}
+			d := bytecodeDecoder{interp: newRuntimeInterp(ctx.runtimeConfig(nil))}
+			d.interp.record = NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)
+			finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 			call := finder.FindMethod(runtimeMethod.Type, method)
 			if call == nil || d.err != nil {
 				t.Fatalf("FindMethod: %v", d.err)
@@ -2798,8 +2839,9 @@ func TestBytecodeMethodFinderUnresolvedCoverage(t *testing.T) {
 				recv = types.NewVar(token.NoPos, pkg, "receiver", tc.receiver)
 			}
 			method := types.NewFunc(token.NoPos, pkg, "Missing", types.NewSignatureType(recv, nil, nil, nil, nil, false))
-			d := bytecodeDecoder{interp: &Interp{ctx: ctx}}
-			finder := bytecodeMethodFinder{decoder: &d}
+			d := bytecodeDecoder{interp: newRuntimeInterp(ctx.runtimeConfig(nil))}
+			d.interp.record = NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)
+			finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 			call := finder.FindMethod(reflect.TypeFor[func()](), method)
 			want := "ixgo bytecode: unresolved method " + method.FullName()
 			if call == nil || d.err == nil || d.err.Error() != want {
@@ -2885,7 +2927,7 @@ func BenchmarkBytecodeFieldReceiver(b *testing.B) {
 				}
 				b.Cleanup(i.UnsafeRelease)
 				if kind != "source" {
-					artifact, err := i.ExportBytecode()
+					artifact, err := ExportBytecode(i)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -2921,7 +2963,7 @@ func TestBytecodeReadValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2936,7 +2978,7 @@ func TestBytecodeReadValidation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			loaded, err := artifact.Load(NewContext(mode))
+			loaded, err := NewContext(mode).LinkBytecode(artifact, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2961,7 +3003,7 @@ func TestBytecodeReadValidation(t *testing.T) {
 			if got, err := loaded.RunFunc("Run"); err != nil || got != 7 {
 				t.Fatalf("%v %v", got, err)
 			}
-			exported, err := loaded.ExportBytecode()
+			exported, err := ExportBytecode(loaded)
 			if err != nil || exported.skipRuntimeChecks != skip {
 				t.Fatalf("reexport option: %v", err)
 			}
@@ -2980,7 +3022,7 @@ func TestBytecodeReadValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			artifact.program.Functions[0].Code[0].RuntimeBound = false
-			if loaded, err := artifact.Load(NewContext(mode)); err == nil {
+			if loaded, err := NewContext(mode).LinkBytecode(artifact, nil); err == nil {
 				loaded.UnsafeRelease()
 				if check {
 					t.Fatal("skipped structural validation")
@@ -2999,7 +3041,7 @@ func TestBytecodeCompatibilityAlwaysChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3026,7 +3068,7 @@ func TestBytecodeCompatibilityAlwaysChecked(t *testing.T) {
 				case "Compiler":
 					artifact.program.Compiler = "incompatible"
 				}
-				if loaded, err := artifact.Load(NewContext(mode)); err == nil {
+				if loaded, err := NewContext(mode).LinkBytecode(artifact, nil); err == nil {
 					loaded.UnsafeRelease()
 					t.Fatal("accepted incompatible artifact")
 				}
@@ -3037,7 +3079,7 @@ func TestBytecodeCompatibilityAlwaysChecked(t *testing.T) {
 
 func TestBytecodeMemoBindingFailures(t *testing.T) {
 	fresh := func() (*function, *bc.MemoDescription, map[uint32]*function) {
-		p := &function{functionExecution: functionExecution{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, narg: 1, nres: 1, stack: make([]value, 2)}}
+		p := &function{functionCode: functionCode{Instrs: []func(*frame){func(*frame) {}}, Code: []typedInstruction{{Op: obj.OpReturn}}, narg: 1, nres: 1, stack: make([]value, 2)}}
 		plan := &bc.MemoDescription{Kind: interpreterMemoReceiver, Returns: []int{0}, Receiver: &bc.MemoReceiver{Functions: []uint32{0}, Fields: [][]int{{0}}, Additive: []bool{false}, Affine: []bool{true}, Bitwise: []bool{false}}}
 		return p, plan, map[uint32]*function{0: p}
 	}
@@ -3105,13 +3147,13 @@ func TestBytecodeUncheckedBindingRejectsInvalidLayout(t *testing.T) {
 		{"runtime name shape", func(p *bc.Program) { p.RuntimeTypeNames = []bc.RuntimeName{{Type: 0, Name: "X"}} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b, err := i.ExportBytecode()
+			b, err := ExportBytecode(i)
 			if err != nil {
 				t.Fatal(err)
 			}
 			b.skipRuntimeChecks = true
 			tc.mutate(&b.program)
-			if loaded, err := b.Load(NewContext(mode)); err == nil {
+			if loaded, err := NewContext(mode).LinkBytecode(b, nil); err == nil {
 				loaded.UnsafeRelease()
 				t.Fatal("accepted invalid binding layout")
 			}
@@ -3143,11 +3185,13 @@ func TestBytecodePrivateMethodSymbolFallback(t *testing.T) {
 				})
 				args[1] = reflect.ValueOf([]int{20, 22})
 			}
-			externValues.Store(method.FullName(), host)
-			defer externValues.Delete(method.FullName())
-			i := &Interp{ctx: NewContext(0)}
+			hostBindings.externals.Store(method.FullName(), host)
+			defer hostBindings.externals.Delete(method.FullName())
+			ctx := NewContext(0)
+			i := newRuntimeInterp(ctx.runtimeConfig(nil))
+			i.record = NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)
 			d := bytecodeDecoder{interp: i}
-			finder := bytecodeMethodFinder{decoder: &d}
+			finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 			call := finder.FindMethod(host.Type(), method)
 			if d.err != nil {
 				t.Fatal(d.err)
@@ -3163,10 +3207,10 @@ func TestBytecodePrivateMethodNonFunction(t *testing.T) {
 	pkg := types.NewPackage("ixgo.test/private", "private")
 	sig := types.NewSignatureType(nil, nil, nil, nil, nil, false)
 	method := types.NewFunc(0, pkg, "notFunction", sig)
-	externValues.Store(method.FullName(), reflect.ValueOf(42))
-	defer externValues.Delete(method.FullName())
-	d := bytecodeDecoder{interp: &Interp{ctx: NewContext(0)}}
-	finder := bytecodeMethodFinder{decoder: &d}
+	hostBindings.externals.Store(method.FullName(), reflect.ValueOf(42))
+	defer hostBindings.externals.Delete(method.FullName())
+	d := bytecodeDecoder{interp: newRuntimeInterp(NewContext(0).runtimeConfig(nil))}
+	finder := bytecodeMethodFinder{record: d.interp.record, err: &d.err}
 	finder.FindMethod(reflect.TypeFor[int](), method)
 	if d.err == nil {
 		t.Fatal("accepted non-function method symbol")
@@ -3208,14 +3252,14 @@ func TestBytecodeReachableHostTypes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			loader.installed["host.test"] = tc.host
-			i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
-			if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+			i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
+			if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 				t.Fatal(err)
 			}
-			if got := i.record.tcache.At(typ); got != target {
+			if got, _, _ := i.record.LookupCache(typ); got != target {
 				t.Fatalf("private host type identity lost: %v", got)
 			}
-			if got := i.record.rcache[target]; got != typ {
+			if got, _ := i.record.LookupLocalTypes(target); got != typ {
 				t.Fatalf("private host reverse mapping lost: %v", got)
 			}
 		})
@@ -3249,14 +3293,14 @@ func TestBytecodeHostTypeBindingRejectsMismatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
-			err = bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: table}, td)
+			i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
+			err = bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: table}, td)
 			if kind == "local" {
 				if err != nil {
 					t.Fatal(err)
 				}
 				typ, _ := td.Type(id)
-				if i.record.tcache.At(typ) != nil {
+				if _, ok, _ := i.record.LookupCache(typ); ok {
 					t.Fatal("bound local type")
 				}
 			} else if err == nil {
@@ -3362,8 +3406,8 @@ func TestBytecodeHostTypeBindingAmbiguous(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
-	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err == nil || !strings.Contains(err.Error(), "ambiguous host type") {
+	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err == nil || !strings.Contains(err.Error(), "ambiguous host type") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -3375,7 +3419,7 @@ func TestBytecodeHostTypeBindingInvalidType(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &bc.Program{Types: bc.TypeTable{Types: []bc.TypeNode{{Kind: bc.TypeNamed, Package: "host.test", Name: "Missing"}}}}
-	if err := bindBytecodeHostTypes(&Interp{ctx: ctx}, p, td); err == nil || !strings.Contains(err.Error(), "invalid type ID") {
+	if err := bindBytecodeHostTypes(newRuntimeInterp(ctx.runtimeConfig(nil)), bytecodeHostFromLoader(ctx.Loader), p, td); err == nil || !strings.Contains(err.Error(), "invalid type ID") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -3393,7 +3437,7 @@ func TestBytecodeGenericHostRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			b, err := i.ExportBytecode()
+			b, err := ExportBytecode(i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3436,7 +3480,7 @@ func TestBytecodePrunedPrivateMethod(t *testing.T) {
 		pkg.Scope().Insert(obj)
 		arg := types.Type(types.Typ[types.Int])
 		if placeholder {
-			p := types.NewPackage(reflect.TypeFor[_unused]().PkgPath(), "ixgo")
+			p := types.NewPackage(tyUnused.PkgPath(), "ixgo")
 			arg = types.NewNamed(types.NewTypeName(0, p, "_unused", nil), types.NewStruct(nil, nil), nil)
 		}
 		sig := types.NewSignatureType(types.NewVar(0, pkg, "", n), nil, nil, types.NewTuple(types.NewVar(0, nil, "", arg)), nil, false)
@@ -3477,12 +3521,12 @@ func TestBytecodeHostDirectMappingWins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
-	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
-	if i.record.tcache.At(typ) != rt {
+	if got, _, _ := i.record.LookupCache(typ); got != rt {
 		t.Fatal("direct mapping overwritten")
 	}
 }
@@ -3499,12 +3543,12 @@ func TestBytecodeUncachedHostMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
-	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
-	if i.record.tcache.At(typ) != rt {
+	if got, _, _ := i.record.LookupCache(typ); got != rt {
 		t.Fatal("uncached host not bound")
 	}
 }
@@ -3522,7 +3566,7 @@ func TestBytecodeLocalGenericRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			b, err := i.ExportBytecode()
+			b, err := ExportBytecode(i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3706,7 +3750,7 @@ func eq(a, b interface{}) string {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	b, err := i.ExportBytecode()
+	b, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3760,12 +3804,12 @@ func TestBytecodeHostPrivateMethodSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := &Interp{ctx: ctx, record: &TypesRecord{tcache: &typeutil.Map{}, rcache: make(map[reflect.Type]types.Type)}}
-	if err := bindBytecodeHostTypes(i, &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
+	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
+	if err := bindBytecodeHostTypes(i, bytecodeHostFromLoader(ctx.Loader), &bc.Program{Packages: []bc.Package{{Path: "host.test", Host: true}}, Types: e.Table()}, td); err != nil {
 		t.Fatal(err)
 	}
 	typ, _ := td.Type(id)
-	if i.record.tcache.At(typ) != target {
+	if got, _, _ := i.record.LookupCache(typ); got != target {
 		t.Fatal("private method result not bound")
 	}
 }
@@ -3777,10 +3821,10 @@ func bytecodeCallPrivateMethod(v interface{ hidden() *bytecodePrivateHost }) *by
 
 func TestBytecodeRuntimeConstraintCache(t *testing.T) {
 	ctx := NewContext(EnableBytecodeDispatch)
-	i := &Interp{ctx: ctx, record: &TypesRecord{rcache: make(map[reflect.Type]types.Type)}}
+	i := &Interp{config: &InterpConfig{}, record: NewTypesRecord(reflectx.NewContext(), nil, ctx.Loader, nil, nil, false)}
 	constraint := types.NewInterfaceType(nil, []types.Type{types.NewUnion([]*types.Term{types.NewTerm(true, types.Typ[types.Int])})}).Complete()
 	rt := reflect.TypeFor[any]()
-	i.record.rcache[rt] = constraint
+	i.record.BindType(constraint, rt)
 	e := &bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
 	id := e.reflectType(rt)
 	if e.types.Err() != nil {
@@ -3829,9 +3873,9 @@ func viaGlobal(p *int) int { return *p }
 	}
 	t.Cleanup(func() {
 		delete(registerPkgs, path)
-		directCallPackages.Delete(path)
-		directCallBindings.Delete(path + ".A")
-		directCallBindings.Delete(path + ".B")
+		hostBindings.packages.Delete(path)
+		hostBindings.adapters.Delete(path + ".A")
+		hostBindings.adapters.Delete(path + ".B")
 	})
 	for _, direct := range []bool{false, true} {
 		name := "reflected"
@@ -3869,7 +3913,7 @@ func viaGlobal(p *int) int { return *p }
 			}
 			defer i.UnsafeRelease()
 			check(i, 14, 20)
-			artifact, err := i.ExportBytecode()
+			artifact, err := ExportBytecode(i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3908,7 +3952,7 @@ func TestBytecodeZeroSizeGlobals(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	artifact, err := i.ExportBytecode()
+	artifact, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3935,12 +3979,37 @@ func TestBytecodeZeroSizeGlobals(t *testing.T) {
 			t.Fatal(err)
 		}
 		for n, name := range []string{"A", "B", "C"} {
-			want, ok := j.GetVarAddr(name)
+			want, ok := j.GetSymbol(name)
 			if !ok || got.(Tuple)[n] != want {
 				t.Fatalf("Run result %d = %T, want %s (%T)", n, got.(Tuple)[n], name, want)
 			}
 		}
 	}
+}
+
+// Host linking can differ from the process-wide package registration.
+type bytecodeHostBindingLoader struct {
+	Loader
+	path   string
+	host   *Package
+	sealed bool
+}
+
+func (l *bytecodeHostBindingLoader) Installed(path string) (*Package, bool) {
+	if l.sealed {
+		panic("export called Loader.Installed")
+	}
+	if l.host != nil && path == l.path {
+		return l.host, true
+	}
+	return l.Loader.Installed(path)
+}
+
+func (l *bytecodeHostBindingLoader) Packages() []*types.Package {
+	if l.sealed {
+		panic("export called Loader.Packages")
+	}
+	return l.Loader.Packages()
 }
 
 func TestBytecodeHostLinkname(t *testing.T) {
@@ -3954,9 +4023,9 @@ import (
 var g int
 //go:linkname a ixgo.test/linkhost.A
 func a() int
-func Run() (int, int, int) { return g, linkhost.G, a() }
+func Run() (int, int, int, int) { return g, linkhost.G, a(), linkhost.A() }
 `
-	host := 10
+	host, runnerHost := 10, 30
 	RegisterPackage(&Package{Path: path, Name: "linkhost", Funcs: map[string]reflect.Value{
 		"A": reflect.ValueOf(bytecodeCapturedHostFunc(1)),
 	}, Vars: map[string]reflect.Value{"G": reflect.ValueOf(&host)}})
@@ -3978,13 +4047,20 @@ func Run() (int, int, int) { return g, linkhost.G, a() }
 		}
 	}
 	first, second := 20, 40
-	i, err := newContext(&first, 2).LoadInterp("link.go", source)
+	sourceCtx := newContext(&first, 2)
+	sourceLoader := &bytecodeHostBindingLoader{Loader: sourceCtx.Loader}
+	sourceCtx.Loader = sourceLoader
+	i, err := sourceCtx.LoadInterp("link.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	check(i, Tuple{20, 10, 2})
-	artifact, err := i.ExportBytecode()
+	check(i, Tuple{20, 10, 2, 2})
+	sourceLoader.sealed = true
+	sourceCtx.RegisterExternal(path+".G", nil)
+	sourceCtx.RegisterExternal(path+".A", nil)
+	sourceCtx.RegisterExternal("main.a", nil)
+	artifact, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3992,12 +4068,57 @@ func Run() (int, int, int) { return g, linkhost.G, a() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := newContext(&second, 4).LoadBytecode(bytes.NewReader(wire), true)
+	decoded, err := ReadBytecode(bytes.NewReader(wire), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadCtx := NewContext(0)
+	runnerLoader := &bytecodeHostBindingLoader{Loader: NewTypesLoader(loadCtx, mode), path: path, host: &Package{
+		Vars:  map[string]reflect.Value{"G": reflect.ValueOf(&runnerHost)},
+		Funcs: map[string]reflect.Value{"A": reflect.ValueOf(bytecodeCapturedHostFunc(8))},
+	}}
+	loadCtx.Loader = runnerLoader
+	var externals sync.Map
+	externals.Store(path+".G", reflect.ValueOf(&second))
+
+	j, err := loadCtx.LinkBytecode(decoded, &BytecodeLoadOptions{Config: &InterpConfig{Mode: mode}, Externals: &externals})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer j.UnsafeRelease()
-	check(j, Tuple{40, 10, 4})
+	if j.record.Lookup != runnerLoader {
+		t.Fatal("loaded type record did not retain the runner loader")
+	}
+	check(j, Tuple{40, 30, 8, 8})
+}
+
+func TestBytecodeExternalFunctionPackageFallback(t *testing.T) {
+	const path = "ixgo.test/external_fallback"
+	ctx := NewContext(0)
+	ctx.Loader = &bytecodeHostBindingLoader{Loader: ctx.Loader, path: path, host: &Package{
+		Funcs: map[string]reflect.Value{"F": reflect.ValueOf(bytecodeCapturedHostFunc(42))},
+	}}
+	i := newRuntimeInterp(ctx.runtimeConfig(nil))
+	i.record = NewTypesRecord(newRuntimeReflectContext(i.config.Mode), nil, ctx.Loader, nil, nil, false)
+	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
+	id := e.reflectType(reflect.TypeFor[func() int]())
+	if id == 0 || e.err != nil || e.types.Err() != nil {
+		t.Fatalf("encode function type: id=%d, encoder=%v, type table=%v", id, e.err, e.types.Err())
+	}
+	td, err := bc.NewTypeDecoder(e.types.Table())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With no external symbol descriptor, decode resolves the qualified name.
+	d := bytecodeDecoder{interp: i, host: bytecodeHostFromLoader(ctx.Loader), types: td, externalsCache: make(map[string]reflect.Value)}
+	v := d.value(bc.Value{Kind: bc.ValueExternal, Type: id, Text: path + ".F"})
+	f, ok := v.(func() int)
+	if d.err != nil || !ok {
+		t.Fatalf("decoded external = %T, %v; want func() int", v, d.err)
+	}
+	if got := f(); got != 42 {
+		t.Fatalf("F() = %d; want 42", got)
+	}
 }
 
 func TestBytecodeExternalValueFallback(t *testing.T) {
@@ -4012,7 +4133,7 @@ func TestBytecodeExternalValueFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder(), externalIndex: make(map[bytecodeFunctionKey]string)}
+	e := bytecodeEncoder{interp: i, types: bc.NewTypeEncoder()}
 	for _, tc := range []struct {
 		f    func() int
 		name string
@@ -4039,14 +4160,14 @@ func Run(n int, host func()) {
 }
 `
 	const mode = DisableMemo | EnableBytecodeDispatch
-	source, err := NewContext(mode).LoadInterp("panic_parent.go", src)
+	pkg, source, err := loadTestSource(NewContext(mode), "panic_parent.go", src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer source.UnsafeRelease()
-	run := source.mainpkg.Func("Run")
+	run := pkg.Func("Run")
 	closure := run.AnonFuncs[0]
-	artifact, err := source.ExportBytecode()
+	artifact, err := ExportBytecode(source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4103,7 +4224,10 @@ func Run(n int, host func()) {
 					t.Fatalf("Run(%d): err=%v, reports=%v", n, err, reports)
 				}
 				got := reports[0]
-				if got.fn == nil || got.fn.Name() != want.Name() || got.fn.String() != want.String() || got.name != want.String() || !types.Identical(got.fn.Type(), want.Type()) {
+				if _, ok := got.fn.(functionInfo); !ok {
+					t.Fatalf("Run(%d): Parent() type = %T, want executable function metadata", n, got.fn)
+				}
+				if got.fn.Name() != want.Name() || got.fn.String() != want.String() || got.name != want.String() || !types.Identical(got.fn.Type(), want.Type()) {
 					t.Fatalf("Run(%d): parent=%v, name=%q, want %v", n, got.fn, got.name, want)
 				}
 				if tc.legacy {
@@ -4161,7 +4285,7 @@ func TestBytecodeInvalidEntryPos(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	artifact, err := i.ExportBytecode()
+	artifact, err := ExportBytecode(i)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4207,5 +4331,367 @@ func TestBytecodeFuncKeyIdentityFailure(t *testing.T) {
 		if key, ok := bytecodeFuncKey(v); !ok || key.typ != v.Type() {
 			t.Fatalf("bytecodeFuncKey(%v) = %#v, %v", v.Type(), key, ok)
 		}
+	}
+}
+
+func TestBytecodeExportRequiresDispatchAtCompileTime(t *testing.T) {
+	ctx := NewContext(0)
+	i, err := ctx.LoadInterp("export_mode.go", `package main; func Run() int { return 42 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	ctx.Mode |= EnableBytecodeDispatch
+	if b, err := ExportBytecode(i); b != nil || err == nil || !strings.Contains(err.Error(), "requires EnableBytecodeDispatch") {
+		t.Fatalf("ExportBytecode after changing Mode: %v, %v", b, err)
+	}
+}
+
+func TestBytecodeDispatchDefersGCRows(t *testing.T) {
+	ctx := NewContext(EnableBytecodeDispatch | ExperimentalSupportGC)
+	i, err := ctx.LoadInterp("export_gc_lazy.go", `package main; func Run(p *int) int { return *p }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	p := testMainFunc(i, "Run")
+	if i.gcEnabled || p.gcPlan == nil || len(p.gcReady) != len(p.Code) || len(p.gcReady) == 0 {
+		t.Fatal("dispatch did not retain a lazy GC plan")
+	}
+	assertLazy := func() {
+		t.Helper()
+		for pc := range p.gcReady {
+			if p.gcReady[pc].Load() {
+				t.Fatalf("GC row %d materialized before GC was enabled", pc)
+			}
+		}
+	}
+	assertLazy()
+	n := 42
+	if got, err := i.RunFunc("Run", &n); err != nil || got != n {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+	if b, err := ExportBytecode(i); err != nil || b.program.GC {
+		t.Fatalf("GC-disabled export failed or emitted GC metadata: %v", err)
+	}
+	assertLazy()
+	// Enable GC export so it materializes the previously lazy liveness data.
+	i.gcEnabled = true
+	b, err := ExportBytecode(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := NewContext(EnableBytecodeDispatch|ExperimentalSupportGC).LinkBytecode(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.UnsafeRelease()
+	q := testMainFunc(j, "Run")
+	if !j.gcEnabled || len(q.gcRegs) != len(p.Code) {
+		t.Fatal("export lost late-enabled GC rows")
+	}
+	for pc := range p.Code {
+		if !reflect.DeepEqual(q.gcRegsForPC(pc), p.gcRegsForPC(pc)) {
+			t.Fatalf("GC row %d differs after load", pc)
+		}
+	}
+}
+
+func TestBytecodeExportSourceCompileState(t *testing.T) {
+	const src = `package main; func Run() int { return 42 }`
+	for _, tc := range []struct{ name, path, source, want string }{
+		{"failed", "main", src + `; func Missing()`, "requires successful compilation"},
+		{"empty path", "", src, "missing main package path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(EnableBytecodeDispatch)
+			file, err := ctx.ParseFile("main.go", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pkg, err := ctx.LoadAstFile(tc.path, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i, err := ctx.NewInterp(pkg)
+			if i == nil || (err != nil) != (tc.name == "failed") {
+				t.Fatalf("NewInterp: %v, %v", i != nil, err)
+			}
+			defer i.UnsafeRelease()
+			if b, err := ExportBytecode(i); b != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ExportBytecode: %v, %v", b, err)
+			}
+		})
+	}
+	ctx := NewContext(EnableBytecodeDispatch)
+	pkg, err := ctx.LoadFile("recompile.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := ctx.NewInterp(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	ctx.Mode &^= EnableBytecodeDispatch
+	if err := NewCompiler(ctx, pkg).CompileInto(i, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := ExportBytecode(i); b == nil || err != nil {
+		t.Fatalf("ExportBytecode after recompilation: %v", err)
+	}
+
+	snapCtx := NewContext(EnableBytecodeDispatch | EnableCachedReg)
+	i, err = snapCtx.LoadInterp("mode_snapshot.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := ExportBytecode(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Mode(b.program.Mode); got != EnableCachedReg {
+		t.Fatalf("exported structural mode = %#x; want %#x", got, EnableCachedReg)
+	}
+	loadCtx := NewContext(0)
+	loaded, err := loadCtx.LinkBytecode(b, &BytecodeLoadOptions{Config: &InterpConfig{Mode: EnableBytecodeDispatch | EnableCachedReg}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+	loadCtx.Mode &^= EnableBytecodeDispatch | EnableCachedReg
+	if got, err := loaded.RunFunc("Run"); err != nil || got != 42 {
+		t.Fatalf("loaded Run = %v, %v", got, err)
+	}
+	if _, err := NewContext(EnableBytecodeDispatch).LinkBytecode(b, nil); err == nil || !strings.Contains(err.Error(), "incompatible execution mode") {
+		t.Fatalf("Load with incompatible mode: %v", err)
+	}
+	snapCtx.Mode &^= EnableCachedReg
+	if exported, err := ExportBytecode(i); err != nil || exported == nil || Mode(exported.program.Mode) != EnableCachedReg {
+		t.Fatalf("ExportBytecode after mode mutation: %v", err)
+	}
+}
+
+func TestSingleResultSpecializationBackends(t *testing.T) {
+	const src = `package main
+func inc(n int) int { return n+1 }
+func pair(n int) (int,int) { return n,n+1 }
+func Run(n int) int { a,b := pair(n); return inc(a)+inc(b) }
+`
+	for _, tc := range []struct {
+		name   string
+		mode   Mode
+		reload bool
+	}{
+		{"stack", 0, false}, {"instruction", EnableInstructionExecution, false},
+		{"dispatch", EnableBytecodeDispatch, false}, {"loaded", EnableBytecodeDispatch, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mode := tc.mode | DisableMemo | SupportMultipleInterp
+			i, err := NewContext(mode).LoadInterp("one_arg.go", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if tc.reload {
+				b, err := ExportBytecode(i)
+				if err != nil {
+					t.Fatal(err)
+				}
+				i, err = NewContext(mode).LinkBytecode(b, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer i.UnsafeRelease()
+			}
+			fn := testMainFunc(i, "inc")
+			atomic.StoreInt32(&fn.cached, 1)
+			caller := &frame{pfn: &function{}, stack: []value{20, nil, nil}}
+			caller.pfn.childFrameReg = 2
+			var run func(*frame)
+			switch tc.mode {
+			case EnableBytecodeDispatch:
+				p := &dispatchRuntimeCall{interp: i, body: fn, args: []register{0}, result: 1}
+				bindDispatchRuntimeBody(p)
+				if !p.oneArg {
+					t.Fatal("dispatch did not bind the single-result shape")
+				}
+				run = func(fr *frame) { executeDispatchRuntimeCall(fr, p) }
+			case EnableInstructionExecution:
+				run = makeBodyCallInstruction(i, fn, 1, []register{0}, nil)
+			default:
+				run = makeCallSpecializerInstr(i, fn, []register{0}, nil, 1)
+			}
+			run(caller)
+			spare, ok := caller.stack[2].(*frame)
+			if !ok || spare.caller != nil || caller.callee != nil || caller.stack[1] != 21 {
+				t.Fatal("call failed to cache a detached child or copy its result")
+			}
+			caller.stack[0] = 30
+			run(caller)
+			if caller.stack[2] != spare || caller.stack[1] != 31 {
+				t.Fatal("call failed to reuse its child or update its result")
+			}
+			if got, err := i.RunFunc("Run", 20); got != 43 || err != nil {
+				t.Fatalf("Run = %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestBytecodeFindMethodAfterRoundTrip(t *testing.T) {
+	const mode = DisableMemo | EnableBytecodeDispatch | SupportMultipleInterp
+	i, err := NewContext(mode).LoadInterp("find_method.go", `package main
+ type T int
+ func (t T) Add(n int) int { return int(t) + n }
+ func (t *T) Inc(n int) int { *t += T(n); return int(*t) }
+ type Wrapped struct{ T }
+ `)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	b, err := ExportBytecode(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := b.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := NewContext(mode).LoadBytecode(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+
+	for _, target := range []struct {
+		name     string
+		interp   *Interp
+		packages []*types.Package
+	}{
+		{"source", i, []*types.Package{i.mainTypes}},
+		{"bytecode", loaded, []*types.Package{loaded.mainTypes, i.mainTypes}},
+	} {
+		for _, tc := range []struct {
+			typ, method string
+			pointer     bool
+		}{
+			{"T", "Add", false}, {"T", "Add", true}, {"T", "Inc", true},
+			{"Wrapped", "Add", false}, {"Wrapped", "Inc", true},
+		} {
+			t.Run(fmt.Sprintf("%s/%s/%s/pointer=%t", target.name, tc.typ, tc.method, tc.pointer), func(t *testing.T) {
+				rt, ok := target.interp.GetSymbol(tc.typ)
+				if !ok {
+					t.Fatal("missing receiver type")
+				}
+				for _, pkg := range target.packages {
+					v := reflect.New(rt.(reflect.Type)).Elem()
+					if tc.typ == "Wrapped" {
+						v.Field(0).SetInt(40)
+					} else {
+						v.SetInt(40)
+					}
+					recv := pkg.Scope().Lookup(tc.typ).Type()
+					if tc.pointer {
+						v = v.Addr()
+						recv = types.NewPointer(recv)
+					}
+					sel := types.NewMethodSet(recv).Lookup(pkg, tc.method)
+					if sel == nil {
+						t.Fatal("missing method selection")
+					}
+					// The descriptor carries the selection receiver, including for promotion.
+					method := types.NewFunc(token.NoPos, pkg, tc.method, sel.Type().(*types.Signature))
+					mtyp := reflect.FuncOf([]reflect.Type{v.Type(), reflect.TypeFor[int]()}, []reflect.Type{reflect.TypeFor[int]()}, false)
+					if got := target.interp.FindMethod(mtyp, method)([]reflect.Value{v, reflect.ValueOf(2)})[0].Int(); got != 42 {
+						t.Fatalf("FindMethod(%s) = %d, want 42", method, got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestBytecodeExportUsesConfigTracing(t *testing.T) {
+	const mode = EnableBytecodeDispatch | SupportMultipleInterp
+	for _, tc := range []struct {
+		name            string
+		context, config Mode
+	}{
+		{"enable", 0, EnableTracing},
+		{"disable", EnableTracing, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(mode | tc.context)
+			pkg, err := ctx.LoadFile("trace_export.go", "package main; func Run() int { return 42 }")
+			if err != nil {
+				t.Fatal(err)
+			}
+			i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(InterpConfig{Mode: mode | tc.config})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			artifact, err := ExportBytecode(i)
+			if tc.config&EnableTracing != 0 {
+				if err == nil || !strings.Contains(err.Error(), "tracing, eval and execution hooks require source compilation") {
+					t.Fatalf("ExportBytecode = %v; want tracing restriction", err)
+				}
+				return
+			}
+			if err != nil || artifact == nil {
+				t.Fatalf("ExportBytecode failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestBytecodeCompileIntoReplacesSnapshotAndBindings(t *testing.T) {
+	const mode = EnableBytecodeDispatch | SupportMultipleInterp
+	ctx := NewContext(mode)
+	original, err := ctx.LoadInterp("original.go", `package main
+func Run() int { return 42 }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.UnsafeRelease()
+	b, err := ExportBytecode(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := ctx.LinkBytecode(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.UnsafeRelease()
+	if !loaded.hasLoadedBytecode() {
+		t.Fatal("methodless program was not marked as linked")
+	}
+	replacement, err := ctx.LoadFile("replacement.go", `package main
+func Run() int { return 7 }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewCompiler(ctx, replacement).CompileInto(loaded, nil); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.hasLoadedBytecode() {
+		t.Fatal("source compilation left the linked method index installed")
+	}
+	exported, err := ExportBytecode(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relinked, err := ctx.LinkBytecode(exported, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relinked.UnsafeRelease()
+	if got, err := relinked.RunFunc("Run"); got != 7 || err != nil {
+		t.Fatalf("relinked Run = %v, %v; want 7", got, err)
 	}
 }

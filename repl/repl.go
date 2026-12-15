@@ -18,6 +18,7 @@ package repl
 
 import (
 	"fmt"
+	goconstant "go/constant"
 	"go/token"
 	"os/exec"
 	"reflect"
@@ -78,54 +79,48 @@ func (r *REPL) IsNormal() bool {
 }
 
 func (r *REPL) TryDump(expr string) bool {
-	i := r.Interp()
-	if i != nil {
-		if m, v, ok := i.GetSymbol(expr); ok {
-			switch p := m.(type) {
-			case *ssa.NamedConst:
-				r.Printf("const %v %v\n", constant.ExactConstant(p.Value.Value), p.Type())
-			case *ssa.Global:
-				e := reflect.ValueOf(v).Elem().Interface()
-				r.Printf("%v %T (global var)\n", e, e)
-			case *ssa.Type:
-				if m.Package().Pkg.Name() == "main" {
-					return false
-				}
-				if r.tryDumpByPkg(expr) != nil {
-					r.Printf("%v %v\n", p.Type().Underlying(), v)
-				}
-			case *ssa.Function:
-				n := p.Signature.Params().Len()
-				if n == 0 || (n == 1 && p.Signature.Variadic()) {
-					return false
-				}
-				r.Printf("%v %v\n", v, p.Type())
+	if m, v, ok := r.InspectSymbol(expr); ok {
+		switch p := m.(type) {
+		case *ssa.NamedConst:
+			r.Printf("const %v %v\n", constant.ExactConstant(v.(goconstant.Value)), p.Type())
+		case *ssa.Global:
+			e := reflect.ValueOf(v).Elem().Interface()
+			r.Printf("%v %T (global var)\n", e, e)
+		case *ssa.Type:
+			if m.Package().Pkg.Name() == "main" {
+				return false
 			}
-			return true
+			if r.tryDumpByPkg(expr) != nil {
+				r.Printf("%v %v\n", p.Type().Underlying(), v)
+			}
+		case *ssa.Function:
+			n := p.Signature.Params().Len()
+			if n == 0 || (n == 1 && p.Signature.Variadic()) {
+				return false
+			}
+			r.Printf("%v %v\n", v, p.Type())
 		}
+		return true
 	}
 	return false
 }
 
 func (r *REPL) Dump(expr string) {
-	i := r.Interp()
-	if i != nil {
-		if m, v, ok := i.GetSymbol(expr); ok {
-			switch p := m.(type) {
-			case *ssa.NamedConst:
-				r.Printf("const %v %v\n", constant.ExactConstant(p.Value.Value), p.Type())
-			case *ssa.Global:
-				e := reflect.ValueOf(v).Elem().Interface()
-				r.Printf("%v %T (global var)\n", e, e)
-			case *ssa.Type:
-				if r.tryDumpByPkg(expr) != nil {
-					r.Printf("%v %v\n", p.Type().Underlying(), v)
-				}
-			case *ssa.Function:
-				r.Printf("%v %v\n", v, p.Type())
+	if m, v, ok := r.InspectSymbol(expr); ok {
+		switch p := m.(type) {
+		case *ssa.NamedConst:
+			r.Printf("const %v %v\n", constant.ExactConstant(v.(goconstant.Value)), p.Type())
+		case *ssa.Global:
+			e := reflect.ValueOf(v).Elem().Interface()
+			r.Printf("%v %T (global var)\n", e, e)
+		case *ssa.Type:
+			if r.tryDumpByPkg(expr) != nil {
+				r.Printf("%v %v\n", p.Type().Underlying(), v)
 			}
-			return
+		case *ssa.Function:
+			r.Printf("%v %v\n", v, p.Type())
 		}
+		return
 	}
 	_, _, err := r.Eval(fmt.Sprintf("__ixgo_repl_info__(%v)", expr))
 	if err == nil {

@@ -5,7 +5,6 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"math"
@@ -14,20 +13,22 @@ import (
 	"sync"
 	"sync/atomic"
 	"unsafe"
+
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 type dispatchRuntimeCall struct {
-	numeric                                      atomic.Pointer[numericCallPlan]
-	receiverType                                 reflect.Type
-	ver                                          uint64
-	interp                                       *Interp
-	result, target                               register
-	args, dests                                  []register
-	body                                         *function
-	external                                     reflect.Value
-	adapter                                      DirectCallAdapter
-	dynamicAnalysis, withFrame, recover, special bool
-	lookup                                       func(*interpExt, interface{}) *DirectFuncVal
+	numeric                                              atomic.Pointer[numericCallPlan]
+	receiverType                                         reflect.Type
+	ver                                                  uint64
+	interp                                               *Interp
+	result, target                                       register
+	args, dests                                          []register
+	body                                                 *function
+	external                                             reflect.Value
+	adapter                                              DirectCallAdapter
+	dynamicAnalysis, withFrame, recover, special, oneArg bool
+	lookup                                               func(*interpExt, interface{}) *DirectFuncVal
 }
 type dispatchRuntimeInvoke struct {
 	last           atomic.Pointer[dispatchRuntimeCall]
@@ -77,7 +78,7 @@ type dispatchRuntimeSelect struct {
 	blocking  bool
 }
 type dispatchRuntimeDebug struct {
-	interp   *Interp
+	debug    func(*DebugInfo)
 	function string
 	aux      instructionDebugRefAux
 	fset     *token.FileSet
@@ -140,12 +141,12 @@ func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
 				writeinterface(&buf, arg)
 				continue
 			}
-			writevalue(&buf, arg, interp.ctx.Mode&EnablePrintAny != 0)
+			writevalue(&buf, arg, interp.config.Mode&EnablePrintAny != 0)
 		}
 		if ln {
 			buf.WriteRune('\n')
 		}
-		interp.ctx.writeOutput(buf.Bytes())
+		interp.config.writeOutput(buf.Bytes())
 		return
 
 	case "len":
@@ -200,10 +201,10 @@ func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
 		return
 
 	case "panic":
-		if interp.ctx.panicFunc != nil {
+		if interp.config.PanicFunc != nil {
 			arg0 := fr.reg(ia[0])
 			var err error = PanicError{stack: debugStack(fr), Value: arg0}
-			panic(interp.ctx.handlePanic(fr, sourceInfo, err))
+			panic(interp.handlePanic(fr, sourceInfo, err))
 			return
 		}
 		arg0 := fr.reg(ia[0])
@@ -365,7 +366,7 @@ func executeDispatchRuntimeBuiltin(fr *frame, p *dispatchRuntimeBuiltin) {
 	}
 }
 
-func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool) {
+func bindDispatchRuntime(interp *Interp, d *typedInstruction, debugSlots ...func(*DebugInfo)) (interface{}, bool) {
 	result, args := d.Result, d.Args
 	if d.RuntimeBound {
 		result, args = d.RuntimeResult, d.RuntimeArgs
@@ -404,7 +405,7 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 			if p.target < 0 {
 				return nil, false
 			}
-			p.dynamicAnalysis = supportFuncVal && interp.ctx.Mode&DisableDynamicFuncCallAnalysis == 0
+			p.dynamicAnalysis = supportFuncVal && interp.config.Mode&DisableDynamicFuncCallAnalysis == 0
 			p.lookup = (*interpExt).getMakeFuncVal
 			return p, true
 		case directCallAux:
@@ -563,12 +564,12 @@ func bindDispatchRuntime(interp *Interp, d *typedInstruction) (interface{}, bool
 		if !ok {
 			return nil, false
 		}
-		p := &dispatchRuntimeDebug{interp: interp, function: d.Source.Function, aux: aux, operand: -1}
+		p := &dispatchRuntimeDebug{debug: boundDebugFunc(debugSlots), function: d.Source.Function, aux: aux, operand: -1}
 		if aux.Pos == token.NoPos {
 			return p, true
 		}
 		p.fset = interp.sourceFileSet()
-		p.position, p.tracker = p.fset.Position(aux.Pos), interp.execution
+		p.position, p.tracker = p.fset.Position(aux.Pos), interp.config.ExecutionTracker
 		if p.tracker != nil && !p.tracker.accepts(p.position) {
 			p.tracker = nil
 		}
@@ -585,17 +586,22 @@ func bindDispatchRuntimeBody(p *dispatchRuntimeCall) {
 		return
 	}
 	p.recover = p.body.Recover != nil
-	p.special = !p.recover && p.body.nres == 2 && len(p.dests) == 2 && p.dests[0] >= 0 && p.dests[1] >= 0 && (len(p.args) == 1 || len(p.args) == 2)
+	p.oneArg = !p.recover && p.body.nres == 1 && len(p.args) == 1 && p.args[0] >= 0 && p.result >= 0
+	p.special = !p.recover && p.body.nres == 2 && len(p.dests) == 2 && p.dests[0] >= 0 && p.dests[1] >= 0 && len(p.args) >= 1 && p.args[0] >= 0 && (len(p.args) == 1 || len(p.args) == 2)
 }
 
 func executeDispatchRuntimeCall(fr *frame, p *dispatchRuntimeCall) {
 	interp := p.interp
 	if p.body != nil {
+		if p.oneArg {
+			runOneArgStackCall(fr, p.body, p.args[0], p.result)
+			return
+		}
 		if p.special {
 			child := p.body.allocFrameFromCaller(fr)
-			child.stack[2] = fr.reg(p.args[0])
+			child.stack[p.body.nres] = fr.reg(p.args[0])
 			if len(p.args) == 2 && p.args[1] >= 0 {
-				child.stack[3] = fr.reg(p.args[1])
+				child.stack[p.body.nres+1] = fr.reg(p.args[1])
 			}
 			if len(child.pfn.dispatch) != 0 {
 				runBytecodeDispatch(child)
@@ -660,7 +666,7 @@ func resolveDispatchRuntimeInvoke(fr *frame, p *dispatchRuntimeInvoke) *dispatch
 		panic(fr.runtimeError(&p.source, "invalid memory address or nil pointer dereference"))
 	}
 	rtype := reflect.TypeOf(v)
-	ver := p.interp.ctx.overrideVer.Load()
+	ver := p.interp.overrideVersion()
 	if last := p.last.Load(); last != nil && last.receiverType == rtype && last.ver == ver {
 		return last
 	}
@@ -718,18 +724,6 @@ func executeDispatchRuntimeInvoke(fr *frame, p *dispatchRuntimeInvoke) {
 	executeDispatchRuntimeCall(fr, method)
 }
 
-func executeDispatchRuntimeGo(interp *Interp, root *frame, run func()) {
-	defer atomic.AddInt32(&interp.goroutines, -1)
-	if interp.ctx.RunContext != nil {
-		defer func() {
-			if e := recover(); e != nil {
-				interp.cherror <- PanicError{stack: debugStack(root), Value: e}
-			}
-		}()
-	}
-	run()
-}
-
 func executeDispatchRuntime(fr *frame, plan interface{}) {
 	switch p := plan.(type) {
 	case *dispatchRuntimeCall:
@@ -743,8 +737,7 @@ func executeDispatchRuntime(fr *frame, plan interface{}) {
 		if p.goCall {
 			root := rootFrame()
 			run := p.interp.prepareGoCall(root, fn, args, p.interfaceArgs)
-			atomic.AddInt32(&p.interp.goroutines, 1)
-			go executeDispatchRuntimeGo(p.interp, root, run)
+			p.interp.startGo(root, run)
 		} else {
 			d := &_defer{fn: fn, args: args, interfaceArgs: p.interfaceArgs}
 			if p.stack < 0 {
@@ -765,8 +758,8 @@ func executeDispatchRuntime(fr *frame, plan interface{}) {
 		fr.setReg(p.result, p.body.makeFunction(p.signature, env).Interface())
 	case *dispatchRuntimePanic:
 		var err error = PanicError{stack: debugStack(fr), Value: fr.reg(p.operand)}
-		if p.interp.ctx.panicFunc != nil {
-			err = p.interp.ctx.handlePanic(fr, &p.source, err)
+		if p.interp.config.PanicFunc != nil {
+			err = p.interp.handlePanic(fr, &p.source, err)
 		}
 		panic(err)
 	case *dispatchRuntimeAssert:
@@ -814,7 +807,8 @@ func executeDispatchRuntime(fr *frame, plan interface{}) {
 		if p.tracker != nil {
 			p.tracker.setPosition(fr, p.position)
 		}
-		if debug := p.interp.ctx.debugFunc; debug != nil {
+		if p.debug != nil {
+			debug := p.debug
 			info := &DebugInfo{function: p.function, pos: p.aux.Pos, object: p.aux.Object, Expr: p.aux.Expr, IsAddr: p.aux.IsAddr, fset: p.fset}
 			if variable, ok := p.aux.Object.(*types.Var); ok && p.operand >= 0 {
 				info.toValue = func() (*types.Var, interface{}, bool) { return variable, fr.reg(p.operand), true }

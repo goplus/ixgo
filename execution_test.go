@@ -17,6 +17,9 @@
 package ixgo
 
 import (
+	"bytes"
+	"log"
+
 	"fmt"
 	"github.com/goplus/ixgo/internal/obj"
 	"go/parser"
@@ -1011,8 +1014,8 @@ func Root(n int) (int, int) {
 	return total, n
 }`)
 	// Require spare child frame reuse alongside the ordinary pool.
-	root := interp.funcs[interp.mainpkg.Func("Root")]
-	pair := interp.funcs[interp.mainpkg.Func("pair")]
+	root := testMainFunc(interp, "Root")
+	pair := testMainFunc(interp, "pair")
 	if root.childFrameReg < 0 || !pair.frameCacheSafe {
 		t.Fatalf("multi-result source did not enable child frame reuse: child register %d, safe %v, clear %v, locals %v", root.childFrameReg, pair.frameCacheSafe, pair.clearRanges, pair.localRefs)
 	}
@@ -1194,7 +1197,7 @@ func Fib(n int) int {
 	}
 	return Fib(n-1) + Fib(n-2)
 }`
-	for _, mode := range []string{"tracker", "late_debug"} {
+	for _, mode := range []string{"tracker", "debug"} {
 		t.Run(mode, func(t *testing.T) {
 			var want []token.Position
 			for _, baseline := range []bool{true, false} {
@@ -1209,7 +1212,7 @@ func Fib(n int) int {
 					t.Cleanup(tracker.Close)
 					ctx.SetExecutionTracker(tracker)
 				} else {
-					ctx.SetDebug(nil)
+					ctx.SetDebug(func(info *DebugInfo) { positions = append(positions, info.Position()) })
 				}
 				if baseline {
 					// A function hook disables memoization for the reference run.
@@ -1217,11 +1220,6 @@ func Fib(n int) int {
 				}
 				interp := loadExecution(t, ctx, source)
 				t.Cleanup(interp.UnsafeRelease)
-				if mode == "late_debug" {
-					ctx.SetDebug(func(info *DebugInfo) {
-						positions = append(positions, info.Position())
-					})
-				}
 				runExecution(t, interp, "Fib", 5, 5)
 				if baseline {
 					if len(positions) == 0 {
@@ -1242,10 +1240,10 @@ func TestMakeInstrRejectsUnknownInstruction(t *testing.T) {
 			t.Fatal("makeInstr accepted an unknown instruction")
 		}
 	}()
-	makeInstr(nil, nil, nil)
+	lowerStackInstr(nil, nil, nil)
 }
 
-func TestSetDebugAfterCompilation(t *testing.T) {
+func TestSetDebugSnapshot(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		t.Run(fmt.Sprint(installed), func(t *testing.T) {
 			ctx := NewContext(0)
@@ -1281,14 +1279,15 @@ func TestSetDebugAfterCompilation(t *testing.T) {
 				}
 			})
 			runExecution(t, interp, "Root", 42, 41)
-			if originalCalls != before || replacementCalls == 0 || !sawParameter || !sawNonVariable {
-				t.Fatalf("callback replacement failed: original=%d/%d replacement=%d parameter=%v non-variable=%v", originalCalls, before, replacementCalls, sawParameter, sawNonVariable)
+			if replacementCalls != 0 || (originalCalls > before) != installed {
+				t.Fatalf("existing interpreter changed callbacks: original=%d/%d replacement=%d", originalCalls, before, replacementCalls)
 			}
-			before = replacementCalls
+			next := loadExecution(t, ctx, executionTestSource)
+			originalCallsBefore := originalCalls
 			ctx.SetDebug(nil)
-			runExecution(t, interp, "Root", 42, 41)
-			if replacementCalls != before {
-				t.Error("cleared debug callback still ran")
+			runExecution(t, next, "Root", 42, 41)
+			if originalCalls != originalCallsBefore || replacementCalls == 0 || !sawParameter || !sawNonVariable {
+				t.Fatalf("new interpreter did not keep its debug callback: calls=%d, parameter=%v, non-variable=%v", replacementCalls, sawParameter, sawNonVariable)
 			}
 		})
 	}
@@ -1302,16 +1301,16 @@ func TestExecutionFilterPreservesDebugCallbacks(t *testing.T) {
 	})
 	t.Cleanup(tracker.Close)
 	ctx.SetExecutionTracker(tracker)
-	interp := loadExecution(t, ctx, executionTestSource)
 	var debugCalls int
 	var sawParameter bool
-	// Late debug callbacks must see values even at filtered positions.
+	// Debug callbacks must see values even at filtered positions.
 	ctx.SetDebug(func(info *DebugInfo) {
 		debugCalls++
 		if variable, value, ok := info.AsVar(); ok && variable.Name() == "n" && !info.IsAddr {
 			sawParameter = value == 41
 		}
 	})
+	interp := loadExecution(t, ctx, executionTestSource)
 	runExecution(t, interp, "Root", 42, 41)
 	if filtered == 0 || positions != 0 || debugCalls == 0 || !sawParameter {
 		t.Fatalf("filter affected debugging: filtered=%d positions=%d debug=%d parameter=%v", filtered, positions, debugCalls, sawParameter)
@@ -1705,13 +1704,12 @@ func captured(n int) int { f := func() int { return n+1 }; return f() }
 	defer interp.UnsafeRelease()
 	functions := make(map[string]*function)
 	gcBefore := make(map[*function][][]register)
-	for fn, p := range interp.funcs {
+	for _, p := range interp.funcs {
 		gcBefore[p] = make([][]register, len(p.gcRegs))
 		for pc := range p.gcRegs {
 			gcBefore[p][pc] = slices.Clone(p.gcRegsForPC(pc))
 		}
-		functions[fn.Name()] = p
-		p.functionCompilation = functionCompilation{}
+		functions[p.metadata.shortName] = p
 	}
 	for _, tc := range []struct {
 		name string
@@ -1767,7 +1765,7 @@ func TestExecutionDescriptionPositionBounds(t *testing.T) {
 }
 
 func TestExecutionMetadataConcurrent(t *testing.T) {
-	interp, err := NewContext(0).LoadInterp("metadata.go", `package main
+	c, interp, err := loadTestCompiler(NewContext(0), "metadata.go", `package main
 func outer() int { f := func() int { return 42 }; return f() }
 `)
 	if err != nil {
@@ -1787,12 +1785,12 @@ func outer() int { f := func() int { return 42 }; return f() }
 	}
 	var expected []metadataExpectation
 	for _, p := range interp.funcs {
-		name, autogen := formatRuntimeFuncName(p.Fn.String(), isInterfaceThunk(p.Fn.Signature))
-		positions := make([]token.Position, len(p.ssaInstrs))
+		fn := c.testCompile(p).Fn
+		name, autogen := formatRuntimeFuncName(fn.String(), isInterfaceThunk(fn.Signature))
+		positions := make([]token.Position, len(p.Instrs))
 		for pc := range positions {
-			positions[pc] = p.Fn.Prog.Fset.Position(p.PosForPC(pc))
+			positions[pc] = fn.Prog.Fset.Position(p.PosForPC(pc))
 		}
-		p.functionCompilation = functionCompilation{}
 		expected = append(expected, metadataExpectation{p, name, autogen, positions})
 	}
 	var wg sync.WaitGroup
@@ -1890,7 +1888,7 @@ func main() { done := make(chan bool, 1); go work(done); <-done }
 			if _, err := interp.RunFunc("main"); err != nil {
 				t.Fatal(err)
 			}
-			addr, ok := interp.GetVarAddr("gotNames")
+			addr, ok := interp.GetSymbol("gotNames")
 			if !ok {
 				t.Fatal("missing gotNames global")
 			}
@@ -1909,7 +1907,12 @@ func main() { done := make(chan bool, 1); go work(done); <-done }
 }
 
 func TestExecutionDescriptionFallbacks(t *testing.T) {
-	interp := loadExecution(t, NewContext(0), "package main\nfunc Root() {}\n")
+	c, interp, err := loadTestCompiler(NewContext(0), "fallback.go", "package main\nfunc Root() {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.UnsafeRelease()
+	pkg := c.MainPkg()
 	for _, tc := range []struct {
 		name      string
 		wantPanic bool
@@ -1918,8 +1921,8 @@ func TestExecutionDescriptionFallbacks(t *testing.T) {
 		{"missing", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := interp.mainpkg.Prog.NewFunction(tc.name, types.NewSignatureType(nil, nil, nil, nil, nil, false), "test")
-			fn.Pkg = interp.mainpkg
+			fn := pkg.Prog.NewFunction(tc.name, types.NewSignatureType(nil, nil, nil, nil, nil, false), "test")
+			fn.Pkg = pkg
 			call := &ssa.CallCommon{Value: fn}
 			if tc.wantPanic {
 				defer func() {
@@ -1928,7 +1931,7 @@ func TestExecutionDescriptionFallbacks(t *testing.T) {
 					}
 				}()
 			}
-			desc := interp.describeCall(call, 0, nil, nil)
+			desc := c.functionIndex.describeCall(interp, call, 0, nil, nil)
 			fnValue, args := desc.prepare(interp, &frame{})
 			if got := interp.call(rootFrame(), fnValue, args, nil); got != nil {
 				t.Fatalf("init result = %v", got)
@@ -1974,11 +1977,15 @@ func TestExecutionBuiltinDescription(t *testing.T) {
 }
 
 func TestExecutionMetadataNilInstruction(t *testing.T) {
-	interp := loadExecution(t, NewContext(0), "package main\nfunc Root() {}\n")
-	p := interp.funcs[interp.mainpkg.Func("Root")]
+	c, interp, err := loadTestCompiler(NewContext(0), "execution.go", "package main\nfunc Root() {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.UnsafeRelease()
+	p := c.testCompile(testMainFunc(interp, "Root"))
 	p.ssaInstrs = append(p.ssaInstrs, nil)
 	p.finishMetadata()
-	if got := p.PosForPC(len(p.ssaInstrs) - 1); got != token.NoPos {
+	if got := p.fn.PosForPC(len(p.ssaInstrs) - 1); got != token.NoPos {
 		t.Fatalf("nil instruction position = %v", got)
 	}
 }
@@ -1997,8 +2004,7 @@ func TestGCLivenessInvalidQueries(t *testing.T) {
 	}
 }
 
-// Mutating the original SSA operands after compilation detects accidental
-// runtime reads that clearing functionCompilation alone would leave reachable.
+// Mutating the original SSA operands detects accidental runtime reads of SSA.
 func TestRuntimeInstructionOperands(t *testing.T) {
 	const source = `package main
  type numbers []int
@@ -2040,12 +2046,15 @@ func TestRuntimeInstructionOperands(t *testing.T) {
  `
 	testGCLivenessModes(t, func(t *testing.T, mode Mode) {
 		ctx := NewContext(DisableMemo | ExperimentalSupportGC | mode)
-		interp, err := ctx.LoadInterp("runtime_operands.go", source)
+		c, interp, err := loadTestCompiler(ctx, "runtime_operands.go", source)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer interp.UnsafeRelease()
-		for _, p := range interp.funcs {
+		for _, p := range c.funcs {
+			if p == nil {
+				continue
+			}
 			for _, instr := range p.ssaInstrs {
 				switch v := instr.(type) {
 				case *ssa.Select:
@@ -2057,9 +2066,6 @@ func TestRuntimeInstructionOperands(t *testing.T) {
 					v.CommaOk = !v.CommaOk
 					v.AssertedType = nil
 				}
-			}
-			if mode != 0 {
-				p.functionCompilation = functionCompilation{}
 			}
 		}
 		for _, name := range []string{"selects", "defaultSelect", "closedSelect", "sendNilSelect", "nilInterfaceSelect", "slices", "omittedBounds", "stringSlice", "assertValue", "assertCommaOK", "assertNil", "assertTypedNil", "assertInterface"} {
@@ -2244,7 +2250,6 @@ func Run() int {
 				if len(p.Code) != 0 {
 					t.Fatal("stack test generated instruction descriptions")
 				}
-				p.functionCompilation = functionCompilation{}
 			}
 			for n := 0; n < 3; n++ {
 				if got, err := i.RunFunc("Run"); err != nil || got != 42 {
@@ -2475,7 +2480,7 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
  import "fmt"
  func Read(r io.Reader)string{b:=make([]byte,2);n,e:=r.Read(b);if n!=2||e!=nil{panic(fmt.Sprintf("n=%d err=%v",n,e))};s:=string(b);n,e=r.Read(b);if n!=1||e!=nil{panic("second read")};s+=string(b[:n]);n,e=r.Read(b);if n!=0||e!=io.EOF{panic("EOF")};return s}`
 	typ := reflect.TypeFor[*strings.Reader]()
-	old, exists := directCallMethods.Load(typ)
+	old, exists := hostBindings.methods.Load(typ)
 	methods := new(sync.Map)
 	calls := 0
 	methods.Store("Read", DirectCallAdapter(func(c DirectCallContext) {
@@ -2483,12 +2488,12 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
 		n, e := DirectCallArg[*strings.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
 		c.SetResult(tuple{n, e})
 	}))
-	directCallMethods.Store(typ, methods)
+	hostBindings.methods.Store(typ, methods)
 	defer func() {
 		if exists {
-			directCallMethods.Store(typ, old)
+			hostBindings.methods.Store(typ, old)
 		} else {
-			directCallMethods.Delete(typ)
+			hostBindings.methods.Delete(typ)
 		}
 	}()
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
@@ -2574,5 +2579,80 @@ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();Computed(nil,2);re
 			}
 			i.UnsafeRelease()
 		}
+	}
+}
+
+func TestStackTraceShowsCallerInstruction(t *testing.T) {
+	var output bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(old) })
+	i, err := NewContext(EnableTracing).LoadInterp("caller_trace.go", `package main
+func helper(n int) int { return n + 1 }
+func run(n int) int { return helper(n) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if got, err := i.RunFunc("run", 41); got != 42 || err != nil {
+		t.Fatalf("run = %v, %v", got, err)
+	}
+	if got := output.String(); !strings.Contains(got, "Leaving main.helper, resuming main.run call helper(n) at caller_trace.go:3:") {
+		t.Fatalf("trace lacks caller instruction and location:\n%s", got)
+	}
+}
+
+func TestInterpConfigTracing(t *testing.T) {
+	var output bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(old) })
+
+	type backendCase struct {
+		name string
+		mode Mode
+	}
+	backends := []backendCase{{"stack", 0}}
+	if instructionSupported {
+		backends = append(backends, backendCase{"instruction", EnableInstructionExecution}, backendCase{"dispatch", EnableBytecodeDispatch})
+	}
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name            string
+				context, config Mode
+				want            bool
+			}{
+				{"enable", 0, EnableTracing, true},
+				{"disable", EnableTracing, 0, false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					ctx := NewContext(tc.context | backend.mode | SupportMultipleInterp)
+					pkg, err := ctx.LoadFile("config_trace.go", `package main
+func helper(n int) int { return n + 1 }
+func Run(n int) int { return helper(n) }
+`)
+					if err != nil {
+						t.Fatal(err)
+					}
+					i, err := NewCompiler(ctx, pkg).NewInterpWithConfig(InterpConfig{Mode: tc.config | backend.mode | SupportMultipleInterp})
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer i.UnsafeRelease()
+					if i.observable != tc.want {
+						t.Fatalf("observable = %t; want %t", i.observable, tc.want)
+					}
+					output.Reset()
+					if got, err := i.RunFunc("Run", 41); got != 42 || err != nil {
+						t.Fatalf("Run = %v, %v; want 42, nil", got, err)
+					}
+					if got := output.String(); (tc.want && !strings.Contains(got, "Entering main.helper")) || (!tc.want && got != "") {
+						t.Fatalf("trace (enabled: %t) = %q", tc.want, got)
+					}
+				})
+			}
+		})
 	}
 }

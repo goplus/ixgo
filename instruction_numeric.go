@@ -17,7 +17,7 @@ type bytecodeExecution struct {
 }
 
 func (p *function) hasBytecodeDispatch() bool    { return len(p.dispatch) != 0 }
-func (p *function) clearBytecodeExecution()      { p.dispatch = nil; p.numeric = nil }
+func (p *function) clearBytecodeExecution()      { p.bytecodeExecution = bytecodeExecution{} }
 func (p *function) setBytecodeRecover(pc int32)  { p.dispatchRecover = pc }
 func (p *function) bytecodeRecoverOffset() int32 { return p.dispatchRecover }
 

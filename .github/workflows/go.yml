@@ -22,10 +22,10 @@ jobs:
         go-version: ${{ matrix.go-version }}
 
     - name: Test ixgo
-      run: go test -race -v "-coverpkg=.,./memo,./internal/bytecode,./internal/obj" -coverprofile="coverage.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj
+      run: go test -race -v "-coverpkg=.,./memo,./internal/bytecode,./internal/obj,./internal/typesrecord" -coverprofile="coverage.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj ./internal/typesrecord
 
     - name: Test instruction backend
-      run: go test -race -v -tags instruction "-coverpkg=.,./memo,./internal/bytecode,./internal/obj" -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj
+      run: go test -race -v -tags instruction "-coverpkg=.,./memo,./internal/bytecode,./internal/obj,./internal/typesrecord" -coverprofile="coverage.instruction.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj ./internal/typesrecord
 
     - name: Check generated instruction code
       if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x'
@@ -104,7 +104,7 @@ jobs:
             interp, err := ctx.LoadInterp(os.Args[3], nil)
             if err != nil { return err }
             defer interp.UnsafeRelease()
-            artifact, err := interp.ExportBytecode()
+            artifact, err := ixgo.ExportBytecode(interp)
             if err != nil { return err }
             data, err := artifact.MarshalBinary()
             if err != nil { return err }
@@ -246,10 +246,19 @@ jobs:
         GOOS: js
         GOARCH: wasm
       run: |
-        wasm_exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
-        go test -exec="$wasm_exec" -run '^TestWasmInterfaceEntryGC$' github.com/goplus/reflectx
-        go test -tags instruction -exec="$wasm_exec" \
-          -run '^TestBytecode(HostBindingProvenance|HostLinkname|ZeroSizeGlobals|GCMetadataIsolation|GetConstFloatKind|SharedContextPositions)$' .
+        # Node 24 can hang in process.exit while joining V8 workers (nodejs/node#64274).
+        wasm_lib="$(go env GOROOT)/lib/wasm"
+        runner="$(mktemp -d)"
+        trap 'rm -rf "$runner"' EXIT
+        cp "$wasm_lib/go_js_wasm_exec" "$wasm_lib/wasm_exec.js" "$runner/"
+        # Keep the Go exit code and cancel outstanding Go timers before Node exits naturally.
+        sed 's/^go\.exit = process\.exit;$/go.exit = (code) => { process.exitCode = code; for (const timer of go._scheduledTimeouts.values()) clearTimeout(timer); go._scheduledTimeouts.clear(); };/' \
+          "$wasm_lib/wasm_exec_node.js" > "$runner/wasm_exec_node.js"
+        grep -q '^go\.exit = (code)' "$runner/wasm_exec_node.js"
+        wasm_exec="$runner/go_js_wasm_exec"
+        go test -v -exec="$wasm_exec" -run '^TestWasmInterfaceEntryGC$' github.com/goplus/reflectx
+        go test -v -tags instruction -exec="$wasm_exec" \
+          -run '^TestBytecode(HostBindingProvenance|HostLinkname|ZeroSizeGlobals|GCMetadataIsolation|GetConstFloatKind|SharedContextPositions|FindMethodAfterRoundTrip)$' .
 
   Test-IfaceFuncval:
     strategy:

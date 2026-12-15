@@ -21,15 +21,15 @@ func skipBlankFieldStore(store *ssa.Store) bool {
 	return ok && fields.Field(addr.Field).Name() == "_"
 }
 
-func skipMissingInit(interp *Interp, fn *ssa.Function) bool {
+func skipMissingInit(interp *Interp, fn *ssa.Function, source *Context) bool {
 	if fn.Blocks != nil || fn.Pkg == nil || fn.Name() != "init" {
 		return false
 	}
 	// A direct adapter can provide an initializer without a reflected function.
-	if _, ok := staticDirectAdapter(interp, fn); ok {
+	if _, ok := staticDirectAdapter(fn, source); ok {
 		return false
 	}
-	_, ok := findExternFunc(interp, fn)
+	_, ok := findExternFunc(interp, &source.override, source.Loader, fn)
 	return !ok
 }
 
@@ -42,9 +42,9 @@ func skipNonleadingPhi(phi *ssa.Phi) bool {
 	return phi.Block().Instrs[0] != phi
 }
 
-func recordPackageInitStore(pfn *function, store *ssa.Store) {
+func recordPackageInitStore(pfn *compileFunction, store *ssa.Store) {
 	if pfn.Fn.Name() == "init" && pfn.Fn.Synthetic == "package initializer" {
-		pfn.Interp.chkinit[store.Addr.String()] = true
+		pfn.fn.Interp.markGlobalInitialized(store.Addr.String())
 	}
 }
 

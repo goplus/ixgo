@@ -146,13 +146,14 @@ func main() {
 }
 `
 	ctx := ixgo.NewContext(0)
+	var out bytes.Buffer
+	ctx.SetPrintOutput(&out)
 	interp, err := ctx.LoadInterp("main.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run := func() string {
-		var out bytes.Buffer
-		ctx.SetPrintOutput(&out)
+		out.Reset()
 		interp.RunFunc("main")
 		return out.String()
 	}

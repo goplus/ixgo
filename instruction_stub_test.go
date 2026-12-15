@@ -14,6 +14,17 @@ func TestInstructionStub(t *testing.T) {
 		}()
 		compileInstruction(nil, nil)
 	}()
+	if got := describeCallResults(nil, nil); got != nil {
+		t.Fatalf("stub describeCallResults = %v", got)
+	}
+	func() {
+		defer func() {
+			if recover() != "instruction backend requires the instruction build tag" {
+				t.Fatal("missing bytecode dispatch build-tag error")
+			}
+		}()
+		runBytecodeDispatch(nil)
+	}()
 	d := describeInstruction(nil, nil, nil, nil)
 	if makeInstruction(nil, d) != nil {
 		t.Fatal("stub returned an executor")

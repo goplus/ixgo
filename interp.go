@@ -49,22 +49,19 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/format"
 	"go/token"
 	"go/types"
+	"io"
+	"os"
 	"reflect"
-	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/goplus/ixgo/load"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/gid"
 	"github.com/visualfc/xtype"
-	"golang.org/x/tools/go/ssa"
 )
 
 var (
@@ -82,18 +79,99 @@ func init() {
 	}
 }
 
+type namedEntry struct {
+	fn        *function
+	signature types.Type
+}
+
+type namedBindings struct {
+	entries   map[string]namedEntry
+	mainTypes *types.Package
+}
+
+// InterpConfig contains interpreter execution settings. The interpreter copies
+// the supplied configuration. Zero-valued settings apply as supplied, including
+// a zero Mode. A nil FileSet falls back to the Context's file set. The compiler
+// Context supplies compilation settings and hooks such as SetDebug and SetFuncHook.
+type InterpConfig struct {
+	Mode             Mode
+	CallForPool      int
+	Output           io.Writer
+	PanicFunc        func(*PanicInfo)
+	ExecutionTracker *ExecutionTracker
+	// Override state shared with the owning Context, consulted by invoke
+	// dispatch at runtime. Nil for bare configs not built from a Context.
+	Override    *sync.Map
+	Overrides   *atomic.Bool
+	OverrideVer *atomic.Uint64
+	// FileSet resolves source positions. Source compilation and bytecode
+	// loading supply their own position table when one is available.
+	FileSet *token.FileSet
+}
+
+// overrideEnabled reports whether any override was ever registered on the
+// owning Context (monotonic latch).
+func (i *Interp) overrideEnabled() bool {
+	return i.config != nil && i.config.Overrides != nil && i.config.Overrides.Load()
+}
+
+// overrideMap returns the override map shared with the owning Context.
+func (i *Interp) overrideMap() *sync.Map {
+	if i.config == nil {
+		return nil
+	}
+	return i.config.Override
+}
+
+// overrideVersion returns the current override version used to invalidate
+// cached invoke executors.
+func (i *Interp) overrideVersion() uint64 {
+	if i.config == nil || i.config.OverrideVer == nil {
+		return 0
+	}
+	return i.config.OverrideVer.Load()
+}
+
+func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {
+	out := cfg.Output
+	if out == nil {
+		out = os.Stdout
+	}
+	return out.Write(data)
+}
+
+func (i *Interp) handlePanic(fr *frame, source funcInstr, err error) error {
+	var parent *function
+	if fr != nil {
+		parent = fr.pfn
+	}
+	return i.reportPanic(fr, parent, source, err)
+}
+
+func (i *Interp) reportPanic(fr *frame, parent *function, source funcInstr, err error) error {
+	fset := i.sourceFileSet()
+	if parent != nil && parent.metadata.fileSet != nil {
+		fset = parent.metadata.fileSet
+	}
+	info := &PanicInfo{funcInstr: source, Frame: fr, parent: parent, fset: fset, Error: err}
+	i.config.PanicFunc(info)
+	if info.Error != nil {
+		return info.Error
+	}
+	return err
+}
+
 type Interp struct {
-	ctx          *Context
-	rctx         *reflectx.Context
-	mainpkg      *ssa.Package                            // the SSA main package
+	config       *InterpConfig
+	observable   bool
 	record       *TypesRecord                            // lookup type and ToType
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
 	preloadTypes map[types.Type]reflect.Type             // preload types.Type -> reflect.Type
-	funcs        map[*ssa.Function]*function             // ssa.Function -> *function
+	methods      map[*types.Func]*function               // reflection declarations; read-only after compilation
 	msets        map[reflect.Type](map[string]*function) // user defined type method sets
 	chexit       chan int                                // call os.Exit code by chan for runtime.Goexit
-	cherror      chan PanicError                         // call by go func error for context
+	run          atomic.Pointer[interpRun]               // call by go func error for context
 	deferMap     sync.Map                                // defer goroutine id -> call frame
 	rfuncMap     sync.Map                                // reflect.Value(fn).Pointer -> *function
 	typesMutex   sync.RWMutex                            // findType/toType mutex
@@ -104,39 +182,11 @@ type Interp struct {
 	goexited     int32                                   // is call runtime.Goexit
 	exited       int32                                   // is call os.Exit
 	gcEnabled    bool                                    // program can invoke runtime.GC
-	execution    *ExecutionTracker                       // optional execution tracking session
 	interpExt
-	bytecodeOrigin
-}
-
-func isRuntimeGCFunction(fn *ssa.Function) bool {
-	return fn != nil && fn.Name() == "GC" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime"
-}
-
-func (i *Interp) MainPkg() *ssa.Package {
-	return i.mainpkg
-}
-
-func (i *Interp) installed(path string) (pkg *Package, ok bool) {
-	pkg, ok = i.ctx.Loader.Installed(path)
-	return
-}
-
-func (i *Interp) loadFunction(fn *ssa.Function) *function {
-	if pfn, ok := i.funcs[fn]; ok {
-		return pfn
-	}
-	pfn := &function{
-		Interp:              i,
-		functionCompilation: functionCompilation{Fn: fn, index: make(map[ssa.Value]uint32)},
-		functionExecution:   functionExecution{narg: len(fn.Params), nenv: len(fn.FreeVars)},
-	}
-	if res := fn.Signature.Results(); res != nil {
-		pfn.nres = res.Len()
-		pfn.stack = make([]value, pfn.nres)
-	}
-	i.funcs[fn] = pfn
-	return pfn
+	bytecodeBindings
+	bytecodeSnapshot
+	namedBindings
+	funcs []*function // reserved function identities, including PC lookup targets
 }
 
 func (i *Interp) findType(rt reflect.Type, local bool) (types.Type, bool) {
@@ -163,16 +213,21 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 }
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
-	typ := fn.Type().(*types.Signature).Recv().Type()
-	if f := i.mainpkg.Prog.LookupMethod(typ, fn.Pkg(), fn.Name()); f != nil {
-		pfn := i.loadFunction(f)
+	pfn := i.methods[fn]
+	if pfn == nil {
+		if instructionSupported && i.hasLoadedBytecode() {
+			pfn = i.lookupBytecodeMethod(fn)
+		} else if len(i.methods) != 0 || len(i.msets) != 0 {
+			pfn = i.findSourceMethod(fn)
+		}
+	}
+	if pfn != nil {
 		return func(args []reflect.Value) []reflect.Value {
 			return pfn.callFunctionByReflect(mtyp, args, nil)
 		}
 	}
 	name := fn.FullName()
-	if value, ok := externValues.Load(name); ok && value.(reflect.Value).Kind() == reflect.Func {
-		v := value.(reflect.Value)
+	if v, ok := lookupRegisteredExternal(name); ok && v.Kind() == reflect.Func {
 		if v.Type().IsVariadic() {
 			return func(args []reflect.Value) []reflect.Value {
 				return v.CallSlice(args)
@@ -185,6 +240,32 @@ func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Va
 	panic(fmt.Sprintf("Not found method %v", fn))
 }
 
+// findSourceMethod resolves a host-supplied descriptor to an existing binding.
+func (i *Interp) findSourceMethod(fn *types.Func) *function {
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return nil
+	}
+	t := recv.Type()
+	sel := i.record.MethodSets.MethodSet(t).Lookup(fn.Pkg(), fn.Name())
+	if sel == nil {
+		return nil
+	}
+	decl := sel.Obj().(*types.Func)
+	if len(sel.Index()) == 1 && types.Identical(t, decl.Signature().Recv().Type()) {
+		return i.methods[decl]
+	}
+	// Promotions and pointer adaptations require the selected receiver's wrapper.
+	rt := i.preloadTypes[t]
+	if rt == nil {
+		i.typesMutex.RLock()
+		rt, _, _ = i.record.LookupCache(t)
+		i.typesMutex.RUnlock()
+	}
+	pfn, _ := i.findMethod(rt, fn.Name())
+	return pfn
+}
+
 type _defer struct {
 	fn            value
 	tail          *_defer
@@ -194,40 +275,17 @@ type _defer struct {
 
 type frame struct {
 	pfn       *function
+	stack     []value // result args env datas
+	ipc       int32
+	block     int32 // zero-based block ID; -1 denotes a root frame
+	pred      int32 // zero-based predecessor block ID used by Phi
 	caller    *frame
 	callee    *frame
 	_defer    *_defer
 	_panic    *_panic
-	block     int32   // zero-based block ID; -1 denotes a root frame
-	stack     []value // result args env datas
 	phiVals   []value // temporary values for parallel phi assignments
-	ipc       int32
-	pred      int32 // zero-based predecessor block ID used by Phi
 	deferid   uint64
 	extension *frameExtension
-}
-
-func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
-	if level == 0 {
-		fmt.Printf("--- %v ---\n", block.Parent())
-	}
-	fmt.Printf("%v.%v %v    Jump:%v Idom:%v\n", strings.Repeat("  ", level), block.Index, block.Comment, block.Succs, block.Idom())
-	for _, instr := range block.Instrs {
-		var head string
-		if instr == pc {
-			head = " " + strings.Repeat("    ", level) + "=>"
-		} else {
-			head = "   " + strings.Repeat("    ", level)
-		}
-		if value, ok := instr.(ssa.Value); ok {
-			fmt.Printf("%v %-20T %-4v = %v %v\n", head, instr, value.Name(), instr, value.Type())
-		} else {
-			fmt.Printf("%v %-20T   %v\n", head, instr, instr)
-		}
-	}
-	for _, v := range block.Dominees() {
-		dumpBlock(v, level+1, pc)
-	}
 }
 
 func (fr *frame) gc() {
@@ -279,156 +337,6 @@ type gcLivenessPoint struct {
 	instr int
 }
 
-func (pfn *function) compileGCLiveness() *gcLivenessPlan {
-	plan := &gcLivenessPlan{points: make([]gcLivenessPoint, len(pfn.ssaInstrs))}
-	for _, encoded := range pfn.index {
-		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
-		if !vk.isStatic() && isGCRegisterKind(rk) {
-			plan.registers = append(plan.registers, register(encoded&0xffffff))
-		}
-	}
-	slices.Sort(plan.registers)
-	plan.registers = slices.Compact(plan.registers)
-	liveIn := make(map[*ssa.BasicBlock]map[register]bool)
-	regFor := func(v ssa.Value) register {
-		encoded, ok := pfn.index[v]
-		if !ok {
-			return -1
-		}
-		vk, rk := kind(encoded>>30), reflect.Kind(encoded>>24&0x3f)
-		if vk.isStatic() || !isGCRegisterKind(rk) {
-			return -1
-		}
-		return register(encoded & 0xffffff)
-	}
-	add := func(dst, src map[register]bool) {
-		for reg := range src {
-			dst[reg] = true
-		}
-	}
-	liveOut := func(b *ssa.BasicBlock) map[register]bool {
-		live := make(map[register]bool)
-		for _, succ := range b.Succs {
-			add(live, liveIn[succ])
-			for i, pred := range succ.Preds {
-				if pred != b {
-					continue
-				}
-				for _, instr := range succ.Instrs {
-					phi, ok := instr.(*ssa.Phi)
-					if !ok {
-						break
-					}
-					if reg := regFor(phi.Edges[i]); reg >= 0 {
-						live[reg] = true
-					}
-				}
-			}
-		}
-		return live
-	}
-	var ops []*ssa.Value
-	transfer := func(live map[register]bool, instr ssa.Instruction) {
-		if v, ok := instr.(ssa.Value); ok {
-			if reg := regFor(v); reg >= 0 {
-				delete(live, reg)
-			}
-		}
-		if _, ok := instr.(*ssa.Phi); !ok {
-			ops = closureLivenessOperands(instr, ops[:0])
-			for _, op := range ops {
-				if *op != nil {
-					if reg := regFor(*op); reg >= 0 {
-						live[reg] = true
-					}
-				}
-			}
-		}
-		// A recovered panic resumes in an otherwise disconnected block.
-		if pfn.Fn.Recover != nil && instr.Block() != pfn.Fn.Recover {
-			add(live, liveIn[pfn.Fn.Recover])
-		}
-	}
-	for _, b := range pfn.Fn.Blocks {
-		liveIn[b] = make(map[register]bool)
-	}
-	for changed := true; changed; {
-		changed = false
-		for i := len(pfn.Fn.Blocks) - 1; i >= 0; i-- {
-			b := pfn.Fn.Blocks[i]
-			live := liveOut(b)
-			for j := len(b.Instrs) - 1; j >= 0; j-- {
-				transfer(live, b.Instrs[j])
-			}
-			for reg := range live {
-				if !liveIn[b][reg] {
-					liveIn[b][reg] = true
-					changed = true
-				}
-			}
-		}
-	}
-	regsFor := func(live map[register]bool) []register {
-		var regs []register
-		for reg := range live {
-			regs = append(regs, reg)
-		}
-		slices.Sort(regs)
-		return regs
-	}
-	plan.recover = regsFor(liveIn[pfn.Fn.Recover])
-	plan.blocks = make([]gcLivenessBlock, 0, len(pfn.Fn.Blocks))
-	plan.uses = make([]register, 0, len(pfn.ssaInstrs))
-	for _, b := range pfn.Fn.Blocks {
-		block := gcLivenessBlock{
-			liveOut:   regsFor(liveOut(b)),
-			isRecover: b == pfn.Fn.Recover,
-			transfers: make([]gcLivenessTransfer, len(b.Instrs)),
-		}
-		for i, instr := range b.Instrs {
-			tr := gcLivenessTransfer{def: -1, useStart: len(plan.uses)}
-			if v, ok := instr.(ssa.Value); ok {
-				tr.def = regFor(v)
-			}
-			if _, ok := instr.(*ssa.Phi); !ok {
-				ops = closureLivenessOperands(instr, ops[:0])
-				for _, op := range ops {
-					if *op != nil {
-						if reg := regFor(*op); reg >= 0 {
-							plan.uses = append(plan.uses, reg)
-						}
-					}
-				}
-			}
-			tr.useEnd = len(plan.uses)
-			block.transfers[i] = tr
-		}
-		plan.blocks = append(plan.blocks, block)
-	}
-	// Instructions retain block order after elision. Walk each original block
-	// once to map execution PCs without a per-instruction hash table.
-	cursors := make([]int, len(plan.blocks))
-	for pc, instr := range pfn.ssaInstrs {
-		point := gcLivenessPoint{block: -1}
-		if instr != nil && instr.Block() != nil {
-			block := instr.Block()
-			for cursors[block.Index] < len(block.Instrs) {
-				index := cursors[block.Index]
-				cursors[block.Index]++
-				if block.Instrs[index] == instr {
-					point = gcLivenessPoint{block: block.Index, instr: index}
-					break
-				}
-			}
-		}
-		plan.points[pc] = point
-	}
-	pfn.initClosureCaptures()
-	plan.captures = pfn.closureCaptures
-	plan.byResult = pfn.closureByResult
-	return plan
-}
-
 func (plan *gcLivenessPlan) regsAt(pc int) []register {
 	if plan == nil || pc < 0 || pc >= len(plan.points) {
 		return nil
@@ -469,34 +377,6 @@ func (plan *gcLivenessPlan) regsAt(pc int) []register {
 	return regs
 }
 
-const maxEagerGCLivenessPCs = 1024
-
-// initGCLiveness precomputes small-function cleanup sets at load time.
-// In the default mode, large functions build the execution plan lazily on
-// their first GC query. Small functions keep their completed plan so later
-// direct queries remain valid. EnableGCExecutionPlan builds SSA-free plans at
-// load time; large functions still materialize per-PC cleanup sets on first use.
-func (pfn *function) initGCLiveness() {
-	if !pfn.hasGCRegs {
-		return
-	}
-	if pfn.Interp.ctx.Mode&EnableGCExecutionPlan != 0 {
-		pfn.gcPlan = pfn.compileGCLiveness()
-	}
-	pfn.gcRegs = make([][]register, len(pfn.ssaInstrs))
-	pfn.gcReady = make([]atomic.Bool, len(pfn.ssaInstrs))
-	if len(pfn.ssaInstrs) > maxEagerGCLivenessPCs {
-		return
-	}
-	for pc := range pfn.ssaInstrs {
-		pfn.gcRegs[pc] = pfn.gcRegsAt(pc)
-		pfn.gcReady[pc].Store(true)
-	}
-	if pfn.Interp.ctx.Mode&EnableGCExecutionPlan != 0 {
-		pfn.gcPlan = nil
-	}
-}
-
 func (pfn *function) gcRegsForPC(pc int) []register {
 	if pfn.gcReady == nil || pfn.gcReady[pc].Load() {
 		return pfn.gcRegs[pc]
@@ -504,7 +384,7 @@ func (pfn *function) gcRegsForPC(pc int) []register {
 	pfn.gcMu.Lock()
 	defer pfn.gcMu.Unlock()
 	if !pfn.gcReady[pc].Load() {
-		pfn.gcRegs[pc] = pfn.gcRegsAt(pc)
+		pfn.gcRegs[pc] = pfn.gcPlan.regsAt(pc)
 		pfn.gcReady[pc].Store(true)
 	}
 	return pfn.gcRegs[pc]
@@ -519,20 +399,6 @@ func isGCRegisterKind(kind reflect.Kind) bool {
 	}
 }
 
-func (pfn *function) gcRegsAt(pc int) []register {
-	if pfn.gcPlan == nil {
-		return pfn.gcRegsLazy(pc)
-	}
-	return pfn.gcPlan.regsAt(pc)
-}
-
-// gcRegsLazy builds the same SSA-free plan used by EnableGCExecutionPlan on
-// the first query. The mode only changes when the plan is constructed.
-func (pfn *function) gcRegsLazy(pc int) []register {
-	pfn.gcLiveOnce.Do(func() { pfn.gcPlan = pfn.compileGCLiveness() })
-	return pfn.gcPlan.regsAt(pc)
-}
-
 // keepLiveClosureBindings keeps registers captured by a still-live MakeClosure.
 // Bindings can be Allocs, another MakeClosure, or any other SSA value; they
 // are not operands of later uses of the closure, so the operand scan would
@@ -541,12 +407,6 @@ func (pfn *function) gcRegsLazy(pc int) []register {
 // Nested closures are propagated with a worklist: a live outer closure may
 // revive an inner MakeClosure register, which is then enqueued so its own
 // bindings are kept. dead only flips true→false, so the worklist finishes.
-// The MakeClosure list is built once in initClosureCaptures.
-func (pfn *function) keepLiveClosureBindings(dead map[int]bool) {
-	pfn.initClosureCaptures()
-	keepLiveClosureBindings(dead, pfn.closureCaptures, pfn.closureByResult)
-}
-
 func keepLiveClosureBindings(dead map[int]bool, caps []closureCapture, byResult map[int]int) {
 	if len(caps) == 0 {
 		return
@@ -573,44 +433,6 @@ func keepLiveClosureBindings(dead map[int]bool, caps []closureCapture, byResult 
 			}
 		}
 	}
-}
-
-// initClosureCaptures walks the function once and records each MakeClosure
-// and the registers it captures. keepLiveClosureBindings calls this; a non-nil
-// empty slice means "already scanned, no closures".
-func (pfn *function) initClosureCaptures() {
-	if pfn.closureCaptures != nil {
-		return
-	}
-	caps := make([]closureCapture, 0)
-	if pfn.Fn == nil {
-		pfn.closureCaptures = caps
-		return
-	}
-	byResult := make(map[int]int)
-	for _, block := range pfn.Fn.Blocks {
-		for _, instr := range block.Instrs {
-			mc, ok := instr.(*ssa.MakeClosure)
-			if !ok {
-				continue
-			}
-			encoded, allocated := pfn.index[mc]
-			if !allocated {
-				continue
-			}
-			c := closureCapture{result: int(encoded & 0xffffff)}
-			for _, b := range mc.Bindings {
-				if b == nil {
-					continue
-				}
-				c.binds = append(c.binds, int(pfn.regIndex(b)))
-			}
-			byResult[c.result] = len(caps)
-			caps = append(caps, c)
-		}
-	}
-	pfn.closureCaptures = caps
-	pfn.closureByResult = byResult
 }
 
 // rootFrame creates a caller/root frame that must not be treated as an executable block.
@@ -768,15 +590,15 @@ func copyExternalResults(caller *frame, ir register, dests []register, results [
 }
 
 func (fr *frame) runtimeError(instr funcInstr, text string) error {
-	if fr.pfn.Interp.ctx.panicFunc != nil {
-		return fr.pfn.Interp.ctx.handlePanic(fr, instr, RuntimeError(text))
+	if fr.pfn.Interp.config != nil && fr.pfn.Interp.config.PanicFunc != nil {
+		return fr.pfn.Interp.handlePanic(fr, instr, RuntimeError(text))
 	}
 	return RuntimeError(text)
 }
 
 func (fr *frame) plainError(instr funcInstr, text string) error {
-	if fr.pfn.Interp.ctx.panicFunc != nil {
-		return fr.pfn.Interp.ctx.handlePanic(fr, instr, PlainError(text))
+	if fr.pfn.Interp.config != nil && fr.pfn.Interp.config.PanicFunc != nil {
+		return fr.pfn.Interp.handlePanic(fr, instr, PlainError(text))
 	}
 	return PlainError(text)
 }
@@ -890,12 +712,6 @@ func (fr *frame) runDefers() {
 	if !fr._panic.isNil() {
 		panic(fr._panic.arg) // new panic, or still panicking
 	}
-}
-
-// lookupMethod returns the method set for type typ, which may be one
-// of the interpreter's fake types.
-func lookupMethod(i *Interp, typ types.Type, meth *types.Func) *ssa.Function {
-	return i.mainpkg.Prog.LookupMethod(typ, meth.Pkg(), meth.Name())
 }
 
 func SetValue(v reflect.Value, x reflect.Value) {
@@ -1133,6 +949,7 @@ func (i *Interp) callFunctionDiscardsResult(caller *frame, pfn *function, args [
 
 // Stack calls unwind through a callback entry or runDefers.
 func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 0, so arguments start at stack[0].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
@@ -1142,9 +959,10 @@ func (i *Interp) callFunctionByStack0(caller *frame, pfn *function, ir register,
 }
 
 func (i *Interp) callFunctionByStack1(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 1; arguments start at stack[nres].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
-		fr.stack[i+1] = caller.reg(ia[i])
+		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
 	fr.run()
 	caller.setReg(ir, fr.stack[0])
@@ -1179,8 +997,9 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1189,15 +1008,17 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 }
 
 func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir register, ia []register) {
+	// Call-site dispatch guarantees nres == 1; arguments start at stack[nres].
 	fr := pfn.allocFrame(caller)
 	for i := 0; i < len(ia); i++ {
-		fr.stack[i+1] = caller.reg(ia[i])
+		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1214,8 +1035,9 @@ func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir 
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1248,8 +1070,9 @@ func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *functio
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1408,7 +1231,7 @@ func (i *Interp) callExternalWithFrameByStack(caller *frame, fn reflect.Value, i
 // run executes closure instructions and handles defers and recovery.
 func (fr *frame) run() {
 	interp := fr.pfn.Interp
-	if tracker := interp.execution; tracker != nil {
+	if tracker := interp.config.ExecutionTracker; tracker != nil {
 		tracker.enter(fr)
 		// Run after user defers and recovery.
 		defer tracker.leave(fr)
@@ -1456,8 +1279,9 @@ func (fr *frame) run() {
 	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
 		runBytecodeDispatch(fr)
 	} else {
+		instrs := fr.pfn.Instrs
 		for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {
-			fn := fr.pfn.Instrs[int(fr.ipc)]
+			fn := instrs[int(fr.ipc)]
 			fr.ipc++
 			fn(fr)
 		}
@@ -1470,7 +1294,7 @@ func doRecover(caller *frame) value {
 	// function (two levels beneath the panicking function) to
 	// have any effect.  Thus we ignore both "defer recover()" and
 	// "defer f() -> g() -> recover()".
-	if caller.pfn.Interp.ctx.Mode&DisableRecover == 0 &&
+	if caller.pfn.Interp.config.Mode&DisableRecover == 0 &&
 		caller._panic.isNil() &&
 		caller.caller != nil && !caller.caller._panic.isNil() {
 		p := caller.caller._panic.arg
@@ -1486,125 +1310,24 @@ func doRecover(caller *frame) value {
 	return nil //iface{}
 }
 
-// Interpret interprets the Go program whose main package is mainpkg.
-// mode specifies various interpreter options.  filename and args are
-// the initial values of os.Args for the target program.  sizes is the
-// effective type-sizing function for this program.
-//
-// Interpret returns the exit code of the program: 2 for panic (like
-// gc does), or the argument to os.Exit for normal termination.
-//
-// The SSA program must include the "runtime" package.
-//
-
-func NewInterp(ctx *Context, mainpkg *ssa.Package) (*Interp, error) {
-	return newInterp(ctx, mainpkg, nil)
-}
-
-func newInterp(ctx *Context, mainpkg *ssa.Package, globals map[string]interface{}) (*Interp, error) {
-	var rctx *reflectx.Context
-	if ctx.Mode&SupportMultipleInterp == 0 {
-		reflectx.ResetAll()
-		rctx = reflectx.Default
-		rctx.Reset()
-	} else {
-		rctx = reflectx.NewContext()
-	}
-	i := &Interp{
-		ctx:          ctx,
-		rctx:         rctx,
-		mainpkg:      mainpkg,
+func newRuntimeInterp(config InterpConfig) *Interp {
+	// Allocate the interpreter and its private configuration together.
+	instance := new(struct {
+		interp Interp
+		config InterpConfig
+	})
+	instance.config = config
+	instance.interp = Interp{
+		config:       &instance.config,
 		globals:      make(map[string]value),
 		chkinit:      make(map[string]bool),
 		goroutines:   1,
 		preloadTypes: make(map[types.Type]reflect.Type),
-		funcs:        make(map[*ssa.Function]*function),
-		msets:        make(map[reflect.Type](map[string]*function)),
+		msets:        make(map[reflect.Type]map[string]*function),
 		chexit:       make(chan int),
 		mainid:       GoroutineID(),
-		execution:    ctx.execution,
 	}
-
-	ctx.loadPkgMu.Lock()
-	defer ctx.loadPkgMu.Unlock()
-
-	prog := mainpkg.Prog
-	if ctx.MethodChecker != nil {
-		check := ctx.MethodChecker(ctx, prog)
-		rctx.SetHasImethod(func(typ reflect.Type, method reflectx.Method) bool {
-			if method.Type == tyUnusedFunc || method.FuncId == -1 {
-				return false
-			}
-			return check(typ, method)
-		})
-	}
-
-	i.record = NewTypesRecord(ctx, rctx, mainpkg.Prog, ctx.Loader, i, ctx.nestedMap)
-	i.record.Load(mainpkg)
-
-	var pkgs []*ssa.Package
-
-	for _, pkg := range prog.AllPackages() {
-		// skip external pkg
-		if pkg.Func("init").Blocks == nil {
-			continue
-		}
-		pkgs = append(pkgs, pkg)
-		// Initialize global storage.
-		for _, m := range pkg.Members {
-			switch v := m.(type) {
-			case *ssa.Global:
-				typ := i.preToType(deref(v.Type()))
-				key := v.String()
-				if ext, ok := findExternValue(i, key); ok && ext.Kind() == reflect.Ptr && ext.Elem().Type() == typ {
-					i.globals[key] = ext.Interface()
-					i.chkinit[key] = true
-				} else {
-					i.globals[key] = reflect.New(typ).Interface()
-				}
-			}
-		}
-	}
-	// check linkname var
-	var links []*load.LinkSym
-	for _, sp := range i.ctx.pkgs {
-		for _, link := range sp.Links {
-			if link.Kind == ast.Var {
-				localName, targetName := link.PkgPath+"."+link.Name, link.Linkname.PkgPath+"."+link.Linkname.Name
-				if _, ok := i.globals[localName]; ok {
-					if ext, ok := findExternVar(i, link.Linkname.PkgPath, link.Linkname.Name); ok && ext.Kind() == reflect.Ptr {
-						i.globals[localName] = ext.Interface()
-						i.chkinit[targetName] = true
-						links = append(links, link)
-					} else if v, ok := i.globals[targetName]; ok {
-						i.globals[localName] = v
-						links = append(links, link)
-					}
-				}
-			}
-		}
-	}
-	// check globals for repl
-	if globals != nil {
-		for k := range i.globals {
-			if fv, ok := globals[k]; ok {
-				i.globals[k] = fv
-			}
-		}
-	}
-	// static types check
-	err := checkPackages(i, pkgs)
-	if err != nil {
-		return i, err
-	}
-	// check linkname duplicated definition
-	for _, link := range links {
-		localName, targetName := link.PkgPath+"."+link.Name, link.Linkname.PkgPath+"."+link.Linkname.Name
-		if i.chkinit[localName] && i.chkinit[targetName] {
-			return i, fmt.Errorf("duplicated definition of symbol %v, from %v and %v", targetName, link.PkgPath, link.Linkname.PkgPath)
-		}
-	}
-	return i, err
+	return &instance.interp
 }
 
 func (i *Interp) loadType(typ types.Type) {
@@ -1664,10 +1387,45 @@ func (i *Interp) toType(typ types.Type) reflect.Type {
 	return rt
 }
 
+// GetSymbol looks up a runtime symbol by its unqualified name in the main
+// package. It returns a callable Go function, a variable address, a
+// constant.Value, or a reflect.Type. Uninstantiated generics have no binding.
+func (i *Interp) GetSymbol(name string) (Value, bool) {
+	if entry, ok := i.entries[name]; ok {
+		return entry.fn.makeFunction(i.toType(entry.signature), nil).Interface(), true
+	}
+	if i.mainTypes == nil {
+		return nil, false
+	}
+	switch obj := i.mainTypes.Scope().Lookup(name).(type) {
+	case *types.Var:
+		v, ok := i.globals[i.mainTypes.Path()+"."+name]
+		return v, ok
+	case *types.Const:
+		return obj.Val(), true
+	case *types.TypeName:
+		if !uninstantiatedType(obj.Type()) {
+			if rt := i.toType(obj.Type()); rt != nil {
+				return rt, true
+			}
+		}
+	}
+	return nil, false
+}
+
+func uninstantiatedType(t types.Type) bool {
+	generic, ok := t.(interface {
+		TypeParams() *types.TypeParamList
+		TypeArgs() *types.TypeList
+	})
+	return ok && generic.TypeParams().Len() > generic.TypeArgs().Len()
+}
+
 func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
+	entry, ok := i.entries[name]
 	fr := rootFrame()
 	defer func() {
-		if i.ctx.Mode&DisableRecover != 0 {
+		if i.config.Mode&DisableRecover != 0 {
 			return
 		}
 		switch p := recover().(type) {
@@ -1693,20 +1451,17 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 				pfr = pfr.callee
 			}
 			err = FatalError{stack: debugStack(pfr), Value: p}
-			if i.ctx.panicFunc != nil {
-				sf := i.mainpkg.Func(name)
-				var source funcInstr = sf
-				if i.hasLoadedBytecode() {
-					if fn := i.funcs[sf]; fn != nil {
-						source = functionInfo{fn}
-					}
+			if i.config.PanicFunc != nil {
+				var source funcInstr
+				if entry.fn != nil {
+					source = functionInfo{entry.fn}
 				}
-				i.ctx.handlePanic(fr, source, err)
+				err = i.reportPanic(fr, entry.fn, source, err)
 			}
 		}
 	}()
-	if fn := i.mainpkg.Func(name); fn != nil {
-		r = i.call(fr, i.loadFunction(fn), args, nil)
+	if ok {
+		r = i.callFunction(fr, entry.fn, args, nil)
 	} else {
 		err = fmt.Errorf("no function %v", name)
 	}
@@ -1714,10 +1469,10 @@ func (i *Interp) RunFunc(name string, args ...Value) (r Value, err error) {
 }
 
 func (i *Interp) sourceFileSet() *token.FileSet {
-	if i.mainpkg != nil && i.mainpkg.Prog != nil {
-		return i.mainpkg.Prog.Fset
+	if i.config == nil {
+		return nil
 	}
-	return i.ctx.FileSet
+	return i.config.FileSet
 }
 
 func (i *Interp) ExitCode() int {
@@ -1753,21 +1508,19 @@ func IcallCached() int {
 // IcallAlloc return reflectx icall allocate for this interp.
 // With -tags goplus.ifacefuncval there is no stub pool; the result is 0.
 func (i *Interp) IcallAlloc() int {
-	return i.rctx.IcallAlloc()
+	return i.record.Context.IcallAlloc()
 }
 
 // ResetIcall is reset reflectx icall, all methods invalid.
 // With -tags goplus.ifacefuncval it still invalidates methods (no stub pool).
 func (i *Interp) ResetIcall() {
-	i.rctx.Reset()
+	i.record.ResetContext()
 }
 
-// UnsafeRelease is unsafe release relectx icall.
+// UnsafeRelease releases reflectx icall slots owned by this interpreter.
 func (i *Interp) UnsafeRelease() {
-	if i.ctx.Mode&SupportMultipleInterp != 0 {
-		rctxMethodMu.Lock()
-		i.rctx.Reset()
-		rctxMethodMu.Unlock()
+	if i.record != nil && i.record.Context != nil && i.record.Context != reflectx.Default {
+		i.record.ResetContext()
 	}
 	/*
 		i.record.Release()
@@ -1796,99 +1549,6 @@ func (i *Interp) RunMain() (exitCode int, err error) {
 	}
 	if atomic.LoadInt32(&i.exited) == 1 {
 		exitCode = i.exitCode
-	}
-	return
-}
-
-func (i *Interp) GetFunc(key string) (interface{}, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	fn, ok := m.(*ssa.Function)
-	if !ok {
-		return nil, false
-	}
-	return i.funcs[fn].makeFunction(i.toType(fn.Type()), nil).Interface(), true
-}
-
-func (i *Interp) GetVarAddr(key string) (interface{}, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	v, ok := m.(*ssa.Global)
-	if !ok {
-		return nil, false
-	}
-	p, ok := i.globals[v.String()]
-	return p, ok
-}
-
-func (i *Interp) GetConst(key string) (constant.Value, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	v, ok := m.(*ssa.NamedConst)
-	if !ok {
-		return nil, false
-	}
-	return v.Value.Value, true
-}
-
-func (i *Interp) GetType(key string) (reflect.Type, bool) {
-	m, ok := i.mainpkg.Members[key]
-	if !ok {
-		return nil, false
-	}
-	t, ok := m.(*ssa.Type)
-	if !ok {
-		return nil, false
-	}
-	return i.toType(t.Type()), true
-}
-
-func (i *Interp) GetSymbol(key string) (m ssa.Member, v interface{}, ok bool) {
-	defer func() {
-		if v := recover(); v != nil {
-			ok = false
-		}
-	}()
-	ar := strings.Split(key, ".")
-	var pkg *ssa.Package
-	switch len(ar) {
-	case 1:
-		pkg = i.mainpkg
-	case 2:
-		pkgs := i.mainpkg.Prog.AllPackages()
-		for _, p := range pkgs {
-			if p.Pkg.Path() == ar[0] || p.Pkg.Name() == ar[0] {
-				pkg = p
-				break
-			}
-		}
-		if pkg == nil {
-			return
-		}
-		key = ar[1]
-	default:
-		return
-	}
-	m, ok = pkg.Members[key]
-	if !ok {
-		return
-	}
-	switch p := m.(type) {
-	case *ssa.NamedConst:
-		v = p.Value.Value
-	case *ssa.Global:
-		v, ok = globalToValue(i, p)
-	case *ssa.Function:
-		typ := i.toType(p.Type())
-		v = i.funcs[p].makeFunction(typ, nil)
-	case *ssa.Type:
-		v = i.toType(p.Type())
 	}
 	return
 }

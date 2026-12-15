@@ -104,10 +104,10 @@ func constToValue(i *Interp, c *ssa.Const) value {
 	panic(fmt.Sprintf("unparser constValue: %s", c))
 }
 
-func globalToValue(i *Interp, key *ssa.Global) (interface{}, bool) {
+func globalToValue(i *Interp, loader Loader, key *ssa.Global) (interface{}, bool) {
 	if key.Pkg != nil {
 		pkgpath := key.Pkg.Pkg.Path()
-		if pkg, ok := i.installed(pkgpath); ok {
+		if pkg, ok := loader.Installed(pkgpath); ok {
 			if ext, ok := pkg.Vars[key.Name()]; ok {
 				return ext.Interface(), true
 			}
@@ -119,10 +119,10 @@ func globalToValue(i *Interp, key *ssa.Global) (interface{}, bool) {
 	return nil, false
 }
 
-func staticToValue(i *Interp, value ssa.Value) (interface{}, bool) {
+func staticToValue(i *Interp, loader Loader, value ssa.Value) (interface{}, bool) {
 	switch v := value.(type) {
 	case *ssa.Global:
-		return globalToValue(i, v)
+		return globalToValue(i, loader, v)
 	case *ssa.Const:
 		return constToValue(i, v), true
 	}

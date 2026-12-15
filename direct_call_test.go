@@ -196,9 +196,8 @@ func TestDirectCallRegistrationMergesAndReplaces(t *testing.T) {
 		{key: "(" + pkgPath + ".T).M", want: valueMethod},
 		{key: "(*" + pkgPath + ".T).M", want: pointerMethod},
 	}
-	interp := &Interp{ctx: &Context{}}
 	for _, test := range tests {
-		got, ok := lookupDirectCallBinding(interp, test.key)
+		got, ok := lookupDirectCallBinding(nil, test.key)
 		if !ok {
 			t.Fatalf("binding %q was not registered", test.key)
 		}
@@ -627,7 +626,7 @@ func BenchmarkDirectCall(b *testing.B) {
 		ctx.SetResult(directCallAdd(DirectCallArg[int](ctx, 0), DirectCallArg[int](ctx, 1)))
 	})
 	RegisterExternal(testDirectCallExternalKey, nil)
-	interp := &Interp{ctx: &Context{}, preloadTypes: map[types.Type]reflect.Type{
+	interp := &Interp{preloadTypes: map[types.Type]reflect.Type{
 		types.Typ[types.Int]: reflect.TypeOf(int(0)),
 	}}
 	fr := &frame{stack: []value{20, 22, nil}}
@@ -657,9 +656,6 @@ func BenchmarkDirectCall(b *testing.B) {
 			ctx.SetResult((*directcalltest.Counter).Value(DirectCallArg[*directcalltest.Counter](ctx, 0)))
 		},
 	})
-	result := types.NewVar(token.NoPos, nil, "", types.Typ[types.Int])
-	method := types.NewFunc(token.NoPos, nil, "Value", types.NewSignature(nil, types.NewTuple(), types.NewTuple(result), false))
-	methodCall := &ssa.CallCommon{Method: method}
 	var counter directcalltest.Counter
 	methodFrame := &frame{stack: []value{&counter, nil}}
 	methodArgs := []register{0}
@@ -678,7 +674,7 @@ func BenchmarkDirectCall(b *testing.B) {
 
 	b.Run("dynamic_direct", func(b *testing.B) {
 		b.Run("cached", func(b *testing.B) {
-			call := makeCallMethodInstr(interp, nil, methodCall, 1, 0, nil, nil)
+			call := bindInvoke(interp, nil, "Value", 1, 0, nil, nil)
 			b.ReportAllocs()
 			for b.Loop() {
 				call(methodFrame)
@@ -695,7 +691,7 @@ func BenchmarkDirectCall(b *testing.B) {
 	fallbackFrame := &frame{stack: []value{&fallback, nil}}
 	b.Run("dynamic_fallback", func(b *testing.B) {
 		b.Run("cached", func(b *testing.B) {
-			call := makeCallMethodInstr(interp, nil, methodCall, 1, 0, nil, nil)
+			call := bindInvoke(interp, nil, "Value", 1, 0, nil, nil)
 			b.ReportAllocs()
 			for b.Loop() {
 				call(fallbackFrame)
@@ -708,4 +704,45 @@ func BenchmarkDirectCall(b *testing.B) {
 			}
 		})
 	})
+}
+
+type lazyDirectCallReceiver struct{}
+
+func TestDirectCallLazyPackageRegistration(t *testing.T) {
+	const path = "ixgo.test/directcall-lazy"
+	const selector = "(*Receiver).Value"
+	receiver := reflect.TypeFor[*lazyDirectCallReceiver]()
+	t.Cleanup(func() {
+		delete(registerPkgs, path)
+		hostBindings.packages.Delete(path)
+		hostBindings.selectors.Delete(path)
+		hostBindings.adapters.Delete(directCallSymbol(path, selector))
+		hostBindings.methods.Delete(receiver)
+	})
+	loads := 0
+	RegisterPackageLazy(path, func() *Package {
+		loads++
+		return &Package{Path: path, Name: "lazy", NamedTypes: map[string]reflect.Type{
+			"Receiver": receiver.Elem(),
+		}}
+	})
+	var result int
+	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: func(DirectCallContext) { result = 42 }})
+	if loads != 0 {
+		t.Fatal("registering an adapter loaded the lazy package")
+	}
+	if _, ok := resolveInvokeDirectCall(receiver, "Value"); ok {
+		t.Fatal("receiver was indexed before package materialization")
+	}
+	if _, ok := LookupPackage(path); !ok || loads != 1 {
+		t.Fatalf("LookupPackage returned ok=%v with %d loads", ok, loads)
+	}
+	adapter, ok := resolveInvokeDirectCall(receiver, "Value")
+	if !ok {
+		t.Fatal("receiver was not indexed after package materialization")
+	}
+	adapter(DirectCallContext{})
+	if result != 42 {
+		t.Fatalf("adapter result = %d; want 42", result)
+	}
 }

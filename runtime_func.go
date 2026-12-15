@@ -13,10 +13,7 @@ import (
 	"github.com/visualfc/funcval"
 )
 
-const (
-	Compiler = runtime.Compiler
-	IsLLGo   = false
-)
+const IsLLGo = false
 
 func init() {
 	if funcval.IsSupport {
