@@ -540,7 +540,7 @@ func (i *Interp) hasGlobalInitConflict(local, target string) bool {
 func (i *Interp) enableGCLiveness() { i.gcEnabled = true }
 
 func (p *function) reserveTrackingSlot() {
-	if p.Interp.execution != nil {
+	if p.Interp.config.ExecutionTracker != nil {
 		p.appendFrameSlot(nil)
 	}
 }

@@ -310,7 +310,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	f := pfn.fn
 	entry, leave := visit.compiler.ctx.entryFunc, visit.compiler.ctx.leaveFunc
-	f.beginBody(fnPath, leave != nil || visit.intp.execution != nil)
+	f.beginBody(fnPath, leave != nil || visit.intp.config.ExecutionTracker != nil)
 	for _, p := range fn.Params {
 		pfn.regIndex(p)
 	}
@@ -443,7 +443,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 			return &FuncInfo{Function: fn, Frame: fr, fset: fset}
 		})
 	}
-	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.execution == nil &&
+	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.config.ExecutionTracker == nil &&
 		visit.intp.config.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
 		visit.compiler.ctx.evalCallFn == nil && visit.compiler.ctx.debugFunc == nil {
 		applyMemoPlugin(pfn)

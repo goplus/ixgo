@@ -25,7 +25,7 @@ type numericBoundary struct {
 }
 
 func numericBindingEnabled(p *function) bool {
-	if p.nenv != 0 || p.Recover != nil || p.Interp.observable || p.Interp.execution != nil {
+	if p.nenv != 0 || p.Recover != nil || p.Interp.observable || p.Interp.config.ExecutionTracker != nil {
 		return false
 	}
 	// Wrappers can run injected defers or reload named results.

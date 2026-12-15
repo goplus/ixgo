@@ -371,7 +371,7 @@ func lowerDebugRef(interp *Interp, pfn *compileFunction, instr *ssa.DebugRef) fu
 	functionName := pfn.Fn.String()
 	pos := fset.Position(sourcePos)
 	debugSlot := pfn.functions.source.debugFunc
-	tracker := interp.execution
+	tracker := interp.config.ExecutionTracker
 	return bindDebugRef(ix, v, functionName, sourcePos, object, expr, isAddr, fset, pos, debugSlot, tracker)
 }
 

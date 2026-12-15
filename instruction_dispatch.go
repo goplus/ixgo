@@ -3,11 +3,11 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"reflect"
 	"sync/atomic"
 
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/visualfc/xtype"
 )
 
@@ -324,7 +324,7 @@ func bindDispatch(p *function, debug ...func(*DebugInfo)) {
 
 // Inline only total integer operations: they cannot panic or expose a child frame.
 func inlineDispatchLeaf(caller *function, d *typedInstruction) (dispatchInstruction, bool) {
-	if caller.Interp.observable || caller.Interp.execution != nil || d.Op != obj.OpCall {
+	if caller.Interp.observable || caller.Interp.config.ExecutionTracker != nil || d.Op != obj.OpCall {
 		return dispatchInstruction{}, false
 	}
 	call, ok := d.Aux.(bodyCallAux)

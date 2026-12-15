@@ -154,7 +154,6 @@ type Interp struct {
 	goexited     int32                                   // is call runtime.Goexit
 	exited       int32                                   // is call os.Exit
 	gcEnabled    bool                                    // program can invoke runtime.GC
-	execution    *ExecutionTracker                       // optional execution tracking session
 	interpExt
 	bytecodeBindings
 	bytecodeSnapshot
@@ -1204,7 +1203,7 @@ func (i *Interp) callExternalWithFrameByStack(caller *frame, fn reflect.Value, i
 // run executes closure instructions and handles defers and recovery.
 func (fr *frame) run() {
 	interp := fr.pfn.Interp
-	if tracker := interp.execution; tracker != nil {
+	if tracker := interp.config.ExecutionTracker; tracker != nil {
 		tracker.enter(fr)
 		// Run after user defers and recovery.
 		defer tracker.leave(fr)
@@ -1292,7 +1291,6 @@ func newRuntimeInterp(config InterpConfig) *Interp {
 	instance.config = config
 	instance.interp = Interp{
 		config:       &instance.config,
-		execution:    config.ExecutionTracker,
 		globals:      make(map[string]value),
 		chkinit:      make(map[string]bool),
 		goroutines:   1,

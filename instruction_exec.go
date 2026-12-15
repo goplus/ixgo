@@ -5,7 +5,6 @@ package ixgo
 import (
 	"bytes"
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/token"
 	"go/types"
 	"math"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/visualfc/xtype"
 )
 
@@ -186,7 +186,7 @@ func makeInstruction(interp *Interp, d typedInstruction, debugSlots ...func(*Deb
 		fset := interp.sourceFileSet()
 		pos := fset.Position(aux.Pos)
 		debugSlot := boundDebugFunc(debugSlots)
-		tracker := interp.execution
+		tracker := interp.config.ExecutionTracker
 		if tracker != nil && !tracker.accepts(pos) {
 			tracker = nil
 		}
