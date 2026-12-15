@@ -300,24 +300,31 @@ func (c *Context) seedExport(path string) bool {
 	if c.exportPkgs[path] != nil {
 		return true
 	}
-	explicit := c.lookupPaths == nil || c.lookupPaths[path]
-	resolve := c.Loader.Import
-	if dep, ok := ixgo.LookupPackage(path); ok && dep.Import != nil {
-		if !explicit {
-			return false // Leave the dependency as a stub until it is imported.
-		}
-		// A registered reader may fail or return an incomplete package.
-		// Bind signatures to the actual result, including a loader fallback.
-		resolve = c.Import
-	} else if explicit {
-		resolve = c.importPath
-	}
-	dep, err := resolve(path)
+	dep, err := c.resolveExportDependency(path)
 	if err != nil || dep == nil || !dep.Complete() {
 		return false
 	}
 	c.exportPkgs[path] = dep
 	return true
+}
+
+// resolveExportDependency chooses how to load a dependency referenced by export data.
+// A nil package and nil error defer resolution to the export reader, which can create a stub.
+func (c *Context) resolveExportDependency(path string) (*types.Package, error) {
+	dep, registered := ixgo.LookupPackage(path)
+	hasExport := registered && dep.Import != nil
+	if c.lookupPaths != nil && !c.lookupPaths[path] {
+		if hasExport {
+			return nil, nil
+		}
+		return c.Loader.Import(path)
+	}
+	if hasExport {
+		// The registered reader can fail or return an incomplete package.
+		// Use Import so signatures bind to the actual package, including a fallback.
+		return c.Import(path)
+	}
+	return c.importPath(path)
 }
 
 func (c *Context) importTypes(p *ixgo.Package) (*types.Package, error) {
@@ -510,9 +517,9 @@ func (c *Context) ParseFiles(files []string) (*Package, error) {
 	return c.LoadPackages(pkgs)
 }
 
-func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) {
-	// Hosts may report failed Lookup calls as errors. Only look up
-	// source for dependencies imported by this build.
+// loadContext stages cache updates and records the build's explicit imports.
+// Resolution uses this set to avoid speculative host lookups that could report errors.
+func (c *Context) loadContext(apkgs map[string]*ast.Package) Context {
 	local := *c
 	local.lookupPaths = make(map[string]bool)
 	deps := mod.Deps{HandlePkg: func(path string) { local.lookupPaths[path] = true }}
@@ -522,6 +529,11 @@ func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) 
 	local.pkgs = maps.Clone(c.pkgs)
 	local.exportPkgs = maps.Clone(c.exportPkgs)
 	local.resetPkgs = nil
+	return local
+}
+
+func (c *Context) LoadPackages(apkgs map[string]*ast.Package) (*Package, error) {
+	local := c.loadContext(apkgs)
 	defer c.rewindPkgs() // patches installed by standalone imports
 	defer local.rewindPkgs()
 
