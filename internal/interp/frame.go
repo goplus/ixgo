@@ -44,6 +44,15 @@ type RuntimeHooks interface {
 // BytecodeDispatch runs a bound instruction stream in a shared frame.
 type BytecodeDispatch interface{ Run(*Frame) }
 
+// CleanupMode selects the cached frame cleanup path at bind time.
+type CleanupMode uint8
+
+const (
+	CleanupAuto CleanupMode = iota
+	CleanupFastMode
+	CleanupRangesMode
+)
+
 // RunMode selects the execution wrapper chosen by the binder.
 type RunMode uint8
 
@@ -60,6 +69,8 @@ const (
 type Code struct {
 	// ShortLeaf allows a bounded, callback-free body to run between caller exit polls.
 	ShortLeaf bool
+	// CleanupMode is selected at compile time for cached frame release.
+	CleanupMode CleanupMode
 	// RunMode is selected by the binder so the hot call path avoids mode checks.
 	RunMode RunMode
 	// ClearRegs lists register ranges to clear on frame reuse; nil restores the template.

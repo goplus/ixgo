@@ -414,6 +414,56 @@ func Loop(n int) int { for n > 0 { n-- }; return n }
 	}
 }
 
+func TestCompileBodyElidedTupleCleanup(t *testing.T) {
+	pkg := buildSSA(t, `package p
+func Pair(n int) (int, int) {
+	if n == 0 { return 1, 2 }
+	a, b := Pair(n-1)
+	return b, a+b
+}
+func PointerPair(p *int) (*int, int) { return p, 1 }
+func Pointer(p *int) *int { v, _ := PointerPair(p); return v }
+`)
+	i := interp.New(interp.Config{CallForPool: 0})
+	funcs := make(map[*ssa.Function]*interp.Function)
+	for _, name := range []string{"Pair", "PointerPair", "Pointer"} {
+		ssaFn := pkg.Func(name)
+		fn := i.ReserveFunction(ssaFn.Signature.Results().Len(), 1, 0, 0)
+		funcs[ssaFn] = fn
+		i.BindEntry(name, fn)
+	}
+	for _, name := range []string{"Pair", "PointerPair", "Pointer"} {
+		ssaFn := pkg.Func(name)
+		fn := funcs[ssaFn]
+		if err := stackbind.CompileBody(fn, ssaFn, stackbind.Options{
+			Type: resolveType,
+			Resolve: func(target *ssa.Function) (any, bool) {
+				f, ok := funcs[target]
+				return f, ok
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if name == "Pair" {
+			if !fn.FrameCacheSafe || fn.CleanupMode != interp.CleanupFastMode || len(fn.ClearRegs) != 0 || fn.ChildFrame < 0 {
+				t.Fatalf("recursive scalar pair: mode = %v, clear = %v, spare = %d", fn.CleanupMode, fn.ClearRegs, fn.ChildFrame)
+			}
+		} else if fn.FrameCacheSafe || fn.CleanupMode != interp.CleanupRangesMode || len(fn.ClearRegs) == 0 {
+			t.Fatalf("%s: mode = %v, clear = %v; want pointer cleanup", name, fn.CleanupMode, fn.ClearRegs)
+		}
+	}
+	for range 2 {
+		got, err := i.RunFunc("Pair", 3)
+		if err != nil || !reflect.DeepEqual(got, interp.Tuple{5, 8}) {
+			t.Fatalf("Pair(3) = %v, %v; want (5, 8)", got, err)
+		}
+		p := new(int)
+		if got, err := i.RunFunc("Pointer", p); err != nil || got != p {
+			t.Fatalf("Pointer(%p) = %v, %v", p, got, err)
+		}
+	}
+}
+
 func TestCompileBodyShortCallUsesFinalFrameLayout(t *testing.T) {
 	pkg := buildSSA(t, `package p
 func add(n int) int { return n + 1 }

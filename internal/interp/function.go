@@ -104,42 +104,54 @@ func (f *Function) DeleteFrameToCaller(caller, child *Frame) {
 	f.DeleteFrame(caller, child)
 }
 
+// ReleaseFrame clears execution state before a frame goes back into a cache.
 func (f *Function) ReleaseFrame(fr *Frame) {
-	if f.FrameCacheSafe {
-		clear(fr.Phi)
-		fr.Caller, fr.Callee = nil, nil
-		fr.Defers, fr.Panic = nil, nil
-		fr.DeferID = 0
+	switch f.CleanupMode {
+	case CleanupFastMode:
+	case CleanupRangesMode:
+		f.clearFrameLocals(fr)
+	default:
+		f.ResetFrame(fr)
 		return
 	}
-	f.ResetFrame(fr)
+	clearFrameState(fr)
 }
 
-func (f *Function) ResetFrame(fr *Frame) {
-	if !f.FrameCacheSafe {
-		if f.ClearRegs == nil {
-			if r := f.ChildFrame; r >= 0 {
-				// The spare is already reset and can retain its own cached child.
-				copy(fr.Stack[:r], f.Stack[:r])
-				copy(fr.Stack[r+1:], f.Stack[r+1:])
-			} else {
-				copy(fr.Stack, f.Stack)
-			}
-		} else {
-			for _, regs := range f.ClearRegs {
-				clear(fr.Stack[regs.Start:regs.End])
-			}
-			for _, reg := range f.LocalRefs {
-				if local := fr.Stack[reg]; local != nil {
-					reflect.ValueOf(local).Elem().SetZero()
-				}
-			}
-		}
-	}
+func clearFrameState(fr *Frame) {
 	clear(fr.Phi)
 	fr.Caller, fr.Callee = nil, nil
 	fr.Defers, fr.Panic = nil, nil
 	fr.DeferID = 0
+}
+
+// clearFrameLocals clears reference slots and zeroes reusable local objects.
+//
+//go:noinline
+func (f *Function) clearFrameLocals(fr *Frame) {
+	for _, regs := range f.ClearRegs {
+		clear(fr.Stack[regs.Start:regs.End])
+	}
+	for _, reg := range f.LocalRefs {
+		if local := fr.Stack[reg]; local != nil {
+			reflect.ValueOf(local).Elem().SetZero()
+		}
+	}
+}
+
+// ResetFrame restores the register layout and clears execution state.
+func (f *Function) ResetFrame(fr *Frame) {
+	if !f.FrameCacheSafe {
+		if f.ClearRegs != nil {
+			f.clearFrameLocals(fr)
+		} else if r := f.ChildFrame; r >= 0 {
+			// The spare is already reset and can retain its own cached child.
+			copy(fr.Stack[:r], f.Stack[:r])
+			copy(fr.Stack[r+1:], f.Stack[r+1:])
+		} else {
+			copy(fr.Stack, f.Stack)
+		}
+	}
+	clearFrameState(fr)
 }
 
 // SetRecoverBlock publishes the recovery block of a compiled body, or clears it with -1.

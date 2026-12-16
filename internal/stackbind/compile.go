@@ -91,15 +91,16 @@ type shortCallSite struct {
 
 type compiler struct {
 	interp.Code
-	interp     *interp.Interp
-	options    Options
-	registers  map[ssa.Value]register
-	extracts   map[*ssa.Extract]bool
-	childCache bool
-	memoBound  bool
-	shortCalls []shortCallSite
-	fset       *token.FileSet
-	err        error
+	interp       *interp.Interp
+	options      Options
+	registers    map[ssa.Value]register
+	extracts     map[*ssa.Extract]bool
+	elidedTuples []register
+	childCache   bool
+	memoBound    bool
+	shortCalls   []shortCallSite
+	fset         *token.FileSet
+	err          error
 }
 
 // CompileBody builds the body for a reserved function. On success the caller
@@ -230,6 +231,11 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 		c.planCleanup(sig)
 	}
 	c.FrameCacheSafe = c.ClearRegs != nil && len(c.ClearRegs) == 0 && len(c.LocalRefs) == 0
+	if c.FrameCacheSafe {
+		c.CleanupMode = interp.CleanupFastMode
+	} else if len(c.ClearRegs) != 0 || len(c.LocalRefs) != 0 {
+		c.CleanupMode = interp.CleanupRangesMode
+	}
 	target.Code = c.Code
 	target.SetRecoverBlock(-1)
 	if fn.Recover != nil {
@@ -262,6 +268,10 @@ func (c *compiler) planCleanup(sig *types.Signature) {
 		default:
 			keep[reg] = reusableScalar(v.Type())
 		}
+	}
+	for _, reg := range c.elidedTuples {
+		// Direct result writes leave the tuple slot empty.
+		keep[reg] = true
 	}
 	// The cached child has already been cleaned and can retain its own spare.
 	if c.ChildFrame >= 0 {
@@ -787,6 +797,10 @@ func (c *compiler) callDests(call *ssa.Call) []register {
 	}
 	for _, ref := range *call.Referrers() {
 		c.extracts[ref.(*ssa.Extract)] = true
+	}
+	// Custom call adapters may use the tuple slot as scratch.
+	if c.options.Direct == nil && c.options.ResolveMethod == nil {
+		c.elidedTuples = append(c.elidedTuples, c.registers[call])
 	}
 	return dests
 }
