@@ -99,9 +99,33 @@ type InterpConfig struct {
 	Output           io.Writer
 	PanicFunc        func(*PanicInfo)
 	ExecutionTracker *ExecutionTracker
+	// Override state shared with the owning Context, consulted by invoke
+	// dispatch at runtime.
+	Override    *sync.Map
+	OverrideVer *atomic.Uint64
 	// FileSet resolves source positions. Source compilation and bytecode
 	// loading supply their own position table when one is available.
 	FileSet *token.FileSet
+}
+
+// overrideMap returns the override map shared with the owning Context, or nil
+// when the interpreter was built without a Context-supplied config.
+func (i *Interp) overrideMap() *sync.Map {
+	if i.config == nil {
+		return nil
+	}
+	return i.config.Override
+}
+
+// overrideVersion returns the current override version used to invalidate
+// cached invoke executors. The Context and process-global versions are packed
+// into one value; both counters are monotonic and the low word is masked.
+func (i *Interp) overrideVersion() uint64 {
+	var ctxVer uint64
+	if i.config != nil && i.config.OverrideVer != nil {
+		ctxVer = i.config.OverrideVer.Load()
+	}
+	return ctxVer<<32 | hostBindings.externalVer.Load()&0xffffffff
 }
 
 func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {

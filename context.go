@@ -109,6 +109,7 @@ type Context struct {
 	execution     *ExecutionTracker                                // optional execution tracking session
 	pkgs          map[string]*SourcePackage                        // imports
 	override      sync.Map                                         // map[string]reflect.Value, override function
+	overrideVer   atomic.Uint64                                    // bumped on every override store/delete; invalidates invoke caches
 	nestedMap     map[*types.Named]int                             // nested named index
 	rootp         atomic.Pointer[string]                           // project root
 	callForPool   int                                              // least call count for enable function pool
@@ -406,16 +407,33 @@ type funcInstr interface {
 	String() string
 }
 
-// RegisterExternal register external value must variable address or func.
+// RegisterExternal registers an external variable address or func for this
+// Context; pass a nil value to remove the key.
+//
+// Besides direct calls and variable references, a method-shaped key such as
+// "(*net.Dialer).DialContext" or "(time.Time).Year" overrides interface
+// method dispatch. When the receiver type has no interpreted method set, the
+// precedence is override, then direct-call adapter, then native method; an
+// interpreted method (msets) always wins. A value-form registration "(T).M"
+// also covers invoke sites holding *T (the pointer is dereferenced first);
+// a pointer key "(*T).M" requires a *T replacement. The replacement's
+// receiver parameter must match the key's receiver type (an empty interface
+// is also accepted) or the interpreter panics naming the key. A per-Context
+// registration wins over a process-global RegisterExternal key; the nil form
+// removes only the Context entry. Later registrations take effect on
+// already-compiled invoke sites.
 func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	if i == nil {
-		ctx.override.Delete(key)
+		if _, loaded := ctx.override.LoadAndDelete(key); loaded {
+			ctx.overrideVer.Add(1)
+		}
 		return
 	}
 	v := reflect.ValueOf(i)
 	switch v.Kind() {
 	case reflect.Func, reflect.Ptr:
 		ctx.override.Store(key, v)
+		ctx.overrideVer.Add(1)
 	default:
 		log.Printf("register external must variable address or func. not %v\n", v.Kind())
 	}
