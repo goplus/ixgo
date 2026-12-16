@@ -1,20 +1,29 @@
-// Package bytecode loads bytecode artifacts into the shared interpreter.
-// Source compilation uses the existing instruction-tagged ixgo exporter.
+// Package bytecode compiles SSA and loads bytecode into the shared interpreter.
 package bytecode
 
 import (
 	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
 	"go/version"
 	"io"
+	"maps"
+	"math"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/goplus/ixgo"
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/bytecodebind"
+	"github.com/goplus/ixgo/internal/bytecodegen"
 	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/reflectx"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 // Compiler compiles or loads bytecode using a context's host packages.
@@ -41,7 +50,11 @@ func (c *Compiler) Load(r io.Reader) (*interp.Interp, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := bc.Validate(&p); err != nil {
+	return c.link(&p)
+}
+
+func (c *Compiler) link(p *bc.Program) (*interp.Interp, error) {
+	if err := bc.Validate(p); err != nil {
 		return nil, err
 	}
 	if p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != runtime.Compiler || !compatibleVersion(p.GoVersion, runtime.Version()) {
@@ -63,8 +76,28 @@ func (c *Compiler) Load(r io.Reader) (*interp.Interp, error) {
 	if err != nil {
 		return nil, err
 	}
-	return bytecodebind.Bind(&p, bytecodebind.Options{
+	globals := make(map[string]reflect.Value)
+	for _, g := range p.Globals {
+		if !g.Host {
+			continue
+		}
+		pkgPath, name, ok := splitSymbol(g.Name)
+		if ok {
+			if pkg, ok := loader.Installed(pkgPath); ok {
+				globals[g.Name] = pkg.Vars[name]
+			}
+		}
+	}
+	return bytecodebind.Bind(p, bytecodebind.Options{
 		Config: c.Config, ResolveType: loader.LookupReflect,
+		ResolveValue: func(v bc.Value) (interp.Value, error) {
+			if v.Kind == bc.ValueGlobal {
+				if addr := globals[v.Text]; addr.IsValid() {
+					return addr.Interface(), nil
+				}
+			}
+			return nil, fmt.Errorf("bytecode: unresolved %s %q", v.Kind, v.Text)
+		},
 		ResolveHost: func(symbol string) (reflect.Value, bool) {
 			if resolve := c.ResolveHost; resolve != nil {
 				if v, ok := resolve(symbol); ok {
@@ -85,9 +118,19 @@ func (c *Compiler) Load(r io.Reader) (*interp.Interp, error) {
 				}
 				return reflect.Value{}, false
 			}
+			switch e.Package + "." + e.Name {
+			case "runtime.Goexit":
+				return reflect.ValueOf((*interp.Frame).Goexit), true
+			case "os.Exit":
+				return reflect.ValueOf(func(fr *interp.Frame, code int) { fr.Function.Interp.Exit(code) }), true
+			}
 			if pkg, ok := loader.Installed(e.Package); ok {
-				v, ok := pkg.Funcs[e.Name]
-				return v, ok
+				if v, ok := pkg.Funcs[e.Name]; ok {
+					return v, true
+				}
+				if e.Name == "init" {
+					return reflect.ValueOf(func() {}), true
+				}
 			}
 			return reflect.Value{}, false
 		},
@@ -99,4 +142,580 @@ func compatibleVersion(a, b string) bool {
 		return version.IsValid(v) && strings.Trim(strings.TrimPrefix(v, "go"), "0123456789.") == ""
 	}
 	return a == b || stable(a) && stable(b) && version.Lang(a) == version.Lang(b)
+}
+
+func splitSymbol(symbol string) (string, string, bool) {
+	i := strings.LastIndexByte(symbol, '.')
+	if i < 0 {
+		return "", "", false
+	}
+	return symbol[:i], symbol[i+1:], true
+}
+
+// Compile lowers SSA into bytecode and links it with the current host bindings.
+// Call RunInit before running package code. Compilation requires exclusive
+// access to the source context and SSA program.
+func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
+	p, err := c.lower(pkg)
+	if err != nil {
+		return nil, err
+	}
+	return c.link(p)
+}
+
+type sourceCompiler struct {
+	compiler    *Compiler
+	pkg         *ssa.Package
+	program     bc.Program
+	types       *bc.TypeEncoder
+	pending     []*ssa.Function
+	bodies      map[*ssa.Function]uint32
+	globals     map[*ssa.Global]string
+	externals   map[*ssa.Function]string
+	methodTypes typeutil.Map
+}
+
+func (c *Compiler) lower(pkg *ssa.Package) (_ *bc.Program, err error) {
+	if pkg == nil || pkg.Prog == nil || pkg.Pkg == nil {
+		return nil, fmt.Errorf("bytecode: missing SSA package")
+	}
+	s := &sourceCompiler{compiler: c, pkg: pkg, types: bc.NewTypeEncoder(), bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string)}
+	p := &s.program
+	*p = bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Main: pkg.Pkg.Path()}
+	pkgs := pkg.Prog.AllPackages()
+	slices.SortFunc(pkgs, func(a, b *ssa.Package) int {
+		aPath, bPath := a.Pkg.Path(), b.Pkg.Path()
+		if aPath < bPath {
+			return -1
+		}
+		if aPath > bPath {
+			return 1
+		}
+		return 0
+	})
+	for _, dep := range pkgs {
+		if dep.Pkg.Path() == "" {
+			continue
+		}
+		init := dep.Func("init")
+		_, installed := c.ctx.Loader.Installed(dep.Pkg.Path())
+		p.Packages = append(p.Packages, bc.Package{Path: dep.Pkg.Path(), Name: dep.Pkg.Name(), Host: installed && (init == nil || len(init.Blocks) == 0)})
+	}
+	for _, name := range slices.Sorted(maps.Keys(pkg.Members)) {
+		if fn, ok := pkg.Members[name].(*ssa.Function); ok && len(fn.Blocks) != 0 && (fn.TypeParams().Len() == 0 || len(fn.TypeArgs()) != 0) {
+			s.body(fn)
+		}
+	}
+	for _, t := range pkg.Prog.RuntimeTypes() {
+		s.methods(t)
+	}
+	for i := 0; i < len(s.pending); i++ {
+		fn := s.pending[i]
+		f := functionCompiler{sourceCompiler: s, fn: fn, regs: make(map[ssa.Value]obj.Register)}
+		if err := f.compile(); err != nil {
+			return nil, fmt.Errorf("bytecode: %s: %w", fn, err)
+		}
+		p.Functions = append(p.Functions, f.code)
+	}
+	if err := s.types.Err(); err != nil {
+		return nil, err
+	}
+	p.Types = s.types.Table()
+	p.FileSet, err = bc.EncodeFileSet(pkg.Prog.Fset)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *sourceCompiler) body(fn *ssa.Function) uint32 {
+	if id := s.bodies[fn]; id != 0 {
+		return id
+	}
+	s.pending = append(s.pending, fn)
+	id := uint32(len(s.pending))
+	s.bodies[fn] = id
+	return id
+}
+
+func (s *sourceCompiler) external(fn *ssa.Function) string {
+	if sym, ok := s.externals[fn]; ok {
+		return sym
+	}
+	sym := fn.String()
+	e := bc.External{Symbol: sym, Name: fn.Name(), Signature: s.types.Add(fn.Signature)}
+	if fn.Pkg != nil {
+		e.Package = fn.Pkg.Pkg.Path()
+	}
+	if recv := fn.Signature.Recv(); recv != nil {
+		e.Receiver = s.types.Add(recv.Type())
+	}
+	s.externals[fn] = sym
+	s.program.Externals = append(s.program.Externals, e)
+	return sym
+}
+
+func (s *sourceCompiler) methods(t types.Type) {
+	if types.IsInterface(t) || s.methodTypes.At(t) != nil {
+		return
+	}
+	s.methodTypes.Set(t, true)
+	if _, ok := s.compiler.ctx.Loader.LookupReflect(t); ok {
+		return
+	}
+	set := s.pkg.Prog.MethodSets.MethodSet(t)
+	for n := 0; n < set.Len(); n++ {
+		sel := set.At(n)
+		fn := s.pkg.Prog.MethodValue(sel)
+		if fn == nil || len(fn.Blocks) == 0 {
+			continue
+		}
+		s.program.Methods = append(s.program.Methods, bc.Method{Type: s.types.Add(t), Name: sel.Obj().Name(), Function: s.body(fn)})
+	}
+}
+
+func (s *sourceCompiler) global(g *ssa.Global) string {
+	if sym, ok := s.globals[g]; ok {
+		return sym
+	}
+	path := g.Pkg.Pkg.Path()
+	sym := path + "." + g.Name()
+	_, host := s.compiler.ctx.Loader.Installed(path)
+	init := g.Pkg.Func("init")
+	host = host && (init == nil || len(init.Blocks) == 0)
+	s.globals[g] = sym
+	s.program.Globals = append(s.program.Globals, bc.Global{Name: sym, Type: s.types.Add(g.Type().Underlying().(*types.Pointer).Elem()), External: host, Host: host})
+	return sym
+}
+
+type functionCompiler struct {
+	*sourceCompiler
+	fn   *ssa.Function
+	code bc.Function
+	regs map[ssa.Value]obj.Register
+	err  error
+}
+
+func (f *functionCompiler) typ(t types.Type) bc.TypeID {
+	return f.types.Add(types.Default(t))
+}
+
+func (f *functionCompiler) compile() error {
+	fn := f.fn
+	f.code = bc.Function{Name: fn.String(), NameMetadata: fn.String(), Signature: f.typ(fn.Signature), Args: len(fn.Params), Env: len(fn.FreeVars), Results: fn.Signature.Results().Len(), ChildFrame: -1, EntryPos: fn.Pos()}
+	if fn.Pkg != nil {
+		f.code.Package = fn.Pkg.Pkg.Path()
+		if fn.Pkg.Members[fn.Name()] == fn {
+			f.code.Member = fn.Name()
+		}
+	}
+	if fn.Signature.Recv() == nil && fn.Synthetic == "thunk" && len(fn.Params) != 0 && types.IsInterface(fn.Params[0].Type()) {
+		f.code.InterfaceThunk = true
+	}
+	f.code.Stack = slices.Repeat([]bc.Value{{Kind: bc.ValueNil}}, f.code.Results)
+	for _, p := range fn.Params {
+		f.reg(p)
+	}
+	for _, v := range fn.FreeVars {
+		f.reg(v)
+	}
+	for _, b := range fn.Blocks {
+		f.code.Blocks = append(f.code.Blocks, len(f.code.Code))
+		if b == fn.Recover {
+			f.code.Recover = true
+			f.code.RecoverPC = int32(len(f.code.Code))
+		}
+		for i, in := range b.Instrs {
+			switch in.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.Phi:
+				if i != 0 {
+					continue
+				}
+			}
+			desc := bytecodegen.DescribeInstruction(in, nil, fn.String(), f.reg)
+			d := bc.Instruction{Op: desc.Op, Source: desc.Source, Result: -1, RuntimeResult: -1, RuntimeBound: true}
+			d.RuntimeResult = desc.Result
+			a := bc.Aux{}
+			if !f.lowerControl(in, &d, &a) && !f.lowerCall(in, &d, &a) && !f.lowerObject(in, &d, &a) {
+				return fmt.Errorf("unsupported instruction %T (%s)", in, in)
+			}
+			if f.err != nil {
+				return f.err
+			}
+			d.Result = d.RuntimeResult
+			d.Aux = bc.PackAux(a)
+			f.code.Code = append(f.code.Code, d)
+			pos := in.Pos()
+			if _, ok := in.(*ssa.RunDefers); ok && fn.Syntax() != nil {
+				pos = fn.Syntax().End()
+			}
+			f.code.Positions = append(f.code.Positions, pos)
+		}
+	}
+	return nil
+}
+
+func (f *functionCompiler) lowerControl(in ssa.Instruction, d *bc.Instruction, a *bc.Aux) bool {
+	switch in := in.(type) {
+	case *ssa.Jump:
+		a.Kind, a.JumpTarget = bc.AuxJump, int32(in.Block().Succs[0].Index)
+	case *ssa.If:
+		a.Kind = bc.AuxIf
+		a.Targets, _, _, _ = bytecodegen.Branch(in)
+		d.RuntimeArgs = []obj.Register{f.reg(in.Cond)}
+	case *ssa.Phi:
+		a.Kind = bc.AuxPhi
+		a.Preds, a.RuntimeResults, a.RuntimeEdges = bytecodegen.Phi(in, f.reg)
+	case *ssa.Return:
+		a.Kind, a.Results = bc.AuxReturn, len(in.Results)
+		for _, v := range in.Results {
+			d.RuntimeArgs = append(d.RuntimeArgs, f.reg(v))
+		}
+	case *ssa.Panic:
+		a.Kind, a.RuntimeValue = bc.AuxPanic, f.reg(in.X)
+	case *ssa.RunDefers:
+	case *ssa.Extract:
+		a.Kind, a.Index = bc.AuxExtract, in.Index
+		d.RuntimeArgs = []obj.Register{f.reg(in.Tuple)}
+	case *ssa.BinOp:
+		a.Kind, a.Op, a.Type, a.RightType = bc.AuxBinaryOp, in.Op, f.typ(in.X.Type()), f.typ(in.Y.Type())
+		d.RuntimeArgs = []obj.Register{f.reg(in.X), f.reg(in.Y)}
+	case *ssa.UnOp:
+		if in.Op == token.ARROW {
+			return false
+		}
+		a.Kind, a.Op, a.Type = bc.AuxUnaryOp, in.Op, f.typ(in.X.Type())
+		d.RuntimeArgs = []obj.Register{f.reg(in.X)}
+	default:
+		return false
+	}
+	return true
+}
+
+func (f *functionCompiler) reg(v ssa.Value) obj.Register {
+	if v == nil {
+		return -1
+	}
+	if r, ok := f.regs[v]; ok {
+		return r
+	}
+	value := bc.Value{Kind: bc.ValueNil}
+	switch v := v.(type) {
+	case *ssa.Const:
+		value = f.encodeConst(v)
+	case *ssa.Global:
+		value = bc.Value{Kind: bc.ValueGlobal, Text: f.global(v)}
+	case *ssa.Function:
+		if len(v.Blocks) == 0 {
+			value = bc.Value{Kind: bc.ValueExternal, Text: f.external(v), Type: f.typ(v.Type())}
+		} else {
+			value = bc.Value{Kind: bc.ValueFunction, Body: f.body(v), Type: f.typ(v.Type())}
+		}
+	}
+	r := obj.Register(len(f.code.Stack))
+	f.regs[v] = r
+	f.code.Stack = append(f.code.Stack, value)
+	return r
+}
+
+func (f *functionCompiler) encodeConst(v *ssa.Const) bc.Value {
+	t := types.Default(v.Type())
+	if b, ok := t.(*types.Basic); ok && b.Kind() == types.UntypedNil {
+		return bc.Value{Kind: bc.ValueNil}
+	}
+	out := bc.Value{Type: f.typ(t), Kind: bc.ValueZero}
+	if v.Value == nil {
+		return out
+	}
+	k := t.Underlying().(*types.Basic).Kind()
+	switch k {
+	case types.Bool:
+		out.Kind = bc.ValueBool
+		if constant.BoolVal(v.Value) {
+			out.Bits = 1
+		}
+	case types.Int, types.Int8, types.Int16, types.Int32, types.Int64:
+		n, _ := constant.Int64Val(v.Value)
+		out.Kind, out.Bits = bc.ValueInt, uint64(n)
+	case types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Uintptr:
+		out.Kind = bc.ValueUint
+		out.Bits, _ = constant.Uint64Val(v.Value)
+	case types.Float32:
+		n, _ := constant.Float32Val(v.Value)
+		out.Kind, out.Bits = bc.ValueFloat32, uint64(math.Float32bits(n))
+	case types.Float64:
+		n, _ := constant.Float64Val(v.Value)
+		out.Kind, out.Bits = bc.ValueFloat64, math.Float64bits(n)
+	case types.Complex64:
+		r, _ := constant.Float32Val(constant.Real(v.Value))
+		i, _ := constant.Float32Val(constant.Imag(v.Value))
+		out.Kind, out.Bits, out.Imag = bc.ValueComplex64, uint64(math.Float32bits(r)), uint64(math.Float32bits(i))
+	case types.Complex128:
+		r, _ := constant.Float64Val(constant.Real(v.Value))
+		i, _ := constant.Float64Val(constant.Imag(v.Value))
+		out.Kind, out.Bits, out.Imag = bc.ValueComplex128, math.Float64bits(r), math.Float64bits(i)
+	case types.String:
+		out.Kind, out.Text = bc.ValueString, constant.StringVal(v.Value)
+	default:
+		f.err = fmt.Errorf("unsupported constant %s", v)
+	}
+	return out
+}
+
+// lowerCall lowers calls and function-value construction. Call metadata is kept
+// in Aux so the linked interpreter can choose its execution path.
+func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *bc.Aux) bool {
+	var call *ssa.CallCommon
+	var op obj.Opcode
+	switch v := in.(type) {
+	case *ssa.MakeClosure:
+		a.Kind = bc.AuxClosure
+		a.Signature = f.typ(v.Type())
+		a.Body = f.body(v.Fn.(*ssa.Function))
+		for _, b := range v.Bindings {
+			a.Registers = append(a.Registers, f.reg(b))
+		}
+		return true
+	case *ssa.Call:
+		call, op = &v.Call, obj.OpCall
+	case *ssa.Go:
+		call, op = &v.Call, obj.OpGo
+	case *ssa.Defer:
+		call, op = &v.Call, obj.OpDefer
+	default:
+		return false
+	}
+	d.Op = op
+	ca := bc.CallAux{DeferStack: -1, Target: -1, Signature: f.typ(call.Signature())}
+	ca.Arguments = make([]obj.Register, 0, len(call.Args))
+	for _, arg := range call.Args {
+		ca.Arguments = append(ca.Arguments, f.reg(arg))
+	}
+	if in, ok := in.(*ssa.Defer); ok {
+		ca.DeferStack = f.reg(in.DeferStack)
+	}
+
+	if call.IsInvoke() {
+		ca.Kind = obj.CallKind(3)
+		ca.Target = f.reg(call.Value)
+		ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments}
+		a.Kind, a.Call, a.Method = bc.AuxInvokeCall, ca, call.Method.Name()
+		return true
+	}
+	if b, ok := call.Value.(*ssa.Builtin); ok {
+		ca.Kind = obj.CallKind(2)
+		ca.Name = b.Name()
+		a.Kind, a.Call = bc.AuxBuiltinCall, ca
+		a.InterfaceArgs = builtinInterfaceArgs(b.Name(), call.Args)
+		if len(call.Args) > 0 {
+			switch b.Name() {
+			case "Sizeof", "Alignof":
+				if c, ok := call.Args[0].(*ssa.Const); ok && c.Value != nil {
+					if n, ok := constant.Uint64Val(c.Value); ok {
+						a.BuiltinConstant = uintptr(n)
+					}
+				}
+			}
+		}
+		return true
+	}
+	fn, ok := call.Value.(*ssa.Function)
+	if !ok {
+		ca.Kind = obj.CallKind(0)
+		ca.Target = f.reg(call.Value)
+		ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments}
+		a.Kind, a.Call = bc.AuxDynamicCall, ca
+		return true
+	}
+	ca.Kind = obj.CallKind(1)
+	ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments}
+	if len(fn.Blocks) != 0 {
+		a.Kind, a.Call, a.Body = bc.AuxBodyCall, ca, f.body(fn)
+	} else {
+		a.Kind, a.Call, a.Symbol = bc.AuxExternalCall, ca, f.external(fn)
+	}
+	return true
+}
+
+func builtinInterfaceArgs(name string, args []ssa.Value) []bool {
+	if name != "print" && name != "println" {
+		return nil
+	}
+	out := make([]bool, len(args))
+	for i, arg := range args {
+		out[i] = types.IsInterface(arg.Type())
+	}
+	return out
+}
+
+// lowerObject lowers SSA instructions whose operands or results are represented
+// by runtime objects rather than scalar operators.
+func (f *functionCompiler) lowerObject(in ssa.Instruction, d *bc.Instruction, a *bc.Aux) bool {
+	reg := func(v ssa.Value) obj.Register { return f.reg(v) }
+	typ := func(t types.Type) bc.TypeID { return f.typ(t) }
+	args := func(values ...ssa.Value) {
+		for _, v := range values {
+			d.RuntimeArgs = append(d.RuntimeArgs, reg(v))
+		}
+	}
+	switch v := in.(type) {
+	case *ssa.ChangeType:
+		a.Kind, a.Source, a.Target = bc.AuxConversion, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource = reg(v.X)
+		d.RuntimeResult = reg(v)
+	case *ssa.Convert:
+		a.Kind, a.Source, a.Target = bc.AuxConversion, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource = reg(v.X)
+		d.RuntimeResult = reg(v)
+	case *ssa.ChangeInterface:
+		a.Kind, a.Source, a.Target = bc.AuxConversion, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource = reg(v.X)
+		d.RuntimeResult = reg(v)
+	case *ssa.MakeInterface:
+		a.Kind, a.Source, a.Target = bc.AuxConversion, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource = reg(v.X)
+		d.RuntimeResult = reg(v)
+	case *ssa.SliceToArrayPointer:
+		a.Kind, a.Source, a.Target = bc.AuxConversion, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource = reg(v.X)
+		d.RuntimeResult = reg(v)
+	case *ssa.Alloc:
+		a.Kind, a.Target, a.Flags = bc.AuxCreation, typ(v.Type()), bc.AuxFlag(v.Heap, bc.AuxHeap)
+		d.RuntimeResult = reg(v)
+	case *ssa.MakeSlice:
+		a.Kind, a.Target = bc.AuxCreation, typ(v.Type())
+		args(v.Len, v.Cap)
+		d.RuntimeResult = reg(v)
+	case *ssa.MakeMap:
+		a.Kind, a.Target = bc.AuxCreation, typ(v.Type())
+		if v.Reserve != nil {
+			args(v.Reserve)
+		}
+		d.RuntimeResult = reg(v)
+	case *ssa.MakeChan:
+		a.Kind, a.Target = bc.AuxCreation, typ(v.Type())
+		args(v.Size)
+		d.RuntimeResult = reg(v)
+	case *ssa.Field:
+		return f.lowerField(v.X, v.Type(), v.Field, false, d, a)
+	case *ssa.FieldAddr:
+		return f.lowerField(v.X, v.Type(), v.Field, true, d, a)
+	case *ssa.Lookup:
+		a.Kind, a.Source, a.Key, a.Element = bc.AuxLookup, typ(v.X.Type()), typ(v.Index.Type()), typ(v.Type())
+		a.Flags = bc.AuxFlag(v.CommaOk, bc.AuxCommaOk)
+		a.RuntimeSource, a.RuntimeKey = reg(v.X), reg(v.Index)
+		d.RuntimeResult = reg(v)
+	case *ssa.Index:
+		a.Kind, a.Source, a.Target = bc.AuxIndex, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource, a.RuntimeIndex = reg(v.X), reg(v.Index)
+		d.RuntimeResult = reg(v)
+	case *ssa.IndexAddr:
+		a.Kind, a.Source, a.Target = bc.AuxIndex, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource, a.RuntimeIndex = reg(v.X), reg(v.Index)
+		d.RuntimeResult = reg(v)
+	case *ssa.Slice:
+		a.Kind, a.Source, a.Target = bc.AuxSlice, typ(v.X.Type()), typ(v.Type())
+		a.RuntimeSource = reg(v.X)
+		a.Flags = bc.AuxFlag(v.Low == nil && v.High == nil && v.Max == nil, bc.AuxMakeSliceCheck)
+		if v.Low != nil {
+			a.RuntimeLow = reg(v.Low)
+			d.RuntimeArgs = append(d.RuntimeArgs, a.RuntimeLow)
+		} else {
+			a.RuntimeLow = -1
+		}
+		if v.High != nil {
+			a.RuntimeHigh = reg(v.High)
+			d.RuntimeArgs = append(d.RuntimeArgs, a.RuntimeHigh)
+		} else {
+			a.RuntimeHigh = -1
+		}
+		if v.Max != nil {
+			a.RuntimeMax = reg(v.Max)
+			d.RuntimeArgs = append(d.RuntimeArgs, a.RuntimeMax)
+		} else {
+			a.RuntimeMax = -1
+		}
+		d.RuntimeArgs = append([]obj.Register{a.RuntimeSource}, d.RuntimeArgs...)
+		d.RuntimeResult = reg(v)
+	case *ssa.Range:
+		a.Kind, a.Source = bc.AuxRange, typ(v.X.Type())
+		if _, ok := v.X.Type().Underlying().(*types.Basic); ok {
+			a.Key, a.Element = typ(types.Typ[types.Int]), typ(types.Typ[types.Rune])
+		} else {
+			mt := v.X.Type().Underlying().(*types.Map)
+			a.Key, a.Element = typ(mt.Key()), typ(mt.Elem())
+		}
+		args(v.X)
+		d.RuntimeResult = reg(v)
+	case *ssa.Next:
+		a.Kind = bc.AuxNext
+		a.Flags = bc.AuxFlag(v.IsString, bc.AuxIsString)
+		args(v.Iter)
+		d.RuntimeResult = reg(v)
+	case *ssa.Select:
+		a.Kind, a.Flags = bc.AuxSelect, bc.AuxFlag(v.Blocking, bc.AuxBlocking)
+		a.States = make([]bc.SelectState, len(v.States))
+		for i, s := range v.States {
+			dir := reflect.SelectRecv
+			if s.Dir == types.SendOnly {
+				dir = reflect.SelectSend
+			}
+			a.States[i] = bc.SelectState{Chan: typ(s.Chan.Type()), Dir: dir}
+			args(s.Chan)
+			if s.Send != nil {
+				a.States[i].Send = typ(s.Send.Type())
+				args(s.Send)
+			} else {
+				d.RuntimeArgs = append(d.RuntimeArgs, -1)
+			}
+		}
+		d.RuntimeResult = reg(v)
+	case *ssa.Send:
+		a.Kind, a.Chan, a.Type = bc.AuxSend, typ(v.Chan.Type()), typ(v.X.Type())
+		a.RuntimeChan, a.RuntimeValue = reg(v.Chan), reg(v.X)
+		d.RuntimeArgs = []obj.Register{a.RuntimeChan, a.RuntimeValue}
+	case *ssa.Store:
+		a.Kind, a.Address, a.Type = bc.AuxStore, typ(v.Addr.Type()), typ(v.Val.Type())
+		a.RuntimeAddress, a.RuntimeValue = reg(v.Addr), reg(v.Val)
+		d.RuntimeArgs = []obj.Register{a.RuntimeAddress, a.RuntimeValue}
+	case *ssa.MapUpdate:
+		a.Kind, a.Map, a.Key, a.Type = bc.AuxMapUpdate, typ(v.Map.Type()), typ(v.Key.Type()), typ(v.Value.Type())
+		args(v.Map, v.Key, v.Value)
+	case *ssa.TypeAssert:
+		a.Kind, a.Source, a.Target, a.GoType = bc.AuxTypeAssert, typ(v.X.Type()), typ(v.AssertedType), typ(v.AssertedType)
+		a.Flags = bc.AuxFlag(v.CommaOk, bc.AuxCommaOk)
+		a.RuntimeSource = reg(v.X)
+		d.RuntimeResult = reg(v)
+	case *ssa.UnOp:
+		if v.Op != token.ARROW {
+			return false
+		}
+		a.Kind, a.Type = bc.AuxUnaryOp, typ(v.X.Type())
+		a.Op = v.Op
+		a.Flags = bc.AuxFlag(v.CommaOk, bc.AuxCommaOk)
+		args(v.X)
+		d.RuntimeResult = reg(v)
+	default:
+		return false
+	}
+	return true
+}
+
+func (f *functionCompiler) lowerField(x ssa.Value, result types.Type, index int, address bool, d *bc.Instruction, a *bc.Aux) bool {
+	t := x.Type()
+	st := t
+	if address {
+		st = t.Underlying().(*types.Pointer).Elem()
+	}
+	str, ok := st.Underlying().(*types.Struct)
+	if !ok || index < 0 || index >= str.NumFields() {
+		return false
+	}
+	field := str.Field(index)
+	a.Kind, a.Source, a.Field, a.Target, a.Index = bc.AuxField, f.typ(t), f.typ(field.Type()), f.typ(result), index
+	a.RuntimeSource = f.reg(x)
+	d.RuntimeArgs = []obj.Register{a.RuntimeSource}
+	return true
 }
