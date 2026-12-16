@@ -4857,7 +4857,7 @@ func Run() int {a,b:=one(5);c,d:=two(a,b);return c+d}`
 			if makeInstructionBodyCallSpecializer(fn, args, []register{2, -1}) != nil {
 				t.Fatal("specialized discarded result")
 			}
-			atomic.StoreInt32(&fn.Cached, 1)
+			atomic.StoreInt32(&fn.cached, 1)
 			caller := &frame{pfn: &function{}, stack: []value{5, 6, nil, nil, nil}}
 			caller.pfn.childFrameReg = 4
 			run := makeInstructionBodyCallSpecializer(fn, args, []register{2, 3})
@@ -7989,7 +7989,7 @@ func TestBytecodeFramePoolUnique(t *testing.T) {
 	seen := make(map[*frame]bool)
 	var held []*frame
 	for j := 0; j < 160; j++ {
-		fr := body.Pool.Get().(*frame)
+		fr := body.pool.Get().(*frame)
 		if seen[fr] {
 			t.Fatal("duplicate pooled frame")
 		}
@@ -8003,21 +8003,21 @@ func TestBytecodeFramePoolUnique(t *testing.T) {
 		}
 	}
 	for _, fr := range held {
-		body.Pool.Put(fr)
+		body.pool.Put(fr)
 	}
 	// Root frames returned through the host path may retain one idle child.
 	for _, p := range i.funcs {
 		if p.metadata.shortName != "Run" {
 			continue
 		}
-		fr := p.Pool.Get().(*frame)
+		fr := p.pool.Get().(*frame)
 		if fr.extension != nil {
 			child := fr.extension.child
 			if child != nil && child.extension != nil && child.extension.child != nil {
 				t.Fatal("host pool frame retained deep chain")
 			}
 		}
-		p.Pool.Put(fr)
+		p.pool.Put(fr)
 	}
 }
 

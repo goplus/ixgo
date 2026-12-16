@@ -4505,7 +4505,7 @@ func Run(n int) int { a,b := pair(n); return inc(a)+inc(b) }
 				defer i.UnsafeRelease()
 			}
 			fn := testMainFunc(i, "inc")
-			atomic.StoreInt32(&fn.Cached, 1)
+			atomic.StoreInt32(&fn.cached, 1)
 			caller := &frame{pfn: &function{}, stack: []value{20, nil, nil}}
 			caller.pfn.childFrameReg = 2
 			var run func(*frame)

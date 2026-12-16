@@ -1017,8 +1017,8 @@ func Root(n int) (int, int) {
 	// Require spare child frame reuse alongside the ordinary pool.
 	root := testMainFunc(interp, "Root")
 	pair := testMainFunc(interp, "pair")
-	if root.childFrameReg < 0 || !pair.FrameCacheSafe {
-		t.Fatalf("multi-result source did not enable child frame reuse: child register %d, safe %v, clear %v, locals %v", root.childFrameReg, pair.FrameCacheSafe, pair.clearRanges, pair.localRefs)
+	if root.childFrameReg < 0 || !pair.frameCacheSafe {
+		t.Fatalf("multi-result source did not enable child frame reuse: child register %d, safe %v, clear %v, locals %v", root.childFrameReg, pair.frameCacheSafe, pair.clearRanges, pair.localRefs)
 	}
 	for run := 0; run < 4; run++ {
 		before, _ := recorder.snapshot()

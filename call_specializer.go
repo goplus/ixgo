@@ -74,7 +74,7 @@ func bindOneArgOneResultCall(_ *Interp, fn *function, args, _ []register, result
 // the frame-cache preconditions; otherwise it follows the normal pool path.
 func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
 	return func(fr *frame) {
-		if fr.pfn != nil && fr.pfn.childFrameReg >= 0 && fn.FrameCacheSafe {
+		if fr.pfn != nil && fr.pfn.childFrameReg >= 0 && fn.frameCacheSafe {
 			runOneArgStackCall(fr, fn, arg, result)
 			return
 		}

@@ -212,7 +212,7 @@ func TestFrameElidedTupleCleanup(t *testing.T) {
 	callee := testMainFunc(interp, "RefPair")
 	parent := testMainFunc(interp, "RefCalls")
 	elidedTuples := c.testCompile(parent).elidedTuples
-	if callee.FrameCacheSafe || parent.childFrameReg < 0 {
+	if callee.frameCacheSafe || parent.childFrameReg < 0 {
 		t.Fatal("fixture needs a reference-bearing child and an elided tuple")
 	}
 	var active, child *frame
