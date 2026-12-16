@@ -475,3 +475,21 @@ func withSpare(n int) int {
 		t.Fatal("host inspection did not run")
 	}
 }
+
+func TestConcreteAssertionRequiresTypeIdentity(t *testing.T) {
+	pkg := buildSSA(t, `package p
+func Run(x any) bool { _, ok := x.(record); return ok }
+type record struct{ X int }
+`)
+	i := compileEntry(t, pkg, "Run", nil)
+	for _, tc := range []struct {
+		arg  any
+		want bool
+	}{
+		{record{1}, true}, {struct{ X int }{1}, false}, {nil, false},
+	} {
+		if got, err := i.RunFunc("Run", tc.arg); got != tc.want || err != nil {
+			t.Fatalf("Run(%T) = %v, %v; want %v", tc.arg, got, err, tc.want)
+		}
+	}
+}

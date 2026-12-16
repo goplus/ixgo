@@ -17,6 +17,7 @@
 package stackbind
 
 import (
+	"fmt"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -28,23 +29,43 @@ import (
 // DirectCall binds a registered host adapter to concrete stack registers.
 type DirectCall func(result register, args, dests []register) interp.Instruction
 
-type directMethod func(reflect.Type, string) (DirectCall, bool)
+// methodResolver returns an interpreted function, a host function, or a direct
+// adapter. Captured calls resolve a callable target rather than an adapter.
+type methodResolver func(typ reflect.Type, name string, captured bool) (any, bool)
 
-func bindInvoke(recv, result register, method string, args, dests []register, source interp.Source, direct directMethod) interp.Instruction {
+func lookupMethod(fr *frame, recv value, typ reflect.Type, method string, source interp.Source, resolve methodResolver, captured bool) value {
+	if resolve == nil {
+		return fr.LookupMethod(recv, method, source)
+	}
+	if typ == nil {
+		fr.RaiseRuntimeError(source, "invalid memory address or nil pointer dereference")
+	}
+	if target, ok := resolve(typ, method, captured); ok {
+		return target
+	}
+	fr.RaisePlainError(source, fmt.Sprintf("no code for method: %v.%s", typ, method))
+	return nil
+}
+
+func bindInvoke(recv, result register, method string, args, dests []register, source interp.Source, resolve methodResolver, version func() uint64) interp.Instruction {
 	args = append([]register{recv}, args...)
 	type binding struct {
 		typ reflect.Type
+		ver uint64
 		run interp.Instruction
 	}
 	var first atomic.Pointer[binding]
-	var others sync.Map // reflect.Type -> interp.Instruction
-	miss := func(fr *frame, typ reflect.Type, v value) {
-		if run, ok := others.Load(typ); ok {
-			run.(interp.Instruction)(fr)
-			return
+	var others sync.Map // reflect.Type -> *binding
+	miss := func(fr *frame, typ reflect.Type, v value, ver uint64) {
+		if cached, ok := others.Load(typ); ok {
+			bound := cached.(*binding)
+			if bound.ver == ver {
+				bound.run(fr)
+				return
+			}
 		}
 		var run interp.Instruction
-		switch target := fr.LookupMethod(v, method, source).(type) {
+		switch target := lookupMethod(fr, v, typ, method, source, resolve, false).(type) {
 		case *interp.Function:
 			if target.Results == 1 && target.Args == 2 && target.Env == 0 && len(args) == 2 && result >= 0 && dests == nil {
 				run = bindSingleArgMethod(target, args[0], args[1], result)
@@ -52,30 +73,31 @@ func bindInvoke(recv, result register, method string, args, dests []register, so
 				run = bindStaticCall(target, result, args, dests)
 			}
 		case reflect.Value:
-			if direct != nil {
-				if bind, ok := direct(typ, method); ok {
-					run = bind(result, args, dests)
-				}
-			}
-			if run == nil {
-				run = BindExternal(target, result, args, dests)
-			}
+			run = BindExternal(target, result, args, dests)
+		case DirectCall:
+			run = target(result, args, dests)
+		default:
+			return // lookup reported an error
 		}
-		actual, _ := others.LoadOrStore(typ, run)
-		bound := actual.(interp.Instruction)
-		if first.Load() == nil {
-			first.CompareAndSwap(nil, &binding{typ, bound})
+		bound := &binding{typ: typ, ver: ver, run: run}
+		others.Store(typ, bound)
+		if b := first.Load(); b == nil || b.ver != ver {
+			first.Store(bound)
 		}
-		bound(fr)
+		run(fr)
 	}
 	return func(fr *frame) {
 		v := fr.Stack[recv]
 		typ := reflect.TypeOf(v)
-		if b := first.Load(); b != nil && b.typ == typ {
+		var ver uint64
+		if version != nil {
+			ver = version()
+		}
+		if b := first.Load(); b != nil && b.typ == typ && b.ver == ver {
 			b.run(fr)
 			return
 		}
-		miss(fr, typ, v)
+		miss(fr, typ, v, ver)
 	}
 }
 

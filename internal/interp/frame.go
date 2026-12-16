@@ -50,20 +50,21 @@ type Code struct {
 	// ShortLeaf allows a bounded, callback-free body to run between caller exit polls.
 	ShortLeaf bool
 	// ClearRegs lists register ranges to clear on frame reuse; nil restores the template.
-	ClearRegs      []RegRange
-	Dispatch       BytecodeDispatch
-	Instructions   []Instruction
-	Blocks         []PC // indexed by block number
-	Stack          []Value
-	CacheRegs      []Register
-	LocalRefs      []Register              // reusable local objects that can retain references
-	GCRegsForPC    func(pc int) []Register // optional lookup of dead registers at the last executed PC
-	Results        int
-	Args           int
-	Env            int
-	Base           int
-	ChildFrame     Register
-	FrameCacheSafe bool
+	ClearRegs        []RegRange
+	Dispatch         BytecodeDispatch
+	Instructions     []Instruction
+	Blocks           []PC // indexed by block number
+	Stack            []Value
+	CacheRegs        []Register
+	LocalRefs        []Register              // reusable local objects that can retain references
+	GCRegsForPC      func(pc int) []Register // optional lookup of dead registers at the last executed PC
+	ReleaseOnChannel bool                    // clear dead roots before channel operations
+	Results          int
+	Args             int
+	Env              int
+	Base             int
+	ChildFrame       Register
+	FrameCacheSafe   bool
 }
 
 // RegRange is a half-open range of register indices.
@@ -179,7 +180,7 @@ func (fr *Frame) Run() (err error) {
 // Goexit unwinds the entry goroutine without terminating the host caller.
 func (fr *Frame) Goexit() {
 	i := fr.Function.Interp
-	if gid.Get() == i.mainID {
+	if gid.Get() == i.mainID.Load() {
 		i.goexited.Store(true)
 		panic(goexitSignal{})
 	}
@@ -190,13 +191,54 @@ func (fr *Frame) Goexit() {
 func (fr *Frame) Go(target Value, args []Value) {
 	fn := fr.Function
 	i := fn.Interp
+	var handle func(*Frame, any, bool)
+	if hook := i.config.WorkerPanic; hook != nil {
+		handle = hook()
+	}
+	root := rootFrame()
+	root.Function = fn
+	run := i.prepareGoCall(root, target, args)
 	i.goroutines.Add(1)
 	go func() {
 		defer i.goroutines.Add(-1)
-		root := rootFrame()
-		root.Function = fn
-		i.callDeferred(root, target, args)
+		if handle != nil {
+			defer func() {
+				switch v := recover().(type) {
+				case nil:
+				case exitPanic:
+					handle(root, int(v), true)
+				case reportedPanic:
+					handle(root, v.err, false)
+				default:
+					handle(root, v, false)
+				}
+			}()
+		}
+		run()
 	}()
+}
+
+func (i *Interp) prepareGoCall(root *Frame, target Value, args []Value) func() {
+	var fn *Function
+	var env []Value
+	switch target := target.(type) {
+	case *Function:
+		fn = target
+	case *Closure:
+		fn, env = target.Function, target.Env
+	}
+	if fn == nil {
+		return func() { i.callDeferred(root, target, args) }
+	}
+	// Do not keep the launch arguments or closure environment alive separately
+	// from the worker frame: channel safepoints can release its dead slots.
+	fr := fn.AcquireFrame(root)
+	copy(fr.Stack[fn.Results:fn.Results+fn.Args], args)
+	copy(fr.Stack[fn.Results+fn.Args:fn.Results+fn.Args+fn.Env], env)
+	return func() {
+		fn.Run(fr)
+		fn.ReleaseFrame(root, fr)
+	}
 }
 
 func (fr *Frame) PushDefer(d *Defer) { pushDefer(&fr.Defers, d) }
@@ -207,12 +249,20 @@ func (fr *Frame) unwind(arg Value) {
 	fr.Panic = &Panic{Value: arg}
 	for callee := fr.Callee; callee.Aborted(); callee = callee.Callee {
 		if p := callee.Panic; p.active() {
-			fr.Panic.PCs = append(fr.Panic.PCs, p.PCs...)
-			if fr.Panic.Parent == nil {
+			if p.Parent.active() {
 				fr.Panic.Parent = p.Parent
+				link := p.Parent
+				for link.Parent != nil {
+					link = link.Parent
+				}
+				link.PCs = append(link.PCs, callee.pcValue())
+			} else {
+				fr.Panic.PCs = append([]uintptr{callee.pcValue()}, fr.Panic.PCs...)
 			}
+			fr.Panic.PCs = append(append([]uintptr(nil), p.PCs...), fr.Panic.PCs...)
+		} else {
+			fr.Panic.PCs = append([]uintptr{callee.pcValue()}, fr.Panic.PCs...)
 		}
-		fr.Panic.PCs = append(fr.Panic.PCs, callee.pcValue())
 	}
 	RunDefers(fr)
 }
@@ -231,7 +281,7 @@ func (fr *Frame) runDefer(d *Defer) {
 			fr.Panic = &Panic{Value: p, Parent: fr.Panic}
 			if d.Tail != nil {
 				for callee := fr.Callee; callee.Aborted(); callee = callee.Callee {
-					fr.Panic.PCs = append(fr.Panic.PCs, callee.pcValue())
+					fr.Panic.PCs = append([]uintptr{callee.pcValue()}, fr.Panic.PCs...)
 				}
 			}
 		}
@@ -263,12 +313,9 @@ func (fr *Frame) Recover() Value {
 	v := p.Value
 	if reported, ok := v.(reportedPanic); ok {
 		v = reported.err
-		if payload, ok := v.(interface{ PanicValue() Value }); ok {
-			return payload.PanicValue()
-		}
 	}
-	if p, ok := v.(PanicError); ok {
-		return p.Value
+	if payload, ok := v.(interface{ PanicValue() Value }); ok {
+		return payload.PanicValue()
 	}
 	return v
 }
@@ -351,6 +398,11 @@ func (fr *Frame) panicError(source Source, err error) {
 		panic(reportedPanic{i.reportPanic(fr, source, err)})
 	}
 	panic(err)
+}
+
+// ReportError invokes diagnostic reporting for an error that does not unwind the frame.
+func (fr *Frame) ReportError(source Source, err error) {
+	fr.Function.Interp.reportPanic(fr, source, err)
 }
 
 func (fr *Frame) RaiseRuntimeError(source Source, text string) {

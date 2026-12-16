@@ -38,7 +38,7 @@ type Interp struct {
 	exited          atomic.Bool
 	goexited        atomic.Bool
 	exitCode        atomic.Int64
-	mainID          uint64
+	mainID          atomic.Uint64
 	goroutines      atomic.Int32 // active interpreted go calls
 	chexit          chan int
 	hostCallers     sync.Map    // goroutine ID -> *hostScope
@@ -56,10 +56,14 @@ type Config struct {
 	EnablePrintAny                 bool
 	PanicFunc                      func(*Frame, Source, error) error
 	ExecutionTracker               *ExecutionTracker
+	// WorkerPanic captures a handler for the current host run, if any.
+	WorkerPanic func() func(root *Frame, value any, exiting bool)
 }
 
 func New(config Config) *Interp {
-	return &Interp{config: config, entries: make(map[string]*Function), mainID: gid.Get(), chexit: make(chan int)}
+	i := &Interp{config: config, entries: make(map[string]*Function), chexit: make(chan int)}
+	i.mainID.Store(gid.Get())
+	return i
 }
 
 // ReserveFunction creates a stable identity before its body is bound.
@@ -177,6 +181,22 @@ func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, dis
 	}
 	f.ReleaseFrame(caller, fr)
 	return
+}
+
+// EnterMain marks the current host goroutine as the foreground program runner.
+func (i *Interp) EnterMain() func() {
+	old := i.mainID.Swap(gid.Get())
+	return func() { i.mainID.Store(old) }
+}
+
+// DeferFrame returns the active deferred frame on the calling goroutine.
+func (i *Interp) DeferFrame() *Frame {
+	if i.deferCount.Load() != 0 {
+		if fr, ok := i.deferFrames.Load(gid.Get()); ok {
+			return fr.(*Frame)
+		}
+	}
+	return nil
 }
 
 func (i *Interp) Exited() bool { return i.exited.Load() }
@@ -419,10 +439,8 @@ func HasFrameParameter(typ reflect.Type) bool {
 }
 
 func (i *Interp) callbackCaller() *Frame {
-	if i.deferCount.Load() != 0 {
-		if fr, ok := i.deferFrames.Load(gid.Get()); ok {
-			return fr.(*Frame)
-		}
+	if fr := i.DeferFrame(); fr != nil {
+		return fr
 	}
 	return rootFrame()
 }

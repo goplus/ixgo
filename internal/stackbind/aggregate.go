@@ -213,6 +213,9 @@ func bindSelect(ir register, blocking bool, states []selectOperands) func(*frame
 			}
 			cases = append(cases, reflect.SelectCase{Dir: state.dir, Chan: ch, Send: send})
 		}
+		if fr.Function.ReleaseOnChannel {
+			fr.Release()
+		}
 		chosen, recv, recvOk := reflect.Select(cases)
 		if !blocking {
 			// default case should have index -1.
@@ -560,30 +563,58 @@ func bindSend(ch, src register) interp.Instruction {
 		if !v.IsValid() {
 			v = reflect.Zero(c.Type().Elem())
 		}
+		if fr.Function.ReleaseOnChannel {
+			fr.Release()
+		}
 		c.Send(v)
 	}
 }
 
-func bindTypeAssert(dst, src register, target, sourceType reflect.Type, commaOK bool, source interp.Source) interp.Instruction {
+func bindTypeAssert(dst, src register, target, sourceType reflect.Type, commaOK, reportFailures bool, source interp.Source, describe func(target, source, actual reflect.Type) string) interp.Instruction {
 	return func(fr *frame) {
 		v := fr.Get(src)
 		rt := reflect.TypeOf(v)
-		ok := rt != nil && rt.AssignableTo(target)
-		if ok && target.Kind() != reflect.Interface && rt != target {
-			ok = false
-		}
+		ok := rt == target || rt != nil && target.Kind() == reflect.Interface && rt.Implements(target)
 		if !ok {
-			if !commaOK {
-				if rt == nil {
-					fr.RaisePlainError(source, fmt.Sprintf("interface conversion: %v is nil, not %v", sourceType, target))
+			if !commaOK || reportFailures {
+				message, plain := assertionFailure(target, sourceType, rt, describe)
+				if commaOK {
+					var err error = interp.PlainError(message)
+					if !plain {
+						err = fr.RuntimeError(message)
+					}
+					fr.ReportError(source, err)
+				} else if plain {
+					fr.RaisePlainError(source, message)
+				} else {
+					fr.RaiseRuntimeError(source, message)
 				}
-				fr.RaiseRuntimeError(source, fmt.Sprintf("interface conversion: %v is %v, not %v", sourceType, rt, target))
 			}
 			v = reflect.Zero(target).Interface()
+		} else if rt != target {
+			v = reflect.ValueOf(v).Convert(target).Interface()
 		}
 		if commaOK {
 			v = interp.Tuple{v, ok}
 		}
 		fr.Set(dst, v)
 	}
+}
+
+func assertionFailure(target, source, actual reflect.Type, describe func(target, source, actual reflect.Type) string) (message string, plain bool) {
+	if actual == nil {
+		if source == reflect.TypeFor[error]() {
+			return "invalid memory address or nil pointer dereference", false
+		}
+		if source == target {
+			return fmt.Sprintf("interface conversion: interface is nil, not %v", target), true
+		}
+		return fmt.Sprintf("interface conversion: %v is nil, not %v", source, target), true
+	}
+	if describe != nil {
+		if message := describe(target, source, actual); message != "" {
+			return message, false
+		}
+	}
+	return fmt.Sprintf("interface conversion: %v is %v, not %v", source, actual, target), false
 }

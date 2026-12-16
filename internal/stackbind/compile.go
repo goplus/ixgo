@@ -48,6 +48,7 @@ const kindConst = interp.KindConst
 // Resolve resolves a function identity or a host function. Recursive targets
 // must be reserved before their bodies are compiled.
 type Options struct {
+	AssertionError func(asserted types.Type, target, source, actual reflect.Type) string
 	Type           func(types.Type) reflect.Type
 	Resolve        func(*ssa.Function) (any, bool)
 	Global         func(*ssa.Global) (any, bool) // resolves the address stored in the global reg
@@ -57,11 +58,18 @@ type Options struct {
 	Debug          func(DebugRef)
 	SkipArrayDeref func(*ssa.UnOp) bool
 	CacheFieldAddr bool
-	Memo           func(MemoInstaller, *ssa.Function)
-	Observe        func(ssa.Instruction, interp.PC, register) bool // true replaces the emitted instruction with a no-op
-	EvalCall       func(*ssa.Call, ...any)
-	Direct         func(*ssa.Function) (DirectCall, bool)
-	DirectMethod   directMethod
+	// PreserveDiagnosticSource keeps original SSA identities for panic callbacks.
+	PreserveDiagnosticSource bool
+	Memo                     func(MemoInstaller, *ssa.Function)
+	Observe                  func(ssa.Instruction, interp.PC, register) bool // true replaces the emitted instruction with a no-op
+	// Layout reports allocated registers and emitted SSA instructions in PC order.
+	// It runs once on success; the layout is not retained by the executable.
+	Layout        func(map[ssa.Value]register, []ssa.Instruction)
+	EvalCall      func(*ssa.Call, ...any)
+	Direct        func(*ssa.Function) (DirectCall, bool)
+	ResolveMethod methodResolver
+	// MethodVersion invalidates cached invoke bindings when host methods change.
+	MethodVersion func() uint64
 }
 
 // DebugRef carries source metadata and the observed register value.
@@ -119,6 +127,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 		c.reg(v)
 	}
 	var positions []token.Pos
+	var instructions []ssa.Instruction
 	var returns []int
 	var memoPCs map[ssa.Instruction]int
 	if options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil {
@@ -169,7 +178,15 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 					memoPCs[instr] = len(c.Instructions)
 				}
 				c.Instructions = append(c.Instructions, run)
-				positions = append(positions, instr.Pos())
+				pos := instr.Pos()
+				// RunDefers points at the function's closing brace.
+				if _, ok := instr.(*ssa.RunDefers); ok && fn.Syntax() != nil {
+					pos = fn.Syntax().End()
+				}
+				positions = append(positions, pos)
+				if options.Layout != nil {
+					instructions = append(instructions, instr)
+				}
 			}
 		}
 	}
@@ -204,6 +221,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 		target.SetRecoverBlock(fn.Recover.Index)
 	}
 	target.Metadata = interp.Metadata{Name: fn.String(), ShortName: fn.Name(), Signature: sig, Entry: fn.Pos(), FileSet: c.fset, SourcePositions: positions}
+	if options.Layout != nil {
+		options.Layout(c.registers, instructions)
+	}
 	return nil
 }
 
@@ -331,7 +351,10 @@ func (c *compiler) operands(v ssa.Value) (register, kind, value) {
 	return r, interp.KindInvalid, nil
 }
 
-func sourceOf(instr ssa.Instruction) obj.Source {
+func (c *compiler) sourceOf(instr ssa.Instruction) interp.Source {
+	if c.options.PreserveDiagnosticSource {
+		return instr
+	}
 	return obj.Source{Position: instr.Pos(), Text: instr.String()}
 }
 
@@ -426,7 +449,7 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		case token.ARROW:
 			return bindReceive(ir, ix, c.options.Type(instr.X.Type()).Elem(), instr.CommaOk), nil
 		case token.MUL:
-			return bindLoad(ir, ix, sourceOf(instr)), nil
+			return bindLoad(ir, ix, c.sourceOf(instr)), nil
 		default:
 			return nil, fmt.Errorf("unsupported operator %s", instr.Op)
 		}
@@ -499,7 +522,7 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		typ := c.options.Type(instr.Type())
 		ir := c.reg(instr)
 		is := c.reg(instr.Size)
-		return bindMakeChan(ir, is, typ, sourceOf(instr)), nil
+		return bindMakeChan(ir, is, typ, c.sourceOf(instr)), nil
 	case *ssa.MakeMap:
 		typ := c.options.Type(instr.Type())
 		ir := c.reg(instr)
@@ -512,7 +535,7 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		ir := c.reg(instr)
 		il := c.reg(instr.Len)
 		ic := c.reg(instr.Cap)
-		return bindMakeSlice(ir, il, ic, typ, sourceOf(instr)), nil
+		return bindMakeSlice(ir, il, ic, typ, c.sourceOf(instr)), nil
 	case *ssa.Slice:
 		bounds := sliceOperands{low: instr.Low != nil, high: instr.High != nil, max: instr.Max != nil}
 		typ := c.options.Type(instr.Type())
@@ -523,10 +546,10 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		ih := c.reg(instr.High)
 		il := c.reg(instr.Low)
 		im := c.reg(instr.Max)
-		return bindSlice(ir, ix, ih, il, im, typ, isNamed, bounds, makesliceCheck, sourceOf(instr)), nil
+		return bindSlice(ir, ix, ih, il, im, typ, isNamed, bounds, makesliceCheck, c.sourceOf(instr)), nil
 	case *ssa.FieldAddr:
 		field := c.options.Type(instr.X.Type()).Elem().Field(instr.Field)
-		dst, src, source := c.reg(instr), c.reg(instr.X), sourceOf(instr)
+		dst, src, source := c.reg(instr), c.reg(instr.X), c.sourceOf(instr)
 		if c.options.CacheFieldAddr {
 			cache := register(len(c.Stack))
 			c.Stack = append(c.Stack, nil)
@@ -537,23 +560,23 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 	case *ssa.Field:
 		ir := c.reg(instr)
 		ix := c.reg(instr.X)
-		return bindField(ir, ix, instr.Field, sourceOf(instr)), nil
+		return bindField(ir, ix, instr.Field, c.sourceOf(instr)), nil
 	case *ssa.IndexAddr:
 		ir := c.reg(instr)
 		ix := c.reg(instr.X)
 		ii := c.reg(instr.Index)
-		return bindIndexAddr(ir, ix, ii, sourceOf(instr)), nil
+		return bindIndexAddr(ir, ix, ii, c.sourceOf(instr)), nil
 	case *ssa.Index:
 		ir := c.reg(instr)
 		ix := c.reg(instr.X)
 		ii := c.reg(instr.Index)
-		return bindIndex(ir, ix, ii, sourceOf(instr)), nil
+		return bindIndex(ir, ix, ii, c.sourceOf(instr)), nil
 	case *ssa.Lookup:
 		typ := c.options.Type(instr.X.Type())
 		ir := c.reg(instr)
 		ix := c.reg(instr.X)
 		ii := c.reg(instr.Index)
-		return bindLookup(ir, ix, ii, typ, instr.CommaOk, sourceOf(instr)), nil
+		return bindLookup(ir, ix, ii, typ, instr.CommaOk, c.sourceOf(instr)), nil
 	case *ssa.Select:
 		ir := c.reg(instr)
 		blocking := instr.Blocking
@@ -575,7 +598,7 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		typ := c.options.Type(instr.Type())
 		ir := c.reg(instr)
 		ix := c.reg(instr.X)
-		return bindSliceToArrayPointer(ir, ix, typ, sourceOf(instr)), nil
+		return bindSliceToArrayPointer(ir, ix, typ, c.sourceOf(instr)), nil
 	case *ssa.Range:
 		typ := c.options.Type(instr.X.Type())
 		ir := c.reg(instr)
@@ -586,7 +609,7 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		ii := c.reg(instr.Iter)
 		return bindNext(ir, ii, instr.IsString), nil
 	case *ssa.TypeAssert:
-		return bindTypeAssert(c.reg(instr), c.reg(instr.X), c.options.Type(instr.AssertedType), c.options.Type(instr.X.Type()), instr.CommaOk, sourceOf(instr)), nil
+		return bindTypeAssert(c.reg(instr), c.reg(instr.X), c.options.Type(instr.AssertedType), c.options.Type(instr.X.Type()), instr.CommaOk, c.options.PreserveDiagnosticSource, c.sourceOf(instr), c.assertionError(instr.AssertedType)), nil
 	case *ssa.MapUpdate:
 		return bindMapUpdate(c.reg(instr.Map), c.reg(instr.Key), c.reg(instr.Value)), nil
 	case *ssa.Send:
@@ -598,9 +621,15 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		ir, it, index := c.reg(instr), c.reg(instr.Tuple), instr.Index
 		return func(fr *frame) { fr.Set(ir, fr.Get(it).(interp.Tuple)[index]) }, nil
 	case *ssa.Store:
-		return bindStore(c.reg(instr.Addr), c.reg(instr.Val), sourceOf(instr)), nil
+		if addr, ok := instr.Addr.(*ssa.FieldAddr); ok {
+			ptr := addr.X.Type().Underlying().(*types.Pointer)
+			if fields, ok := ptr.Elem().Underlying().(*types.Struct); ok && fields.Field(addr.Field).Name() == "_" {
+				return nil, nil
+			}
+		}
+		return bindStore(c.reg(instr.Addr), c.reg(instr.Val), c.sourceOf(instr)), nil
 	case *ssa.Panic:
-		return bindPanicAt(c.reg(instr.X), sourceOf(instr)), nil
+		return bindPanicAt(c.reg(instr.X), c.sourceOf(instr)), nil
 	case *ssa.RunDefers:
 		return interp.RunDefers, nil
 	case *ssa.DebugRef:
@@ -608,13 +637,13 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 	case *ssa.Call:
 		return c.call(instr)
 	case *ssa.Defer:
-		call, err := c.captureCall(&instr.Call, sourceOf(instr))
+		call, err := c.captureCall(&instr.Call, c.sourceOf(instr))
 		if err != nil {
 			return nil, err
 		}
 		return call.bind(c.reg(instr.DeferStack)), nil
 	case *ssa.Go:
-		call, err := c.captureCall(&instr.Call, sourceOf(instr))
+		call, err := c.captureCall(&instr.Call, c.sourceOf(instr))
 		if err != nil {
 			return nil, err
 		}
@@ -655,14 +684,18 @@ func (c *compiler) call(instr *ssa.Call) (interp.Instruction, error) {
 	}
 	args := c.regs(call.Args)
 	if call.IsInvoke() {
-		return bindInvoke(c.reg(call.Value), result, call.Method.Name(), args, c.callDests(instr), sourceOf(instr), c.options.DirectMethod), nil
+		return bindInvoke(c.reg(call.Value), result, call.Method.Name(), args, c.callDests(instr), c.sourceOf(instr), c.options.ResolveMethod, c.options.MethodVersion), nil
 	}
 	switch fn := call.Value.(type) {
 	case *ssa.Builtin:
 		if fn.Name() == "ssa:deferstack" {
 			return bindDeferStackPointer(result, c.options.Type(instr.Type())), nil
 		}
-		run := bindBuiltin(sourceOf(instr), fn.Name(), result, args, interfaceArgs(fn.Name(), call.Args))
+		var source interp.Source = obj.Source{Position: instr.Pos(), Text: fn.String()}
+		if c.options.PreserveDiagnosticSource {
+			source = fn
+		}
+		run := bindBuiltin(source, fn.Name(), result, args, interfaceArgs(fn.Name(), call.Args))
 		if run == nil {
 			return nil, fmt.Errorf("unsupported builtin %s", fn.Name())
 		}
@@ -696,7 +729,7 @@ func (c *compiler) call(instr *ssa.Call) (interp.Instruction, error) {
 		}
 		switch target := target.(type) {
 		case *interp.Function:
-			c.childCache = c.childCache || dests != nil
+			c.childCache = c.childCache || target.Results > 1
 			if target.ShortLeaf && target.Results == 1 && target.Args == 1 && target.Env == 0 && len(args) == 1 && result >= 0 && dests == nil && c.options.Observe == nil && c.options.EvalCall == nil {
 				// A later call can still reserve the caller's spare frame register.
 				c.shortCalls = append(c.shortCalls, shortCallSite{len(c.Instructions), target, args[0], result})
@@ -753,6 +786,13 @@ func (c *compiler) resolve(fn *ssa.Function) (any, error) {
 	return nil, fmt.Errorf("unresolved function %s", fn)
 }
 
+func (c *compiler) assertionError(asserted types.Type) func(target, source, actual reflect.Type) string {
+	if describe := c.options.AssertionError; describe != nil {
+		return func(target, source, actual reflect.Type) string { return describe(asserted, target, source, actual) }
+	}
+	return nil
+}
+
 func (c *compiler) regs(values []ssa.Value) []register {
 	r := make([]register, len(values))
 	for j, v := range values {
@@ -787,10 +827,21 @@ func (c *compiler) captureCall(call *ssa.CallCommon, source interp.Source) (capt
 			return d, err
 		}
 		d.Target = target
+	case *ssa.MakeClosure:
+		target, err := c.resolve(fn.Fn.(*ssa.Function))
+		if err != nil {
+			return d, err
+		}
+		body, ok := target.(*interp.Function)
+		if !ok {
+			return d, fmt.Errorf("closure requires interpreted function")
+		}
+		d.Closure, d.Bindings = body, c.regs(fn.Bindings)
 	default:
 		d.Receiver = c.reg(call.Value)
 		if call.IsInvoke() {
 			d.Method = call.Method.Name()
+			d.ResolveMethod = c.options.ResolveMethod
 		}
 	}
 	return d, nil

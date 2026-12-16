@@ -260,7 +260,11 @@ func bindLoad(dst, addr register, source interp.Source) interp.Instruction {
 
 func bindReceive(dst, ch register, elem reflect.Type, commaOK bool) interp.Instruction {
 	return func(fr *frame) {
-		v, ok := reflect.ValueOf(fr.Get(ch)).Recv()
+		channel := reflect.ValueOf(fr.Get(ch))
+		if fr.Function.ReleaseOnChannel {
+			fr.Release()
+		}
+		v, ok := channel.Recv()
 		if !ok {
 			v = reflect.Zero(elem)
 		}

@@ -65,13 +65,14 @@ func bindCapturedBuiltin(source interp.Source, name string, interfaceArgs []bool
 // capturedCall describes a lowered go or defer call. When Target, Closure and Method
 // are unset, Receiver is the register containing the function value.
 type capturedCall struct {
-	Target   value
-	Closure  *interp.Function
-	Bindings []register
-	Receiver register
-	Method   string
-	Args     []register
-	Source   interp.Source
+	Target        value
+	Closure       *interp.Function
+	Bindings      []register
+	Receiver      register
+	Method        string
+	ResolveMethod methodResolver
+	Args          []register
+	Source        interp.Source
 }
 
 func (c capturedCall) capture(fr *frame) (value, []value) {
@@ -80,7 +81,7 @@ func (c capturedCall) capture(fr *frame) (value, []value) {
 	switch {
 	case c.Method != "":
 		recv := fr.Get(c.Receiver)
-		target = fr.LookupMethod(recv, c.Method, c.Source)
+		target = lookupMethod(fr, recv, reflect.TypeOf(recv), c.Method, c.Source, c.ResolveMethod, true)
 		args = make([]value, len(c.Args)+1)
 		args[0] = recv
 	case c.Closure != nil:

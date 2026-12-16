@@ -209,17 +209,36 @@ func (v *functionValue) call(args []reflect.Value) []reflect.Value {
 
 var functionValuePC = reflect.ValueOf((*functionValue)(nil).call).Pointer()
 
+// FunctionValueHooks optionally provides source-runtime function wrappers.
+type FunctionValueHooks interface {
+	MakeFunctionValue(*Function, reflect.Type, []Value) reflect.Value
+	ResolveFunctionValue(Value) (*Function, []Value)
+}
+
 func (f *Function) MakeFunction(typ reflect.Type, env []Value) reflect.Value {
+	if hooks, ok := f.Interp.config.Hooks.(FunctionValueHooks); ok {
+		if v := hooks.MakeFunctionValue(f, typ, env); v.IsValid() {
+			return v
+		}
+	}
 	v := &functionValue{Closure{Function: f, Env: env}, typ}
 	return reflect.MakeFunc(typ, v.call)
 }
 
 func (i *Interp) interpretedFunction(target Value, rv reflect.Value) *Closure {
-	if !funcval.IsSupport || i.config.DisableDynamicFuncCallAnalysis || rv.Kind() != reflect.Func || rv.IsNil() {
+	if i.config.DisableDynamicFuncCallAnalysis || rv.Kind() != reflect.Func || rv.IsNil() {
 		return nil
 	}
 	if _, ok := target.(reflect.Value); ok {
 		target = rv.Interface()
+	}
+	if hooks, ok := i.config.Hooks.(FunctionValueHooks); ok {
+		if f, env := hooks.ResolveFunctionValue(target); f != nil && f.Interp == i {
+			return &Closure{Function: f, Env: env}
+		}
+	}
+	if !funcval.IsSupport {
+		return nil
 	}
 	fv, wrappers := funcval.Get(target)
 	if wrappers != 1 || fv.Fn != functionValuePC {
@@ -236,7 +255,24 @@ func (i *Interp) interpretedFunction(target Value, rv reflect.Value) *Closure {
 	return nil
 }
 
+// CallValues invokes an interpreted callback without reflection.
+func (f *Function) CallValues(args, env []Value, discard bool) Value {
+	i := f.Interp
+	defer unwrapCallbackPanic()
+	return i.callFunction(i.callbackCaller(), f, args, env, discard)
+}
+
+func unwrapCallbackPanic() {
+	if p := recover(); p != nil {
+		if reported, ok := p.(reportedPanic); ok {
+			panic(reported.err)
+		}
+		panic(p)
+	}
+}
+
 func (f *Function) CallReflect(typ reflect.Type, args []reflect.Value, env []Value) []reflect.Value {
+	defer unwrapCallbackPanic()
 	i := f.Interp
 	caller := i.callbackCaller()
 	if caller.DeferID != 0 {
