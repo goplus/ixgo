@@ -44,11 +44,24 @@ type RuntimeHooks interface {
 // BytecodeDispatch runs a bound instruction stream in a shared frame.
 type BytecodeDispatch interface{ Run(*Frame) }
 
+// RunMode selects the execution wrapper chosen by the binder.
+type RunMode uint8
+
+const (
+	RunAuto RunMode = iota
+	RunNormal
+	RunRecovery
+	RunTracked
+	RunTrackedRecovery
+)
+
 // Code contains immutable executable state. The compiler fills it before
 // publishing the Function.
 type Code struct {
 	// ShortLeaf allows a bounded, callback-free body to run between caller exit polls.
 	ShortLeaf bool
+	// RunMode is selected by the binder so the hot call path avoids mode checks.
+	RunMode RunMode
 	// ClearRegs lists register ranges to clear on frame reuse; nil restores the template.
 	ClearRegs        []RegRange
 	Dispatch         BytecodeDispatch
@@ -232,12 +245,12 @@ func (i *Interp) prepareGoCall(root *Frame, target Value, args []Value) func() {
 	}
 	// Do not keep the launch arguments or closure environment alive separately
 	// from the worker frame: channel safepoints can release its dead slots.
-	fr := fn.AcquireFrame(root)
+	fr := fn.AllocFrame(root)
 	copy(fr.Stack[fn.Results:fn.Results+fn.Args], args)
 	copy(fr.Stack[fn.Results+fn.Args:fn.Results+fn.Args+fn.Env], env)
 	return func() {
 		fn.Run(fr)
-		fn.ReleaseFrame(root, fr)
+		fn.DeleteFrame(root, fr)
 	}
 }
 

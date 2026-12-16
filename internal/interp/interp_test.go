@@ -29,7 +29,7 @@ import (
 func TestHostCallersPerInterpreter(t *testing.T) {
 	a, b := New(Config{}), New(Config{})
 	frame := func(i *Interp) *Frame {
-		return i.ReserveFunction(0, 0, 0, 0).AcquireFrame(nil)
+		return i.ReserveFunction(0, 0, 0, 0).AllocFrame(nil)
 	}
 	outer, inner, other := frame(a), frame(a), frame(b)
 	type binding = func(*Frame) *Frame
@@ -107,6 +107,38 @@ func TestCallReusesChildAndWritesResults(t *testing.T) {
 	}
 }
 
+func TestResetKeepsNestedSpareUntilRelease(t *testing.T) {
+	i := New(Config{})
+	fn := i.ReserveFunction(0, 0, 0, 3)
+	fn.ChildFrame = 1
+	fn.CacheRegs = []Register{fn.ChildFrame}
+	fn.Stack[2] = 42
+	fn.cached.Store(1)
+
+	parent := fn.NewFrame()
+	child := fn.AllocFrameFromCaller(parent)
+	grandchild := fn.AllocFrameFromCaller(child)
+	fn.DeleteFrameToCaller(child, grandchild)
+	child.Set(0, new(int))
+	child.Set(2, nil)
+	fn.DeleteFrameToCaller(parent, child)
+
+	if got := fn.AllocFrameFromCaller(parent); got != child {
+		t.Fatal("child frame was not reused")
+	}
+	if child.Get(0) != nil || child.Get(2) != 42 {
+		t.Fatal("reset did not restore registers around the spare")
+	}
+	if got := fn.AllocFrameFromCaller(child); got != grandchild {
+		t.Fatal("nested spare was not reused")
+	}
+	fn.DeleteFrameToCaller(child, grandchild)
+	child.Release()
+	if child.Get(fn.ChildFrame) != nil {
+		t.Fatal("explicit release kept the spare")
+	}
+}
+
 func TestExternalCallbackUsesDeferFrameOrRoot(t *testing.T) {
 	i := New(Config{})
 	caller := i.ReserveFunction(0, 0, 0, 2).NewFrame()
@@ -149,13 +181,13 @@ func TestResetFrameWithStackCleanup(t *testing.T) {
 	fr := fn.NewFrame()
 	fr.Stack[0], fr.Stack[1] = 42, new(int)
 	fr.Caller = rootFrame()
-	fn.resetFrame(fr)
+	fn.ResetFrame(fr)
 	if fr.Stack[0] != 42 || fr.Stack[1] != nil || fr.Caller != nil {
 		t.Fatal("selective cleanup lost a scalar or retained a reference")
 	}
 	fn.ClearRegs = nil
 	fn.FrameCacheSafe = true
-	fn.resetFrame(fr)
+	fn.ResetFrame(fr)
 	if fr.Stack[0] != 42 {
 		t.Fatal("cache-safe cleanup reset a scalar")
 	}
@@ -271,7 +303,7 @@ func TestResetFrameReusesLocalObject(t *testing.T) {
 	fr := fn.NewFrame()
 	local := &struct{ Ref *int }{Ref: new(int)}
 	fr.Stack[0], fr.Stack[1] = local, local.Ref
-	fn.resetFrame(fr)
+	fn.ResetFrame(fr)
 	if fr.Stack[0] != local || local.Ref != nil || fr.Stack[1] != nil {
 		t.Fatal("frame reset did not retain the local object and clear its references")
 	}

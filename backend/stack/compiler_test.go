@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/backend/bytecode"
 	"github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/pkg/strconv"
 )
@@ -78,5 +79,102 @@ func main() { external() }
 	i, err := stack.NewCompiler(ctx).Compile(pkg)
 	if i != nil || err == nil || !strings.Contains(err.Error(), "unresolved function") {
 		t.Fatalf("Compile = %v, %v", i, err)
+	}
+}
+
+const recursivePairSource = `package main
+func pair(n int) (int, int) {
+ if n < 3 { return 0, n }
+ a, b := pair(n-2)
+ c, d := pair(n-1)
+ return a+d, b+c
+}
+func Fib(n int) int { a,b := pair(n); return a+b }
+func First(n int) int { a,_ := pair(n); return a }
+type pairer interface { Pair(int) (int, int) }
+type impl int
+func (impl) Pair(n int) (int, int) { return pair(n) }
+func Invoke(p pairer, n int) int { a,b:=p.Pair(n); return a+b }
+func Methods(n int) int { return Invoke(impl(0),n) }
+func Dynamic(f func(int) (int, int), n int) int { a,b:=f(n); return a+b }
+func Values(n int) int { return Dynamic(pair,n) }
+`
+
+type recursiveRunner interface {
+	RunFunc(string, ...any) (any, error)
+}
+
+func compileRecursivePair(t testing.TB, backend string) recursiveRunner {
+	t.Helper()
+	ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
+	ctx.SetLeastCallForEnablePool(0)
+	pkg, err := ctx.LoadFile("fib.go", recursivePairSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch backend {
+	case "oldStack":
+		i, err := ctx.NewInterp(pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(i.UnsafeRelease)
+		return i
+	case "newStack":
+		c := stack.NewCompiler(ctx)
+		c.Config.CallForPool = 0
+		i, err := c.Compile(pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	default:
+		c := bytecode.NewCompiler(ctx)
+		c.Config.CallForPool = 0
+		i, err := c.Compile(pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+}
+
+func TestRecursivePairReuse(t *testing.T) {
+	for _, backend := range []string{"newStack", "newBytecode"} {
+		t.Run(backend, func(t *testing.T) {
+			i := compileRecursivePair(t, backend)
+			check := func(entry string, n, want int) {
+				t.Helper()
+				if got, err := i.RunFunc(entry, n); err != nil || got != want {
+					t.Fatalf("%s(%d) = %v, %v; want %d", entry, n, got, err, want)
+				}
+			}
+			check("First", 20, 2584)
+			check("Methods", 20, 10946)
+			check("Values", 20, 10946)
+			check("Fib", 20, 10946)
+			if got := testing.AllocsPerRun(10, func() { check("Fib", 20, 10946) }); got > 256 {
+				t.Fatalf("Fib(20) allocated %.0f times; want at most 256 after warmup", got)
+			}
+		})
+	}
+}
+
+func BenchmarkRecursivePair(b *testing.B) {
+	for _, backend := range []string{"oldStack", "newStack", "newBytecode"} {
+		b.Run(backend, func(b *testing.B) {
+			i := compileRecursivePair(b, backend)
+			for range 80 {
+				if got, err := i.RunFunc("Fib", 20); err != nil || got != 10946 {
+					b.Fatalf("Fib(20) = %v, %v", got, err)
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := i.RunFunc("Fib", 20); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

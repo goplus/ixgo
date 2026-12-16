@@ -400,7 +400,7 @@ func TestCallOneArgWithoutCallerCache(t *testing.T) {
 	i := interp.New(interp.Config{})
 	caller := i.ReserveFunction(0, 0, 0, 2).NewFrame()
 	fn := i.ReserveFunction(1, 1, 0, 3)
-	fn.ReleaseFrame(nil, fn.AcquireFrame(nil))
+	fn.DeleteFrame(nil, fn.AllocFrame(nil))
 	fn.ShortLeaf = true
 	fn.Instructions = []interp.Instruction{func(fr *frame) {
 		if fr.Caller != caller || caller.Callee != fr || fr.Stack[2] != nil {
@@ -449,7 +449,7 @@ func TestBindTwoArgTwoResult(t *testing.T) {
 	parent.ChildFrame = 2
 	fn := i.ReserveFunction(2, 2, 0, 5)
 	fn.ShortLeaf = true
-	fn.ReleaseFrame(nil, fn.AcquireFrame(nil))
+	fn.DeleteFrame(nil, fn.AllocFrame(nil))
 	var child *frame
 	fn.Instructions = []interp.Instruction{func(fr *frame) {
 		if child != nil && fr != child {

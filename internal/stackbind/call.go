@@ -106,7 +106,7 @@ func bindStaticCall(fn *interp.Function, result register, args, dests []register
 	if fn.Results == 1 && fn.Args == 1 && fn.Env == 0 && len(args) == 1 && result >= 0 && dests == nil {
 		return bindOneArg(fn, args[0], result, false)
 	}
-	if fn.ShortLeaf && fn.Results == 2 && fn.Env == 0 && len(args) == fn.Args && len(dests) == 2 && dests[0] >= 0 && dests[1] >= 0 {
+	if fn.CanRunDirect() && fn.Results == 2 && fn.Env == 0 && len(args) == fn.Args && len(dests) == 2 && dests[0] >= 0 && dests[1] >= 0 {
 		switch len(args) {
 		case 1:
 			return bindOneArgTwoResult(fn, args[0], dests[0], dests[1])
@@ -130,7 +130,7 @@ func bindOneArg(fn *interp.Function, arg, result register, poolOnly bool) interp
 					fn.Call(caller, result, []register{arg}, nil, nil)
 					return
 				}
-				fr := fn.AcquireFrame(caller)
+				fr := fn.AllocFrame(caller)
 				fr.Stack[1] = caller.Stack[arg]
 				instrs := fn.Instructions
 				for fr.PC != obj.InvalidPC {
@@ -139,7 +139,7 @@ func bindOneArg(fn *interp.Function, arg, result register, poolOnly bool) interp
 					instruction(fr)
 				}
 				caller.Stack[result] = fr.Stack[0]
-				fn.ReleaseFrame(caller, fr)
+				fn.DeleteFrame(caller, fr)
 			}
 		}
 		return func(caller *frame) {
@@ -147,7 +147,7 @@ func bindOneArg(fn *interp.Function, arg, result register, poolOnly bool) interp
 				fn.Call(caller, result, []register{arg}, nil, nil)
 				return
 			}
-			fr := fn.BorrowChild(caller)
+			fr := fn.AllocFrameFromCaller(caller)
 			fr.Stack[1] = caller.Stack[arg]
 			instrs := fn.Instructions
 			for fr.PC != obj.InvalidPC {
@@ -156,7 +156,7 @@ func bindOneArg(fn *interp.Function, arg, result register, poolOnly bool) interp
 				instruction(fr)
 			}
 			caller.Stack[result] = fr.Stack[0]
-			fn.ReleaseChild(caller, fr)
+			fn.DeleteFrameToCaller(caller, fr)
 		}
 	}
 	return func(caller *frame) { fn.Call(caller, result, []register{arg}, nil, nil) }
@@ -164,13 +164,13 @@ func bindOneArg(fn *interp.Function, arg, result register, poolOnly bool) interp
 
 // bindOneArgTwoResult binds a call with one argument and two result registers.
 func bindOneArgTwoResult(fn *interp.Function, arg, result0, result1 register) interp.Instruction {
-	if fn.CanRunShortLeaf() {
+	if fn.CanRunDirect() {
 		return func(caller *frame) {
 			if caller.DeferID != 0 {
 				fn.Call(caller, -1, []register{arg}, []register{result0, result1}, nil)
 				return
 			}
-			fr := fn.BorrowChild(caller)
+			fr := fn.AllocFrameFromCaller(caller)
 			fr.Stack[2] = caller.Stack[arg]
 			instructions := fn.Instructions
 			for fr.PC != obj.InvalidPC {
@@ -179,7 +179,7 @@ func bindOneArgTwoResult(fn *interp.Function, arg, result0, result1 register) in
 				instruction(fr)
 			}
 			caller.Stack[result0], caller.Stack[result1] = fr.Stack[0], fr.Stack[1]
-			fn.ReleaseChild(caller, fr)
+			fn.DeleteFrameToCaller(caller, fr)
 		}
 	}
 	return func(caller *frame) {
@@ -195,7 +195,7 @@ func bindTwoArgTwoResult(fn *interp.Function, arg0, arg1, result0, result1 regis
 				fn.Call(caller, -1, []register{arg0, arg1}, []register{result0, result1}, nil)
 				return
 			}
-			fr := fn.BorrowChild(caller)
+			fr := fn.AllocFrameFromCaller(caller)
 			fr.Stack[2], fr.Stack[3] = caller.Stack[arg0], caller.Stack[arg1]
 			instructions := fn.Instructions
 			for fr.PC != obj.InvalidPC {
@@ -204,7 +204,7 @@ func bindTwoArgTwoResult(fn *interp.Function, arg0, arg1, result0, result1 regis
 				instruction(fr)
 			}
 			caller.Stack[result0], caller.Stack[result1] = fr.Stack[0], fr.Stack[1]
-			fn.ReleaseChild(caller, fr)
+			fn.DeleteFrameToCaller(caller, fr)
 		}
 	}
 	return func(caller *frame) {
@@ -220,13 +220,13 @@ func bindSingleArgMethod(fn *interp.Function, recv, arg, result register) interp
 			fn.Call(caller, result, []register{recv, arg}, nil, nil)
 			return
 		}
-		fr := fn.BorrowChild(caller)
+		fr := fn.AllocFrameFromCaller(caller)
 		fr.Stack[1], fr.Stack[2] = caller.Stack[recv], caller.Stack[arg]
 		fn.Run(fr)
 		if fr.PC == obj.InvalidPC {
 			caller.Stack[result] = fr.Stack[0]
 		}
-		fn.ReleaseChild(caller, fr)
+		fn.DeleteFrameToCaller(caller, fr)
 	}
 }
 

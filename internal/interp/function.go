@@ -37,8 +37,8 @@ type Function struct {
 	recoverBlock int // block index plus one, zero for a manually bound handler
 }
 
-// AcquireFrame acquires a callee frame from the function pool.
-func (f *Function) AcquireFrame(caller *Frame) *Frame {
+// AllocFrame acquires a callee frame from the function pool.
+func (f *Function) AllocFrame(caller *Frame) *Frame {
 	var fr *Frame
 	if f.cached.Load() == 1 {
 		fr = f.pool.Get().(*Frame)
@@ -62,19 +62,19 @@ func (f *Function) NewFrame() *Frame {
 	return &Frame{Function: f, Stack: append([]Value{}, f.Stack...)}
 }
 
-// ReleaseFrame returns a callee frame to the function pool.
-func (f *Function) ReleaseFrame(caller *Frame, fr *Frame) {
+// DeleteFrame returns a callee frame to the function pool.
+func (f *Function) DeleteFrame(caller *Frame, fr *Frame) {
 	if caller != nil && caller.Callee == fr {
 		caller.Callee = nil
 	}
 	if f.cached.Load() == 1 {
-		f.resetFrame(fr)
+		f.ReleaseFrame(fr)
 		f.pool.Put(fr)
 	}
 }
 
-// BorrowChild takes a cached child from the caller or acquires a frame.
-func (f *Function) BorrowChild(caller *Frame) *Frame {
+// AllocFrameFromCaller takes a cached child from the caller or acquires a frame.
+func (f *Function) AllocFrameFromCaller(caller *Frame) *Frame {
 	if caller != nil && caller.Function != nil && caller.Function.ChildFrame >= 0 {
 		reg := caller.Function.ChildFrame
 		if spare, ok := caller.Stack[reg].(*Frame); ok && spare.Function == f {
@@ -85,29 +85,46 @@ func (f *Function) BorrowChild(caller *Frame) *Frame {
 			return spare
 		}
 	}
-	return f.AcquireFrame(caller)
+	return f.AllocFrame(caller)
 }
 
-// ReleaseChild returns a frame to the caller cache or function pool.
-func (f *Function) ReleaseChild(caller, child *Frame) {
+// DeleteFrameToCaller returns a frame to the caller cache or function pool.
+func (f *Function) DeleteFrameToCaller(caller, child *Frame) {
 	if caller != nil && caller.Function != nil && caller.Function.ChildFrame >= 0 && f.cached.Load() == 1 {
 		reg := caller.Function.ChildFrame
 		if caller.Stack[reg] != nil {
-			f.ReleaseFrame(caller, child)
+			f.DeleteFrame(caller, child)
 			return
 		}
 		caller.Callee = nil
-		f.resetFrame(child)
+		f.ReleaseFrame(child)
 		caller.Stack[reg] = child
 		return
 	}
-	f.ReleaseFrame(caller, child)
+	f.DeleteFrame(caller, child)
 }
 
-func (f *Function) resetFrame(fr *Frame) {
+func (f *Function) ReleaseFrame(fr *Frame) {
+	if f.FrameCacheSafe {
+		clear(fr.Phi)
+		fr.Caller, fr.Callee = nil, nil
+		fr.Defers, fr.Panic = nil, nil
+		fr.DeferID = 0
+		return
+	}
+	f.ResetFrame(fr)
+}
+
+func (f *Function) ResetFrame(fr *Frame) {
 	if !f.FrameCacheSafe {
 		if f.ClearRegs == nil {
-			copy(fr.Stack, f.Stack)
+			if r := f.ChildFrame; r >= 0 {
+				// The spare is already reset and can retain its own cached child.
+				copy(fr.Stack[:r], f.Stack[:r])
+				copy(fr.Stack[r+1:], f.Stack[r+1:])
+			} else {
+				copy(fr.Stack, f.Stack)
+			}
 		} else {
 			for _, regs := range f.ClearRegs {
 				clear(fr.Stack[regs.Start:regs.End])
@@ -133,15 +150,26 @@ func (f *Function) SetRecoverBlock(block int) {
 
 // Run executes the default stack backend.
 func (f *Function) Run(fr *Frame) {
-	if tracker := f.Interp.config.ExecutionTracker; tracker != nil && !tracker.IsClosed() {
-		f.runTracked(fr, tracker)
-		return
+	if f.RunMode == RunAuto {
+		if tracker := f.Interp.config.ExecutionTracker; tracker != nil && !tracker.IsClosed() {
+			f.runTracked(fr, tracker)
+			return
+		}
+		if f.Recover != nil || f.recoverBlock != 0 {
+			f.runWithRecovery(fr)
+			return
+		}
 	}
-	if f.Recover != nil || f.recoverBlock != 0 {
+	switch f.RunMode {
+	case RunTracked:
+		f.runTracked(fr, f.Interp.config.ExecutionTracker)
+	case RunRecovery:
 		f.runWithRecovery(fr)
-		return
+	case RunTrackedRecovery:
+		f.runTracked(fr, f.Interp.config.ExecutionTracker)
+	default:
+		f.runInstructions(fr)
 	}
-	f.runInstructions(fr)
 }
 
 func (f *Function) runTracked(fr *Frame, tracker *ExecutionTracker) {
@@ -278,7 +306,7 @@ func (f *Function) CallReflect(typ reflect.Type, args []reflect.Value, env []Val
 	if caller.DeferID != 0 {
 		defer i.trackDeferFrame(caller)
 	}
-	fr := f.AcquireFrame(caller)
+	fr := f.AllocFrame(caller)
 	for j, v := range args {
 		fr.Stack[f.Results+j] = v.Interface()
 	}
@@ -295,20 +323,26 @@ func (f *Function) CallReflect(typ reflect.Type, args []reflect.Value, env []Val
 			}
 		}
 	}
-	f.ReleaseFrame(caller, fr)
+	f.DeleteFrame(caller, fr)
 	return out
 }
 
 // CanRunShortLeaf reports whether a stack call can use its caller's exit poll.
 func (fn *Function) CanRunShortLeaf() bool {
-	return fn.ShortLeaf && fn.Recover == nil && fn.recoverBlock == 0 && fn.Dispatch == nil && fn.Interp.config.ExecutionTracker == nil
+	return fn.ShortLeaf && fn.CanRunDirect()
+}
+
+// CanRunDirect reports whether the stack binder can execute this function's
+// instruction stream directly from a specialized caller.
+func (fn *Function) CanRunDirect() bool {
+	return fn.RunMode == RunNormal && fn.Dispatch == nil
 }
 
 func (fn *Function) Call(caller *Frame, result Register, args, dests []Register, env []Value) {
 	if caller != nil && caller.DeferID != 0 {
 		defer fn.Interp.trackDeferFrame(caller)
 	}
-	fr := fn.BorrowChild(caller)
+	fr := fn.AllocFrameFromCaller(caller)
 	for j, src := range args {
 		fr.Stack[fn.Results+j] = caller.Get(src)
 	}
@@ -319,7 +353,7 @@ func (fn *Function) Call(caller *Frame, result Register, args, dests []Register,
 	if fr.PC == obj.InvalidPC && (dests != nil || result >= 0) {
 		copyResults(caller, fr, result, dests)
 	}
-	fn.ReleaseChild(caller, fr)
+	fn.DeleteFrameToCaller(caller, fr)
 }
 
 // Closure pairs a resolved function with the values captured by its body.

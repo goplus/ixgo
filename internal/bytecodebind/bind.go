@@ -125,6 +125,7 @@ func Bind(p *bc.Program, opts Options) (*interp.Interp, error) {
 			return nil, fmt.Errorf("bytecodebind: invalid entry block for %s", f.Name)
 		}
 		code := make(bytecodeexec.Code, len(f.Code))
+		var childCache bool
 		for pc, raw := range f.Code {
 			d, err := bindInstruction(raw, f, funcs, decoder, rt, opts, target)
 			if err != nil {
@@ -133,11 +134,18 @@ func Bind(p *bc.Program, opts Options) (*interp.Interp, error) {
 			if pc == len(code)-1 && d.Op != obj.OpReturn && d.Op != obj.OpPanic && d.Op != obj.OpJump && d.Op != obj.OpIf {
 				return nil, fmt.Errorf("bytecodebind: %s falls off the instruction stream", f.Name)
 			}
+			childCache = childCache || (d.Op == obj.OpCall && d.Body != nil && d.Body.Results > 1)
 			d.GC = p.GC
 			code[pc] = d
 		}
 		if p.GC {
 			bindGC(f, target)
+		}
+		if childCache {
+			// Reserve a private slot after the artifact and bound constants.
+			target.ChildFrame = obj.Register(len(target.Stack))
+			target.CacheRegs = append(target.CacheRegs, target.ChildFrame)
+			target.Stack = append(target.Stack, nil)
 		}
 		target.Dispatch = code
 		if f.Package == p.Main && f.Member != "" {

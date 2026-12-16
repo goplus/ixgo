@@ -120,6 +120,20 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	}
 	c := compiler{interp: target.Interp, options: options, registers: make(map[ssa.Value]register), fset: fn.Prog.Fset}
 	c.Code = interp.Code{Args: target.Args, Results: target.Results, Env: target.Env, Base: target.Base, ChildFrame: -1, Stack: make([]value, target.Results)}
+	if options.Tracker != nil {
+		if fn.Recover != nil {
+			c.RunMode = interp.RunTrackedRecovery
+		} else {
+			c.RunMode = interp.RunTracked
+		}
+	} else if fn.Recover != nil {
+		c.RunMode = interp.RunRecovery
+	} else {
+		c.RunMode = interp.RunNormal
+	}
+	// Publish the mode before lowering instructions so recursive calls can use
+	// the same direct path while the function body is still being compiled.
+	target.RunMode = c.RunMode
 	for _, p := range fn.Params {
 		c.reg(p)
 	}
@@ -202,6 +216,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	}
 	if c.childCache {
 		c.ChildFrame = register(len(c.Stack))
+		c.CacheRegs = append(c.CacheRegs, c.ChildFrame)
 		c.Stack = append(c.Stack, nil)
 	}
 	for _, call := range c.shortCalls {
@@ -247,6 +262,10 @@ func (c *compiler) planCleanup(sig *types.Signature) {
 		default:
 			keep[reg] = reusableScalar(v.Type())
 		}
+	}
+	// The cached child has already been cleaned and can retain its own spare.
+	if c.ChildFrame >= 0 {
+		keep[c.ChildFrame] = true
 	}
 	c.ClearRegs = []interp.RegRange{}
 	for n := 0; n < len(keep); {

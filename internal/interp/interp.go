@@ -164,7 +164,7 @@ func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, dis
 	if caller.DeferID != 0 {
 		defer i.trackDeferFrame(caller)
 	}
-	fr := f.AcquireFrame(caller)
+	fr := f.AllocFrame(caller)
 	copy(fr.Stack[f.Results:f.Results+f.Args], args)
 	copy(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
 	f.Run(fr)
@@ -179,7 +179,7 @@ func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, dis
 			result = fr.resultTuple()
 		}
 	}
-	f.ReleaseFrame(caller, fr)
+	f.DeleteFrame(caller, fr)
 	return
 }
 

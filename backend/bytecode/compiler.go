@@ -290,10 +290,11 @@ func (s *sourceCompiler) global(g *ssa.Global) string {
 
 type functionCompiler struct {
 	*sourceCompiler
-	fn   *ssa.Function
-	code bc.Function
-	regs map[ssa.Value]obj.Register
-	err  error
+	fn       *ssa.Function
+	code     bc.Function
+	regs     map[ssa.Value]obj.Register
+	extracts map[*ssa.Extract]bool
+	err      error
 }
 
 func (f *functionCompiler) typ(t types.Type) bc.TypeID {
@@ -326,7 +327,11 @@ func (f *functionCompiler) compile() error {
 			f.code.RecoverPC = int32(len(f.code.Code))
 		}
 		for i, in := range b.Instrs {
-			switch in.(type) {
+			switch in := in.(type) {
+			case *ssa.Extract:
+				if f.extracts[in] {
+					continue
+				}
 			case *ssa.DebugRef:
 				continue
 			case *ssa.Phi:
@@ -469,6 +474,7 @@ func (f *functionCompiler) encodeConst(v *ssa.Const) bc.Value {
 func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *bc.Aux) bool {
 	var call *ssa.CallCommon
 	var op obj.Opcode
+	var dests []obj.Register
 	switch v := in.(type) {
 	case *ssa.MakeClosure:
 		a.Kind = bc.AuxClosure
@@ -480,6 +486,10 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 		return true
 	case *ssa.Call:
 		call, op = &v.Call, obj.OpCall
+		dests = f.callDests(v)
+		if dests != nil {
+			d.RuntimeResult = -1
+		}
 	case *ssa.Go:
 		call, op = &v.Call, obj.OpGo
 	case *ssa.Defer:
@@ -500,7 +510,7 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 	if call.IsInvoke() {
 		ca.Kind = obj.CallKind(3)
 		ca.Target = f.reg(call.Value)
-		ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments}
+		ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments, ExtractResults: dests}
 		a.Kind, a.Call, a.Method = bc.AuxInvokeCall, ca, call.Method.Name()
 		return true
 	}
@@ -525,18 +535,46 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 	if !ok {
 		ca.Kind = obj.CallKind(0)
 		ca.Target = f.reg(call.Value)
-		ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments}
+		ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments, ExtractResults: dests}
 		a.Kind, a.Call = bc.AuxDynamicCall, ca
 		return true
 	}
 	ca.Kind = obj.CallKind(1)
-	ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments}
+	ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments, ExtractResults: dests}
 	if len(fn.Blocks) != 0 {
 		a.Kind, a.Call, a.Body = bc.AuxBodyCall, ca, f.body(fn)
 	} else {
 		a.Kind, a.Call, a.Symbol = bc.AuxExternalCall, ca, f.external(fn)
 	}
 	return true
+}
+
+// A call can write results directly when every use is a distinct extraction
+// in its block. Keep the tuple path for all other uses.
+func (f *functionCompiler) callDests(call *ssa.Call) []obj.Register {
+	n := call.Call.Signature().Results().Len()
+	refs := *call.Referrers()
+	if n < 2 || len(refs) == 0 {
+		return nil
+	}
+	dests := make([]obj.Register, n)
+	for i := range dests {
+		dests[i] = -1
+	}
+	for _, ref := range refs {
+		ex, ok := ref.(*ssa.Extract)
+		if !ok || ex.Block() != call.Block() || dests[ex.Index] >= 0 {
+			return nil
+		}
+		dests[ex.Index] = f.reg(ex)
+	}
+	if f.extracts == nil {
+		f.extracts = make(map[*ssa.Extract]bool)
+	}
+	for _, ref := range refs {
+		f.extracts[ref.(*ssa.Extract)] = true
+	}
+	return dests
 }
 
 func builtinInterfaceArgs(name string, args []ssa.Value) []bool {
