@@ -16,6 +16,10 @@ func EncodeDebugObject(obj types.Object, id TypeID) (DebugObject, error) {
 		out.PackagePath, out.PackageName = pkg.Path(), pkg.Name()
 	}
 	switch obj := obj.(type) {
+	case *types.Func:
+		out.Kind = DebugObjectFunc
+	case *types.Builtin:
+		out.Kind = DebugObjectBuiltin
 	case *types.Var:
 		out.Kind = DebugObjectVar
 	case *types.Const:
@@ -40,6 +44,20 @@ func DecodeDebugObject(obj DebugObject, typ types.Type) (types.Object, error) {
 		pkg = types.NewPackage(obj.PackagePath, obj.PackageName)
 	}
 	switch obj.Kind {
+	case DebugObjectFunc:
+		sig, ok := typ.(*types.Signature)
+		if !ok {
+			return nil, fmt.Errorf("bytecode: invalid debug function signature")
+		}
+		return types.NewFunc(obj.Pos, pkg, obj.Name, sig), nil
+	case DebugObjectBuiltin:
+		if builtin, ok := types.Universe.Lookup(obj.Name).(*types.Builtin); ok {
+			return builtin, nil
+		}
+		if builtin, ok := types.Unsafe.Scope().Lookup(obj.Name).(*types.Builtin); ok {
+			return builtin, nil
+		}
+		return nil, fmt.Errorf("bytecode: unknown debug builtin %q", obj.Name)
 	case DebugObjectVar:
 		return types.NewVar(obj.Pos, pkg, obj.Name, typ), nil
 	case DebugObjectConst:

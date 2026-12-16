@@ -269,7 +269,7 @@ func TestKindIntegerEncoding(t *testing.T) {
 		{"aux", uint8(AuxInstructionDebugRef), 1, func(k uint8) any { return Aux{Kind: AuxKind(k)} }, func(e *bytecodeDataEncoder, v any) { a := v.(Aux); codecbytecodeAuxEncode(e, &a) }, func(d *bytecodeDataDecoder) any { var a Aux; codecbytecodeAuxDecode(d, &a); return a }},
 		{"value", uint8(ValueExternal), 1, func(k uint8) any { return Value{Kind: ValueKind(k)} }, func(e *bytecodeDataEncoder, v any) { a := v.(Value); codecbytecodeValueEncode(e, &a) }, func(d *bytecodeDataDecoder) any { var a Value; codecbytecodeValueDecode(d, &a); return a }},
 		{"member", uint8(MemberType), 4, func(k uint8) any { return Member{Kind: MemberKind(k)} }, func(e *bytecodeDataEncoder, v any) { a := v.(Member); codecbytecodeMemberEncode(e, &a) }, func(d *bytecodeDataDecoder) any { var a Member; codecbytecodeMemberDecode(d, &a); return a }},
-		{"debug", uint8(DebugObjectConst), 1, func(k uint8) any { return DebugObject{Kind: DebugObjectKind(k)} }, func(e *bytecodeDataEncoder, v any) { a := v.(DebugObject); codecbytecodeDebugObjectEncode(e, &a) }, func(d *bytecodeDataDecoder) any { var a DebugObject; codecbytecodeDebugObjectDecode(d, &a); return a }},
+		{"debug", uint8(DebugObjectBuiltin), 1, func(k uint8) any { return DebugObject{Kind: DebugObjectKind(k)} }, func(e *bytecodeDataEncoder, v any) { a := v.(DebugObject); codecbytecodeDebugObjectEncode(e, &a) }, func(d *bytecodeDataDecoder) any { var a DebugObject; codecbytecodeDebugObjectDecode(d, &a); return a }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
