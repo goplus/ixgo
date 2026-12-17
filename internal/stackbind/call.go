@@ -123,43 +123,51 @@ func bindDynamicCall(target, result register, args, dests []register) interp.Ins
 }
 
 func bindOneArg(fn *interp.Function, arg, result register, poolOnly bool) interp.Instruction {
-	if fn.CanRunShortLeaf() {
-		if poolOnly {
-			return func(caller *frame) {
-				if caller.DeferID != 0 {
-					fn.Call(caller, result, []register{arg}, nil, nil)
-					return
-				}
-				fr := fn.AllocFrame(caller)
-				fr.Stack[1] = caller.Stack[arg]
-				instrs := fn.Instructions
-				for fr.PC != obj.InvalidPC {
-					instruction := instrs[fr.PC]
-					fr.PC++
-					instruction(fr)
-				}
-				caller.Stack[result] = fr.Stack[0]
-				fn.DeleteFrame(caller, fr)
-			}
-		}
-		return func(caller *frame) {
-			if caller.DeferID != 0 {
-				fn.Call(caller, result, []register{arg}, nil, nil)
-				return
-			}
-			fr := fn.AllocFrameFromCaller(caller)
-			fr.Stack[1] = caller.Stack[arg]
-			instrs := fn.Instructions
-			for fr.PC != obj.InvalidPC {
-				instruction := instrs[fr.PC]
-				fr.PC++
-				instruction(fr)
-			}
-			caller.Stack[result] = fr.Stack[0]
-			fn.DeleteFrameToCaller(caller, fr)
-		}
+	if !fn.CanRunDirect() {
+		return func(caller *frame) { fn.Call(caller, result, []register{arg}, nil, nil) }
 	}
-	return func(caller *frame) { fn.Call(caller, result, []register{arg}, nil, nil) }
+	if poolOnly || !fn.FrameCacheSafe {
+		return bindOneArgPool(fn, arg, result)
+	}
+	return bindOneArgCached(fn, arg, result)
+}
+
+func bindOneArgPool(fn *interp.Function, arg, result register) interp.Instruction {
+	return func(caller *frame) {
+		if caller.DeferID != 0 {
+			fn.Call(caller, result, []register{arg}, nil, nil)
+			return
+		}
+		fr := fn.AllocFrame(caller)
+		fr.Stack[1] = caller.Stack[arg]
+		instrs := fn.Instructions
+		for fr.PC != obj.InvalidPC {
+			instruction := instrs[fr.PC]
+			fr.PC++
+			instruction(fr)
+		}
+		caller.Stack[result] = fr.Stack[0]
+		fn.DeleteFrame(caller, fr)
+	}
+}
+
+func bindOneArgCached(fn *interp.Function, arg, result register) interp.Instruction {
+	return func(caller *frame) {
+		if caller.DeferID != 0 {
+			fn.Call(caller, result, []register{arg}, nil, nil)
+			return
+		}
+		fr := fn.AllocFrameFromCaller(caller)
+		fr.Stack[1] = caller.Stack[arg]
+		instrs := fn.Instructions
+		for fr.PC != obj.InvalidPC {
+			instruction := instrs[fr.PC]
+			fr.PC++
+			instruction(fr)
+		}
+		caller.Stack[result] = fr.Stack[0]
+		fn.DeleteFrameToCaller(caller, fr)
+	}
 }
 
 // bindOneArgTwoResult binds a call with one argument and two result registers.
@@ -220,18 +228,28 @@ func bindSingleArgMethod(fn *interp.Function, recv, arg, result register) interp
 			fn.Call(caller, result, []register{recv, arg}, nil, nil)
 			return
 		}
-		fr := fn.AllocFrameFromCaller(caller)
-		fr.Stack[1], fr.Stack[2] = caller.Stack[recv], caller.Stack[arg]
-		if fn.Dispatch != nil {
-			fn.RunDispatch(fr)
-		} else {
-			fn.Run(fr)
+		if fn.FrameCacheSafe && caller.Function != nil && caller.Function.ChildFrame >= 0 {
+			runSingleArgMethodFromCaller(caller, fn, recv, arg, result)
+			return
 		}
+		fr := fn.AllocFrame(caller)
+		fr.Stack[1], fr.Stack[2] = caller.Stack[recv], caller.Stack[arg]
+		fn.Run(fr)
 		if fr.PC == obj.InvalidPC {
 			caller.Stack[result] = fr.Stack[0]
 		}
-		fn.DeleteFrameToCaller(caller, fr)
+		fn.DeleteFrame(caller, fr)
 	}
+}
+
+func runSingleArgMethodFromCaller(caller *frame, fn *interp.Function, recv, arg, result register) {
+	fr := fn.AllocFrameFromCaller(caller)
+	fr.Stack[1], fr.Stack[2] = caller.Stack[recv], caller.Stack[arg]
+	fn.Run(fr)
+	if fr.PC == obj.InvalidPC {
+		caller.Stack[result] = fr.Stack[0]
+	}
+	fn.DeleteFrameToCaller(caller, fr)
 }
 
 // BindExternal prepares reflection metadata once for a stack call site.
