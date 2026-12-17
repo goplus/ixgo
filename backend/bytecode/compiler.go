@@ -359,7 +359,72 @@ func (f *functionCompiler) compile() error {
 			f.code.Positions = append(f.code.Positions, pos)
 		}
 	}
+	f.numeric()
 	return nil
+}
+
+func (f *functionCompiler) numeric() {
+	if f.fn.Signature.Recv() != nil || f.fn.Signature.Results() == nil || f.code.Recover {
+		return
+	}
+	n := &bc.NumericInput{Types: make(map[obj.Register]bc.TypeID), Results: make([]bc.TypeID, f.code.Results), Boundaries: make([]bc.Boundary, len(f.code.Code))}
+	for v, r := range f.regs {
+		if isNumericType(v.Type()) {
+			n.Types[r] = f.typ(v.Type())
+		}
+	}
+	for i := 0; i < f.code.Results; i++ {
+		t := f.fn.Signature.Results().At(i).Type()
+		if !isNumericType(t) {
+			return
+		}
+		id := f.typ(t)
+		n.Results[i] = id
+		// Result slots precede the registers assigned to SSA values.
+		n.Types[obj.Register(i)] = id
+	}
+	for pc, d := range f.code.Code {
+		if !numericInstructionSupported(d) {
+			n.Boundaries[pc] = bc.Boundary{Reads: slices.Clone(d.RuntimeArgs), Writes: numericWrite(d.RuntimeResult)}
+		}
+	}
+	if len(n.Types) != 0 {
+		f.code.Numeric = n
+	}
+}
+
+func numericWrite(r obj.Register) []obj.Register {
+	if r < 0 {
+		return nil
+	}
+	return []obj.Register{r}
+}
+
+func numericInstructionSupported(d bc.Instruction) bool {
+	switch d.Op {
+	case obj.OpBinOp:
+		return d.Aux.Kind == bc.AuxBinaryOp
+	case obj.OpUnOp:
+		return d.Aux.Kind == bc.AuxUnaryOp
+	case obj.OpJump, obj.OpIf, obj.OpPhi, obj.OpReturn:
+		return true
+	default:
+		return false
+	}
+}
+
+func isNumericType(t types.Type) bool {
+	b, ok := types.Default(t).Underlying().(*types.Basic)
+	if !ok {
+		return false
+	}
+	switch b.Kind() {
+	case types.Bool, types.Int, types.Int8, types.Int16, types.Int32, types.Int64,
+		types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Uintptr,
+		types.Float32, types.Float64, types.Complex64, types.Complex128:
+		return true
+	}
+	return false
 }
 
 func (f *functionCompiler) lowerControl(in ssa.Instruction, d *bc.Instruction, a *bc.Aux) bool {

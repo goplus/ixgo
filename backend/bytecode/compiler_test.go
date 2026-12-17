@@ -2,6 +2,7 @@ package bytecode_test
 
 import (
 	"bytes"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -9,6 +10,8 @@ import (
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/backend/bytecode"
 	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/bytecodeexec"
+	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 	_ "github.com/goplus/ixgo/pkg/strconv"
 )
@@ -102,5 +105,64 @@ func TestCompileSSA(t *testing.T) {
 	}
 	if v, err := i.RunFunc("Run"); err != nil || v != 34 {
 		t.Fatalf("Run = %v, %v; want 34", v, err)
+	}
+}
+
+func TestCompileNumericResults(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+func Arithmetic(n int) int {
+	s := 0
+	for i := 0; i < n; i++ { s += i }
+	return s
+}
+func Pair(n int) (int, bool) { return n + 1, n < 0 }
+func PairLoop(n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		v, negative := Pair(i)
+		if !negative { s += v }
+	}
+	return s
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := bytecode.NewCompiler(ctx).Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Inspect the bound entry so a successful boxed fallback fails this test.
+	entries := reflect.ValueOf(i).Elem().FieldByName("entries")
+	for _, tc := range []struct {
+		name string
+		arg  int
+		want any
+	}{
+		{"Arithmetic", 1000, 499500},
+		{"Pair", -2, interp.Tuple{-1, true}},
+		{"PairLoop", 1000, 500500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := entries.MapIndex(reflect.ValueOf(tc.name))
+			if !entry.IsValid() {
+				t.Fatalf("missing entry %s", tc.name)
+			}
+			dispatch := entry.Elem().FieldByName("Dispatch").Elem()
+			if !dispatch.IsValid() {
+				t.Fatal("missing dispatcher")
+			}
+			if got, want := dispatch.Type(), reflect.TypeFor[*bytecodeexec.NumericCode](); got != want {
+				t.Fatalf("dispatcher type = %v; want %v", got, want)
+			}
+			if got, err := i.RunFunc(tc.name, tc.arg); err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("%s(%d) = %v, %v; want %v", tc.name, tc.arg, got, err, tc.want)
+			}
+		})
 	}
 }
