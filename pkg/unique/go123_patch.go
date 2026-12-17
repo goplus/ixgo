@@ -24,7 +24,9 @@ var patch_clone []byte
 var patch_handle []byte
 
 func init() {
-	reg.RegisterExternal("unique.runtime_registerUniqueMapCleanup", runtime_registerUniqueMapCleanup)
+	if err := reg.RegisterExternal("unique.runtime_registerUniqueMapCleanup", runtime_registerUniqueMapCleanup); err != nil {
+		panic(err)
+	}
 	reg.RegisterPatch("unique", patch_clone, patch_handle)
 }
 

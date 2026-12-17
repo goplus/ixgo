@@ -8,20 +8,32 @@ import (
 	qt "encoding/json/jsontext"
 	q "encoding/json/v2"
 
-	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/encoding/json/jsontext"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/json.go
 var patch_data []byte
 
 func init() {
-	reg.RegisterExternal("encoding/json/v2@patch.getOptionAny", getOptionAny)
-	reg.RegisterExternal("encoding/json/v2@patch.getOptionBool", getOptionBool)
-	reg.RegisterExternal("encoding/json/v2@patch.marshalFuncAny", marshalFuncAny)
-	reg.RegisterExternal("encoding/json/v2@patch.marshalToFuncAny", marshalToFuncAny)
-	reg.RegisterExternal("encoding/json/v2@patch.unmarshalFuncAny", unmarshalFuncAny)
-	reg.RegisterExternal("encoding/json/v2@patch.unmarshalFromFuncAny", unmarshalFromFuncAny)
+	if err := reg.RegisterExternal("encoding/json/v2@patch.getOptionAny", getOptionAny); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("encoding/json/v2@patch.getOptionBool", getOptionBool); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("encoding/json/v2@patch.marshalFuncAny", marshalFuncAny); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("encoding/json/v2@patch.marshalToFuncAny", marshalToFuncAny); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("encoding/json/v2@patch.unmarshalFuncAny", unmarshalFuncAny); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("encoding/json/v2@patch.unmarshalFromFuncAny", unmarshalFromFuncAny); err != nil {
+		panic(err)
+	}
 	reg.RegisterPatch("encoding/json/v2", patch_data)
 }
 

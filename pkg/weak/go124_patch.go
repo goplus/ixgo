@@ -8,16 +8,20 @@ import (
 
 	"unsafe"
 
-	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/runtime"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/weak.go
 var patch_data []byte
 
 func init() {
-	reg.RegisterExternal("weak.runtime_registerWeakPointer", runtime_registerWeakPointer)
-	reg.RegisterExternal("weak.runtime_makeStrongFromWeak", runtime_makeStrongFromWeak)
+	if err := reg.RegisterExternal("weak.runtime_registerWeakPointer", runtime_registerWeakPointer); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("weak.runtime_makeStrongFromWeak", runtime_makeStrongFromWeak); err != nil {
+		panic(err)
+	}
 	reg.RegisterPatch("weak", patch_data)
 }
 

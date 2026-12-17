@@ -17,22 +17,26 @@ const IsLLGo = false
 
 func init() {
 	if funcval.IsSupport {
-		RegisterExternal("(reflect.Value).Pointer", func(fr *frame, v reflect.Value) uintptr {
+		if err := RegisterExternal("(reflect.Value).Pointer", func(fr *frame, v reflect.Value) uintptr {
 			if v.Kind() == reflect.Func {
 				if c := fr.pfn.Interp.getMakeFuncVal(v.Interface()); c != nil && c.interp == fr.pfn.Interp {
 					return uintptr(c.pfn.base)
 				}
 			}
 			return v.Pointer()
-		})
-		RegisterExternal("(reflect.Value).UnsafePointer", func(fr *frame, v reflect.Value) unsafe.Pointer {
+		}); err != nil {
+			panic(err)
+		}
+		if err := RegisterExternal("(reflect.Value).UnsafePointer", func(fr *frame, v reflect.Value) unsafe.Pointer {
 			if v.Kind() == reflect.Func {
 				if c := fr.pfn.Interp.getMakeFuncVal(v.Interface()); c != nil && c.interp == fr.pfn.Interp {
 					return unsafe.Pointer(uintptr(c.pfn.base))
 				}
 			}
 			return v.UnsafePointer()
-		})
+		}); err != nil {
+			panic(err)
+		}
 	}
 }
 

@@ -77,9 +77,13 @@ type hostBindingRegistry struct {
 	packages  sync.Map // package path -> struct{}
 	methods   sync.Map // receiver type -> *sync.Map (method -> DirectCallAdapter)
 	selectors sync.Map // package path -> *sync.Map (selector -> struct{})
+	indexed   sync.Map // package path -> package version
+	indexMu   sync.Mutex
 }
 
 func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
+	r.indexMu.Lock()
+	defer r.indexMu.Unlock()
 	r.packages.Store(pkgPath, struct{}{})
 	for selector, adapter := range bindings {
 		externalKey := directCallSymbol(pkgPath, selector)
@@ -87,13 +91,15 @@ func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[s
 		selectors, _ := r.selectors.LoadOrStore(pkgPath, new(sync.Map))
 		selectors.(*sync.Map).Store(selector, struct{}{})
 	}
+	r.indexed.Delete(pkgPath)
 }
 
 // RegisterExternal registers an external variable address or func for the
 // whole process. Method-shaped keys such as "(*net.Dialer).DialContext"
 // override interface dispatch as well as direct calls. A per-Context
 // Context.RegisterExternal with the same key takes precedence; passing nil
-// here removes the global entry.
+// here removes the global entry. Values other than pointers, functions,
+// and nil return an error.
 func RegisterExternal(key string, i interface{}) error {
 	return reg.RegisterExternal(key, i)
 }
@@ -156,6 +162,15 @@ func (r *hostBindingRegistry) registerDirectCallMethods(pkgPath string, namedTyp
 	if !ok {
 		return
 	}
+	version := reg.PackageVersion(pkgPath)
+	if indexed, ok := r.indexed.Load(pkgPath); ok && indexed == version {
+		return
+	}
+	r.indexMu.Lock()
+	defer r.indexMu.Unlock()
+	if indexed, ok := r.indexed.Load(pkgPath); ok && indexed == version {
+		return
+	}
 	selectors.(*sync.Map).Range(func(key, _ any) bool {
 		selector := key.(string)
 		receiver, method, ok := registeredDirectCallMethod(namedTypes, selector)
@@ -170,6 +185,7 @@ func (r *hostBindingRegistry) registerDirectCallMethods(pkgPath string, namedTyp
 		methods.(*sync.Map).Store(method, adapter.(DirectCallAdapter))
 		return true
 	})
+	r.indexed.Store(pkgPath, version)
 }
 
 func registeredDirectCallMethod(namedTypes map[string]reflect.Type, selector string) (reflect.Type, string, bool) {

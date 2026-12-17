@@ -44,7 +44,13 @@ func toHTTPError(err error) (msg string, httpStatus int)
 
 func init() {
 	// support github.com/goplus/gogen.checker_infer
-	ixgo.RegisterExternal("go/types.(*Checker).infer", checker_infer)
-	ixgo.RegisterExternal("net/http.serveContent", serveContent)
-	ixgo.RegisterExternal("net/http.toHTTPError", toHTTPError)
+	if err := ixgo.RegisterExternal("go/types.(*Checker).infer", checker_infer); err != nil {
+		panic(err)
+	}
+	if err := ixgo.RegisterExternal("net/http.serveContent", serveContent); err != nil {
+		panic(err)
+	}
+	if err := ixgo.RegisterExternal("net/http.toHTTPError", toHTTPError); err != nil {
+		panic(err)
+	}
 }

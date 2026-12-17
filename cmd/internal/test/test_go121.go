@@ -23,8 +23,16 @@ func setNewIncNonDefault(newIncNonDefault func(string) func())
 func write(fd uintptr, p unsafe.Pointer, n int32) int32
 
 func init() {
-	ixgo.RegisterExternal("internal/godebug.setUpdate", setUpdate)
-	ixgo.RegisterExternal("internal/godebug.registerMetric", registerMetric)
-	ixgo.RegisterExternal("internal/godebug.setNewIncNonDefault", setNewIncNonDefault)
-	ixgo.RegisterExternal("internal/godebug.write", write)
+	if err := ixgo.RegisterExternal("internal/godebug.setUpdate", setUpdate); err != nil {
+		panic(err)
+	}
+	if err := ixgo.RegisterExternal("internal/godebug.registerMetric", registerMetric); err != nil {
+		panic(err)
+	}
+	if err := ixgo.RegisterExternal("internal/godebug.setNewIncNonDefault", setNewIncNonDefault); err != nil {
+		panic(err)
+	}
+	if err := ixgo.RegisterExternal("internal/godebug.write", write); err != nil {
+		panic(err)
+	}
 }

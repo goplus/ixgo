@@ -9,8 +9,8 @@ import (
 	"reflect"
 	_ "unsafe"
 
-	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/database/sql/driver"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:linkname convertAssign database/sql.convertAssign
@@ -20,8 +20,12 @@ func convertAssign(dest, src any) error
 var patch_data []byte
 
 func init() {
-	reg.RegisterExternal("database/sql.convertAssign", convertAssign)
-	reg.RegisterExternal("database/sql.callValuerValue", callValuerValue)
+	if err := reg.RegisterExternal("database/sql.convertAssign", convertAssign); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("database/sql.callValuerValue", callValuerValue); err != nil {
+		panic(err)
+	}
 	reg.RegisterPatch("database/sql", patch_data)
 }
 

@@ -1,4 +1,4 @@
-// Package reg stores external interpreter registrations.
+// Package reg stores host package, source patch, and external registrations.
 package reg
 
 import (
@@ -13,7 +13,7 @@ var externalVersion atomic.Uint64
 var patches = make(map[string][]interface{})
 
 // RegisterExternal registers a process-wide external variable address or function.
-// Passing nil removes the registration.
+// Passing nil removes the registration. Other values must be pointers or functions.
 func RegisterExternal(key string, value interface{}) error {
 	if value == nil {
 		if _, ok := externals.LoadAndDelete(key); ok {
@@ -27,7 +27,7 @@ func RegisterExternal(key string, value interface{}) error {
 		externals.Store(key, v)
 		externalVersion.Add(1)
 	default:
-		return fmt.Errorf("register external must variable address or func: %v", v.Kind())
+		return fmt.Errorf("register external %q: expected a pointer or function, got %v", key, v.Kind())
 	}
 	return nil
 }

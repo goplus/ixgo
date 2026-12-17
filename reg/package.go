@@ -85,9 +85,13 @@ func (p *Package) Merge(same *Package) {
 // Package registration is completed before interpreters use these descriptors.
 var packages = make(map[string]packageEntry)
 
+// PackageVersion changes when a registration for path is added or merged.
+func PackageVersion(path string) uint64 { return packages[path].version }
+
 type packageEntry struct {
-	pkg  *Package
-	load func() *Package
+	version uint64
+	pkg     *Package
+	load    func() *Package
 }
 
 func (e packageEntry) get() *Package {
@@ -119,7 +123,8 @@ func LookupPackage(path string) (*Package, bool) {
 	return e.get(), ok
 }
 
-// LookupEagerPackage returns a descriptor registered with RegisterPackage.
+// LookupEagerPackage returns the descriptor if path was first registered eagerly.
+// It does not load lazy entries, even if they were subsequently merged.
 func LookupEagerPackage(path string) (*Package, bool) {
 	pkg := packages[path].pkg
 	return pkg, pkg != nil
@@ -130,9 +135,12 @@ func LookupEagerPackage(path string) (*Package, bool) {
 func RegisterPackage(pkg *Package) {
 	if old, ok := LookupPackage(pkg.Path); ok {
 		old.Merge(pkg)
+		entry := packages[pkg.Path]
+		entry.version++
+		packages[pkg.Path] = entry
 		return
 	}
-	packages[pkg.Path] = packageEntry{pkg: pkg}
+	packages[pkg.Path] = packageEntry{pkg: pkg, version: 1}
 }
 
 // RegisterPackageLazy registers a loader that runs once on first lookup.
@@ -140,7 +148,10 @@ func RegisterPackage(pkg *Package) {
 func RegisterPackageLazy(path string, load func() *Package) {
 	if old, ok := LookupPackage(path); ok {
 		old.Merge(load())
+		entry := packages[path]
+		entry.version++
+		packages[path] = entry
 		return
 	}
-	packages[path] = packageEntry{load: sync.OnceValue(load)}
+	packages[path] = packageEntry{load: sync.OnceValue(load), version: 1}
 }

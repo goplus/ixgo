@@ -720,6 +720,7 @@ func TestDirectCallLazyPackageRegistration(t *testing.T) {
 	t.Cleanup(func() {
 		hostBindings.packages.Delete(path)
 		hostBindings.selectors.Delete(path)
+		hostBindings.indexed.Delete(path)
 		hostBindings.adapters.Delete(directCallSymbol(path, selector))
 		hostBindings.methods.Delete(receiver)
 	})
@@ -748,6 +749,39 @@ func TestDirectCallLazyPackageRegistration(t *testing.T) {
 	adapter(DirectCallContext{})
 	if result != 42 {
 		t.Fatalf("adapter result = %d; want 42", result)
+	}
+	// A repeated lookup leaves the existing index untouched.
+	hostBindings.methods.Delete(receiver)
+	LookupPackage(path)
+	if _, ok := resolveInvokeDirectCall(receiver, "Value"); ok {
+		t.Fatal("repeat lookup rebuilt the index")
+	}
+	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: func(DirectCallContext) { result = 43 }})
+	LookupPackage(path)
+	adapter, ok = resolveInvokeDirectCall(receiver, "Value")
+	if !ok {
+		t.Fatal("replacement adapter was not indexed")
+	}
+	adapter(DirectCallContext{})
+	if result != 43 {
+		t.Fatalf("replacement adapter result = %d; want 43", result)
+	}
+	// A package merge can make another receiver available for indexing.
+	const extraSelector = "(*Extra).Value"
+	extra := reflect.TypeFor[*struct{ extra bool }]()
+	t.Cleanup(func() {
+		hostBindings.adapters.Delete(directCallSymbol(path, extraSelector))
+		hostBindings.methods.Delete(extra)
+	})
+	RegisterDirectCalls(path, map[string]DirectCallAdapter{extraSelector: func(DirectCallContext) {}})
+	LookupPackage(path)
+	if _, ok := resolveInvokeDirectCall(extra, "Value"); ok {
+		t.Fatal("indexed an unregistered receiver")
+	}
+	reg.RegisterPackage(&Package{Path: path, NamedTypes: map[string]reflect.Type{"Extra": extra.Elem()}})
+	LookupPackage(path)
+	if _, ok := resolveInvokeDirectCall(extra, "Value"); !ok {
+		t.Fatal("merged receiver was not indexed")
 	}
 }
 

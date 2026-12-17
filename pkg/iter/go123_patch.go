@@ -15,8 +15,12 @@ import (
 var patch_data []byte
 
 func init() {
-	reg.RegisterExternal("iter.pullany", pullany)
-	reg.RegisterExternal("iter.pullany2", pullany2)
+	if err := reg.RegisterExternal("iter.pullany", pullany); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("iter.pullany2", pullany2); err != nil {
+		panic(err)
+	}
 	reg.RegisterPatch("iter", patch_data)
 }
 

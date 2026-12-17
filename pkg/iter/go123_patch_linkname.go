@@ -8,16 +8,20 @@ import (
 	_ "runtime"
 	_ "unsafe"
 
-	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/ixgo/x/race"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/iter_linkname.go
 var patch_data []byte
 
 func init() {
-	reg.RegisterExternal("runtime.newcoro", newcoro)
-	reg.RegisterExternal("runtime.coroswitch", coroswitch)
+	if err := reg.RegisterExternal("runtime.newcoro", newcoro); err != nil {
+		panic(err)
+	}
+	if err := reg.RegisterExternal("runtime.coroswitch", coroswitch); err != nil {
+		panic(err)
+	}
 	reg.RegisterPatch("iter", patch_data)
 }
 
