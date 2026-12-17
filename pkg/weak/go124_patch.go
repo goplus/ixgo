@@ -16,12 +16,8 @@ import (
 var patch_data []byte
 
 func init() {
-	if err := reg.RegisterExternal("weak.runtime_registerWeakPointer", runtime_registerWeakPointer); err != nil {
-		panic(err)
-	}
-	if err := reg.RegisterExternal("weak.runtime_makeStrongFromWeak", runtime_makeStrongFromWeak); err != nil {
-		panic(err)
-	}
+	reg.RegisterExternal("weak.runtime_registerWeakPointer", runtime_registerWeakPointer)
+	reg.RegisterExternal("weak.runtime_makeStrongFromWeak", runtime_makeStrongFromWeak)
 	reg.RegisterPatch("weak", patch_data)
 }
 

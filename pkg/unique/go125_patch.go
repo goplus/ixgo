@@ -29,9 +29,7 @@ var patch_handle []byte
 var patch_canonmap []byte
 
 func init() {
-	if err := reg.RegisterExternal("unique@patch.runtime_rand", rand); err != nil {
-		panic(err)
-	}
+	reg.RegisterExternal("unique@patch.runtime_rand", rand)
 	reg.RegisterPatch("unique", patch_clone, patch_handle, patch_canonmap)
 }
 

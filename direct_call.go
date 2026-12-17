@@ -98,10 +98,9 @@ func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[s
 // whole process. Method-shaped keys such as "(*net.Dialer).DialContext"
 // override interface dispatch as well as direct calls. A per-Context
 // Context.RegisterExternal with the same key takes precedence; passing nil
-// here removes the global entry. Values other than pointers, functions,
-// and nil return an error.
-func RegisterExternal(key string, i interface{}) error {
-	return reg.RegisterExternal(key, i)
+// here removes the global entry. Invalid values are reported and ignored.
+func RegisterExternal(key string, i interface{}) {
+	reg.RegisterExternal(key, i)
 }
 
 func hasDirectCalls(pkgPath string) bool {

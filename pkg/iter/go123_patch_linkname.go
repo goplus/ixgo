@@ -16,12 +16,8 @@ import (
 var patch_data []byte
 
 func init() {
-	if err := reg.RegisterExternal("runtime.newcoro", newcoro); err != nil {
-		panic(err)
-	}
-	if err := reg.RegisterExternal("runtime.coroswitch", coroswitch); err != nil {
-		panic(err)
-	}
+	reg.RegisterExternal("runtime.newcoro", newcoro)
+	reg.RegisterExternal("runtime.coroswitch", coroswitch)
 	reg.RegisterPatch("iter", patch_data)
 }
 

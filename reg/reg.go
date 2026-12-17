@@ -3,6 +3,7 @@ package reg
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -13,13 +14,14 @@ var externalVersion atomic.Uint64
 var patches = make(map[string][]interface{})
 
 // RegisterExternal registers a process-wide external variable address or function.
-// Passing nil removes the registration. Other values must be pointers or functions.
-func RegisterExternal(key string, value interface{}) error {
+// Passing nil removes the registration. Other values must be pointers or functions;
+// invalid values are reported to standard error and ignored.
+func RegisterExternal(key string, value interface{}) {
 	if value == nil {
 		if _, ok := externals.LoadAndDelete(key); ok {
 			externalVersion.Add(1)
 		}
-		return nil
+		return
 	}
 	v := reflect.ValueOf(value)
 	switch v.Kind() {
@@ -27,9 +29,8 @@ func RegisterExternal(key string, value interface{}) error {
 		externals.Store(key, v)
 		externalVersion.Add(1)
 	default:
-		return fmt.Errorf("register external %q: expected a pointer or function, got %v", key, v.Kind())
+		fmt.Fprintf(os.Stderr, "register external %q: expected a pointer or function, got %v\n", key, v.Kind())
 	}
-	return nil
 }
 
 // LookupExternal returns the registered address or function for key.

@@ -14,7 +14,5 @@ import (
 func setUpdate(update func(string, string))
 
 func init() {
-	if err := ixgo.RegisterExternal("internal/godebug.setUpdate", setUpdate); err != nil {
-		panic(err)
-	}
+	ixgo.RegisterExternal("internal/godebug.setUpdate", setUpdate)
 }

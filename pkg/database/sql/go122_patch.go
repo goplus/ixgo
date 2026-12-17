@@ -20,12 +20,8 @@ func convertAssign(dest, src any) error
 var patch_data []byte
 
 func init() {
-	if err := reg.RegisterExternal("database/sql.convertAssign", convertAssign); err != nil {
-		panic(err)
-	}
-	if err := reg.RegisterExternal("database/sql.callValuerValue", callValuerValue); err != nil {
-		panic(err)
-	}
+	reg.RegisterExternal("database/sql.convertAssign", convertAssign)
+	reg.RegisterExternal("database/sql.callValuerValue", callValuerValue)
 	reg.RegisterPatch("database/sql", patch_data)
 }
 

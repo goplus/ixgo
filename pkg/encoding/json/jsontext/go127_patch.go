@@ -14,15 +14,9 @@ import (
 var patch_data []byte
 
 func init() {
-	if err := reg.RegisterExternal("encoding/json/jsontext@patch.appendFormatBytes", appendFormatBytes); err != nil {
-		panic(err)
-	}
-	if err := reg.RegisterExternal("encoding/json/jsontext@patch.appendQuoteBytes", appendQuoteBytes); err != nil {
-		panic(err)
-	}
-	if err := reg.RegisterExternal("encoding/json/jsontext@patch.appendUnquoteBytes", appendUnquoteBytes); err != nil {
-		panic(err)
-	}
+	reg.RegisterExternal("encoding/json/jsontext@patch.appendFormatBytes", appendFormatBytes)
+	reg.RegisterExternal("encoding/json/jsontext@patch.appendQuoteBytes", appendQuoteBytes)
+	reg.RegisterExternal("encoding/json/jsontext@patch.appendUnquoteBytes", appendUnquoteBytes)
 	reg.RegisterPatch("encoding/json/jsontext", patch_data)
 }
 

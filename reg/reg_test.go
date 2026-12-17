@@ -39,19 +39,13 @@ func TestExternalRegistration(t *testing.T) {
 	t.Cleanup(func() { RegisterExternal(key, nil) })
 	start := ExternalVersion()
 	value := 42
-	if err := RegisterExternal(key, &value); err != nil {
-		t.Fatal(err)
-	}
-	if err := RegisterExternal(key, value); err == nil {
-		t.Fatal("accepted a non-pointer value")
-	}
+	RegisterExternal(key, &value)
+	RegisterExternal(key, value)
 	got, ok := LookupExternal(key)
 	if !ok || got.Interface() != &value || ExternalVersion() != start+1 {
 		t.Fatal("external registration or version mismatch")
 	}
-	if err := RegisterExternal(key, nil); err != nil {
-		t.Fatal(err)
-	}
+	RegisterExternal(key, nil)
 	if _, ok := LookupExternal(key); ok || ExternalVersion() != start+2 {
 		t.Fatal("external deletion or version mismatch")
 	}

@@ -36,7 +36,7 @@ import (
 )
 
 func init() {
-	if err := RegisterExternal("os.Exit", func(fr *frame, code int) {
+	RegisterExternal("os.Exit", func(fr *frame, code int) {
 		interp := fr.pfn.Interp
 		if atomic.LoadInt32(&interp.goexited) == 1 {
 			//os.Exit(code)
@@ -44,10 +44,8 @@ func init() {
 		} else {
 			panic(exitPanic(code))
 		}
-	}); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("runtime.Goexit", func(fr *frame) {
+	})
+	RegisterExternal("runtime.Goexit", func(fr *frame) {
 		interp := fr.pfn.Interp
 		// main goroutine use panic
 		if GoroutineID() == interp.mainid {
@@ -56,33 +54,15 @@ func init() {
 		} else {
 			runtime.Goexit()
 		}
-	}); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("runtime.Caller", runtimeCaller); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("runtime.FuncForPC", runtimeFuncForPC); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("runtime.Callers", runtimeCallers); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("(*runtime.Frames).Next", runtimeFramesNext); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("(*runtime.Func).FileLine", runtimeFuncFileLine); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("runtime.Stack", runtimeStack); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("runtime/debug.Stack", debugStack); err != nil {
-		panic(err)
-	}
-	if err := RegisterExternal("runtime/debug.PrintStack", debugPrintStack); err != nil {
-		panic(err)
-	}
+	})
+	RegisterExternal("runtime.Caller", runtimeCaller)
+	RegisterExternal("runtime.FuncForPC", runtimeFuncForPC)
+	RegisterExternal("runtime.Callers", runtimeCallers)
+	RegisterExternal("(*runtime.Frames).Next", runtimeFramesNext)
+	RegisterExternal("(*runtime.Func).FileLine", runtimeFuncFileLine)
+	RegisterExternal("runtime.Stack", runtimeStack)
+	RegisterExternal("runtime/debug.Stack", debugStack)
+	RegisterExternal("runtime/debug.PrintStack", debugPrintStack)
 }
 
 func runtimeCaller(fr *frame, skip int) (pc uintptr, file string, line int, ok bool) {

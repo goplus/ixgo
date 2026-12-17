@@ -221,9 +221,7 @@ func NewContext(mode Mode) *Context {
 		ctx.BuilderMode |= ssa.PrintFunctions
 	}
 	if mode&ExperimentalSupportGC != 0 {
-		if err := ctx.RegisterExternal("runtime.GC", runtimeGC); err != nil {
-			panic(err)
-		}
+		ctx.RegisterExternal("runtime.GC", runtimeGC)
 	}
 	ctx.sizes = types.SizesFor("gc", runtime.GOARCH)
 	ctx.Lookup = new(list.ListDriver).Lookup
@@ -424,23 +422,21 @@ type funcInstr interface {
 // is also accepted) or the interpreter panics naming the key. A per-Context
 // registration wins over a process-global RegisterExternal key; the nil form
 // removes only the Context entry. Later registrations take effect on
-// already-compiled invoke sites. Values other than pointers, functions,
-// and nil return an error.
-func (ctx *Context) RegisterExternal(key string, i interface{}) error {
+// already-compiled invoke sites. Invalid values are logged and ignored.
+func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	if i == nil {
 		if _, loaded := ctx.override.LoadAndDelete(key); loaded {
 			ctx.overrideVer.Add(1)
 		}
-		return nil
+		return
 	}
 	v := reflect.ValueOf(i)
 	switch v.Kind() {
 	case reflect.Func, reflect.Ptr:
 		ctx.override.Store(key, v)
 		ctx.overrideVer.Add(1)
-		return nil
 	default:
-		return fmt.Errorf("register external %q: expected a pointer or function, got %v", key, v.Kind())
+		log.Printf("register external %q: expected a pointer or function, got %v", key, v.Kind())
 	}
 }
 

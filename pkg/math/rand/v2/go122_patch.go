@@ -17,11 +17,9 @@ import (
 var patch_data []byte
 
 func init() {
-	if err := reg.RegisterExternal("math/rand/v2.globalRandUint64n", func(n uint64) uint64 {
+	reg.RegisterExternal("math/rand/v2.globalRandUint64n", func(n uint64) uint64 {
 		return globalRand.Uint64N(n)
-	}); err != nil {
-		panic(err)
-	}
+	})
 	reg.RegisterPatch("math/rand/v2", patch_data)
 }
 

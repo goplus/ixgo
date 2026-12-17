@@ -15,9 +15,7 @@ import (
 var patch_data []byte
 
 func init() {
-	if err := reg.RegisterExternal("runtime.addCleanup", addCleanup); err != nil {
-		panic(err)
-	}
+	reg.RegisterExternal("runtime.addCleanup", addCleanup)
 	reg.RegisterPatch("runtime", patch_data)
 }
 

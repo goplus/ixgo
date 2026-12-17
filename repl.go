@@ -110,17 +110,13 @@ func NewRepl(ctx *Context) *Repl {
 		importPkgs: make(map[string]*types.Package),
 	}
 	ctx.SetEvalMode(true)
-	if err := ctx.RegisterExternal("main."+replEval, func(v ...interface{}) {
+	ctx.RegisterExternal("main."+replEval, func(v ...interface{}) {
 		if r.collectingResults() {
 			r.lastEval = toEval(v)
 		}
-	}); err != nil {
-		panic(err)
-	}
+	})
 	// reset runtime.GC to default
-	if err := ctx.RegisterExternal("runtime.GC", runtime.GC); err != nil {
-		panic(err)
-	}
+	ctx.RegisterExternal("runtime.GC", runtime.GC)
 	ctx.evalCallFn = func(arg interface{}, res ...interface{}) {
 		call, ok := arg.(*ssa.Call)
 		if !ok || call == nil {
