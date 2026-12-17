@@ -160,7 +160,6 @@ func (i *Interp) reportPanic(fr *frame, parent *function, source funcInstr, err 
 
 type Interp struct {
 	config       *InterpConfig
-	observable   bool
 	record       *TypesRecord                            // lookup type and ToType
 	globals      map[string]value                        // addresses of global variables (immutable)
 	chkinit      map[string]bool                         // init vars
@@ -180,8 +179,6 @@ type Interp struct {
 	exited       int32                                   // is call os.Exit
 	gcEnabled    bool                                    // program can invoke runtime.GC
 	interpExt
-	bytecodeBindings
-	bytecodeSnapshot
 	namedBindings
 	funcs []*function // reserved function identities, including PC lookup targets
 }
@@ -211,12 +208,8 @@ func (pfn *function) callFunctionByReflect(mtyp reflect.Type, args []reflect.Val
 
 func (i *Interp) FindMethod(mtyp reflect.Type, fn *types.Func) func([]reflect.Value) []reflect.Value {
 	pfn := i.methods[fn]
-	if pfn == nil {
-		if instructionSupported && i.hasLoadedBytecode() {
-			pfn = i.lookupBytecodeMethod(fn)
-		} else if len(i.methods) != 0 || len(i.msets) != 0 {
-			pfn = i.findSourceMethod(fn)
-		}
+	if pfn == nil && (len(i.methods) != 0 || len(i.msets) != 0) {
+		pfn = i.findSourceMethod(fn)
 	}
 	if pfn != nil {
 		return func(args []reflect.Value) []reflect.Value {
@@ -991,15 +984,11 @@ func (i *Interp) callFunctionByStackNoRecover0(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i] = caller.reg(ia[i])
 	}
-	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
-		runBytecodeDispatch(fr)
-	} else {
-		instrs := fr.pfn.Instrs
-		for fr.ipc != -1 {
-			fn := instrs[int(fr.ipc)]
-			fr.ipc++
-			fn(fr)
-		}
+	instrs := fr.pfn.Instrs
+	for fr.ipc != -1 {
+		fn := instrs[int(fr.ipc)]
+		fr.ipc++
+		fn(fr)
 	}
 	pfn.deleteFrame(caller, fr)
 }
@@ -1010,15 +999,11 @@ func (i *Interp) callFunctionByStackNoRecover1(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
-	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
-		runBytecodeDispatch(fr)
-	} else {
-		instrs := fr.pfn.Instrs
-		for fr.ipc != -1 {
-			fn := instrs[int(fr.ipc)]
-			fr.ipc++
-			fn(fr)
-		}
+	instrs := fr.pfn.Instrs
+	for fr.ipc != -1 {
+		fn := instrs[int(fr.ipc)]
+		fr.ipc++
+		fn(fr)
 	}
 	caller.setReg(ir, fr.stack[0])
 	pfn.deleteFrame(caller, fr)
@@ -1029,15 +1014,11 @@ func (i *Interp) callFunctionByStackNoRecoverN(caller *frame, pfn *function, ir 
 	for i := 0; i < len(ia); i++ {
 		fr.stack[i+pfn.nres] = caller.reg(ia[i])
 	}
-	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
-		runBytecodeDispatch(fr)
-	} else {
-		instrs := fr.pfn.Instrs
-		for fr.ipc != -1 {
-			fn := instrs[int(fr.ipc)]
-			fr.ipc++
-			fn(fr)
-		}
+	instrs := fr.pfn.Instrs
+	for fr.ipc != -1 {
+		fn := instrs[int(fr.ipc)]
+		fr.ipc++
+		fn(fr)
 	}
 	copyCallResults(caller, fr, ir, dests)
 	pfn.deleteFrameToCaller(caller, fr)
@@ -1064,15 +1045,11 @@ func (i *Interp) callFunctionByStackNoRecoverWithEnv(caller *frame, pfn *functio
 	for i := 0; i < pfn.nenv; i++ {
 		fr.stack[pfn.narg+i+pfn.nres] = env[i]
 	}
-	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
-		runBytecodeDispatch(fr)
-	} else {
-		instrs := fr.pfn.Instrs
-		for fr.ipc != -1 {
-			fn := instrs[int(fr.ipc)]
-			fr.ipc++
-			fn(fr)
-		}
+	instrs := fr.pfn.Instrs
+	for fr.ipc != -1 {
+		fn := instrs[int(fr.ipc)]
+		fr.ipc++
+		fn(fr)
 	}
 	copyCallResults(caller, fr, ir, dests)
 	pfn.deleteFrame(caller, fr)
@@ -1260,12 +1237,7 @@ func (fr *frame) run() {
 				callee = callee.callee
 			}
 			fr.runDefers()
-			if instructionSupported && fr.pfn.hasBytecodeDispatch() {
-				if len(fr.pfn.Recover) != 0 {
-					fr.ipc = fr.pfn.bytecodeRecoverOffset()
-					runBytecodeDispatch(fr)
-				}
-			} else {
+			{
 				for _, fn := range fr.pfn.Recover {
 					fn(fr)
 				}
@@ -1273,15 +1245,11 @@ func (fr *frame) run() {
 		}()
 	}
 
-	if instructionSupported && fr.pfn.hasBytecodeDispatch() {
-		runBytecodeDispatch(fr)
-	} else {
-		instrs := fr.pfn.Instrs
-		for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {
-			fn := instrs[int(fr.ipc)]
-			fr.ipc++
-			fn(fr)
-		}
+	instrs := fr.pfn.Instrs
+	for fr.ipc != -1 && atomic.LoadInt32(&interp.exited) == 0 {
+		fn := instrs[int(fr.ipc)]
+		fr.ipc++
+		fn(fr)
 	}
 }
 

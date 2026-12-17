@@ -1,5 +1,3 @@
-//go:generate go run instruction_exec_gen.go
-
 package ixgo
 
 import (
@@ -25,7 +23,6 @@ func skipMissingInit(interp *Interp, fn *ssa.Function, source *Context) bool {
 	if fn.Blocks != nil || fn.Pkg == nil || fn.Name() != "init" {
 		return false
 	}
-	// A direct adapter can provide an initializer without a reflected function.
 	if _, ok := staticDirectAdapter(fn, source); ok {
 		return false
 	}
@@ -37,7 +34,6 @@ func skipArrayRangeDeref(load *ssa.UnOp) bool {
 	return skipUnusedArrayDeref(load) && !arrayPointerOperandHasEffectAfter(load.X, load.Pos(), nil)
 }
 
-// One Phi executor performs the complete parallel assignment.
 func skipNonleadingPhi(phi *ssa.Phi) bool {
 	return phi.Block().Instrs[0] != phi
 }
@@ -48,9 +44,6 @@ func recordPackageInitStore(pfn *compileFunction, store *ssa.Store) {
 	}
 }
 
-// skipCallOnlyClosure omits function values used only for known-body calls or
-// defers. Defer preparation snapshots bindings before returning to the caller.
-// Other uses, including Go and DebugRef, keep the function value observable.
 func skipCallOnlyClosure(closure *ssa.MakeClosure) bool {
 	refs := closure.Referrers()
 	if refs == nil || len(*refs) == 0 {
@@ -78,8 +71,6 @@ func skipCallOnlyClosure(closure *ssa.MakeClosure) bool {
 	return true
 }
 
-// closureLivenessOperands exposes captured values read by calls whose closure
-// target has no frame slot. Materialized closures use the capture graph instead.
 func closureLivenessOperands(instr ssa.Instruction, buf []*ssa.Value) []*ssa.Value {
 	ops := instr.Operands(buf)
 	count := len(ops)

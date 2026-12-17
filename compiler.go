@@ -223,9 +223,7 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 	ctx, mainpkg := c.ctx, c.mainpkg
 	ctx.loadPkgMu.Lock()
 	defer ctx.loadPkgMu.Unlock()
-	mode := i.beginSourceBuild(ctx.debugFunc != nil || ctx.entryFunc != nil || ctx.leaveFunc != nil || ctx.evalMode || ctx.evalCallFn != nil)
-	i.bytecodeSnapshot.beginSourceBytecodeCompile()
-	dispatch := mode&EnableBytecodeDispatch != 0
+	i.beginSourceBuild()
 	c.functionIndex = &functionIndex{source: ctx, funcs: make(map[*ssa.Function]*compileFunction, len(mainpkg.Members))}
 	defer func() {
 		c.freeFuncs = nil
@@ -310,11 +308,6 @@ func (c *Compiler) compileInto(i *Interp, globals map[string]interface{}) error 
 			}
 		}
 	}
-	if dispatch {
-		c.captureBytecodeSnapshot(i)
-		c.bindBytecodeMembers(i, packages)
-	}
-	i.bytecodeSnapshot.finishSourceBytecodeCompile(mainpkg.Pkg.Path(), dispatch, mode&bytecodeStructuralMode)
 	return nil
 }
 
@@ -523,8 +516,6 @@ type MemoPlugin func(MemoInstaller, *ssa.Function)
 var memoPlugin MemoPlugin
 
 // RegisterMemoPlugin enables an optional optimizer package.
-// The stack and bytecode dispatch backends use memo plugins.
-// EnableInstructionExecution alone bypasses memo plugins.
 // The plugin API is experimental and may change without notice.
 func RegisterMemoPlugin(plugin MemoPlugin) { memoPlugin = plugin }
 
@@ -596,21 +587,6 @@ func installInterpreterReceiver(p *compileFunction, plan *MemoReceiverPlan) {
 
 // InstallScalarMemo installs scalar result memoization.
 func (p *compileFunction) InstallScalarMemo() {
-	if instructionSupported && p.fn.Interp.config.Mode&EnableBytecodeDispatch != 0 {
-		// Dispatch conservatively skips functions with fewer than two static self-call sites;
-		// loop-shaped recursive calls may still contain repeated subproblems.
-		calls := 0
-		for _, block := range p.Fn.Blocks {
-			for _, instr := range block.Instrs {
-				if call, ok := instr.(*ssa.Call); ok && call.Call.StaticCallee() == p.Fn {
-					calls++
-				}
-			}
-		}
-		if calls < 2 {
-			return
-		}
-	}
 	installInterpreterMemo(p)
 }
 

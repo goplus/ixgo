@@ -311,7 +311,7 @@ func TestReceiverGenericAliasExecution(t *testing.T) {
 			}
 			defer baseline.UnsafeRelease()
 			defer ixgo.RegisterMemoPlugin(install)
-			for _, mode := range []ixgo.Mode{0, ixgo.EnableBytecodeDispatch} {
+			for _, mode := range []ixgo.Mode{0} {
 				for _, disabled := range []ixgo.Mode{0, ixgo.DisableMemo} {
 					for _, pool := range []int{0, 100000} {
 						installs := 0

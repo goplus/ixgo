@@ -41,7 +41,7 @@ type T struct{}
 func(T)Next(x int)int{return x+1}
 func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x}
 func Nil()(r int){defer func(){if recover()!=nil{r=42}}();acc(2,nil);return 0}`
-	for _, mode := range []ixgo.Mode{0, ixgo.EnableInstructionExecution, ixgo.EnableBytecodeDispatch, ixgo.EnableBytecodeDispatch | ixgo.DisableMemo, ixgo.EnableBytecodeDispatch | ixgo.EnableInstructionExecution} {
+	for _, mode := range []ixgo.Mode{0, ixgo.DisableMemo} {
 		for _, pool := range []int{0, 100000} {
 			ctx := ixgo.NewContext(mode)
 			ctx.SetLeastCallForEnablePool(pool)
@@ -71,7 +71,6 @@ func Nil()(r int){defer func(){if recover()!=nil{r=42}}();acc(2,nil);return 0}`
 }
 
 func BenchmarkDispatchMemo(b *testing.B) {
-	// Run with -tags instruction; otherwise the Mode flags select stack fallback.
 	const src = `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)};func sum(n int)int{if n==0{return 0};return n+sum(n-1)};func Run(n int)int{return fib(n)}
 type I interface{Next(int)int};type T struct{};func(T)Next(x int)int{return x+1}
 func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x}`
@@ -82,7 +81,7 @@ func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x
 		for _, m := range []struct {
 			name string
 			mode ixgo.Mode
-		}{{"stack", 0}, {"stack_disabled", ixgo.DisableMemo}, {"dispatch", ixgo.EnableBytecodeDispatch}, {"dispatch_disabled", ixgo.EnableBytecodeDispatch | ixgo.DisableMemo}} {
+		}{{"stack", 0}, {"stack_disabled", ixgo.DisableMemo}} {
 			b.Run(work.name+"/"+m.name, func(b *testing.B) {
 				ctx := ixgo.NewContext(m.mode)
 				ctx.SetLeastCallForEnablePool(0)
@@ -118,7 +117,7 @@ func TestReceiverHelperTransforms(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer baseline.UnsafeRelease()
-	for _, mode := range []ixgo.Mode{0, ixgo.EnableInstructionExecution, ixgo.EnableBytecodeDispatch} {
+	for _, mode := range []ixgo.Mode{0} {
 		for _, disabled := range []ixgo.Mode{0, ixgo.DisableMemo} {
 			for _, pool := range []int{0, 100000} {
 				ctx := ixgo.NewContext(mode | disabled)

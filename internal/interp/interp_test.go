@@ -233,6 +233,7 @@ func TestProgramGoexit(t *testing.T) {
 					t.Errorf("recover = %v", v)
 				}
 			}, RunReturn0}
+			main.RunMode |= RunRecovery
 			main.Recover = []Instruction{func(*Frame) { t.Error("Goexit resumed recovery block") }}
 			main.Instructions = []Instruction{func(fr *Frame) {
 				fr.PushDefer(&Defer{Fn: check})

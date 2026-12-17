@@ -44,16 +44,46 @@ func NewCompiler(ctx *ixgo.Context) *Compiler {
 	}}
 }
 
-// Load reads and links a trusted artifact. Call RunInit before running package code.
-func (c *Compiler) Load(r io.Reader) (*interp.Interp, error) {
-	p, err := bc.Read(r, true)
+// ReadBytecode reads a bytecode artifact with structural validation.
+func ReadBytecode(r io.Reader, validate bool) (*bc.Program, error) {
+	p, err := bc.Read(r, validate)
 	if err != nil {
 		return nil, err
 	}
-	return c.link(&p)
+	return &p, nil
 }
 
-func (c *Compiler) link(p *bc.Program) (*interp.Interp, error) {
+// ExportBytecode lowers a source package into a portable bytecode artifact.
+func ExportBytecode(c *Compiler, pkg *ssa.Package) (*bc.Program, error) {
+	if c == nil {
+		return nil, fmt.Errorf("bytecode: nil compiler")
+	}
+	p, err := c.lower(pkg)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// Load reads and links a trusted artifact. Call RunInit before running package code.
+func (c *Compiler) Load(r io.Reader, validate ...bool) (*interp.Interp, error) {
+	if c == nil || c.ctx == nil {
+		return nil, fmt.Errorf("bytecode: nil compiler")
+	}
+	check := true
+	if len(validate) != 0 {
+		check = validate[0]
+	}
+	p, err := bc.Read(r, check)
+	if err != nil {
+		return nil, err
+	}
+	return c.Link(&p)
+}
+
+// Link binds a decoded bytecode program to the compiler context.
+// Call RunInit before running package code.
+func (c *Compiler) Link(p *bc.Program) (*interp.Interp, error) {
 	dec, err := bc.ValidateTypes(p)
 	if err != nil {
 		return nil, err
@@ -157,7 +187,7 @@ func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.link(p)
+	return c.Link(p)
 }
 
 type sourceCompiler struct {

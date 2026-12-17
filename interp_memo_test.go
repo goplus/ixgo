@@ -1899,7 +1899,7 @@ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
 			t.Fatalf("mode %v: %v, %v", mode, got, err)
 		}
 	}
-	if EnableCachedReg != 1<<14 || LastMode != EnableBytecodeDispatch || EnableBytecodeDispatch != EnableInstructionExecution<<1 || EnableInstructionExecution != EnableInstructionDescriptions<<1 || EnableInstructionDescriptions != EnableGCExecutionPlan<<1 || EnableGCExecutionPlan != DisableMemo<<1 || DisableMemo != EnableCachedReg<<1 {
+	if EnableCachedReg != 1<<14 || EnableGCExecutionPlan != DisableMemo<<1 || DisableMemo != EnableCachedReg<<1 {
 		t.Fatal("unexpected mode bit allocation")
 	}
 }

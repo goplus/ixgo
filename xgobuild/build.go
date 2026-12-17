@@ -46,13 +46,13 @@ const (
 	// for package imports instead of creating a dynamic ixgo.Importer.
 	// This mode is useful for scenarios where all packages are pre-loaded
 	// or when dynamic importing is not needed.
-	StaticLoad = ixgo.LastMode * 2
+	StaticLoad = ixgo.Mode(1 << 15)
 	// NormalizeExport is a mode flag that normalizes package patch exports.
 	// When NormalizeExport is set, objects from package patches are re-exported
 	// with the base package as their owner, rather than the patch package.
 	// This allows patch symbols to appear as if they belong to the original package
 	// (e.g., gsh.Point instead of gsh@patch.Point), providing a cleaner API.
-	NormalizeExport = ixgo.LastMode * 4
+	NormalizeExport = ixgo.Mode(1 << 16)
 )
 
 var (

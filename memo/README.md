@@ -1,8 +1,7 @@
 # Optional memoization
 
 `github.com/goplus/ixgo/memo` enables memoization for the default stack and bytecode dispatch backends.
-`EnableInstructionExecution` alone skips memo; when combined with
-`EnableBytecodeDispatch`, dispatch takes precedence and supports memo.
+Memo plugins run on the normal stack backend unless `DisableMemo` is set.
 The package is optional for applications embedding ixgo. The `ixgo` command imports
 it explicitly, so CLI runs enable memoization by default.
 

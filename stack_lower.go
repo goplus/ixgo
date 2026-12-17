@@ -51,9 +51,6 @@ func lowerCachedFieldAddr(pfn *compileFunction, instr *ssa.FieldAddr) func(fr *f
 
 // lowerStackInstr resolves SSA operands before binding a frame closure.
 func lowerStackInstr(interp *Interp, pfn *compileFunction, instr ssa.Instruction) func(fr *frame) {
-	if instructionSupported && interp != nil && interp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
-		panic("stack lowering called with instruction or bytecode dispatch execution enabled")
-	}
 	switch instr := instr.(type) {
 	case *ssa.Alloc:
 		typ := interp.preToType(instr.Type())

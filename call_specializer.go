@@ -28,14 +28,10 @@ func makeOneArgTwoResultCall(interp *Interp, fn *function, args, dests []registe
 	return func(fr *frame) {
 		child := fn.allocFrameFromCaller(fr)
 		child.stack[fn.nres] = fr.reg(arg)
-		if instructionSupported && child.pfn.hasBytecodeDispatch() {
-			runBytecodeDispatch(child)
-		} else {
-			for child.ipc != -1 {
-				instr := child.pfn.Instrs[child.ipc]
-				child.ipc++
-				instr(child)
-			}
+		for child.ipc != -1 {
+			instr := child.pfn.Instrs[child.ipc]
+			child.ipc++
+			instr(child)
 		}
 		fr.setReg(result0, child.stack[0])
 		fr.setReg(result1, child.stack[1])
@@ -49,14 +45,10 @@ func makeTwoArgTwoResultCall(interp *Interp, fn *function, args, dests []registe
 		child := fn.allocFrameFromCaller(fr)
 		child.stack[fn.nres] = fr.reg(arg0)
 		child.stack[fn.nres+1] = fr.reg(arg1)
-		if instructionSupported && child.pfn.hasBytecodeDispatch() {
-			runBytecodeDispatch(child)
-		} else {
-			for child.ipc != -1 {
-				instr := child.pfn.Instrs[child.ipc]
-				child.ipc++
-				instr(child)
-			}
+		for child.ipc != -1 {
+			instr := child.pfn.Instrs[child.ipc]
+			child.ipc++
+			instr(child)
 		}
 		fr.setReg(result0, child.stack[0])
 		fr.setReg(result1, child.stack[1])
@@ -80,15 +72,11 @@ func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
 		}
 		child := fn.allocFrame(fr)
 		child.stack[1] = fr.stack[arg]
-		if instructionSupported && fn.hasBytecodeDispatch() {
-			runBytecodeDispatch(child)
-		} else {
-			instrs := fn.Instrs
-			for child.ipc != -1 {
-				instr := instrs[child.ipc]
-				child.ipc++
-				instr(child)
-			}
+		instrs := fn.Instrs
+		for child.ipc != -1 {
+			instr := instrs[child.ipc]
+			child.ipc++
+			instr(child)
 		}
 		fr.stack[result] = child.stack[0]
 		fn.deleteFrame(fr, child)
@@ -98,15 +86,11 @@ func makeOneArgStackCall(fn *function, arg, result register) func(*frame) {
 func runOneArgStackCall(fr *frame, fn *function, arg, result register) {
 	child := fn.allocFrameFromCaller(fr)
 	child.stack[1] = fr.stack[arg]
-	if instructionSupported && fn.hasBytecodeDispatch() {
-		runBytecodeDispatch(child)
-	} else {
-		instrs := fn.Instrs
-		for child.ipc != -1 {
-			instr := instrs[child.ipc]
-			child.ipc++
-			instr(child)
-		}
+	instrs := fn.Instrs
+	for child.ipc != -1 {
+		instr := instrs[child.ipc]
+		child.ipc++
+		instr(child)
 	}
 	fr.stack[result] = child.stack[0]
 	fn.deleteFrameToCaller(fr, child)

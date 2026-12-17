@@ -54,28 +54,24 @@ type Mode uint
 const bytecodeStructuralMode Mode = DisableRecover | EnableCachedReg | ExperimentalSupportGC
 
 const (
-	DisableRecover                 Mode                     = 1 << iota // Disable recover() in target programs; show interpreter crash instead.
-	DisableCustomBuiltin                                                // Disable load custom builtin func
-	EnableDumpImports                                                   // print import packages
-	EnableDumpInstr                                                     // Print packages & SSA instruction code
-	EnableTracing                                                       // Print a trace of all instructions as they are interpreted.
-	EnablePrintAny                                                      // Enable builtin print for any type ( struct/array )
-	EnableNoStrict                                                      // Enable no strict mode
-	ExperimentalSupportGC                                               // experimental support runtime.GC
-	SupportMultipleInterp                                               // Support multiple interp, must manual release interp reflectx icall.
-	CheckGopOverloadFunc                                                // Check and skip gop overload func
-	DisableAutoLoadPatchs                                               // Disable automatic loading of package patches.
-	DisableDynamicFuncCallAnalysis                                      // Disable dynamic func call analysis and optimization.
-	OptionLoadRutimeImethod                                             // Option load runtime imethod for less imethod and memory space.
-	OptionLoadAllImethod                                                // Option load all imethod.
-	EnableCachedReg                                                     // Enable per-frame cache registers.
-	DisableMemo                                                         // Disable the optional memo optimizer.
-	EnableGCExecutionPlan                                               // Retained for compatibility; GC liveness plans are always lowered at compile time.
-	EnableInstructionDescriptions                                       // Build typed instruction metadata at load time; requires the instruction build tag; independent of GC plans.
-	EnableInstructionExecution                                          // Select the instruction backend; requires the instruction build tag; generates descriptions, disables memo optimization unless EnableBytecodeDispatch is set, and rejects unsupported instructions (panics with DisableRecover).
-	EnableBytecodeDispatch                                              // Select direct bytecode dispatch with bound executors for complex operations; requires the instruction build tag; takes precedence over EnableInstructionExecution; supports optional memo plugins.
-	OptionLoadDefaultImethod       = 0                                  // Option load default imethod.
-	LastMode                       = EnableBytecodeDispatch             // Last Mode
+	DisableRecover                 Mode = 1 << iota // Disable recover() in target programs; show interpreter crash instead.
+	DisableCustomBuiltin                            // Disable load custom builtin func
+	EnableDumpImports                               // print import packages
+	EnableDumpInstr                                 // Print packages & SSA instruction code
+	EnableTracing                                   // Print a trace of all instructions as they are interpreted.
+	EnablePrintAny                                  // Enable builtin print for any type ( struct/array )
+	EnableNoStrict                                  // Enable no strict mode
+	ExperimentalSupportGC                           // experimental support runtime.GC
+	SupportMultipleInterp                           // Support multiple interp, must manual release interp reflectx icall.
+	CheckGopOverloadFunc                            // Check and skip gop overload func
+	DisableAutoLoadPatchs                           // Disable automatic loading of package patches.
+	DisableDynamicFuncCallAnalysis                  // Disable dynamic func call analysis and optimization.
+	OptionLoadRutimeImethod                         // Option load runtime imethod for less imethod and memory space.
+	OptionLoadAllImethod                            // Option load all imethod.
+	EnableCachedReg                                 // Enable per-frame cache registers.
+	DisableMemo                                     // Disable the optional memo optimizer.
+	EnableGCExecutionPlan                           // Retained for compatibility; GC liveness plans are always lowered at compile time.
+	OptionLoadDefaultImethod       = 0              // Option load default imethod.
 )
 
 // Loader types loader interface
