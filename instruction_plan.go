@@ -15,6 +15,7 @@ import (
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/load"
+	"github.com/goplus/ixgo/reg"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
 )
@@ -926,7 +927,7 @@ func (ctx *Context) LinkBytecode(b *Bytecode, options *BytecodeLoadOptions) (*In
 		overrides: overrides,
 		debug:     ctx.debugFunc,
 		importHostPackage: func(path string) error {
-			if registerPkgs[path] == nil {
+			if !reg.HasPackage(path) {
 				return nil
 			}
 			_, err := loader.Import(path)

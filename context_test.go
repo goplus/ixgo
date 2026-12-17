@@ -23,7 +23,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/goplus/ixgo/alias"
 	"github.com/goplus/ixgo/internal/unsaferewrite"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
@@ -72,8 +71,8 @@ func TestSampleRan() bool {
 	}
 
 	oldTestProcessor := testProcessor
-	testProcessor = invokingTestProcessor{}
-	t.Cleanup(func() { testProcessor = oldTestProcessor })
+	RegisterTestProcessor(invokingTestProcessor{})
+	t.Cleanup(func() { RegisterTestProcessor(oldTestProcessor) })
 
 	if err := NewContext(0).RunTest(dir, nil); err != nil {
 		t.Fatal(err)
@@ -613,8 +612,8 @@ func main() { panic("boom") }
 
 func TestLoadTestPackageXTestAndMain(t *testing.T) {
 	old := testProcessor
-	testProcessor = invokingTestProcessor{}
-	t.Cleanup(func() { testProcessor = old })
+	RegisterTestProcessor(invokingTestProcessor{})
+	t.Cleanup(func() { RegisterTestProcessor(old) })
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "lib.go"), []byte("package lib\nfunc F() int { return 1 }\n"), 0644); err != nil {
@@ -651,27 +650,7 @@ func TestSampleRan() bool { return true }
 	}
 }
 
-func TestPackageMergeAndEqualValue(t *testing.T) {
-	p := &Package{
-		Interfaces:    map[string]reflect.Type{},
-		NamedTypes:    map[string]reflect.Type{},
-		Vars:          map[string]reflect.Value{},
-		Funcs:         map[string]reflect.Value{},
-		UntypedConsts: map[string]UntypedConst{},
-	}
-	p.merge(&Package{
-		Interfaces:    map[string]reflect.Type{"E": reflect.TypeOf((*error)(nil)).Elem()},
-		NamedTypes:    map[string]reflect.Type{"N": reflect.TypeOf(0)},
-		Vars:          map[string]reflect.Value{"v": reflect.ValueOf(1)},
-		Funcs:         map[string]reflect.Value{"f": reflect.ValueOf(func() {})},
-		UntypedConsts: map[string]UntypedConst{"c": {Typ: "int", Value: constant.MakeInt64(1)}},
-		Alias:         map[string]alias.Type{},
-		Import:        func(fset *token.FileSet, pkgs map[string]*types.Package) (*types.Package, error) { return nil, nil },
-	})
-	if p.Import == nil {
-		t.Fatal("merge Import")
-	}
-
+func TestEqualValue(t *testing.T) {
 	ch := make(chan int)
 	both := (chan int)(ch)
 	send := (chan<- int)(ch)

@@ -41,6 +41,7 @@ import (
 	"github.com/goplus/ixgo/internal/unsaferewrite"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/ixgo/load/list"
+	"github.com/goplus/ixgo/reg"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/ssa"
 )
@@ -228,14 +229,14 @@ func NewContext(mode Mode) *Context {
 	ctx.Builder = NewSSABuilder(ctx)
 
 	if mode&DisableAutoLoadPatchs == 0 {
-		for path, srcs := range registerPatchs {
+		reg.RangePatches(func(path string, srcs []interface{}) {
 			for _, src := range srcs {
 				err := ctx.RegisterPatch(path, src)
 				if err != nil {
 					log.Printf("import patch %v failed: %v\n", path, err)
 				}
 			}
-		}
+		})
 	}
 	if mode&OptionLoadRutimeImethod != 0 {
 		ctx.MethodChecker = runtimeChecker
@@ -422,20 +423,21 @@ type funcInstr interface {
 // registration wins over a process-global RegisterExternal key; the nil form
 // removes only the Context entry. Later registrations take effect on
 // already-compiled invoke sites.
-func (ctx *Context) RegisterExternal(key string, i interface{}) {
+func (ctx *Context) RegisterExternal(key string, i interface{}) error {
 	if i == nil {
 		if _, loaded := ctx.override.LoadAndDelete(key); loaded {
 			ctx.overrideVer.Add(1)
 		}
-		return
+		return nil
 	}
 	v := reflect.ValueOf(i)
 	switch v.Kind() {
 	case reflect.Func, reflect.Ptr:
 		ctx.override.Store(key, v)
 		ctx.overrideVer.Add(1)
+		return nil
 	default:
-		log.Printf("register external must variable address or func. not %v\n", v.Kind())
+		return fmt.Errorf("register external must variable address or func: %v", v.Kind())
 	}
 }
 
@@ -509,7 +511,7 @@ var (
 	sourceProcessor = make(map[string]SourceProcessFunc)
 )
 
-// EmbedProcessor handles processing of embed directives and returns a embed data AST file.
+// EmbedProcessor handles processing of embed directives and returns an embed data AST file.
 type EmbedProcessor interface {
 	LoadPkg(bp *build.Package, fset *token.FileSet, files []*ast.File, test bool, xtest bool) (*ast.File, error)
 	LoadFiles(pkgName string, dir string, fset *token.FileSet, files []*ast.File) (*ast.File, error)

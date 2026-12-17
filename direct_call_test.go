@@ -17,6 +17,7 @@
 package ixgo
 
 import (
+	"fmt"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -24,6 +25,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/goplus/ixgo/reg"
 	directcalltest "github.com/goplus/ixgo/testdata/direct_call/host"
 	"golang.org/x/tools/go/ssa"
 )
@@ -709,19 +711,20 @@ func BenchmarkDirectCall(b *testing.B) {
 
 type lazyDirectCallReceiver struct{}
 
+var lazyRegistrationID atomic.Uint64
+
 func TestDirectCallLazyPackageRegistration(t *testing.T) {
-	const path = "ixgo.test/directcall-lazy"
+	path := fmt.Sprintf("ixgo.test/directcall-lazy/%d", lazyRegistrationID.Add(1))
 	const selector = "(*Receiver).Value"
 	receiver := reflect.TypeFor[*lazyDirectCallReceiver]()
 	t.Cleanup(func() {
-		delete(registerPkgs, path)
 		hostBindings.packages.Delete(path)
 		hostBindings.selectors.Delete(path)
 		hostBindings.adapters.Delete(directCallSymbol(path, selector))
 		hostBindings.methods.Delete(receiver)
 	})
 	loads := 0
-	RegisterPackageLazy(path, func() *Package {
+	reg.RegisterPackageLazy(path, func() *Package {
 		loads++
 		return &Package{Path: path, Name: "lazy", NamedTypes: map[string]reflect.Type{
 			"Receiver": receiver.Elem(),
@@ -760,7 +763,7 @@ func TestOverrideBareInterp(t *testing.T) {
 	if ext, ok := findOverrideInvokeMethod(interp, reflect.TypeOf(&strings.Reader{}), "Len"); ok || ext.IsValid() {
 		t.Fatalf("bare interp resolved an override: %v", ext)
 	}
-	if v := interp.overrideVersion(); v != hostBindings.externalVer.Load() {
+	if v := interp.overrideVersion(); v != reg.ExternalVersion() {
 		t.Fatalf("overrideVersion mismatch: %d", v)
 	}
 }

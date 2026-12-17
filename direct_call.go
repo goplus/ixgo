@@ -17,12 +17,11 @@
 package ixgo
 
 import (
-	"log"
 	"reflect"
 	"strings"
 	"sync"
-	"sync/atomic"
 
+	"github.com/goplus/ixgo/reg"
 	"github.com/goplus/reflectx"
 )
 
@@ -74,12 +73,10 @@ func (i *Interp) trackDeferFrame(fr *frame) {
 var hostBindings hostBindingRegistry
 
 type hostBindingRegistry struct {
-	externals   sync.Map      // qualified symbol -> reflect.Value
-	adapters    sync.Map      // qualified symbol -> DirectCallAdapter
-	packages    sync.Map      // package path -> struct{}
-	methods     sync.Map      // receiver type -> *sync.Map (method -> DirectCallAdapter)
-	selectors   sync.Map      // package path -> *sync.Map (selector -> struct{})
-	externalVer atomic.Uint64 // bumped on global external store/delete; invalidates invoke caches
+	adapters  sync.Map // qualified symbol -> DirectCallAdapter
+	packages  sync.Map // package path -> struct{}
+	methods   sync.Map // receiver type -> *sync.Map (method -> DirectCallAdapter)
+	selectors sync.Map // package path -> *sync.Map (selector -> struct{})
 }
 
 func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
@@ -97,21 +94,8 @@ func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[s
 // override interface dispatch as well as direct calls. A per-Context
 // Context.RegisterExternal with the same key takes precedence; passing nil
 // here removes the global entry.
-func RegisterExternal(key string, i interface{}) {
-	if i == nil {
-		if _, loaded := hostBindings.externals.LoadAndDelete(key); loaded {
-			hostBindings.externalVer.Add(1)
-		}
-		return
-	}
-	v := reflect.ValueOf(i)
-	switch v.Kind() {
-	case reflect.Func, reflect.Ptr:
-		hostBindings.externals.Store(key, v)
-		hostBindings.externalVer.Add(1)
-	default:
-		log.Printf("register external must variable address or func. not %v\n", v.Kind())
-	}
+func RegisterExternal(key string, i interface{}) error {
+	return reg.RegisterExternal(key, i)
 }
 
 func hasDirectCalls(pkgPath string) bool {
@@ -140,7 +124,7 @@ func lookupDirectCallBinding(externals *sync.Map, key string) (DirectCallAdapter
 			return nil, false
 		}
 	}
-	if _, overridden := hostBindings.externals.Load(key); overridden {
+	if _, overridden := reg.LookupExternal(key); overridden {
 		return nil, false
 	}
 	value, ok := hostBindings.adapters.Load(key)
@@ -222,19 +206,11 @@ func registeredDirectCallMethod(namedTypes map[string]reflect.Type, selector str
 }
 
 func lookupRegisteredExternal(name string) (reflect.Value, bool) {
-	if v, ok := hostBindings.externals.Load(name); ok {
-		return v.(reflect.Value), true
-	}
-	return reflect.Value{}, false
+	return reg.LookupExternal(name)
 }
 
 func rangeRegisteredExternals(visit func(string, reflect.Value)) {
-	hostBindings.externals.Range(func(k, v any) bool {
-		if value, ok := v.(reflect.Value); ok {
-			visit(k.(string), value)
-		}
-		return true
-	})
+	reg.RangeExternals(visit)
 }
 
 func rangeDirectCallBindings(visit func(string, DirectCallAdapter)) {

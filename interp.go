@@ -59,6 +59,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/goplus/ixgo/reg"
 	"github.com/goplus/reflectx"
 	"github.com/visualfc/gid"
 	"github.com/visualfc/xtype"
@@ -125,7 +126,7 @@ func (i *Interp) overrideVersion() uint64 {
 	if i.config != nil && i.config.OverrideVer != nil {
 		ctxVer = i.config.OverrideVer.Load()
 	}
-	return ctxVer<<32 | hostBindings.externalVer.Load()&0xffffffff
+	return ctxVer<<32 | reg.ExternalVersion()&0xffffffff
 }
 
 func (cfg *InterpConfig) writeOutput(data []byte) (int, error) {
