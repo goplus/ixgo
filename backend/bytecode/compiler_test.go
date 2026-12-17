@@ -137,8 +137,6 @@ func PairLoop(n int) int {
 		t.Fatal(err)
 	}
 
-	// Inspect the bound entry so a successful boxed fallback fails this test.
-	entries := reflect.ValueOf(i).Elem().FieldByName("entries")
 	for _, tc := range []struct {
 		name string
 		arg  int
@@ -149,20 +147,96 @@ func PairLoop(n int) int {
 		{"PairLoop", 1000, 500500},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			entry := entries.MapIndex(reflect.ValueOf(tc.name))
-			if !entry.IsValid() {
-				t.Fatalf("missing entry %s", tc.name)
-			}
-			dispatch := entry.Elem().FieldByName("Dispatch").Elem()
-			if !dispatch.IsValid() {
-				t.Fatal("missing dispatcher")
-			}
-			if got, want := dispatch.Type(), reflect.TypeFor[*bytecodeexec.NumericCode](); got != want {
-				t.Fatalf("dispatcher type = %v; want %v", got, want)
-			}
+			checkDispatch(t, i, tc.name, reflect.TypeFor[*bytecodeexec.NumericCode]())
 			if got, err := i.RunFunc(tc.name, tc.arg); err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("%s(%d) = %v, %v; want %v", tc.name, tc.arg, got, err, tc.want)
 			}
 		})
+	}
+}
+
+// Inspect the bound entry so a successful boxed fallback cannot hide a regression.
+func checkDispatch(t *testing.T, i *interp.Interp, name string, want reflect.Type) {
+	t.Helper()
+	entries := reflect.ValueOf(i).Elem().FieldByName("entries")
+	entry := entries.MapIndex(reflect.ValueOf(name))
+	if !entry.IsValid() {
+		t.Fatalf("missing entry %s", name)
+	}
+	dispatch := entry.Elem().FieldByName("Dispatch").Elem()
+	if !dispatch.IsValid() {
+		t.Fatalf("missing dispatcher for %s", name)
+	}
+	if got := dispatch.Type(); got != want {
+		t.Fatalf("%s dispatcher = %v; want %v", name, got, want)
+	}
+}
+
+func TestCompileNumericRecursion(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+func Pair(n int) (int, int) {
+	if n < 3 { return 0, n }
+	a, b := Pair(n-2)
+	c, d := Pair(n-1)
+	return a+d, b+c
+}
+func Fib(n int) int { a, b := Pair(n); return a+b }
+func First(n int) int { a, _ := Pair(n); return a }
+func Even(n int) bool { if n == 0 { return true }; return Odd(n-1) }
+func Odd(n int) bool { if n == 0 { return false }; return Even(n-1) }
+func Wide(n int, c complex128) (complex128, int) {
+	if n == 0 { return c, 1 }
+	z, count := Wide(n-1, c+1i)
+	return z+2, count+1
+}
+var base = 7
+func FallbackA(n int) int { if n == 0 { return 1 }; return FallbackB(n-1) }
+func FallbackB(n int) int { if n == 0 { return base }; return FallbackA(n-1) }
+func Divide(n int) int { return 1/n }
+func CallDivide(n int) int { return Divide(n) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	c.Config.CallForPool = 0
+	i, err := c.Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		args  []any
+		want  any
+		boxed bool
+	}{
+		{"Pair", []any{2}, interp.Tuple{0, 2}, false},
+		{"Pair", []any{20}, interp.Tuple{2584, 8362}, false},
+		{"Fib", []any{20}, 10946, false},
+		{"First", []any{20}, 2584, false},
+		{"Even", []any{512}, true, false},
+		{"Odd", []any{512}, false, false},
+		{"Wide", []any{4, complex128(3 + 2i)}, interp.Tuple{complex128(11 + 6i), 5}, false},
+		{"FallbackA", []any{3}, 7, true},
+		{"FallbackB", []any{2}, 7, true},
+		{"CallDivide", []any{1}, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dispatch := reflect.TypeFor[*bytecodeexec.NumericCode]()
+			if tc.boxed {
+				dispatch = reflect.TypeFor[bytecodeexec.Code]()
+			}
+			checkDispatch(t, i, tc.name, dispatch)
+			if got, err := i.RunFunc(tc.name, tc.args...); err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("%s%v = %v, %v; want %v", tc.name, tc.args, got, err, tc.want)
+			}
+		})
+	}
+	if _, err := i.RunFunc("CallDivide", 0); err == nil || !strings.Contains(err.Error(), "integer divide by zero") {
+		t.Fatalf("CallDivide(0) error = %v; want integer divide by zero", err)
 	}
 }

@@ -46,6 +46,7 @@ const (
 	NumberPhi
 	NumberReturn
 	NumberCall
+	NumberCallLeaf
 )
 
 type NumberMove struct {
@@ -66,14 +67,15 @@ type NumberInstruction struct {
 	Edges                 []NumberEdge
 	ReturnRegs            []obj.Register // return operands; complement encodes a complex index
 	CallArgs, CallResults NumberMoves
-	Leaf                  *NumericCode
+	ReturnDests           []NumberMove // destination register and callee result index
+	Callee                *NumericCode
 	Scalar                ScalarOp
 }
 
-// NumberMoves transfers values between caller and leaf storage.
+// NumberMoves transfers values between caller and callee storage.
 type NumberMoves struct{ Narrow, Complex []NumberMove }
 
-// NumericCode contains unboxed scalar operations and resolved numeric leaves.
+// NumericCode contains unboxed scalar operations and resolved numeric calls.
 // Its immutable plan is shared; each activation owns its numeric storage.
 type NumericCode struct {
 	Fallback                Code
@@ -122,8 +124,25 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 			regs[r] = NumericBits(v)[0]
 		}
 	}
-	pc, block, pred := fr.PC, fr.Block, fr.Pred
-	i := fr.Function.Interp
+	ret := p.run(fr.Function.Interp, fr, regs, scratch, wide, wideScratch)
+	if ret == nil {
+		return
+	}
+	for j, r := range ret.ReturnRegs {
+		if r < 0 {
+			fr.Stack[j] = wide[^r]
+		} else {
+			fr.Stack[j] = NumericValue(p.Results[j], regs[r:])
+		}
+	}
+	fr.PC = obj.InvalidPC
+}
+
+// run starts a fresh activation. Only the outer activation has an interpreter
+// frame; nested activations can only execute non-panicking numeric operations.
+func (p *NumericCode) run(i *interp.Interp, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128) *NumberInstruction {
+	var pc obj.PC
+	var block, pred int32
 	for !i.Exited() {
 		d := &p.Code[pc]
 		pc++
@@ -139,7 +158,9 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 		case NumberEqual:
 			regs[d.Dst] = bit(regs[d.X] == regs[d.Y])
 		case NumberScalar:
-			fr.PC, fr.Block, fr.Pred = pc, block, pred
+			if fr != nil {
+				fr.PC, fr.Block, fr.Pred = pc, block, pred
+			}
 			regs[d.Dst] = d.Scalar([2]uint64{regs[d.X]}, [2]uint64{regs[d.Y]})[0]
 		case NumberComplexAdd:
 			wide[d.Dst] = wide[d.X] + wide[d.Y]
@@ -173,27 +194,75 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 				}
 				break
 			}
-		case NumberCall:
+		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch)
-		case NumberReturn:
-			for j, r := range d.ReturnRegs {
-				if r < 0 {
-					fr.Stack[j] = wide[^r]
-				} else {
-					fr.Stack[j] = NumericValue(p.Results[j], regs[r:])
+		case NumberCall:
+			if !runNumericCall(i, d, regs, wide) {
+				if fr != nil {
+					fr.PC, fr.Block, fr.Pred = pc, block, pred
 				}
+				return nil
 			}
-			fr.PC, fr.Block, fr.Pred = obj.InvalidPC, block, pred
-			return
+		case NumberReturn:
+			if fr != nil {
+				fr.Block, fr.Pred = block, pred
+			}
+			return d
 		}
 	}
-	fr.PC, fr.Block, fr.Pred = pc, block, pred
+	if fr != nil {
+		fr.PC, fr.Block, fr.Pred = pc, block, pred
+	}
+	return nil
+}
+
+func runNumericCall(i *interp.Interp, call *NumberInstruction, caller []uint64, callerWide []complex128) bool {
+	p := call.Callee
+	var local [64]uint64
+	size := len(p.Initial) + p.Scratch
+	var storage []uint64
+	if size <= len(local) {
+		storage = local[:size]
+	} else {
+		storage = make([]uint64, size)
+	}
+	regs := storage[:len(p.Initial)]
+	copy(regs, p.Initial)
+	var localComplex [16]complex128
+	complexSize := len(p.InitialComplex) + p.ComplexScratch
+	var complexStorage []complex128
+	if complexSize <= len(localComplex) {
+		complexStorage = localComplex[:complexSize]
+	} else {
+		complexStorage = make([]complex128, complexSize)
+	}
+	wide := complexStorage[:len(p.InitialComplex)]
+	copy(wide, p.InitialComplex)
+	for _, m := range call.CallArgs.Narrow {
+		regs[m.Dst] = caller[m.Src]
+	}
+	for _, m := range call.CallArgs.Complex {
+		wide[m.Dst] = callerWide[m.Src]
+	}
+	ret := p.run(i, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):])
+	if ret == nil {
+		return false
+	}
+	for _, m := range call.ReturnDests {
+		src := ret.ReturnRegs[m.Src]
+		if m.Dst < 0 {
+			callerWide[^m.Dst] = wide[^src]
+		} else {
+			caller[m.Dst] = regs[src]
+		}
+	}
+	return true
 }
 
 // A straight-line leaf runs in caller-owned scratch. Results are copied from
 // that separate region, so they may safely overlap the caller's arguments.
 func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, wide []complex128) {
-	leaf := call.Leaf
+	leaf := call.Callee
 	copy(regs, leaf.Initial)
 	copy(wide, leaf.InitialComplex)
 	for _, m := range call.CallArgs.Narrow {

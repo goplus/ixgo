@@ -28,31 +28,54 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 )
 
-// Bind leaves first so a forward reference has the same cost as a backward one.
+type numberLayout struct {
+	plan          *ex.NumericCode
+	kinds         []reflect.Type
+	offsets       []obj.Register
+	leaf, canCall bool
+}
+
 func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeDecoder) {
-	leaves := make(map[*interp.Function]*ex.NumericCode)
+	// Resolve register layouts before instructions so recursive edges can use
+	// their targets' layouts regardless of compilation order.
+	layouts := make(map[*interp.Function]*numberLayout)
 	for j, f := range funcs {
-		if wire := &p.Functions[j]; len(f.Blocks) != 1 || len(wire.Code) > 8 || wire.Code[len(wire.Code)-1].Op != obj.OpReturn {
+		if layout := numericLayout(&p.Functions[j], f, dec); layout != nil {
+			layouts[f] = layout
+		}
+	}
+	callers := make(map[*ex.NumericCode][]*ex.NumericCode)
+	rejected := make(map[*ex.NumericCode]bool)
+	var queue []*ex.NumericCode
+	for _, f := range funcs {
+		layout := layouts[f]
+		if layout == nil {
 			continue
 		}
-		if plan := numericPlan(&p.Functions[j], f, dec, nil); plan != nil {
-			leaf := true
-			for pc, d := range plan.Code[:len(plan.Code)-1] {
-				tok := f.Dispatch.(ex.Code)[pc].Token
-				leaf = leaf && d.Op < ex.NumberJump && tok != token.QUO && tok != token.REM && tok != token.SHL && tok != token.SHR
-			}
-			if leaf {
-				leaves[f] = plan
+		plan := layout.plan
+		if !bindNumberInstructions(f, layout, layouts) {
+			rejected[plan] = true
+			queue = append(queue, plan)
+			continue
+		}
+		for _, d := range plan.Code {
+			if d.Callee != nil {
+				callers[d.Callee] = append(callers[d.Callee], plan)
 			}
 		}
 	}
-	for j, f := range funcs {
-		plan := leaves[f]
-		if plan == nil {
-			plan = numericPlan(&p.Functions[j], f, dec, leaves)
+	// Reject every caller of an unsupported body, including cycles containing it.
+	for j := 0; j < len(queue); j++ {
+		for _, caller := range callers[queue[j]] {
+			if !rejected[caller] {
+				rejected[caller] = true
+				queue = append(queue, caller)
+			}
 		}
-		if plan != nil {
-			f.Dispatch = plan
+	}
+	for f, layout := range layouts {
+		if !rejected[layout.plan] {
+			f.Dispatch = layout.plan
 		}
 	}
 }
@@ -95,7 +118,7 @@ func numericType(t types.Type) reflect.Type {
 	return nil
 }
 
-func numericPlan(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder, leaves map[*interp.Function]*ex.NumericCode) *ex.NumericCode {
+func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder) *numberLayout {
 	if f.Numeric == nil || f.Recover || f.Env != 0 || len(f.Numeric.Results) != f.Results {
 		return nil
 	}
@@ -156,17 +179,35 @@ func numericPlan(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder, leave
 		}
 		plan.ArgRegs = append(plan.ArgRegs, offsets[f.Results+j])
 	}
+	canCall := true
+	leaf := len(fn.Blocks) == 1 && len(code) <= 8 && code[len(code)-1].Op == obj.OpReturn
 	for pc, d := range code {
+		// These operations may panic. Keep real interpreter frames for calls
+		// into such bodies so panic reporting can see the callee.
+		switch d.Token {
+		case token.QUO, token.REM, token.SHL, token.SHR:
+			canCall = false
+		}
+		if pc != len(code)-1 && d.Op != obj.OpBinOp && d.Op != obj.OpUnOp {
+			leaf = false
+		}
+	}
+	return &numberLayout{plan: plan, kinds: kinds, offsets: offsets, leaf: leaf && canCall, canCall: canCall}
+}
+
+func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts map[*interp.Function]*numberLayout) bool {
+	plan, kinds, offsets := layout.plan, layout.kinds, layout.offsets
+	for pc, d := range plan.Fallback {
 		n := &plan.Code[pc]
 		switch d.Op {
 		case obj.OpBinOp, obj.OpUnOp:
 			if d.Scalar == nil || kinds[d.Args[0]] != d.ScalarTypes[0] || kinds[d.Result] != d.ScalarResult {
-				return nil
+				return false
 			}
 			n.Op, n.Scalar, n.Dst, n.X = ex.NumberScalar, d.Scalar, offsets[d.Result], offsets[d.Args[0]]
 			if d.Op == obj.OpBinOp {
 				if kinds[d.Args[1]] != d.ScalarTypes[1] {
-					return nil
+					return false
 				}
 				n.Y = offsets[d.Args[1]]
 				if d.ScalarTypes[0].Kind() == reflect.Int && d.ScalarTypes[1].Kind() == reflect.Int {
@@ -209,7 +250,7 @@ func numericPlan(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder, leave
 				case token.NEQ:
 					n.Op = ex.NumberComplexNotEqual
 				default:
-					return nil
+					return false
 				}
 				if n.Dst < 0 {
 					n.Dst = ^n.Dst
@@ -221,7 +262,7 @@ func numericPlan(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder, leave
 			if d.Op == obj.OpIf {
 				n.Op, n.X = ex.NumberIf, offsets[d.Args[0]]
 				if kinds[d.Args[0]] != reflect.TypeFor[bool]() {
-					return nil
+					return false
 				}
 				n.Blocks[1], n.PCs[1] = d.Targets[1], fn.Blocks[d.Targets[1]]
 			}
@@ -229,7 +270,7 @@ func numericPlan(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder, leave
 			seen := make(map[obj.Register]bool, len(d.Dests))
 			for _, dst := range d.Dests {
 				if seen[dst] {
-					return nil
+					return false
 				}
 				seen[dst] = true
 			}
@@ -239,7 +280,7 @@ func numericPlan(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder, leave
 				for k, dst := range d.Dests {
 					src := d.Edges[k][j]
 					if kinds[dst] == nil || kinds[dst] != kinds[src] {
-						return nil
+						return false
 					}
 					if dst == src {
 						continue
@@ -268,53 +309,61 @@ func numericPlan(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder, leave
 			n.Op, n.ReturnRegs = ex.NumberReturn, slices.Clone(d.Args)
 			for j, r := range n.ReturnRegs {
 				if plan.Results[j] != kinds[r] {
-					return nil
+					return false
 				}
 				n.ReturnRegs[j] = offsets[r]
 			}
 		case obj.OpCall:
-			leaf := leaves[d.Body]
-			if leaf == nil {
-				return nil
+			target := layouts[d.Body]
+			if target == nil || !target.canCall {
+				return false
 			}
-			n.Op, n.Leaf = ex.NumberCall, leaf
+			callee := target.plan
+			n.Op, n.Callee = ex.NumberCall, callee
 			dests := d.Dests
-			if dests == nil {
-				switch len(leaf.Results) {
-				case 0:
-				case 1:
+			if dests == nil && d.Result >= 0 {
+				if len(callee.Results) > 1 {
+					return false
+				}
+				if len(callee.Results) == 1 {
 					dests = []obj.Register{d.Result}
-				default:
-					if d.Result >= 0 {
-						return nil
-					}
-					dests = make([]obj.Register, len(leaf.Results))
-					for j := range dests {
-						dests[j] = -1
-					}
 				}
 			}
 			for j, r := range d.Args {
-				if kinds[r] != leaf.Args[j] {
-					return nil
+				if kinds[r] != callee.Args[j] {
+					return false
 				}
-				appendNumberMove(&n.CallArgs, leaf.ArgRegs[j], offsets[r])
+				appendNumberMove(&n.CallArgs, callee.ArgRegs[j], offsets[r])
 			}
 			for j, r := range dests {
-				if r >= 0 {
-					if kinds[r] != leaf.Results[j] {
-						return nil
+				if r < 0 {
+					continue
+				}
+				if kinds[r] != callee.Results[j] {
+					return false
+				}
+				if target.leaf {
+					// The leaf may be bound later, so use its boxed return operands.
+					ret := callee.Fallback[len(callee.Fallback)-1]
+					src := ret.Args[j]
+					if target.kinds[src] != callee.Results[j] {
+						return false
 					}
-					appendNumberMove(&n.CallResults, offsets[r], leaf.Code[len(leaf.Code)-1].ReturnRegs[j])
+					appendNumberMove(&n.CallResults, offsets[r], target.offsets[src])
+				} else {
+					n.ReturnDests = append(n.ReturnDests, ex.NumberMove{Dst: offsets[r], Src: obj.Register(j)})
 				}
 			}
-			plan.Scratch = max(plan.Scratch, len(leaf.Initial))
-			plan.ComplexScratch = max(plan.ComplexScratch, len(leaf.InitialComplex))
+			if target.leaf {
+				n.Op = ex.NumberCallLeaf
+				plan.Scratch = max(plan.Scratch, len(callee.Initial))
+				plan.ComplexScratch = max(plan.ComplexScratch, len(callee.InitialComplex))
+			}
 		default:
-			return nil
+			return false
 		}
 	}
-	return plan
+	return true
 }
 
 // Negative indices encode complex registers as the complement of their index.
