@@ -107,8 +107,8 @@ func (f *Function) DeleteFrameToCaller(caller, child *Frame) {
 // ReleaseFrame clears execution state before a frame goes back into a cache.
 func (f *Function) ReleaseFrame(fr *Frame) {
 	switch f.CleanupMode {
-	case CleanupFastMode:
-	case CleanupRangesMode:
+	case CleanupSkipLocals:
+	case CleanupLocals:
 		f.clearFrameLocals(fr)
 	default:
 		f.ResetFrame(fr)
@@ -158,42 +158,156 @@ func (f *Function) ResetFrame(fr *Frame) {
 func (f *Function) SetRecoverBlock(block int) {
 	f.recoverBlock = block + 1
 	f.Recover = nil
+	if block >= 0 {
+		f.RunMode |= RunRecovery
+	} else {
+		f.RunMode &^= RunRecovery
+	}
 }
 
-// Run executes the default stack backend.
+// Run executes a bound function.
 func (f *Function) Run(fr *Frame) {
-	if f.RunMode == RunAuto {
-		if tracker := f.Interp.config.ExecutionTracker; tracker != nil && !tracker.IsClosed() {
-			f.runTracked(fr, tracker)
-			return
-		}
-		if f.Recover != nil || f.recoverBlock != 0 {
-			f.runWithRecovery(fr)
-			return
-		}
-	}
 	switch f.RunMode {
+	case RunNormal:
+		f.runInstructions(fr)
 	case RunTracked:
-		f.runTracked(fr, f.Interp.config.ExecutionTracker)
+		f.runTracked(fr)
 	case RunRecovery:
 		f.runWithRecovery(fr)
-	case RunTrackedRecovery:
-		f.runTracked(fr, f.Interp.config.ExecutionTracker)
+	case RunTracked | RunRecovery:
+		f.runTrackedWithRecovery(fr)
 	default:
-		f.runInstructions(fr)
+		f.runAuto(fr)
 	}
 }
 
-func (f *Function) runTracked(fr *Frame, tracker *ExecutionTracker) {
-	tracking := new(ExecutionFrame)
-	if tracker.Enter(tracking) {
-		defer tracker.Leave(tracking)
+// RunDispatch executes a bound bytecode or Numeric dispatcher.
+func (f *Function) RunDispatch(fr *Frame) {
+	switch f.RunMode {
+	case RunNormal:
+		f.Dispatch.Run(fr)
+	case RunTracked:
+		f.runTrackedDispatch(fr)
+	case RunRecovery:
+		f.runWithRecoveryDispatch(fr)
+	case RunTracked | RunRecovery:
+		f.runTrackedWithRecoveryDispatch(fr)
+	default:
+		f.runAutoDispatch(fr)
 	}
-	if f.Recover != nil || f.recoverBlock != 0 {
+}
+
+func (f *Function) runBody(fr *Frame) {
+	f.runInstructions(fr)
+}
+
+func (f *Function) runAutoDispatch(fr *Frame) {
+	recovery := f.Recover != nil || f.recoverBlock != 0
+	if tracker := f.Interp.config.ExecutionTracker; tracker != nil && !tracker.IsClosed() {
+		if recovery {
+			f.runTrackedWithRecoveryDispatch(fr)
+		} else {
+			f.runTrackedDispatch(fr)
+		}
+		return
+	}
+	if recovery {
+		f.runWithRecoveryDispatch(fr)
+		return
+	}
+	f.Dispatch.Run(fr)
+}
+
+func (f *Function) runAuto(fr *Frame) {
+	recovery := f.Recover != nil || f.recoverBlock != 0
+	if tracker := f.Interp.config.ExecutionTracker; tracker != nil && !tracker.IsClosed() {
+		if recovery {
+			f.runTrackedWithRecovery(fr)
+		} else {
+			f.runTracked(fr)
+		}
+		return
+	}
+	if recovery {
 		f.runWithRecovery(fr)
 		return
 	}
 	f.runInstructions(fr)
+}
+
+func (f *Function) runTracked(fr *Frame) {
+	tracker := f.Interp.config.ExecutionTracker
+	if tracker == nil || tracker.IsClosed() {
+		f.runBody(fr)
+		return
+	}
+	tracking := new(ExecutionFrame)
+	if tracker.Enter(tracking) {
+		defer tracker.Leave(tracking)
+	}
+	f.runBody(fr)
+}
+
+func (f *Function) runTrackedDispatch(fr *Frame) {
+	tracker := f.Interp.config.ExecutionTracker
+	if tracker == nil || tracker.IsClosed() {
+		f.Dispatch.Run(fr)
+		return
+	}
+	tracking := new(ExecutionFrame)
+	if tracker.Enter(tracking) {
+		defer tracker.Leave(tracking)
+	}
+	f.Dispatch.Run(fr)
+}
+
+func (f *Function) runTrackedWithRecoveryDispatch(fr *Frame) {
+	tracker := f.Interp.config.ExecutionTracker
+	if tracker == nil || tracker.IsClosed() {
+		f.runWithRecoveryDispatch(fr)
+		return
+	}
+	tracking := new(ExecutionFrame)
+	if tracker.Enter(tracking) {
+		defer tracker.Leave(tracking)
+	}
+	f.runWithRecoveryDispatch(fr)
+}
+
+func (f *Function) runWithRecoveryDispatch(fr *Frame) {
+	defer func() {
+		if fr.PC == obj.InvalidPC || !fr.hasDefers() {
+			return
+		}
+		p := recover()
+		if p == nil {
+			RunDefers(fr)
+			return
+		}
+		fr.unwind(p)
+		if f.recoverBlock != 0 {
+			fr.Jump(int32(f.recoverBlock - 1))
+			f.Dispatch.Run(fr)
+			return
+		}
+		for _, fn := range f.Recover {
+			fn(fr)
+		}
+	}()
+	f.Dispatch.Run(fr)
+}
+
+func (f *Function) runTrackedWithRecovery(fr *Frame) {
+	tracker := f.Interp.config.ExecutionTracker
+	if tracker == nil || tracker.IsClosed() {
+		f.runWithRecovery(fr)
+		return
+	}
+	tracking := new(ExecutionFrame)
+	if tracker.Enter(tracking) {
+		defer tracker.Leave(tracking)
+	}
+	f.runWithRecovery(fr)
 }
 
 func (f *Function) runWithRecovery(fr *Frame) {
@@ -215,21 +329,17 @@ func (f *Function) runWithRecovery(fr *Frame) {
 		fr.unwind(p)
 		if f.recoverBlock != 0 {
 			fr.Jump(int32(f.recoverBlock - 1))
-			f.runInstructions(fr)
+			f.runBody(fr)
 			return
 		}
 		for _, fn := range f.Recover {
 			fn(fr)
 		}
 	}()
-	f.runInstructions(fr)
+	f.runBody(fr)
 }
 
 func (f *Function) runInstructions(fr *Frame) {
-	if f.Dispatch != nil {
-		f.Dispatch.Run(fr)
-		return
-	}
 	instructions, exited := f.Instructions, &f.Interp.exited
 	for fr.PC != obj.InvalidPC && !exited.Load() {
 		instruction := instructions[fr.PC]
@@ -323,7 +433,11 @@ func (f *Function) CallReflect(typ reflect.Type, args []reflect.Value, env []Val
 		fr.Stack[f.Results+j] = v.Interface()
 	}
 	copy(fr.Stack[f.Results+f.Args:], env)
-	f.Run(fr)
+	if f.Dispatch != nil {
+		f.RunDispatch(fr)
+	} else {
+		f.Run(fr)
+	}
 	var out []reflect.Value
 	if f.Results != 0 {
 		out = make([]reflect.Value, f.Results)
@@ -361,7 +475,11 @@ func (fn *Function) Call(caller *Frame, result Register, args, dests []Register,
 	if env != nil {
 		copy(fr.Stack[fn.Results+fn.Args:], env)
 	}
-	fn.Run(fr)
+	if fn.Dispatch != nil {
+		fn.RunDispatch(fr)
+	} else {
+		fn.Run(fr)
+	}
 	if fr.PC == obj.InvalidPC && (dests != nil || result >= 0) {
 		copyResults(caller, fr, result, dests)
 	}

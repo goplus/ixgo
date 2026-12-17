@@ -44,51 +44,48 @@ type RuntimeHooks interface {
 // BytecodeDispatch runs a bound instruction stream in a shared frame.
 type BytecodeDispatch interface{ Run(*Frame) }
 
-// CleanupMode selects the cached frame cleanup path at bind time.
+// CleanupMode controls register and local object cleanup when recycling a frame.
 type CleanupMode uint8
 
 const (
-	CleanupAuto CleanupMode = iota
-	CleanupFastMode
-	CleanupRangesMode
+	CleanupDefault    CleanupMode = iota // Use ResetFrame to clean up according to the frame layout.
+	CleanupSkipLocals                    // Preserve registers and local objects.
+	CleanupLocals                        // Clear register ranges and zero reusable local objects.
 )
 
 // RunMode selects the execution wrapper chosen by the binder.
 type RunMode uint8
 
+// RunNormal executes stack instructions without recovery, tracking, or dispatch.
+const RunNormal RunMode = 0
+
 const (
-	RunAuto RunMode = iota
-	RunNormal
+	// RunAuto selects execution behavior from the function and interpreter state.
+	RunAuto RunMode = 1 << iota
 	RunRecovery
 	RunTracked
-	RunTrackedRecovery
 )
 
-// Code contains immutable executable state. The compiler fills it before
-// publishing the Function.
+// Code contains immutable executable state. The compiler fills it before publishing the Function.
 type Code struct {
-	// ShortLeaf allows a bounded, callback-free body to run between caller exit polls.
-	ShortLeaf bool
-	// CleanupMode is selected at compile time for cached frame release.
-	CleanupMode CleanupMode
-	// RunMode is selected by the binder so the hot call path avoids mode checks.
-	RunMode RunMode
-	// ClearRegs lists register ranges to clear on frame reuse; nil restores the template.
-	ClearRegs        []RegRange
-	Dispatch         BytecodeDispatch
-	Instructions     []Instruction
-	Blocks           []PC // indexed by block number
-	Stack            []Value
-	CacheRegs        []Register
-	LocalRefs        []Register              // reusable local objects that can retain references
-	GCRegsForPC      func(pc int) []Register // optional lookup of dead registers at the last executed PC
-	ReleaseOnChannel bool                    // clear dead roots before channel operations
-	Results          int
-	Args             int
-	Env              int
-	Base             int
-	ChildFrame       Register
-	FrameCacheSafe   bool
+	CleanupMode      CleanupMode             // selects cached-frame cleanup
+	RunMode          RunMode                 // selects the execution wrapper
+	ClearRegs        []RegRange              // register ranges cleared on reuse
+	Instructions     []Instruction           // stack instructions
+	Blocks           []PC                    // instruction block entry PCs
+	Stack            []Value                 // frame register template
+	CacheRegs        []Register              // registers retaining cached frames
+	LocalRefs        []Register              // reusable local objects to zero
+	Dispatch         BytecodeDispatch        // runs bytecode or Numeric code
+	GCRegsForPC      func(pc int) []Register // dead registers at a GC point
+	Results          int                     // result count
+	Args             int                     // argument count
+	Env              int                     // captured environment count
+	Base             int                     // register base
+	ChildFrame       Register                // cached child-frame register
+	ReleaseOnChannel bool                    // releases dead roots before channel operations
+	FrameCacheSafe   bool                    // permits lightweight frame cleanup
+	ShortLeaf        bool                    // permits the bounded callback-free call path
 }
 
 // RegRange is a half-open range of register indices.
@@ -197,7 +194,11 @@ func (fr *Frame) Run() (err error) {
 		}
 	}
 	defer i.recoverEntry(caller, &err)
-	f.Run(fr)
+	if f.Dispatch != nil {
+		f.RunDispatch(fr)
+	} else {
+		f.Run(fr)
+	}
 	return nil
 }
 
@@ -260,7 +261,11 @@ func (i *Interp) prepareGoCall(root *Frame, target Value, args []Value) func() {
 	copy(fr.Stack[fn.Results:fn.Results+fn.Args], args)
 	copy(fr.Stack[fn.Results+fn.Args:fn.Results+fn.Args+fn.Env], env)
 	return func() {
-		fn.Run(fr)
+		if fn.Dispatch != nil {
+			fn.RunDispatch(fr)
+		} else {
+			fn.Run(fr)
+		}
 		fn.DeleteFrame(root, fr)
 	}
 }

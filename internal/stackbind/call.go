@@ -222,7 +222,11 @@ func bindSingleArgMethod(fn *interp.Function, recv, arg, result register) interp
 		}
 		fr := fn.AllocFrameFromCaller(caller)
 		fr.Stack[1], fr.Stack[2] = caller.Stack[recv], caller.Stack[arg]
-		fn.Run(fr)
+		if fn.Dispatch != nil {
+			fn.RunDispatch(fr)
+		} else {
+			fn.Run(fr)
+		}
 		if fr.PC == obj.InvalidPC {
 			caller.Stack[result] = fr.Stack[0]
 		}

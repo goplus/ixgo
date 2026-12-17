@@ -98,6 +98,7 @@ func Invoke(p pairer, n int) int { a,b:=p.Pair(n); return a+b }
 func Methods(n int) int { return Invoke(impl(0),n) }
 func Dynamic(f func(int) (int, int), n int) int { a,b:=f(n); return a+b }
 func Values(n int) int { return Dynamic(pair,n) }
+func Arithmetic(n int) int { x:=0; for i:=0; i<n; i++ { x = (x+i)*3-i }; return x }
 `
 
 type recursiveRunner interface {
@@ -153,8 +154,28 @@ func TestRecursivePairReuse(t *testing.T) {
 			check("Methods", 20, 10946)
 			check("Values", 20, 10946)
 			check("Fib", 20, 10946)
+			check("Arithmetic", 20, 1743392180)
 			if got := testing.AllocsPerRun(10, func() { check("Fib", 20, 10946) }); got > 256 {
 				t.Fatalf("Fib(20) allocated %.0f times; want at most 256 after warmup", got)
+			}
+		})
+	}
+}
+
+func BenchmarkRecursiveArithmetic(b *testing.B) {
+	for _, backend := range []string{"oldStack", "newStack", "newBytecode"} {
+		b.Run(backend, func(b *testing.B) {
+			i := compileRecursivePair(b, backend)
+			for range 80 {
+				if got, err := i.RunFunc("Arithmetic", 20); err != nil || got != 1743392180 {
+					b.Fatalf("Arithmetic(20) = %v, %v", got, err)
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := i.RunFunc("Arithmetic", 20); err != nil {
+					b.Fatal(err)
+				}
 			}
 		})
 	}

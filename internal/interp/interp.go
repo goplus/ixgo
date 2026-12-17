@@ -69,6 +69,9 @@ func New(config Config) *Interp {
 // ReserveFunction creates a stable identity before its body is bound.
 func (i *Interp) ReserveFunction(results, args, env, numRegs int) *Function {
 	f := &Function{Interp: i, Code: Code{Results: results, Args: args, Env: env, Stack: make([]Value, numRegs), ChildFrame: -1}}
+	if i.config.ExecutionTracker != nil {
+		f.RunMode |= RunTracked
+	}
 	f.pool = &sync.Pool{New: func() any { return f.NewFrame() }}
 	i.funcs = append(i.funcs, f)
 	return f
@@ -167,7 +170,11 @@ func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, dis
 	fr := f.AllocFrame(caller)
 	copy(fr.Stack[f.Results:f.Results+f.Args], args)
 	copy(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
-	f.Run(fr)
+	if f.Dispatch != nil {
+		f.RunDispatch(fr)
+	} else {
+		f.Run(fr)
+	}
 	if !discard {
 		if fr.PC != obj.InvalidPC {
 			if f.Results > 1 {

@@ -445,10 +445,10 @@ func Pointer(p *int) *int { v, _ := PointerPair(p); return v }
 			t.Fatal(err)
 		}
 		if name == "Pair" {
-			if !fn.FrameCacheSafe || fn.CleanupMode != interp.CleanupFastMode || len(fn.ClearRegs) != 0 || fn.ChildFrame < 0 {
+			if !fn.FrameCacheSafe || fn.CleanupMode != interp.CleanupSkipLocals || len(fn.ClearRegs) != 0 || fn.ChildFrame < 0 {
 				t.Fatalf("recursive scalar pair: mode = %v, clear = %v, spare = %d", fn.CleanupMode, fn.ClearRegs, fn.ChildFrame)
 			}
-		} else if fn.FrameCacheSafe || fn.CleanupMode != interp.CleanupRangesMode || len(fn.ClearRegs) == 0 {
+		} else if fn.FrameCacheSafe || fn.CleanupMode != interp.CleanupLocals || len(fn.ClearRegs) == 0 {
 			t.Fatalf("%s: mode = %v, clear = %v; want pointer cleanup", name, fn.CleanupMode, fn.ClearRegs)
 		}
 	}

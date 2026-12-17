@@ -112,7 +112,7 @@ func (b *compilation) bind(fn *ssa.Function) *interp.Function {
 		defer b.record.LeaveInstance()
 	}
 	if err := stackbind.CompileBody(f, fn, stackbind.Options{
-		Type: b.runtimeType, Global: b.global,
+		Type: b.runtimeType, Global: b.global, Tracker: b.compiler.Config.ExecutionTracker,
 		CacheFieldAddr: b.compiler.ctx.Mode&ixgo.EnableCachedReg != 0,
 		Resolve: func(fn *ssa.Function) (any, bool) {
 			if len(fn.Blocks) != 0 {

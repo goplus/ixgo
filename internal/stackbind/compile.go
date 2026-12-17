@@ -121,16 +121,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	}
 	c := compiler{interp: target.Interp, options: options, registers: make(map[ssa.Value]register), fset: fn.Prog.Fset}
 	c.Code = interp.Code{Args: target.Args, Results: target.Results, Env: target.Env, Base: target.Base, ChildFrame: -1, Stack: make([]value, target.Results)}
-	if options.Tracker != nil {
-		if fn.Recover != nil {
-			c.RunMode = interp.RunTrackedRecovery
-		} else {
-			c.RunMode = interp.RunTracked
-		}
-	} else if fn.Recover != nil {
-		c.RunMode = interp.RunRecovery
-	} else {
-		c.RunMode = interp.RunNormal
+	c.RunMode = target.RunMode & (interp.RunTracked | interp.RunRecovery)
+	if fn.Recover != nil {
+		c.RunMode |= interp.RunRecovery
 	}
 	// Publish the mode before lowering instructions so recursive calls can use
 	// the same direct path while the function body is still being compiled.
@@ -232,9 +225,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	}
 	c.FrameCacheSafe = c.ClearRegs != nil && len(c.ClearRegs) == 0 && len(c.LocalRefs) == 0
 	if c.FrameCacheSafe {
-		c.CleanupMode = interp.CleanupFastMode
+		c.CleanupMode = interp.CleanupSkipLocals
 	} else if len(c.ClearRegs) != 0 || len(c.LocalRefs) != 0 {
-		c.CleanupMode = interp.CleanupRangesMode
+		c.CleanupMode = interp.CleanupLocals
 	}
 	target.Code = c.Code
 	target.SetRecoverBlock(-1)

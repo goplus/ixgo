@@ -86,6 +86,7 @@ func TestRecoverDirectAndIndirect(t *testing.T) {
 				interp.RunReturn0,
 			}
 			f := i.ReserveFunction(1, 1, 0, 3)
+			f.RunMode = interp.RunAuto
 			f.Recover = []interp.Instruction{func(fr *interp.Frame) { fr.Set(0, *fr.Get(2).(*bool)) }, interp.RunReturn0}
 			f.Instructions = []interp.Instruction{
 				func(fr *interp.Frame) { fr.Set(2, new(bool)) },
@@ -110,6 +111,7 @@ func TestReplacementPanic(t *testing.T) {
 		return f
 	}
 	f := i.ReserveFunction(0, 2, 0, 2)
+	f.RunMode |= interp.RunRecovery
 	f.Recover = []interp.Instruction{interp.RunReturn0}
 	f.Instructions = []interp.Instruction{
 		bindDefer(reader(&second), nil),
@@ -133,6 +135,7 @@ func TestHostCallAndCallbackDeferContext(t *testing.T) {
 	}
 	var gotPanic any
 	f := i.ReserveFunction(2, 1, 0, 4)
+	f.RunMode |= interp.RunRecovery
 	f.Recover = []interp.Instruction{interp.RunReturn0}
 	f.Instructions = []interp.Instruction{
 		BindExternal(reflect.ValueOf(func(fr *interp.Frame, args ...int) (int, int, bool) {
@@ -153,6 +156,7 @@ func TestHostCallAndCallbackDeferContext(t *testing.T) {
 func TestGoexitRunsRemainingDefers(t *testing.T) {
 	i := interp.New(interp.Config{})
 	f := i.ReserveFunction(0, 0, 0, 0)
+	f.RunMode |= interp.RunRecovery
 	f.Recover = []interp.Instruction{func(*interp.Frame) { t.Error("Goexit entered recover block") }}
 	calls := 0
 	f.Instructions = []interp.Instruction{
@@ -207,6 +211,7 @@ func TestDeferredMethodAndBuiltinCapture(t *testing.T) {
 func TestAbortRunsDefersWithoutPanic(t *testing.T) {
 	i := interp.New(interp.Config{})
 	f := i.ReserveFunction(0, 0, 0, 0)
+	f.RunMode |= interp.RunRecovery
 	f.Recover = []interp.Instruction{func(*interp.Frame) { t.Error("abort entered recover block") }}
 	ran := false
 	f.Instructions = []interp.Instruction{
@@ -306,8 +311,10 @@ func TestExecutionTrackerInternalUnwind(t *testing.T) {
 		t.Fatal("tracker bound filtered position")
 	}
 	d := i.ReserveFunction(0, 0, 0, 0)
+	d.RunMode = interp.RunAuto
 	d.Instructions = []interp.Instruction{position(2), bindBuiltin(nil, "recover", -1, nil, nil), interp.RunReturn0}
 	f := i.ReserveFunction(0, 1, 0, 1)
+	f.RunMode = interp.RunAuto
 	f.Recover = []interp.Instruction{position(4), interp.RunReturn0}
 	f.Instructions = []interp.Instruction{position(1), bindDefer(d, nil), bindPanic(0)}
 	i.BindEntry("f", f)
@@ -323,6 +330,14 @@ func TestExecutionTrackerInternalUnwind(t *testing.T) {
 		if !reflect.DeepEqual(lines, []int{1, 2, 1, 4, 0}) || !events[4].Clear || len(events[1].Stack) != 2 {
 			t.Fatalf("unexpected tracking events: %v", events)
 		}
+	}
+	tracker.Close()
+	events = nil
+	if _, err := i.RunFunc("f", "panic after closing tracker"); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("closed tracker published events: %v", events)
 	}
 }
 
