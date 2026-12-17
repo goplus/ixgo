@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "parser",
 		Path: "go/parser",
 		Deps: map[string]string{
@@ -44,7 +44,7 @@ func init() {
 			"ParseExprFrom": reflect.ValueOf(q.ParseExprFrom),
 			"ParseFile":     reflect.ValueOf(q.ParseFile),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"AllErrors":         {reflect.TypeOf(q.AllErrors), constant.MakeInt64(int64(q.AllErrors))},
 			"DeclarationErrors": {reflect.TypeOf(q.DeclarationErrors), constant.MakeInt64(int64(q.DeclarationErrors))},
 			"ImportsOnly":       {reflect.TypeOf(q.ImportsOnly), constant.MakeInt64(int64(q.ImportsOnly))},
@@ -53,6 +53,6 @@ func init() {
 			"SpuriousErrors":    {reflect.TypeOf(q.SpuriousErrors), constant.MakeInt64(int64(q.SpuriousErrors))},
 			"Trace":             {reflect.TypeOf(q.Trace), constant.MakeInt64(int64(q.Trace))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

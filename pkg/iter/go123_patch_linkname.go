@@ -8,7 +8,7 @@ import (
 	_ "runtime"
 	_ "unsafe"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/ixgo/x/race"
 )
 
@@ -16,9 +16,9 @@ import (
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterExternal("runtime.newcoro", newcoro)
-	ixgo.RegisterExternal("runtime.coroswitch", coroswitch)
-	ixgo.RegisterPatch("iter", patch_data)
+	reg.RegisterExternal("runtime.newcoro", newcoro)
+	reg.RegisterExternal("runtime.coroswitch", coroswitch)
+	reg.RegisterPatch("iter", patch_data)
 }
 
 type coro = struct{}

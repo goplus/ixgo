@@ -6,7 +6,7 @@ package rand
 import (
 	_ "embed"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/math/bits"
 )
 
@@ -14,5 +14,5 @@ import (
 var patch_data_go127 []byte
 
 func init() {
-	ixgo.RegisterPatch("math/rand/v2", patch_data_go127)
+	reg.RegisterPatch("math/rand/v2", patch_data_go127)
 }

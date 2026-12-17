@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("image/png", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("image/png", func() *reg.Package {
+		return &reg.Package{
 			Name: "png",
 			Path: "image/png",
 			Deps: map[string]string{
@@ -48,13 +48,13 @@ func init() {
 				"DecodeConfig": reflect.ValueOf(q.DecodeConfig),
 				"Encode":       reflect.ValueOf(q.Encode),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"BestCompression":    {Typ: reflect.TypeOf(q.BestCompression), Value: constant.MakeInt64(int64(q.BestCompression))},
 				"BestSpeed":          {Typ: reflect.TypeOf(q.BestSpeed), Value: constant.MakeInt64(int64(q.BestSpeed))},
 				"DefaultCompression": {Typ: reflect.TypeOf(q.DefaultCompression), Value: constant.MakeInt64(int64(q.DefaultCompression))},
 				"NoCompression":      {Typ: reflect.TypeOf(q.NoCompression), Value: constant.MakeInt64(int64(q.NoCompression))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

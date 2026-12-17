@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("crypto", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("crypto", func() *reg.Package {
+		return &reg.Package{
 			Name: "crypto",
 			Path: "crypto",
 			Deps: map[string]string{
@@ -44,7 +44,7 @@ func init() {
 				"RegisterHash": reflect.ValueOf(q.RegisterHash),
 				"SignMessage":  reflect.ValueOf(q.SignMessage),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"BLAKE2b_256": {Typ: reflect.TypeOf(q.BLAKE2b_256), Value: constant.MakeInt64(int64(q.BLAKE2b_256))},
 				"BLAKE2b_384": {Typ: reflect.TypeOf(q.BLAKE2b_384), Value: constant.MakeInt64(int64(q.BLAKE2b_384))},
 				"BLAKE2b_512": {Typ: reflect.TypeOf(q.BLAKE2b_512), Value: constant.MakeInt64(int64(q.BLAKE2b_512))},
@@ -66,7 +66,7 @@ func init() {
 				"SHA512_224":  {Typ: reflect.TypeOf(q.SHA512_224), Value: constant.MakeInt64(int64(q.SHA512_224))},
 				"SHA512_256":  {Typ: reflect.TypeOf(q.SHA512_256), Value: constant.MakeInt64(int64(q.SHA512_256))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

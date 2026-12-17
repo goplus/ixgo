@@ -1,7 +1,7 @@
 package variant
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 var variant_patch = `
@@ -23,5 +23,5 @@ func ListOp[T any](in []any, fn func(v any) T) []T {
 `
 
 func init() {
-	ixgo.RegisterPatch("github.com/goplus/xgo/tpl/variant", variant_patch)
+	reg.RegisterPatch("github.com/goplus/xgo/tpl/variant", variant_patch)
 }

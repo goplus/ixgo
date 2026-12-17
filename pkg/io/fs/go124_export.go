@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "fs",
 		Path: "io/fs",
 		Deps: map[string]string{
@@ -67,7 +67,7 @@ func init() {
 			"ValidPath":          reflect.ValueOf(q.ValidPath),
 			"WalkDir":            reflect.ValueOf(q.WalkDir),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"ModeAppend":     {Typ: reflect.TypeOf(q.ModeAppend), Value: constant.MakeInt64(int64(q.ModeAppend))},
 			"ModeCharDevice": {Typ: reflect.TypeOf(q.ModeCharDevice), Value: constant.MakeInt64(int64(q.ModeCharDevice))},
 			"ModeDevice":     {Typ: reflect.TypeOf(q.ModeDevice), Value: constant.MakeInt64(int64(q.ModeDevice))},
@@ -84,6 +84,6 @@ func init() {
 			"ModeTemporary":  {Typ: reflect.TypeOf(q.ModeTemporary), Value: constant.MakeInt64(int64(q.ModeTemporary))},
 			"ModeType":       {Typ: reflect.TypeOf(q.ModeType), Value: constant.MakeInt64(int64(q.ModeType))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

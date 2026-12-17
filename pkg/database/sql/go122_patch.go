@@ -9,7 +9,7 @@ import (
 	"reflect"
 	_ "unsafe"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/database/sql/driver"
 )
 
@@ -20,9 +20,9 @@ func convertAssign(dest, src any) error
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterExternal("database/sql.convertAssign", convertAssign)
-	ixgo.RegisterExternal("database/sql.callValuerValue", callValuerValue)
-	ixgo.RegisterPatch("database/sql", patch_data)
+	reg.RegisterExternal("database/sql.convertAssign", convertAssign)
+	reg.RegisterExternal("database/sql.callValuerValue", callValuerValue)
+	reg.RegisterPatch("database/sql", patch_data)
 }
 
 var valuerReflectType = reflect.TypeFor[driver.Valuer]()

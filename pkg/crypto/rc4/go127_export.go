@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("crypto/rc4", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("crypto/rc4", func() *reg.Package {
+		return &reg.Package{
 			Name: "rc4",
 			Path: "crypto/rc4",
 			Deps: map[string]string{
@@ -34,8 +34,8 @@ func init() {
 			Funcs: map[string]reflect.Value{
 				"NewCipher": reflect.ValueOf(q.NewCipher),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

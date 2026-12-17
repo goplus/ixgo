@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name:       "utf8",
 		Path:       "unicode/utf8",
 		Deps:       map[string]string{},
@@ -39,8 +39,8 @@ func init() {
 			"ValidRune":              reflect.ValueOf(q.ValidRune),
 			"ValidString":            reflect.ValueOf(q.ValidString),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"MaxRune":   {"untyped rune", constant.MakeInt64(int64(q.MaxRune))},
 			"RuneError": {"untyped rune", constant.MakeInt64(int64(q.RuneError))},
 			"RuneSelf":  {"untyped int", constant.MakeInt64(int64(q.RuneSelf))},

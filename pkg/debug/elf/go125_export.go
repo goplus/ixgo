@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("debug/elf", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("debug/elf", func() *reg.Package {
+		return &reg.Package{
 			Name: "elf",
 			Path: "debug/elf",
 			Deps: map[string]string{
@@ -116,7 +116,7 @@ func init() {
 				"ST_TYPE":       reflect.ValueOf(q.ST_TYPE),
 				"ST_VISIBILITY": reflect.ValueOf(q.ST_VISIBILITY),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"COMPRESS_HIOS":                      {Typ: reflect.TypeOf(q.COMPRESS_HIOS), Value: constant.MakeInt64(int64(q.COMPRESS_HIOS))},
 				"COMPRESS_HIPROC":                    {Typ: reflect.TypeOf(q.COMPRESS_HIPROC), Value: constant.MakeInt64(int64(q.COMPRESS_HIPROC))},
 				"COMPRESS_LOOS":                      {Typ: reflect.TypeOf(q.COMPRESS_LOOS), Value: constant.MakeInt64(int64(q.COMPRESS_LOOS))},
@@ -1581,7 +1581,7 @@ func init() {
 				"VER_FLG_INFO":                              {Typ: reflect.TypeOf(q.VER_FLG_INFO), Value: constant.MakeInt64(int64(q.VER_FLG_INFO))},
 				"VER_FLG_WEAK":                              {Typ: reflect.TypeOf(q.VER_FLG_WEAK), Value: constant.MakeInt64(int64(q.VER_FLG_WEAK))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			UntypedConsts: map[string]reg.UntypedConst{
 				"ARM_MAGIC_TRAMP_NUMBER": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.ARM_MAGIC_TRAMP_NUMBER))},
 				"EI_ABIVERSION":          {Typ: "untyped int", Value: constant.MakeInt64(int64(q.EI_ABIVERSION))},
 				"EI_CLASS":               {Typ: "untyped int", Value: constant.MakeInt64(int64(q.EI_CLASS))},

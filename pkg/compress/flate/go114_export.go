@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "flate",
 		Path: "compress/flate",
 		Deps: map[string]string{
@@ -46,8 +46,8 @@ func init() {
 			"NewWriter":     reflect.ValueOf(q.NewWriter),
 			"NewWriterDict": reflect.ValueOf(q.NewWriterDict),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"BestCompression":    {"untyped int", constant.MakeInt64(int64(q.BestCompression))},
 			"BestSpeed":          {"untyped int", constant.MakeInt64(int64(q.BestSpeed))},
 			"DefaultCompression": {"untyped int", constant.MakeInt64(int64(q.DefaultCompression))},

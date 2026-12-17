@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("net/http/cookiejar", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("net/http/cookiejar", func() *reg.Package {
+		return &reg.Package{
 			Name: "cookiejar",
 			Path: "net/http/cookiejar",
 			Deps: map[string]string{
@@ -45,8 +45,8 @@ func init() {
 			Funcs: map[string]reflect.Value{
 				"New": reflect.ValueOf(q.New),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

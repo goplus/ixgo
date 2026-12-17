@@ -8,16 +8,16 @@ import (
 	"iter"
 	_ "unsafe"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/iter.go
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterExternal("iter.pullany", pullany)
-	ixgo.RegisterExternal("iter.pullany2", pullany2)
-	ixgo.RegisterPatch("iter", patch_data)
+	reg.RegisterExternal("iter.pullany", pullany)
+	reg.RegisterExternal("iter.pullany2", pullany2)
+	reg.RegisterPatch("iter", patch_data)
 }
 
 func pullany(seq func(yield func(v any) bool)) (next func() (any, bool), stop func()) {

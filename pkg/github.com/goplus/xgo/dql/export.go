@@ -3,12 +3,12 @@
 package dql
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/dql", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/dql", func() *reg.Package {
+		return &reg.Package{
 			Name: "dql",
 			Path: "github.com/goplus/xgo/dql",
 			Deps: map[string]string{

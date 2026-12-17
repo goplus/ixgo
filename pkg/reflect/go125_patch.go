@@ -6,12 +6,12 @@ package reflect
 import (
 	_ "embed"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/type_go125.go
 var patch_data_125 []byte
 
 func init() {
-	ixgo.RegisterPatch("reflect", patch_data_125)
+	reg.RegisterPatch("reflect", patch_data_125)
 }

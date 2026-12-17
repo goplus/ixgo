@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("debug/macho", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("debug/macho", func() *reg.Package {
+		return &reg.Package{
 			Name: "macho",
 			Path: "debug/macho",
 			Deps: map[string]string{
@@ -83,7 +83,7 @@ func init() {
 				"Open":       reflect.ValueOf(q.Open),
 				"OpenFat":    reflect.ValueOf(q.OpenFat),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"ARM64_RELOC_ADDEND":              {Typ: reflect.TypeOf(q.ARM64_RELOC_ADDEND), Value: constant.MakeInt64(int64(q.ARM64_RELOC_ADDEND))},
 				"ARM64_RELOC_BRANCH26":            {Typ: reflect.TypeOf(q.ARM64_RELOC_BRANCH26), Value: constant.MakeInt64(int64(q.ARM64_RELOC_BRANCH26))},
 				"ARM64_RELOC_GOT_LOAD_PAGE21":     {Typ: reflect.TypeOf(q.ARM64_RELOC_GOT_LOAD_PAGE21), Value: constant.MakeInt64(int64(q.ARM64_RELOC_GOT_LOAD_PAGE21))},
@@ -170,7 +170,7 @@ func init() {
 				"X86_64_RELOC_TLV":                {Typ: reflect.TypeOf(q.X86_64_RELOC_TLV), Value: constant.MakeInt64(int64(q.X86_64_RELOC_TLV))},
 				"X86_64_RELOC_UNSIGNED":           {Typ: reflect.TypeOf(q.X86_64_RELOC_UNSIGNED), Value: constant.MakeInt64(int64(q.X86_64_RELOC_UNSIGNED))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

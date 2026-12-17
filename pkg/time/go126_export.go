@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "time",
 		Path: "time",
 		Deps: map[string]string{
@@ -66,7 +66,7 @@ func init() {
 			"UnixMilli":              reflect.ValueOf(q.UnixMilli),
 			"Until":                  reflect.ValueOf(q.Until),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"April":       {Typ: reflect.TypeOf(q.April), Value: constant.MakeInt64(int64(q.April))},
 			"August":      {Typ: reflect.TypeOf(q.August), Value: constant.MakeInt64(int64(q.August))},
 			"December":    {Typ: reflect.TypeOf(q.December), Value: constant.MakeInt64(int64(q.December))},
@@ -93,7 +93,7 @@ func init() {
 			"Tuesday":     {Typ: reflect.TypeOf(q.Tuesday), Value: constant.MakeInt64(int64(q.Tuesday))},
 			"Wednesday":   {Typ: reflect.TypeOf(q.Wednesday), Value: constant.MakeInt64(int64(q.Wednesday))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"ANSIC":       {Typ: "untyped string", Value: constant.MakeString(string(q.ANSIC))},
 			"DateOnly":    {Typ: "untyped string", Value: constant.MakeString(string(q.DateOnly))},
 			"DateTime":    {Typ: "untyped string", Value: constant.MakeString(string(q.DateTime))},

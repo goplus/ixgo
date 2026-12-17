@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "syscall",
 		Path: "syscall",
 		Deps: map[string]string{
@@ -283,7 +283,7 @@ func init() {
 			"Wait4":                     reflect.ValueOf(q.Wait4),
 			"Write":                     reflect.ValueOf(q.Write),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"E2BIG":           {reflect.TypeOf(q.E2BIG), constant.MakeInt64(int64(q.E2BIG))},
 			"EACCES":          {reflect.TypeOf(q.EACCES), constant.MakeInt64(int64(q.EACCES))},
 			"EADDRINUSE":      {reflect.TypeOf(q.EADDRINUSE), constant.MakeInt64(int64(q.EADDRINUSE))},
@@ -416,7 +416,7 @@ func init() {
 			"SIGXCPU":         {reflect.TypeOf(q.SIGXCPU), constant.MakeInt64(int64(q.SIGXCPU))},
 			"SIGXFSZ":         {reflect.TypeOf(q.SIGXFSZ), constant.MakeInt64(int64(q.SIGXFSZ))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"AF_APPLETALK":                      {"untyped int", constant.MakeInt64(int64(q.AF_APPLETALK))},
 			"AF_ARP":                            {"untyped int", constant.MakeInt64(int64(q.AF_ARP))},
 			"AF_BLUETOOTH":                      {"untyped int", constant.MakeInt64(int64(q.AF_BLUETOOTH))},

@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("mime", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("mime", func() *reg.Package {
+		return &reg.Package{
 			Name: "mime",
 			Path: "mime",
 			Deps: map[string]string{
@@ -50,11 +50,11 @@ func init() {
 				"ParseMediaType":   reflect.ValueOf(q.ParseMediaType),
 				"TypeByExtension":  reflect.ValueOf(q.TypeByExtension),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"BEncoding": {Typ: reflect.TypeOf(q.BEncoding), Value: constant.MakeInt64(int64(q.BEncoding))},
 				"QEncoding": {Typ: reflect.TypeOf(q.QEncoding), Value: constant.MakeInt64(int64(q.QEncoding))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

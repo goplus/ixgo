@@ -1,7 +1,7 @@
 package tpl
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 var tpl_patch = `package tpl
@@ -20,5 +20,5 @@ func ListOp[T any](in []any, fn func(v any) T) []T {
 `
 
 func init() {
-	ixgo.RegisterPatch("github.com/goplus/xgo/tpl", tpl_patch)
+	reg.RegisterPatch("github.com/goplus/xgo/tpl", tpl_patch)
 }

@@ -8,11 +8,11 @@ package slices
 import (
 	_ "slices"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "slices",
 		Path: "slices",
 		Deps: map[string]string{

@@ -9,11 +9,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "elliptic",
 		Path: "crypto/elliptic",
 		Deps: map[string]string{
@@ -40,7 +40,7 @@ func init() {
 			"Unmarshal":           reflect.ValueOf(q.Unmarshal),
 			"UnmarshalCompressed": reflect.ValueOf(q.UnmarshalCompressed),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

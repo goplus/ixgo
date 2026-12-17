@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "plan9obj",
 		Path: "debug/plan9obj",
 		Deps: map[string]string{
@@ -41,8 +41,8 @@ func init() {
 			"NewFile": reflect.ValueOf(q.NewFile),
 			"Open":    reflect.ValueOf(q.Open),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"Magic386":   {"untyped int", constant.MakeInt64(int64(q.Magic386))},
 			"Magic64":    {"untyped int", constant.MakeInt64(int64(q.Magic64))},
 			"MagicAMD64": {"untyped int", constant.MakeInt64(int64(q.MagicAMD64))},

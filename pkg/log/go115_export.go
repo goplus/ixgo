@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "log",
 		Path: "log",
 		Deps: map[string]string{
@@ -50,8 +50,8 @@ func init() {
 			"SetPrefix": reflect.ValueOf(q.SetPrefix),
 			"Writer":    reflect.ValueOf(q.Writer),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"LUTC":          {"untyped int", constant.MakeInt64(int64(q.LUTC))},
 			"Ldate":         {"untyped int", constant.MakeInt64(int64(q.Ldate))},
 			"Llongfile":     {"untyped int", constant.MakeInt64(int64(q.Llongfile))},

@@ -7,12 +7,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/tpl/parser", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/tpl/parser", func() *reg.Package {
+		return &reg.Package{
 			Name: "parser",
 			Path: "github.com/goplus/xgo/tpl/parser",
 			Deps: map[string]string{
@@ -33,8 +33,8 @@ func init() {
 				"ParseEx":   reflect.ValueOf(q.ParseEx),
 				"ParseFile": reflect.ValueOf(q.ParseFile),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

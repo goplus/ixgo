@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("runtime/pprof", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("runtime/pprof", func() *reg.Package {
+		return &reg.Package{
 			Name: "pprof",
 			Path: "runtime/pprof",
 			Deps: map[string]string{
@@ -64,8 +64,8 @@ func init() {
 				"WithLabels":         reflect.ValueOf(q.WithLabels),
 				"WriteHeapProfile":   reflect.ValueOf(q.WriteHeapProfile),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

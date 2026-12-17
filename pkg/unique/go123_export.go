@@ -8,11 +8,11 @@ package unique
 import (
 	_ "unique"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "unique",
 		Path: "unique",
 		Deps: map[string]string{

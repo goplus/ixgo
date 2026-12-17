@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("net/rpc", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("net/rpc", func() *reg.Package {
+		return &reg.Package{
 			Name: "rpc",
 			Path: "net/rpc",
 			Deps: map[string]string{
@@ -67,8 +67,8 @@ func init() {
 				"ServeConn":          reflect.ValueOf(q.ServeConn),
 				"ServeRequest":       reflect.ValueOf(q.ServeRequest),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"DefaultDebugPath": {Typ: "untyped string", Value: constant.MakeString(string(q.DefaultDebugPath))},
 				"DefaultRPCPath":   {Typ: "untyped string", Value: constant.MakeString(string(q.DefaultRPCPath))},
 			},

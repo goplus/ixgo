@@ -10,11 +10,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name:       "utf16",
 		Path:       "unicode/utf16",
 		Deps:       map[string]string{},
@@ -30,7 +30,7 @@ func init() {
 			"EncodeRune":  reflect.ValueOf(q.EncodeRune),
 			"IsSurrogate": reflect.ValueOf(q.IsSurrogate),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

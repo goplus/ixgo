@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("net/http", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("net/http", func() *reg.Package {
+		return &reg.Package{
 			Name: "http",
 			Path: "net/http",
 			Deps: map[string]string{
@@ -179,7 +179,7 @@ func init() {
 				"StripPrefix":              reflect.ValueOf(q.StripPrefix),
 				"TimeoutHandler":           reflect.ValueOf(q.TimeoutHandler),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"SameSiteDefaultMode": {Typ: reflect.TypeOf(q.SameSiteDefaultMode), Value: constant.MakeInt64(int64(q.SameSiteDefaultMode))},
 				"SameSiteLaxMode":     {Typ: reflect.TypeOf(q.SameSiteLaxMode), Value: constant.MakeInt64(int64(q.SameSiteLaxMode))},
 				"SameSiteNoneMode":    {Typ: reflect.TypeOf(q.SameSiteNoneMode), Value: constant.MakeInt64(int64(q.SameSiteNoneMode))},
@@ -190,7 +190,7 @@ func init() {
 				"StateIdle":           {Typ: reflect.TypeOf(q.StateIdle), Value: constant.MakeInt64(int64(q.StateIdle))},
 				"StateNew":            {Typ: reflect.TypeOf(q.StateNew), Value: constant.MakeInt64(int64(q.StateNew))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			UntypedConsts: map[string]reg.UntypedConst{
 				"DefaultMaxHeaderBytes":               {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DefaultMaxHeaderBytes))},
 				"DefaultMaxIdleConnsPerHost":          {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DefaultMaxIdleConnsPerHost))},
 				"MethodConnect":                       {Typ: "untyped string", Value: constant.MakeString(string(q.MethodConnect))},

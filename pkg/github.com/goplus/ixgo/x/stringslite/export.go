@@ -7,11 +7,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "stringslite",
 		Path: "github.com/goplus/ixgo/x/stringslite",
 		Deps: map[string]string{
@@ -24,7 +24,7 @@ func init() {
 		Funcs: map[string]reflect.Value{
 			"Clone": reflect.ValueOf(q.Clone),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

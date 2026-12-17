@@ -7,17 +7,17 @@ import (
 	_ "embed"
 	q "encoding/json/jsontext"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/jsontext.go
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterExternal("encoding/json/jsontext@patch.appendFormatBytes", appendFormatBytes)
-	ixgo.RegisterExternal("encoding/json/jsontext@patch.appendQuoteBytes", appendQuoteBytes)
-	ixgo.RegisterExternal("encoding/json/jsontext@patch.appendUnquoteBytes", appendUnquoteBytes)
-	ixgo.RegisterPatch("encoding/json/jsontext", patch_data)
+	reg.RegisterExternal("encoding/json/jsontext@patch.appendFormatBytes", appendFormatBytes)
+	reg.RegisterExternal("encoding/json/jsontext@patch.appendQuoteBytes", appendQuoteBytes)
+	reg.RegisterExternal("encoding/json/jsontext@patch.appendUnquoteBytes", appendUnquoteBytes)
+	reg.RegisterPatch("encoding/json/jsontext", patch_data)
 }
 
 func appendFormatBytes(dst, src []byte, opts ...q.Options) ([]byte, error) {

@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("net/http/fcgi", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("net/http/fcgi", func() *reg.Package {
+		return &reg.Package{
 			Name: "fcgi",
 			Path: "net/http/fcgi",
 			Deps: map[string]string{
@@ -45,8 +45,8 @@ func init() {
 				"ProcessEnv": reflect.ValueOf(q.ProcessEnv),
 				"Serve":      reflect.ValueOf(q.Serve),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

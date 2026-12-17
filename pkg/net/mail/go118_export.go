@@ -10,11 +10,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "mail",
 		Path: "net/mail",
 		Deps: map[string]string{
@@ -47,7 +47,7 @@ func init() {
 			"ParseDate":        reflect.ValueOf(q.ParseDate),
 			"ReadMessage":      reflect.ValueOf(q.ReadMessage),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

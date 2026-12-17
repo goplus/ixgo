@@ -5,11 +5,11 @@ package isync
 import (
 	_ "github.com/goplus/ixgo/x/isync"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "isync",
 		Path: "github.com/goplus/ixgo/x/isync",
 		Deps: map[string]string{

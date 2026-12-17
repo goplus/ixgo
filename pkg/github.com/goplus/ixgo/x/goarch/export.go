@@ -8,11 +8,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name:        "goarch",
 		Path:        "github.com/goplus/ixgo/x/goarch",
 		Deps:        map[string]string{},
@@ -21,8 +21,8 @@ func init() {
 		AliasTypes:  map[string]reflect.Type{},
 		Vars:        map[string]reflect.Value{},
 		Funcs:       map[string]reflect.Value{},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"IsWasm":  {Typ: "untyped int", Value: constant.MakeInt64(int64(q.IsWasm))},
 			"PtrSize": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.PtrSize))},
 		},

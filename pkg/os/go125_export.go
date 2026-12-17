@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "os",
 		Path: "os",
 		Deps: map[string]string{
@@ -137,7 +137,7 @@ func init() {
 			"UserHomeDir":     reflect.ValueOf(q.UserHomeDir),
 			"WriteFile":       reflect.ValueOf(q.WriteFile),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"ModeAppend":     {Typ: reflect.TypeOf(q.ModeAppend), Value: constant.MakeInt64(int64(q.ModeAppend))},
 			"ModeCharDevice": {Typ: reflect.TypeOf(q.ModeCharDevice), Value: constant.MakeInt64(int64(q.ModeCharDevice))},
 			"ModeDevice":     {Typ: reflect.TypeOf(q.ModeDevice), Value: constant.MakeInt64(int64(q.ModeDevice))},
@@ -165,7 +165,7 @@ func init() {
 			"SEEK_END":       {Typ: reflect.TypeOf(q.SEEK_END), Value: constant.MakeInt64(int64(q.SEEK_END))},
 			"SEEK_SET":       {Typ: reflect.TypeOf(q.SEEK_SET), Value: constant.MakeInt64(int64(q.SEEK_SET))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"DevNull":           {Typ: "untyped string", Value: constant.MakeString(string(q.DevNull))},
 			"PathListSeparator": {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.PathListSeparator))},
 			"PathSeparator":     {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.PathSeparator))},

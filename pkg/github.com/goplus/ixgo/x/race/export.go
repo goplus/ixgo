@@ -8,11 +8,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "race",
 		Path: "github.com/goplus/ixgo/x/race",
 		Deps: map[string]string{
@@ -34,8 +34,8 @@ func init() {
 			"Write":        reflect.ValueOf(q.Write),
 			"WriteRange":   reflect.ValueOf(q.WriteRange),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"Enabled": {Typ: "untyped bool", Value: constant.MakeBool(bool(q.Enabled))},
 		},
 	})

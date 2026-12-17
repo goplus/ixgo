@@ -7,12 +7,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/tpl", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/tpl", func() *reg.Package {
+		return &reg.Package{
 			Name: "tpl",
 			Path: "github.com/goplus/xgo/tpl",
 			Deps: map[string]string{
@@ -64,8 +64,8 @@ func init() {
 				"ShowConflict": reflect.ValueOf(q.ShowConflict),
 				"UnaryExpr":    reflect.ValueOf(q.UnaryExpr),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

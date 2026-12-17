@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("crypto/tls", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("crypto/tls", func() *reg.Package {
+		return &reg.Package{
 			Name: "tls",
 			Path: "crypto/tls",
 			Deps: map[string]string{
@@ -123,7 +123,7 @@ func init() {
 				"VersionName":              reflect.ValueOf(q.VersionName),
 				"X509KeyPair":              reflect.ValueOf(q.X509KeyPair),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"CurveP256":                                     {Typ: reflect.TypeOf(q.CurveP256), Value: constant.MakeInt64(int64(q.CurveP256))},
 				"CurveP384":                                     {Typ: reflect.TypeOf(q.CurveP384), Value: constant.MakeInt64(int64(q.CurveP384))},
 				"CurveP521":                                     {Typ: reflect.TypeOf(q.CurveP521), Value: constant.MakeInt64(int64(q.CurveP521))},
@@ -192,7 +192,7 @@ func init() {
 				"X25519":                                        {Typ: reflect.TypeOf(q.X25519), Value: constant.MakeInt64(int64(q.X25519))},
 				"X25519MLKEM768":                                {Typ: reflect.TypeOf(q.X25519MLKEM768), Value: constant.MakeInt64(int64(q.X25519MLKEM768))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			UntypedConsts: map[string]reg.UntypedConst{
 				"VersionSSL30": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.VersionSSL30))},
 				"VersionTLS10": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.VersionTLS10))},
 				"VersionTLS11": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.VersionTLS11))},

@@ -9,11 +9,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "cgi",
 		Path: "net/http/cgi",
 		Deps: map[string]string{
@@ -48,7 +48,7 @@ func init() {
 			"RequestFromMap": reflect.ValueOf(q.RequestFromMap),
 			"Serve":          reflect.ValueOf(q.Serve),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

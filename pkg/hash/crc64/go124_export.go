@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("hash/crc64", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("hash/crc64", func() *reg.Package {
+		return &reg.Package{
 			Name: "crc64",
 			Path: "hash/crc64",
 			Deps: map[string]string{
@@ -37,8 +37,8 @@ func init() {
 				"New":       reflect.ValueOf(q.New),
 				"Update":    reflect.ValueOf(q.Update),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"ECMA": {Typ: "untyped int", Value: constant.MakeUint64(uint64(q.ECMA))},
 				"ISO":  {Typ: "untyped int", Value: constant.MakeUint64(uint64(q.ISO))},
 				"Size": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.Size))},

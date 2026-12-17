@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("html/template", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("html/template", func() *reg.Package {
+		return &reg.Package{
 			Name: "template",
 			Path: "html/template",
 			Deps: map[string]string{
@@ -74,7 +74,7 @@ func init() {
 				"ParseGlob":        reflect.ValueOf(q.ParseGlob),
 				"URLQueryEscaper":  reflect.ValueOf(q.URLQueryEscaper),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"ErrAmbigContext":      {Typ: reflect.TypeOf(q.ErrAmbigContext), Value: constant.MakeInt64(int64(q.ErrAmbigContext))},
 				"ErrBadHTML":           {Typ: reflect.TypeOf(q.ErrBadHTML), Value: constant.MakeInt64(int64(q.ErrBadHTML))},
 				"ErrBranchEnd":         {Typ: reflect.TypeOf(q.ErrBranchEnd), Value: constant.MakeInt64(int64(q.ErrBranchEnd))},
@@ -89,7 +89,7 @@ func init() {
 				"ErrSlashAmbig":        {Typ: reflect.TypeOf(q.ErrSlashAmbig), Value: constant.MakeInt64(int64(q.ErrSlashAmbig))},
 				"OK":                   {Typ: reflect.TypeOf(q.OK), Value: constant.MakeInt64(int64(q.OK))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

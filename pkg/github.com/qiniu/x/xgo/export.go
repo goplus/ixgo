@@ -8,11 +8,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name:       "xgo",
 		Path:       "github.com/qiniu/x/xgo",
 		Deps:       map[string]string{},
@@ -25,8 +25,8 @@ func init() {
 		Funcs: map[string]reflect.Value{
 			"NewRange__0": reflect.ValueOf(q.NewRange__0),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"Break":         {Typ: "untyped int", Value: constant.MakeInt64(int64(q.Break))},
 			"BreakLabel":    {Typ: "untyped int", Value: constant.MakeInt64(int64(q.BreakLabel))},
 			"Continue":      {Typ: "untyped int", Value: constant.MakeInt64(int64(q.Continue))},

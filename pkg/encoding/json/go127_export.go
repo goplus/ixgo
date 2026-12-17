@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("encoding/json", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("encoding/json", func() *reg.Package {
+		return &reg.Package{
 			Name: "json",
 			Path: "encoding/json",
 			Deps: map[string]string{
@@ -83,8 +83,8 @@ func init() {
 				"UnmarshalArrayFromAnyLength":     reflect.ValueOf(q.UnmarshalArrayFromAnyLength),
 				"Valid":                           reflect.ValueOf(q.Valid),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

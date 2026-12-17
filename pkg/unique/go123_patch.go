@@ -14,7 +14,7 @@ import (
 	_ "github.com/goplus/ixgo/pkg/sync"
 	_ "github.com/goplus/ixgo/pkg/weak"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/clone.go
@@ -24,8 +24,8 @@ var patch_clone []byte
 var patch_handle []byte
 
 func init() {
-	ixgo.RegisterExternal("unique.runtime_registerUniqueMapCleanup", runtime_registerUniqueMapCleanup)
-	ixgo.RegisterPatch("unique", patch_clone, patch_handle)
+	reg.RegisterExternal("unique.runtime_registerUniqueMapCleanup", runtime_registerUniqueMapCleanup)
+	reg.RegisterPatch("unique", patch_clone, patch_handle)
 }
 
 //go:linkname runtime_registerUniqueMapCleanup unique.runtime_registerUniqueMapCleanup

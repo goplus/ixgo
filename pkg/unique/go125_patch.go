@@ -16,7 +16,7 @@ import (
 	_ "github.com/goplus/ixgo/pkg/sync/atomic"
 	_ "github.com/goplus/ixgo/pkg/weak"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch125/clone.go
@@ -29,8 +29,8 @@ var patch_handle []byte
 var patch_canonmap []byte
 
 func init() {
-	ixgo.RegisterExternal("unique@patch.runtime_rand", rand)
-	ixgo.RegisterPatch("unique", patch_clone, patch_handle, patch_canonmap)
+	reg.RegisterExternal("unique@patch.runtime_rand", rand)
+	reg.RegisterPatch("unique", patch_clone, patch_handle, patch_canonmap)
 }
 
 //go:linkname rand runtime.rand

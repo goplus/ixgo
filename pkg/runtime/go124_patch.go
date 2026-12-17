@@ -8,15 +8,15 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/mcleanup.go
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterExternal("runtime.addCleanup", addCleanup)
-	ixgo.RegisterPatch("runtime", patch_data)
+	reg.RegisterExternal("runtime.addCleanup", addCleanup)
+	reg.RegisterPatch("runtime", patch_data)
 }
 
 func addCleanup(p unsafe.Pointer, fn func()) runtime.Cleanup {

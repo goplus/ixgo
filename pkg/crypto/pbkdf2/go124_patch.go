@@ -6,7 +6,7 @@ package pbkdf2
 import (
 	_ "embed"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/errors"
 	_ "github.com/goplus/ixgo/pkg/hash"
 )
@@ -15,5 +15,5 @@ import (
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterPatch("crypto/pbkdf2", patch_data)
+	reg.RegisterPatch("crypto/pbkdf2", patch_data)
 }

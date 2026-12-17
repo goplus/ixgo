@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("unicode", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("unicode", func() *reg.Package {
+		return &reg.Package{
 			Name:       "unicode",
 			Path:       "unicode",
 			Deps:       map[string]string{},
@@ -327,8 +327,8 @@ func init() {
 				"ToTitle":    reflect.ValueOf(q.ToTitle),
 				"ToUpper":    reflect.ValueOf(q.ToUpper),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"LowerCase":       {Typ: "untyped int", Value: constant.MakeInt64(int64(q.LowerCase))},
 				"MaxASCII":        {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.MaxASCII))},
 				"MaxCase":         {Typ: "untyped int", Value: constant.MakeInt64(int64(q.MaxCase))},

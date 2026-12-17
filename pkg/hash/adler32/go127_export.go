@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("hash/adler32", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("hash/adler32", func() *reg.Package {
+		return &reg.Package{
 			Name: "adler32",
 			Path: "hash/adler32",
 			Deps: map[string]string{
@@ -32,8 +32,8 @@ func init() {
 				"Checksum": reflect.ValueOf(q.Checksum),
 				"New":      reflect.ValueOf(q.New),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"Size": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.Size))},
 			},
 		}

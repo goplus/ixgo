@@ -1,7 +1,7 @@
 package delay
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/xgo/tpl/variant"
 )
 
@@ -19,5 +19,5 @@ func ListOp[T any](in []any, op func(v any) T, fn func(flat []T)) any {
 }`
 
 func init() {
-	ixgo.RegisterPatch("github.com/goplus/xgo/tpl/variant/delay", delay_patch)
+	reg.RegisterPatch("github.com/goplus/xgo/tpl/variant/delay", delay_patch)
 }

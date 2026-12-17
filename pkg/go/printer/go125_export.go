@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("go/printer", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("go/printer", func() *reg.Package {
+		return &reg.Package{
 			Name: "printer",
 			Path: "go/printer",
 			Deps: map[string]string{
@@ -47,13 +47,13 @@ func init() {
 			Funcs: map[string]reflect.Value{
 				"Fprint": reflect.ValueOf(q.Fprint),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"RawFormat": {Typ: reflect.TypeOf(q.RawFormat), Value: constant.MakeInt64(int64(q.RawFormat))},
 				"SourcePos": {Typ: reflect.TypeOf(q.SourcePos), Value: constant.MakeInt64(int64(q.SourcePos))},
 				"TabIndent": {Typ: reflect.TypeOf(q.TabIndent), Value: constant.MakeInt64(int64(q.TabIndent))},
 				"UseSpaces": {Typ: reflect.TypeOf(q.UseSpaces), Value: constant.MakeInt64(int64(q.UseSpaces))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

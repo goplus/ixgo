@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("debug/dwarf", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("debug/dwarf", func() *reg.Package {
+		return &reg.Package{
 			Name: "dwarf",
 			Path: "debug/dwarf",
 			Deps: map[string]string{
@@ -78,7 +78,7 @@ func init() {
 			Funcs: map[string]reflect.Value{
 				"New": reflect.ValueOf(q.New),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"AttrAbstractOrigin":        {Typ: reflect.TypeOf(q.AttrAbstractOrigin), Value: constant.MakeInt64(int64(q.AttrAbstractOrigin))},
 				"AttrAccessibility":         {Typ: reflect.TypeOf(q.AttrAccessibility), Value: constant.MakeInt64(int64(q.AttrAccessibility))},
 				"AttrAddrBase":              {Typ: reflect.TypeOf(q.AttrAddrBase), Value: constant.MakeInt64(int64(q.AttrAddrBase))},
@@ -290,7 +290,7 @@ func init() {
 				"TagVolatileType":           {Typ: reflect.TypeOf(q.TagVolatileType), Value: constant.MakeInt64(int64(q.TagVolatileType))},
 				"TagWithStmt":               {Typ: reflect.TypeOf(q.TagWithStmt), Value: constant.MakeInt64(int64(q.TagWithStmt))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

@@ -10,17 +10,17 @@ import (
 
 	"math/rand/v2"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/rand.go
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterExternal("math/rand/v2.globalRandUint64n", func(n uint64) uint64 {
+	reg.RegisterExternal("math/rand/v2.globalRandUint64n", func(n uint64) uint64 {
 		return globalRand.Uint64N(n)
 	})
-	ixgo.RegisterPatch("math/rand/v2", patch_data)
+	reg.RegisterPatch("math/rand/v2", patch_data)
 }
 
 // globalRand is the source of random numbers for the top-level

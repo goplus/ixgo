@@ -8,12 +8,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/tpl/matcher", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/tpl/matcher", func() *reg.Package {
+		return &reg.Package{
 			Name: "matcher",
 			Path: "github.com/goplus/xgo/tpl/matcher",
 			Deps: map[string]string{
@@ -58,11 +58,11 @@ func init() {
 				"True":       reflect.ValueOf(q.True),
 				"WhiteSpace": reflect.ValueOf(q.WhiteSpace),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"DbgFlagAll":      {Typ: reflect.TypeOf(q.DbgFlagAll), Value: constant.MakeInt64(int64(q.DbgFlagAll))},
 				"DbgFlagMatchVar": {Typ: reflect.TypeOf(q.DbgFlagMatchVar), Value: constant.MakeInt64(int64(q.DbgFlagMatchVar))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

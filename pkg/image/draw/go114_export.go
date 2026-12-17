@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "draw",
 		Path: "image/draw",
 		Deps: map[string]string{
@@ -38,10 +38,10 @@ func init() {
 			"Draw":     reflect.ValueOf(q.Draw),
 			"DrawMask": reflect.ValueOf(q.DrawMask),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"Over": {reflect.TypeOf(q.Over), constant.MakeInt64(int64(q.Over))},
 			"Src":  {reflect.TypeOf(q.Src), constant.MakeInt64(int64(q.Src))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

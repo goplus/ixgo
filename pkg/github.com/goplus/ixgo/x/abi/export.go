@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "abi",
 		Path: "github.com/goplus/ixgo/x/abi",
 		Deps: map[string]string{
@@ -52,7 +52,7 @@ func init() {
 			"NoEscape": reflect.ValueOf(q.NoEscape),
 			"TypeOf":   reflect.ValueOf(q.TypeOf),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"Array":               {Typ: reflect.TypeOf(q.Array), Value: constant.MakeInt64(int64(q.Array))},
 			"Bool":                {Typ: reflect.TypeOf(q.Bool), Value: constant.MakeInt64(int64(q.Bool))},
 			"BothDir":             {Typ: reflect.TypeOf(q.BothDir), Value: constant.MakeInt64(int64(q.BothDir))},
@@ -93,7 +93,7 @@ func init() {
 			"Uintptr":             {Typ: reflect.TypeOf(q.Uintptr), Value: constant.MakeInt64(int64(q.Uintptr))},
 			"UnsafePointer":       {Typ: reflect.TypeOf(q.UnsafePointer), Value: constant.MakeInt64(int64(q.UnsafePointer))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"MapGroupSlots":           {Typ: "untyped int", Value: constant.MakeInt64(int64(q.MapGroupSlots))},
 			"MapGroupSlotsBits":       {Typ: "untyped int", Value: constant.MakeInt64(int64(q.MapGroupSlotsBits))},
 			"MapHashMightPanic":       {Typ: "untyped int", Value: constant.MakeInt64(int64(q.MapHashMightPanic))},

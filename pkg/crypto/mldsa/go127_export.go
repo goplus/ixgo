@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("crypto/mldsa", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("crypto/mldsa", func() *reg.Package {
+		return &reg.Package{
 			Name: "mldsa",
 			Path: "crypto/mldsa",
 			Deps: map[string]string{
@@ -43,8 +43,8 @@ func init() {
 				"NewPublicKey":  reflect.ValueOf(q.NewPublicKey),
 				"Verify":        reflect.ValueOf(q.Verify),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"MLDSA44PublicKeySize": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.MLDSA44PublicKeySize))},
 				"MLDSA44SignatureSize": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.MLDSA44SignatureSize))},
 				"MLDSA65PublicKeySize": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.MLDSA65PublicKeySize))},
