@@ -54,7 +54,8 @@ func (c *Compiler) Load(r io.Reader) (*interp.Interp, error) {
 }
 
 func (c *Compiler) link(p *bc.Program) (*interp.Interp, error) {
-	if err := bc.Validate(p); err != nil {
+	dec, err := bc.ValidateTypes(p)
+	if err != nil {
 		return nil, err
 	}
 	if p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != runtime.Compiler || !compatibleVersion(p.GoVersion, runtime.Version()) {
@@ -72,10 +73,6 @@ func (c *Compiler) link(p *bc.Program) (*interp.Interp, error) {
 	for _, e := range p.Externals {
 		externals[e.Symbol] = e
 	}
-	dec, err := bc.NewTypeDecoder(p.Types)
-	if err != nil {
-		return nil, err
-	}
 	globals := make(map[string]reflect.Value)
 	for _, g := range p.Globals {
 		if !g.Host {
@@ -88,7 +85,7 @@ func (c *Compiler) link(p *bc.Program) (*interp.Interp, error) {
 			}
 		}
 	}
-	return bytecodebind.Bind(p, bytecodebind.Options{
+	return bytecodebind.BindValidated(p, dec, bytecodebind.Options{
 		Config: c.Config, ResolveType: loader.LookupReflect,
 		ResolveValue: func(v bc.Value) (interp.Value, error) {
 			if v.Kind == bc.ValueGlobal {
@@ -303,7 +300,8 @@ func (f *functionCompiler) typ(t types.Type) bc.TypeID {
 
 func (f *functionCompiler) compile() error {
 	fn := f.fn
-	f.code = bc.Function{Name: fn.String(), NameMetadata: fn.String(), Signature: f.typ(fn.Signature), Args: len(fn.Params), Env: len(fn.FreeVars), Results: fn.Signature.Results().Len(), ChildFrame: -1, EntryPos: fn.Pos()}
+	name := fn.String()
+	f.code = bc.Function{Name: name, NameMetadata: name, Signature: f.typ(fn.Signature), Args: len(fn.Params), Env: len(fn.FreeVars), Results: fn.Signature.Results().Len(), ChildFrame: -1, EntryPos: fn.Pos()}
 	if fn.Pkg != nil {
 		f.code.Package = fn.Pkg.Pkg.Path()
 		if fn.Pkg.Members[fn.Name()] == fn {
@@ -313,7 +311,17 @@ func (f *functionCompiler) compile() error {
 	if fn.Signature.Recv() == nil && fn.Synthetic == "thunk" && len(fn.Params) != 0 && types.IsInterface(fn.Params[0].Type()) {
 		f.code.InterfaceThunk = true
 	}
-	f.code.Stack = slices.Repeat([]bc.Value{{Kind: bc.ValueNil}}, f.code.Results)
+	var instructions int
+	for _, b := range fn.Blocks {
+		instructions += len(b.Instrs)
+	}
+	f.code.Code = make([]bc.Instruction, 0, instructions)
+	f.code.Positions = make([]token.Pos, 0, instructions)
+	f.code.Blocks = make([]int, 0, len(fn.Blocks))
+	f.code.Stack = make([]bc.Value, f.code.Results, f.code.Results+f.code.Args+f.code.Env)
+	for j := range f.code.Stack {
+		f.code.Stack[j].Kind = bc.ValueNil
+	}
 	for _, p := range fn.Params {
 		f.reg(p)
 	}
@@ -339,7 +347,7 @@ func (f *functionCompiler) compile() error {
 					continue
 				}
 			}
-			desc := bytecodegen.DescribeInstruction(in, nil, fn.String(), f.reg)
+			desc := bytecodegen.DescribeInstruction(in, nil, name, f.reg)
 			d := bc.Instruction{Op: desc.Op, Source: desc.Source, Result: -1, RuntimeResult: -1, RuntimeBound: true}
 			d.RuntimeResult = desc.Result
 			a := bc.Aux{}
@@ -364,10 +372,10 @@ func (f *functionCompiler) compile() error {
 }
 
 func (f *functionCompiler) numeric() {
-	if f.fn.Signature.Recv() != nil || f.fn.Signature.Results() == nil || f.code.Recover {
+	if f.fn.Signature.Recv() != nil || f.fn.Signature.Results() == nil || f.code.Env != 0 || f.code.Recover {
 		return
 	}
-	n := &bc.NumericInput{Types: make(map[obj.Register]bc.TypeID), Results: make([]bc.TypeID, f.code.Results), Boundaries: make([]bc.Boundary, len(f.code.Code))}
+	n := &bc.NumericInput{Types: make(map[obj.Register]bc.TypeID), Results: make([]bc.TypeID, f.code.Results)}
 	for v, r := range f.regs {
 		if isNumericType(v.Type()) {
 			n.Types[r] = f.typ(v.Type())
@@ -383,33 +391,8 @@ func (f *functionCompiler) numeric() {
 		// Result slots precede the registers assigned to SSA values.
 		n.Types[obj.Register(i)] = id
 	}
-	for pc, d := range f.code.Code {
-		if !numericInstructionSupported(d) {
-			n.Boundaries[pc] = bc.Boundary{Reads: slices.Clone(d.RuntimeArgs), Writes: numericWrite(d.RuntimeResult)}
-		}
-	}
 	if len(n.Types) != 0 {
 		f.code.Numeric = n
-	}
-}
-
-func numericWrite(r obj.Register) []obj.Register {
-	if r < 0 {
-		return nil
-	}
-	return []obj.Register{r}
-}
-
-func numericInstructionSupported(d bc.Instruction) bool {
-	switch d.Op {
-	case obj.OpBinOp:
-		return d.Aux.Kind == bc.AuxBinaryOp
-	case obj.OpUnOp:
-		return d.Aux.Kind == bc.AuxUnaryOp
-	case obj.OpJump, obj.OpIf, obj.OpPhi, obj.OpReturn:
-		return true
-	default:
-		return false
 	}
 }
 

@@ -54,7 +54,12 @@ func reflectCall(v reflect.Value) func([]reflect.Value) []reflect.Value {
 
 func runtimeTypes(dec *bc.TypeDecoder, host hostTypes) runtimeType {
 	record := typesrecord.New(reflectx.NewContext(), new(typeutil.MethodSetCache), host, host, nil, false)
+	cache := make(map[bc.TypeID]reflect.Type)
 	return func(id bc.TypeID) (rt reflect.Type, err error) {
+		if rt = cache[id]; rt != nil {
+			return rt, nil
+		}
+
 		t, err := dec.Type(id)
 		if err != nil {
 			return nil, err
@@ -68,6 +73,7 @@ func runtimeTypes(dec *bc.TypeDecoder, host hostTypes) runtimeType {
 		if rt == nil {
 			return nil, fmt.Errorf("unsupported runtime type %v", t)
 		}
+		cache[id] = rt
 		return rt, nil
 	}
 }

@@ -44,6 +44,16 @@ func TestLoad(t *testing.T) {
 	if i, err := c.Load(bytes.NewReader(data)); i != nil || err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Fatalf("Load(corrupt) = %v, %v", i, err)
 	}
+
+	// A valid checksum does not replace validation of the type graph.
+	p.Types.Types = []bc.TypeNode{{Kind: bc.TypePointer, Elem: 2}}
+	data, err = bc.Marshal(&p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i, err := c.Load(bytes.NewReader(data)); i != nil || err == nil || !strings.Contains(err.Error(), "invalid node") {
+		t.Fatalf("Load(invalid type graph) = %v, %v", i, err)
+	}
 }
 
 func TestCompile(t *testing.T) {

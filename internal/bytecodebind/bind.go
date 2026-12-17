@@ -47,6 +47,13 @@ func Bind(p *bc.Program, opts Options) (*interp.Interp, error) {
 	if err != nil {
 		return nil, err
 	}
+	return BindValidated(p, decoder, opts)
+}
+
+// BindValidated links a program using the decoder returned by ValidateTypes for p.
+// The program and its type table must remain unchanged after validation.
+func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*interp.Interp, error) {
+	var err error
 	if p.GC {
 		opts = gcHost(opts)
 	}
