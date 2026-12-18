@@ -23,7 +23,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/visualfc/funcval"
+	"github.com/goplus/ixgo/internal/directfunc"
 )
 
 func TestHostCallersPerInterpreter(t *testing.T) {
@@ -333,7 +333,7 @@ func TestDynamicFunctionOwnership(t *testing.T) {
 			t.Fatalf("dynamic result = %v; want 42", caller.Stack[1])
 		}
 	}
-	if c := i.interpretedFunction(v.Interface(), v); (c != nil) != funcval.IsSupport {
+	if c := i.interpretedFunction(v.Interface(), v); (c != nil) != directfunc.Supported {
 		t.Fatalf("local function recognition = %v", c != nil)
 	}
 	if c := other.interpretedFunction(v.Interface(), v); c != nil {

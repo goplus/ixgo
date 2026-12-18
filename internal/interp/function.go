@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/visualfc/funcval"
 )
@@ -376,11 +377,24 @@ func (v *functionValue) call(args []reflect.Value) []reflect.Value {
 
 var functionValuePC = reflect.ValueOf((*functionValue)(nil).call).Pointer()
 
+func callDirectFunc(state any, args []any, discard bool) any {
+	v := state.(*functionValue)
+	return v.Function.CallValues(args, v.Env, discard)
+}
+
 func (f *Function) MakeFunction(typ reflect.Type, env []Value) reflect.Value {
 	v := &functionValue{Closure{Function: f, Env: env}, typ}
+	if directfunc.Supported {
+		if fn, ok := directfunc.Make(typ, directfunc.New(v, callDirectFunc)); ok {
+			if directfunc.NeedsMap {
+				f.Interp.makeFuncs.Store(fn, v, true)
+			}
+			return fn
+		}
+	}
 	fn := reflect.MakeFunc(typ, v.call)
 	if !funcval.IsSupport {
-		f.Interp.makeFuncs.Store(fn.Pointer(), v)
+		f.Interp.makeFuncs.Store(fn, v, false)
 	}
 	return fn
 }
@@ -389,26 +403,29 @@ func (i *Interp) interpretedFunction(target Value, rv reflect.Value) *Closure {
 	if i.config.DisableDynamicFuncCallAnalysis || rv.Kind() != reflect.Func || rv.IsNil() {
 		return nil
 	}
-	if _, ok := target.(reflect.Value); ok {
-		target = rv.Interface()
-	}
+	var v *functionValue
 	if funcval.IsSupport {
+		if _, ok := target.(reflect.Value); ok {
+			target = rv.Interface()
+		}
 		fv, wrappers := funcval.Get(target)
-		if wrappers != 1 || fv.Fn != functionValuePC {
+		if fv == nil {
 			return nil
 		}
-		// The gc ABI stores the pointer receiver immediately after the method PC.
-		v := (*struct {
-			funcval.FuncVal
-			receiver *functionValue
-		})(unsafe.Pointer(fv)).receiver
-		if v != nil && v.Function != nil && v.Function.Interp == i {
-			return &v.Closure
+		switch {
+		case wrappers == 0:
+			v, _ = directfunc.State(fv).(*functionValue)
+		case wrappers == 1 && fv.Fn == functionValuePC:
+			v = (*struct {
+				funcval.FuncVal
+				receiver *functionValue
+			})(unsafe.Pointer(fv)).receiver
 		}
-		return nil
+	} else {
+		v, _ = i.makeFuncs.Load(rv).(*functionValue)
 	}
-	if v, ok := i.makeFuncs.Load(rv.Pointer()); ok {
-		return &v.(*functionValue).Closure
+	if v != nil && v.Function.Interp == i {
+		return &v.Closure
 	}
 	return nil
 }

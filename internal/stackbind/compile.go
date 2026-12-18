@@ -471,7 +471,11 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		case token.ARROW:
 			return bindReceive(ir, ix, c.options.Type(instr.X.Type()).Elem(), instr.CommaOk), nil
 		case token.MUL:
-			return bindLoad(ir, ix, c.sourceOf(instr)), nil
+			source := c.sourceOf(instr)
+			if p, ok := types.Unalias(instr.X.Type()).(*types.Pointer); ok && types.Unalias(p.Elem()) == types.Typ[types.Int] {
+				return bindLoadInt(ir, ix, source), nil
+			}
+			return bindLoad(ir, ix, source), nil
 		default:
 			return nil, fmt.Errorf("unsupported operator %s", instr.Op)
 		}

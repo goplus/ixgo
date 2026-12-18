@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/visualfc/gid"
 )
@@ -41,8 +42,8 @@ type Interp struct {
 	mainID          atomic.Uint64
 	goroutines      atomic.Int32 // active interpreted go calls
 	chexit          chan int
-	hostCallers     sync.Map    // goroutine ID -> *hostScope
-	makeFuncs       sync.Map    // function value pointer -> *functionValue
+	hostCallers     sync.Map // goroutine ID -> *hostScope
+	makeFuncs       directfunc.Values
 	hasHostWrappers atomic.Bool // source-signature wrappers may need an implicit caller
 	deferFrames     sync.Map
 	deferCount      atomic.Int32
@@ -210,8 +211,8 @@ func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, dis
 		defer i.trackDeferFrame(caller)
 	}
 	fr := f.AllocFrame(caller)
-	copy(fr.Stack[f.Results:f.Results+f.Args], args)
-	copy(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
+	copyCallValues(fr.Stack[f.Results:f.Results+f.Args], args)
+	copyCallValues(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
 	if f.Dispatch != nil {
 		f.RunDispatch(fr)
 	} else {
@@ -230,6 +231,18 @@ func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, dis
 	}
 	f.DeleteFrame(caller, fr)
 	return
+}
+
+func copyCallValues(dst, src []Value) {
+	switch len(dst) {
+	case 0:
+	case 1:
+		if len(src) != 0 {
+			dst[0] = src[0]
+		}
+	default:
+		copy(dst, src)
+	}
 }
 
 // EnterMain marks the current host goroutine as the foreground program runner.

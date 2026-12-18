@@ -248,6 +248,17 @@ func bindStore(addr, src register, source interp.Source) interp.Instruction {
 	}
 }
 
+func bindLoadInt(dst, addr register, source interp.Source) interp.Instruction {
+	fallback := bindLoad(dst, addr, source)
+	return func(fr *frame) {
+		if p, ok := fr.Get(addr).(*int); ok && p != nil {
+			fr.Set(dst, *p)
+			return
+		}
+		fallback(fr)
+	}
+}
+
 func bindLoad(dst, addr register, source interp.Source) interp.Instruction {
 	return func(fr *frame) {
 		p := reflect.ValueOf(fr.Get(addr))
