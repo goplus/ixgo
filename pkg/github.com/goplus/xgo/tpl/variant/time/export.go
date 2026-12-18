@@ -5,12 +5,12 @@ package time
 import (
 	_ "github.com/goplus/xgo/tpl/variant/time"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/tpl/variant/time", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/tpl/variant/time", func() *reg.Package {
+		return &reg.Package{
 			Name: "time",
 			Path: "github.com/goplus/xgo/tpl/variant/time",
 			Deps: map[string]string{

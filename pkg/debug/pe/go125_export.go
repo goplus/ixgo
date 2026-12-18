@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("debug/pe", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("debug/pe", func() *reg.Package {
+		return &reg.Package{
 			Name: "pe",
 			Path: "debug/pe",
 			Deps: map[string]string{
@@ -57,8 +57,8 @@ func init() {
 				"NewFile": reflect.ValueOf(q.NewFile),
 				"Open":    reflect.ValueOf(q.Open),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"COFFSymbolSize":                                 {Typ: "untyped int", Value: constant.MakeInt64(int64(q.COFFSymbolSize))},
 				"IMAGE_COMDAT_SELECT_ANY":                        {Typ: "untyped int", Value: constant.MakeInt64(int64(q.IMAGE_COMDAT_SELECT_ANY))},
 				"IMAGE_COMDAT_SELECT_ASSOCIATIVE":                {Typ: "untyped int", Value: constant.MakeInt64(int64(q.IMAGE_COMDAT_SELECT_ASSOCIATIVE))},

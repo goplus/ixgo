@@ -9,11 +9,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name:       "subtle",
 		Path:       "crypto/subtle",
 		Deps:       map[string]string{},
@@ -29,7 +29,7 @@ func init() {
 			"ConstantTimeLessOrEq": reflect.ValueOf(q.ConstantTimeLessOrEq),
 			"ConstantTimeSelect":   reflect.ValueOf(q.ConstantTimeSelect),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

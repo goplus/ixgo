@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("go/build", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("go/build", func() *reg.Package {
+		return &reg.Package{
 			Name: "build",
 			Path: "go/build",
 			Deps: map[string]string{
@@ -70,13 +70,13 @@ func init() {
 				"ImportDir":     reflect.ValueOf(q.ImportDir),
 				"IsLocalImport": reflect.ValueOf(q.IsLocalImport),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"AllowBinary":   {Typ: reflect.TypeOf(q.AllowBinary), Value: constant.MakeInt64(int64(q.AllowBinary))},
 				"FindOnly":      {Typ: reflect.TypeOf(q.FindOnly), Value: constant.MakeInt64(int64(q.FindOnly))},
 				"IgnoreVendor":  {Typ: reflect.TypeOf(q.IgnoreVendor), Value: constant.MakeInt64(int64(q.IgnoreVendor))},
 				"ImportComment": {Typ: reflect.TypeOf(q.ImportComment), Value: constant.MakeInt64(int64(q.ImportComment))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

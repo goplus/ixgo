@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "httptest",
 		Path: "net/http/httptest",
 		Deps: map[string]string{
@@ -52,8 +52,8 @@ func init() {
 			"NewTLSServer":       reflect.ValueOf(q.NewTLSServer),
 			"NewUnstartedServer": reflect.ValueOf(q.NewUnstartedServer),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"DefaultRemoteAddr": {"untyped string", constant.MakeString(string(q.DefaultRemoteAddr))},
 		},
 	})

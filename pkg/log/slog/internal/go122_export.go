@@ -6,11 +6,11 @@
 package internal
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name:   "internal",
 		Path:   "log/slog/internal",
 		Deps:   map[string]string{},

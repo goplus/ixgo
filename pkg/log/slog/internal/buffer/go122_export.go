@@ -6,11 +6,11 @@
 package buffer
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "buffer",
 		Path: "log/slog/internal/buffer",
 		Deps: map[string]string{

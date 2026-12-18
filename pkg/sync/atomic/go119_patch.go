@@ -6,12 +6,12 @@ package atomic
 import (
 	_ "embed"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/type.go
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterPatch("sync/atomic", patch_data)
+	reg.RegisterPatch("sync/atomic", patch_data)
 }

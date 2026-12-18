@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "runtime",
 		Path: "runtime",
 		Deps: map[string]string{
@@ -100,11 +100,11 @@ func init() {
 			"UnlockOSThread":          reflect.ValueOf(q.UnlockOSThread),
 			"Version":                 reflect.ValueOf(q.Version),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"GOARCH": {Typ: reflect.TypeOf(q.GOARCH), Value: constant.MakeString(string(q.GOARCH))},
 			"GOOS":   {Typ: reflect.TypeOf(q.GOOS), Value: constant.MakeString(string(q.GOOS))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"Compiler": {Typ: "untyped string", Value: constant.MakeString(string(q.Compiler))},
 		},
 	})

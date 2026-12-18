@@ -9,11 +9,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "jsonrpc",
 		Path: "net/rpc/jsonrpc",
 		Deps: map[string]string{
@@ -36,7 +36,7 @@ func init() {
 			"NewServerCodec": reflect.ValueOf(q.NewServerCodec),
 			"ServeConn":      reflect.ValueOf(q.ServeConn),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

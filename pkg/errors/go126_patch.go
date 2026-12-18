@@ -6,12 +6,12 @@ package errors
 import (
 	_ "embed"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/errors.go
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterPatch("errors", patch_data)
+	reg.RegisterPatch("errors", patch_data)
 }

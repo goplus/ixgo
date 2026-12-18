@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("regexp/syntax", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("regexp/syntax", func() *reg.Package {
+		return &reg.Package{
 			Name: "syntax",
 			Path: "regexp/syntax",
 			Deps: map[string]string{
@@ -47,7 +47,7 @@ func init() {
 				"IsWordChar":     reflect.ValueOf(q.IsWordChar),
 				"Parse":          reflect.ValueOf(q.Parse),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"ClassNL":                  {Typ: reflect.TypeOf(q.ClassNL), Value: constant.MakeInt64(int64(q.ClassNL))},
 				"DotNL":                    {Typ: reflect.TypeOf(q.DotNL), Value: constant.MakeInt64(int64(q.DotNL))},
 				"EmptyBeginLine":           {Typ: reflect.TypeOf(q.EmptyBeginLine), Value: constant.MakeInt64(int64(q.EmptyBeginLine))},
@@ -114,7 +114,7 @@ func init() {
 				"UnicodeGroups":            {Typ: reflect.TypeOf(q.UnicodeGroups), Value: constant.MakeInt64(int64(q.UnicodeGroups))},
 				"WasDollar":                {Typ: reflect.TypeOf(q.WasDollar), Value: constant.MakeInt64(int64(q.WasDollar))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

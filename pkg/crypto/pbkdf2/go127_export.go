@@ -8,12 +8,12 @@ package pbkdf2
 import (
 	_ "crypto/pbkdf2"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("crypto/pbkdf2", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("crypto/pbkdf2", func() *reg.Package {
+		return &reg.Package{
 			Name: "pbkdf2",
 			Path: "crypto/pbkdf2",
 			Deps: map[string]string{

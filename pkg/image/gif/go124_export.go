@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("image/gif", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("image/gif", func() *reg.Package {
+		return &reg.Package{
 			Name: "gif",
 			Path: "image/gif",
 			Deps: map[string]string{
@@ -46,8 +46,8 @@ func init() {
 				"Encode":       reflect.ValueOf(q.Encode),
 				"EncodeAll":    reflect.ValueOf(q.EncodeAll),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"DisposalBackground": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DisposalBackground))},
 				"DisposalNone":       {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DisposalNone))},
 				"DisposalPrevious":   {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DisposalPrevious))},

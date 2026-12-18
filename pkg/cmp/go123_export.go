@@ -8,11 +8,11 @@ package cmp
 import (
 	_ "cmp"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name:   "cmp",
 		Path:   "cmp",
 		Deps:   map[string]string{},

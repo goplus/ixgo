@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "js",
 		Path: "syscall/js",
 		Deps: map[string]string{
@@ -43,7 +43,7 @@ func init() {
 			"Undefined":     reflect.ValueOf(q.Undefined),
 			"ValueOf":       reflect.ValueOf(q.ValueOf),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"TypeBoolean":   {Typ: reflect.TypeOf(q.TypeBoolean), Value: constant.MakeInt64(int64(q.TypeBoolean))},
 			"TypeFunction":  {Typ: reflect.TypeOf(q.TypeFunction), Value: constant.MakeInt64(int64(q.TypeFunction))},
 			"TypeNull":      {Typ: reflect.TypeOf(q.TypeNull), Value: constant.MakeInt64(int64(q.TypeNull))},
@@ -53,6 +53,6 @@ func init() {
 			"TypeSymbol":    {Typ: reflect.TypeOf(q.TypeSymbol), Value: constant.MakeInt64(int64(q.TypeSymbol))},
 			"TypeUndefined": {Typ: reflect.TypeOf(q.TypeUndefined), Value: constant.MakeInt64(int64(q.TypeUndefined))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

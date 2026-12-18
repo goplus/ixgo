@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("encoding/base64", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("encoding/base64", func() *reg.Package {
+		return &reg.Package{
 			Name: "base64",
 			Path: "encoding/base64",
 			Deps: map[string]string{
@@ -42,11 +42,11 @@ func init() {
 				"NewEncoder":  reflect.ValueOf(q.NewEncoder),
 				"NewEncoding": reflect.ValueOf(q.NewEncoding),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"NoPadding":  {Typ: reflect.TypeOf(q.NoPadding), Value: constant.MakeInt64(int64(q.NoPadding))},
 				"StdPadding": {Typ: reflect.TypeOf(q.StdPadding), Value: constant.MakeInt64(int64(q.StdPadding))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

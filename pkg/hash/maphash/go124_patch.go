@@ -6,7 +6,7 @@ package maphash
 import (
 	_ "embed"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/ixgo/x/abi"
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/ixgo/x/goarch"
@@ -16,5 +16,5 @@ import (
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterPatch("hash/maphash", patch_data)
+	reg.RegisterPatch("hash/maphash", patch_data)
 }

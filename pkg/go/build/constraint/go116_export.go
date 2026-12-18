@@ -9,11 +9,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "constraint",
 		Path: "go/build/constraint",
 		Deps: map[string]string{
@@ -40,7 +40,7 @@ func init() {
 			"Parse":          reflect.ValueOf(q.Parse),
 			"PlusBuildLines": reflect.ValueOf(q.PlusBuildLines),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("container/heap", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("container/heap", func() *reg.Package {
+		return &reg.Package{
 			Name: "heap",
 			Path: "container/heap",
 			Deps: map[string]string{
@@ -34,8 +34,8 @@ func init() {
 				"Push":   reflect.ValueOf(q.Push),
 				"Remove": reflect.ValueOf(q.Remove),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

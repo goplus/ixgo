@@ -8,11 +8,11 @@ package weak
 import (
 	_ "weak"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "weak",
 		Path: "weak",
 		Deps: map[string]string{

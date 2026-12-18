@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "binary",
 		Path: "encoding/binary",
 		Deps: map[string]string{
@@ -45,8 +45,8 @@ func init() {
 			"Varint":      reflect.ValueOf(q.Varint),
 			"Write":       reflect.ValueOf(q.Write),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"MaxVarintLen16": {"untyped int", constant.MakeInt64(int64(q.MaxVarintLen16))},
 			"MaxVarintLen32": {"untyped int", constant.MakeInt64(int64(q.MaxVarintLen32))},
 			"MaxVarintLen64": {"untyped int", constant.MakeInt64(int64(q.MaxVarintLen64))},

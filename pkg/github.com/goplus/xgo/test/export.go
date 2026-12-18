@@ -8,12 +8,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/test", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/test", func() *reg.Package {
+		return &reg.Package{
 			Name: "test",
 			Path: "github.com/goplus/xgo/test",
 			Deps: map[string]string{
@@ -31,8 +31,8 @@ func init() {
 				"Gopt_App_TestMain":  reflect.ValueOf(q.Gopt_App_TestMain),
 				"Gopt_Case_TestMain": reflect.ValueOf(q.Gopt_Case_TestMain),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"GopPackage": {Typ: "untyped bool", Value: constant.MakeBool(bool(q.GopPackage))},
 			},
 		}

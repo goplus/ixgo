@@ -6,12 +6,12 @@
 package internal
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("log/internal", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("log/internal", func() *reg.Package {
+		return &reg.Package{
 			Name:   "internal",
 			Path:   "log/internal",
 			Deps:   map[string]string{},

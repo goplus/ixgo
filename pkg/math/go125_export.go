@@ -12,11 +12,11 @@ import (
 	"go/token"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "math",
 		Path: "math",
 		Deps: map[string]string{
@@ -97,8 +97,8 @@ func init() {
 			"Y1":              reflect.ValueOf(q.Y1),
 			"Yn":              reflect.ValueOf(q.Yn),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"E":                      {Typ: "untyped float", Value: constant.MakeFromLiteral("2.71828182845904523536028747135266249775724709369995957496696763", token.FLOAT, 0)},
 			"Ln10":                   {Typ: "untyped float", Value: constant.MakeFromLiteral("2.3025850929940456840179914546843642076011014886287729760333279", token.FLOAT, 0)},
 			"Ln2":                    {Typ: "untyped float", Value: constant.MakeFromLiteral("0.693147180559945309417232121458176568075500134360255254120680009", token.FLOAT, 0)},

@@ -8,12 +8,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/tpl/scanner", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/tpl/scanner", func() *reg.Package {
+		return &reg.Package{
 			Name: "scanner",
 			Path: "github.com/goplus/xgo/tpl/scanner",
 			Deps: map[string]string{
@@ -42,11 +42,11 @@ func init() {
 			Funcs: map[string]reflect.Value{
 				"PrintError": reflect.ValueOf(q.PrintError),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"NoInsertSemis": {Typ: reflect.TypeOf(q.NoInsertSemis), Value: constant.MakeInt64(int64(q.NoInsertSemis))},
 				"ScanComments":  {Typ: reflect.TypeOf(q.ScanComments), Value: constant.MakeInt64(int64(q.ScanComments))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

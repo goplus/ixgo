@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("runtime/coverage", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("runtime/coverage", func() *reg.Package {
+		return &reg.Package{
 			Name: "coverage",
 			Path: "runtime/coverage",
 			Deps: map[string]string{
@@ -33,8 +33,8 @@ func init() {
 				"WriteMeta":        reflect.ValueOf(q.WriteMeta),
 				"WriteMetaDir":     reflect.ValueOf(q.WriteMetaDir),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

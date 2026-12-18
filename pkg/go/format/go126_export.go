@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("go/format", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("go/format", func() *reg.Package {
+		return &reg.Package{
 			Name: "format",
 			Path: "go/format",
 			Deps: map[string]string{
@@ -36,8 +36,8 @@ func init() {
 				"Node":   reflect.ValueOf(q.Node),
 				"Source": reflect.ValueOf(q.Source),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

@@ -10,11 +10,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "sort",
 		Path: "sort",
 		Deps: map[string]string{
@@ -52,7 +52,7 @@ func init() {
 			"Strings":           reflect.ValueOf(q.Strings),
 			"StringsAreSorted":  reflect.ValueOf(q.StringsAreSorted),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

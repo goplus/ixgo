@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("image/color/palette", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("image/color/palette", func() *reg.Package {
+		return &reg.Package{
 			Name: "palette",
 			Path: "image/color/palette",
 			Deps: map[string]string{
@@ -29,8 +29,8 @@ func init() {
 				"WebSafe": reflect.ValueOf(&q.WebSafe),
 			},
 			Funcs:         map[string]reflect.Value{},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

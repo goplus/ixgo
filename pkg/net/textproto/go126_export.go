@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("net/textproto", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("net/textproto", func() *reg.Package {
+		return &reg.Package{
 			Name: "textproto",
 			Path: "net/textproto",
 			Deps: map[string]string{
@@ -52,8 +52,8 @@ func init() {
 				"TrimBytes":              reflect.ValueOf(q.TrimBytes),
 				"TrimString":             reflect.ValueOf(q.TrimString),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

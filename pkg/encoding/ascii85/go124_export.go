@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("encoding/ascii85", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("encoding/ascii85", func() *reg.Package {
+		return &reg.Package{
 			Name: "ascii85",
 			Path: "encoding/ascii85",
 			Deps: map[string]string{
@@ -35,8 +35,8 @@ func init() {
 				"NewDecoder":    reflect.ValueOf(q.NewDecoder),
 				"NewEncoder":    reflect.ValueOf(q.NewEncoder),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "token",
 		Path: "go/token",
 		Deps: map[string]string{
@@ -43,7 +43,7 @@ func init() {
 			"Lookup":       reflect.ValueOf(q.Lookup),
 			"NewFileSet":   reflect.ValueOf(q.NewFileSet),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"ADD":            {reflect.TypeOf(q.ADD), constant.MakeInt64(int64(q.ADD))},
 			"ADD_ASSIGN":     {reflect.TypeOf(q.ADD_ASSIGN), constant.MakeInt64(int64(q.ADD_ASSIGN))},
 			"AND":            {reflect.TypeOf(q.AND), constant.MakeInt64(int64(q.AND))},
@@ -127,7 +127,7 @@ func init() {
 			"XOR":            {reflect.TypeOf(q.XOR), constant.MakeInt64(int64(q.XOR))},
 			"XOR_ASSIGN":     {reflect.TypeOf(q.XOR_ASSIGN), constant.MakeInt64(int64(q.XOR_ASSIGN))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"HighestPrec": {"untyped int", constant.MakeInt64(int64(q.HighestPrec))},
 			"LowestPrec":  {"untyped int", constant.MakeInt64(int64(q.LowestPrec))},
 			"UnaryPrec":   {"untyped int", constant.MakeInt64(int64(q.UnaryPrec))},

@@ -11,11 +11,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "syscall",
 		Path: "syscall",
 		Deps: map[string]string{
@@ -126,7 +126,7 @@ func init() {
 			"Write":               reflect.ValueOf(q.Write),
 			"Wstat":               reflect.ValueOf(q.Wstat),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"SIGABRT": {reflect.TypeOf(q.SIGABRT), constant.MakeString(string(q.SIGABRT))},
 			"SIGALRM": {reflect.TypeOf(q.SIGALRM), constant.MakeString(string(q.SIGALRM))},
 			"SIGHUP":  {reflect.TypeOf(q.SIGHUP), constant.MakeString(string(q.SIGHUP))},
@@ -134,7 +134,7 @@ func init() {
 			"SIGKILL": {reflect.TypeOf(q.SIGKILL), constant.MakeString(string(q.SIGKILL))},
 			"SIGTERM": {reflect.TypeOf(q.SIGTERM), constant.MakeString(string(q.SIGTERM))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"DMAPPEND":        {"untyped int", constant.MakeInt64(int64(q.DMAPPEND))},
 			"DMAUTH":          {"untyped int", constant.MakeInt64(int64(q.DMAUTH))},
 			"DMDIR":           {"untyped int", constant.MakeInt64(int64(q.DMDIR))},

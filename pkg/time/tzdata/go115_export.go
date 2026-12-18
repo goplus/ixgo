@@ -7,11 +7,11 @@ package tzdata
 import (
 	_ "time/tzdata"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "tzdata",
 		Path: "time/tzdata",
 		Deps: map[string]string{

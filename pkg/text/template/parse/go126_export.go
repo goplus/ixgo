@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("text/template/parse", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("text/template/parse", func() *reg.Package {
+		return &reg.Package{
 			Name: "parse",
 			Path: "text/template/parse",
 			Deps: map[string]string{
@@ -67,7 +67,7 @@ func init() {
 				"NewIdentifier": reflect.ValueOf(q.NewIdentifier),
 				"Parse":         reflect.ValueOf(q.Parse),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"NodeAction":     {Typ: reflect.TypeOf(q.NodeAction), Value: constant.MakeInt64(int64(q.NodeAction))},
 				"NodeBool":       {Typ: reflect.TypeOf(q.NodeBool), Value: constant.MakeInt64(int64(q.NodeBool))},
 				"NodeBreak":      {Typ: reflect.TypeOf(q.NodeBreak), Value: constant.MakeInt64(int64(q.NodeBreak))},
@@ -92,7 +92,7 @@ func init() {
 				"ParseComments":  {Typ: reflect.TypeOf(q.ParseComments), Value: constant.MakeInt64(int64(q.ParseComments))},
 				"SkipFuncCheck":  {Typ: reflect.TypeOf(q.SkipFuncCheck), Value: constant.MakeInt64(int64(q.SkipFuncCheck))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

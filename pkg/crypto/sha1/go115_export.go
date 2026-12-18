@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "sha1",
 		Path: "crypto/sha1",
 		Deps: map[string]string{
@@ -33,8 +33,8 @@ func init() {
 			"New": reflect.ValueOf(q.New),
 			"Sum": reflect.ValueOf(q.Sum),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"BlockSize": {"untyped int", constant.MakeInt64(int64(q.BlockSize))},
 			"Size":      {"untyped int", constant.MakeInt64(int64(q.Size))},
 		},

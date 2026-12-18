@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("image", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("image", func() *reg.Package {
+		return &reg.Package{
 			Name: "image",
 			Path: "image",
 			Deps: map[string]string{
@@ -83,7 +83,7 @@ func init() {
 				"Rect":           reflect.ValueOf(q.Rect),
 				"RegisterFormat": reflect.ValueOf(q.RegisterFormat),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"YCbCrSubsampleRatio410": {Typ: reflect.TypeOf(q.YCbCrSubsampleRatio410), Value: constant.MakeInt64(int64(q.YCbCrSubsampleRatio410))},
 				"YCbCrSubsampleRatio411": {Typ: reflect.TypeOf(q.YCbCrSubsampleRatio411), Value: constant.MakeInt64(int64(q.YCbCrSubsampleRatio411))},
 				"YCbCrSubsampleRatio420": {Typ: reflect.TypeOf(q.YCbCrSubsampleRatio420), Value: constant.MakeInt64(int64(q.YCbCrSubsampleRatio420))},
@@ -91,7 +91,7 @@ func init() {
 				"YCbCrSubsampleRatio440": {Typ: reflect.TypeOf(q.YCbCrSubsampleRatio440), Value: constant.MakeInt64(int64(q.YCbCrSubsampleRatio440))},
 				"YCbCrSubsampleRatio444": {Typ: reflect.TypeOf(q.YCbCrSubsampleRatio444), Value: constant.MakeInt64(int64(q.YCbCrSubsampleRatio444))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

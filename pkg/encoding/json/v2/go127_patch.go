@@ -8,21 +8,21 @@ import (
 	qt "encoding/json/jsontext"
 	q "encoding/json/v2"
 
-	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/pkg/encoding/json/jsontext"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/json.go
 var patch_data []byte
 
 func init() {
-	ixgo.RegisterExternal("encoding/json/v2@patch.getOptionAny", getOptionAny)
-	ixgo.RegisterExternal("encoding/json/v2@patch.getOptionBool", getOptionBool)
-	ixgo.RegisterExternal("encoding/json/v2@patch.marshalFuncAny", marshalFuncAny)
-	ixgo.RegisterExternal("encoding/json/v2@patch.marshalToFuncAny", marshalToFuncAny)
-	ixgo.RegisterExternal("encoding/json/v2@patch.unmarshalFuncAny", unmarshalFuncAny)
-	ixgo.RegisterExternal("encoding/json/v2@patch.unmarshalFromFuncAny", unmarshalFromFuncAny)
-	ixgo.RegisterPatch("encoding/json/v2", patch_data)
+	reg.RegisterExternal("encoding/json/v2@patch.getOptionAny", getOptionAny)
+	reg.RegisterExternal("encoding/json/v2@patch.getOptionBool", getOptionBool)
+	reg.RegisterExternal("encoding/json/v2@patch.marshalFuncAny", marshalFuncAny)
+	reg.RegisterExternal("encoding/json/v2@patch.marshalToFuncAny", marshalToFuncAny)
+	reg.RegisterExternal("encoding/json/v2@patch.unmarshalFuncAny", unmarshalFuncAny)
+	reg.RegisterExternal("encoding/json/v2@patch.unmarshalFromFuncAny", unmarshalFromFuncAny)
+	reg.RegisterPatch("encoding/json/v2", patch_data)
 }
 
 func getOptionAny(opts q.Options, setter func(any) q.Options) (any, bool) {

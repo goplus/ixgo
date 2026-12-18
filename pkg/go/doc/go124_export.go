@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("go/doc", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("go/doc", func() *reg.Package {
+		return &reg.Package{
 			Name: "doc",
 			Path: "go/doc",
 			Deps: map[string]string{
@@ -58,12 +58,12 @@ func init() {
 				"ToHTML":        reflect.ValueOf(q.ToHTML),
 				"ToText":        reflect.ValueOf(q.ToText),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"AllDecls":    {Typ: reflect.TypeOf(q.AllDecls), Value: constant.MakeInt64(int64(q.AllDecls))},
 				"AllMethods":  {Typ: reflect.TypeOf(q.AllMethods), Value: constant.MakeInt64(int64(q.AllMethods))},
 				"PreserveAST": {Typ: reflect.TypeOf(q.PreserveAST), Value: constant.MakeInt64(int64(q.PreserveAST))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

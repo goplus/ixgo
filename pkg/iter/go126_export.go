@@ -8,11 +8,11 @@ package iter
 import (
 	_ "iter"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "iter",
 		Path: "iter",
 		Deps: map[string]string{

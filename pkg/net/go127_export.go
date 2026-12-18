@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("net", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("net", func() *reg.Package {
+		return &reg.Package{
 			Name: "net",
 			Path: "net",
 			Deps: map[string]string{
@@ -148,7 +148,7 @@ func init() {
 				"TCPAddrFromAddrPort": reflect.ValueOf(q.TCPAddrFromAddrPort),
 				"UDPAddrFromAddrPort": reflect.ValueOf(q.UDPAddrFromAddrPort),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"FlagBroadcast":    {Typ: reflect.TypeOf(q.FlagBroadcast), Value: constant.MakeInt64(int64(q.FlagBroadcast))},
 				"FlagLoopback":     {Typ: reflect.TypeOf(q.FlagLoopback), Value: constant.MakeInt64(int64(q.FlagLoopback))},
 				"FlagMulticast":    {Typ: reflect.TypeOf(q.FlagMulticast), Value: constant.MakeInt64(int64(q.FlagMulticast))},
@@ -156,7 +156,7 @@ func init() {
 				"FlagRunning":      {Typ: reflect.TypeOf(q.FlagRunning), Value: constant.MakeInt64(int64(q.FlagRunning))},
 				"FlagUp":           {Typ: reflect.TypeOf(q.FlagUp), Value: constant.MakeInt64(int64(q.FlagUp))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			UntypedConsts: map[string]reg.UntypedConst{
 				"IPv4len": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.IPv4len))},
 				"IPv6len": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.IPv6len))},
 			},

@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("archive/tar", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("archive/tar", func() *reg.Package {
+		return &reg.Package{
 			Name: "tar",
 			Path: "archive/tar",
 			Deps: map[string]string{
@@ -62,13 +62,13 @@ func init() {
 				"NewReader":      reflect.ValueOf(q.NewReader),
 				"NewWriter":      reflect.ValueOf(q.NewWriter),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"FormatGNU":     {Typ: reflect.TypeOf(q.FormatGNU), Value: constant.MakeInt64(int64(q.FormatGNU))},
 				"FormatPAX":     {Typ: reflect.TypeOf(q.FormatPAX), Value: constant.MakeInt64(int64(q.FormatPAX))},
 				"FormatUSTAR":   {Typ: reflect.TypeOf(q.FormatUSTAR), Value: constant.MakeInt64(int64(q.FormatUSTAR))},
 				"FormatUnknown": {Typ: reflect.TypeOf(q.FormatUnknown), Value: constant.MakeInt64(int64(q.FormatUnknown))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			UntypedConsts: map[string]reg.UntypedConst{
 				"TypeBlock":         {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.TypeBlock))},
 				"TypeChar":          {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.TypeChar))},
 				"TypeCont":          {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.TypeCont))},

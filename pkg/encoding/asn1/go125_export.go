@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("encoding/asn1", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("encoding/asn1", func() *reg.Package {
+		return &reg.Package{
 			Name: "asn1",
 			Path: "encoding/asn1",
 			Deps: map[string]string{
@@ -55,8 +55,8 @@ func init() {
 				"Unmarshal":           reflect.ValueOf(q.Unmarshal),
 				"UnmarshalWithParams": reflect.ValueOf(q.UnmarshalWithParams),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"ClassApplication":     {Typ: "untyped int", Value: constant.MakeInt64(int64(q.ClassApplication))},
 				"ClassContextSpecific": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.ClassContextSpecific))},
 				"ClassPrivate":         {Typ: "untyped int", Value: constant.MakeInt64(int64(q.ClassPrivate))},

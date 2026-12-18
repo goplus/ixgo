@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("crypto/x509", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("crypto/x509", func() *reg.Package {
+		return &reg.Package{
 			Name: "x509",
 			Path: "crypto/x509",
 			Deps: map[string]string{
@@ -129,7 +129,7 @@ func init() {
 				"SetFallbackRoots":         reflect.ValueOf(q.SetFallbackRoots),
 				"SystemCertPool":           reflect.ValueOf(q.SystemCertPool),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"CANotAuthorizedForExtKeyUsage": {Typ: reflect.TypeOf(q.CANotAuthorizedForExtKeyUsage), Value: constant.MakeInt64(int64(q.CANotAuthorizedForExtKeyUsage))},
 				"CANotAuthorizedForThisName":    {Typ: reflect.TypeOf(q.CANotAuthorizedForThisName), Value: constant.MakeInt64(int64(q.CANotAuthorizedForThisName))},
 				"DSA":                           {Typ: reflect.TypeOf(q.DSA), Value: constant.MakeInt64(int64(q.DSA))},
@@ -196,7 +196,7 @@ func init() {
 				"UnknownPublicKeyAlgorithm":                 {Typ: reflect.TypeOf(q.UnknownPublicKeyAlgorithm), Value: constant.MakeInt64(int64(q.UnknownPublicKeyAlgorithm))},
 				"UnknownSignatureAlgorithm":                 {Typ: reflect.TypeOf(q.UnknownSignatureAlgorithm), Value: constant.MakeInt64(int64(q.UnknownSignatureAlgorithm))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

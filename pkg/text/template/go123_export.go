@@ -10,11 +10,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "template",
 		Path: "text/template",
 		Deps: map[string]string{
@@ -58,7 +58,7 @@ func init() {
 			"ParseGlob":        reflect.ValueOf(q.ParseGlob),
 			"URLQueryEscaper":  reflect.ValueOf(q.URLQueryEscaper),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

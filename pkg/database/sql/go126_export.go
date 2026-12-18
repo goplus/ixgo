@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("database/sql", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("database/sql", func() *reg.Package {
+		return &reg.Package{
 			Name: "sql",
 			Path: "database/sql",
 			Deps: map[string]string{
@@ -79,7 +79,7 @@ func init() {
 				"OpenDB":   reflect.ValueOf(q.OpenDB),
 				"Register": reflect.ValueOf(q.Register),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"LevelDefault":         {Typ: reflect.TypeOf(q.LevelDefault), Value: constant.MakeInt64(int64(q.LevelDefault))},
 				"LevelLinearizable":    {Typ: reflect.TypeOf(q.LevelLinearizable), Value: constant.MakeInt64(int64(q.LevelLinearizable))},
 				"LevelReadCommitted":   {Typ: reflect.TypeOf(q.LevelReadCommitted), Value: constant.MakeInt64(int64(q.LevelReadCommitted))},
@@ -89,7 +89,7 @@ func init() {
 				"LevelSnapshot":        {Typ: reflect.TypeOf(q.LevelSnapshot), Value: constant.MakeInt64(int64(q.LevelSnapshot))},
 				"LevelWriteCommitted":  {Typ: reflect.TypeOf(q.LevelWriteCommitted), Value: constant.MakeInt64(int64(q.LevelWriteCommitted))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

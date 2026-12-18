@@ -8,12 +8,12 @@ package hkdf
 import (
 	_ "crypto/hkdf"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("crypto/hkdf", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("crypto/hkdf", func() *reg.Package {
+		return &reg.Package{
 			Name: "hkdf",
 			Path: "crypto/hkdf",
 			Deps: map[string]string{

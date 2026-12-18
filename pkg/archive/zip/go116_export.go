@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "zip",
 		Path: "archive/zip",
 		Deps: map[string]string{
@@ -58,10 +58,10 @@ func init() {
 			"RegisterCompressor":   reflect.ValueOf(q.RegisterCompressor),
 			"RegisterDecompressor": reflect.ValueOf(q.RegisterDecompressor),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"Deflate": {reflect.TypeOf(q.Deflate), constant.MakeInt64(int64(q.Deflate))},
 			"Store":   {reflect.TypeOf(q.Store), constant.MakeInt64(int64(q.Store))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

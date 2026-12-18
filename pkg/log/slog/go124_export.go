@@ -6,12 +6,12 @@
 package slog
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("log/slog", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("log/slog", func() *reg.Package {
+		return &reg.Package{
 			Name: "slog",
 			Path: "log/slog",
 			Deps: map[string]string{

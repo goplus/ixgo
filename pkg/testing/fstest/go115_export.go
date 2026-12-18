@@ -1,6 +1,7 @@
 // export by github.com/goplus/ixgo/cmd/qexp
 
-//+build go1.16,!go1.17
+//go:build go1.16 && !go1.17
+// +build go1.16,!go1.17
 
 package fstest
 
@@ -9,11 +10,11 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "fstest",
 		Path: "testing/fstest",
 		Deps: map[string]string{
@@ -30,16 +31,16 @@ func init() {
 			"time":           "time",
 		},
 		Interfaces: map[string]reflect.Type{},
-		NamedTypes: map[string]ixgo.NamedType{
-			"MapFS":   {reflect.TypeOf((*q.MapFS)(nil)).Elem(), "Glob,Open,ReadDir,ReadFile,Stat,Sub", ""},
-			"MapFile": {reflect.TypeOf((*q.MapFile)(nil)).Elem(), "", ""},
+		NamedTypes: map[string]reflect.Type{
+			"MapFS":   reflect.TypeOf((*q.MapFS)(nil)).Elem(),
+			"MapFile": reflect.TypeOf((*q.MapFile)(nil)).Elem(),
 		},
 		AliasTypes: map[string]reflect.Type{},
 		Vars:       map[string]reflect.Value{},
 		Funcs: map[string]reflect.Value{
 			"TestFS": reflect.ValueOf(q.TestFS),
 		},
-		TypedConsts:   map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }

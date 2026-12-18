@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "filepath",
 		Path: "path/filepath",
 		Deps: map[string]string{
@@ -55,8 +55,8 @@ func init() {
 			"VolumeName":   reflect.ValueOf(q.VolumeName),
 			"Walk":         reflect.ValueOf(q.Walk),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"ListSeparator": {"untyped rune", constant.MakeInt64(int64(q.ListSeparator))},
 			"Separator":     {"untyped rune", constant.MakeInt64(int64(q.Separator))},
 		},

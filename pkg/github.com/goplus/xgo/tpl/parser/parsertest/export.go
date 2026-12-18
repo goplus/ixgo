@@ -7,12 +7,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/tpl/parser/parsertest", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/tpl/parser/parsertest", func() *reg.Package {
+		return &reg.Package{
 			Name: "parsertest",
 			Path: "github.com/goplus/xgo/tpl/parser/parsertest",
 			Deps: map[string]string{
@@ -35,8 +35,8 @@ func init() {
 				"Fprint":     reflect.ValueOf(q.Fprint),
 				"FprintNode": reflect.ValueOf(q.FprintNode),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

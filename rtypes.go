@@ -30,6 +30,7 @@ import (
 	"github.com/goplus/ixgo/internal/aliasload"
 	"github.com/goplus/ixgo/internal/typesrecord"
 	"github.com/goplus/ixgo/internal/typesutil"
+	"github.com/goplus/ixgo/reg"
 	"github.com/goplus/reflectx"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -203,17 +204,16 @@ func (r *TypesLoader) Import(path string) (*types.Package, error) {
 			if load, ok := r.pkgloads[path]; ok {
 				load()
 			}
-			if pload, ok := registerPkgs[path]; ok {
-				r.installed[path] = pload.Package()
+			if pkg, ok := LookupPackage(path); ok {
+				r.installed[path] = pkg
 			}
 		}
 		return p, nil
 	}
-	pload, ok := registerPkgs[path]
+	pkg, ok := LookupPackage(path)
 	if !ok {
 		return nil, fmt.Errorf("not found package %v", path)
 	}
-	pkg := pload.Package()
 	p := types.NewPackage(pkg.Path, pkg.Name)
 	r.packages[path] = p
 	for dep := range pkg.Deps {
@@ -401,7 +401,7 @@ func (r *TypesLoader) GetPackage(pkg string) *types.Package {
 	if p, ok := r.packages[pkg]; ok {
 		return p
 	}
-	if _, ok := registerPkgs[pkg]; ok {
+	if reg.HasPackage(pkg) {
 		p, err := r.Import(pkg)
 		if err == nil {
 			return p

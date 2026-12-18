@@ -6,12 +6,12 @@
 package buffer
 
 import (
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("log/slog/internal/buffer", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("log/slog/internal/buffer", func() *reg.Package {
+		return &reg.Package{
 			Name: "buffer",
 			Path: "log/slog/internal/buffer",
 			Deps: map[string]string{

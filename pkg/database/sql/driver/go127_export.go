@@ -10,12 +10,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("database/sql/driver", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("database/sql/driver", func() *reg.Package {
+		return &reg.Package{
 			Name: "driver",
 			Path: "database/sql/driver",
 			Deps: map[string]string{
@@ -85,8 +85,8 @@ func init() {
 				"IsScanValue": reflect.ValueOf(q.IsScanValue),
 				"IsValue":     reflect.ValueOf(q.IsValue),
 			},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

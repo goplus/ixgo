@@ -10,11 +10,11 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "big",
 		Path: "math/big",
 		Deps: map[string]string{
@@ -50,7 +50,7 @@ func init() {
 			"NewRat":     reflect.ValueOf(q.NewRat),
 			"ParseFloat": reflect.ValueOf(q.ParseFloat),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{
+		TypedConsts: map[string]reg.TypedConst{
 			"Above":         {reflect.TypeOf(q.Above), constant.MakeInt64(int64(q.Above))},
 			"AwayFromZero":  {reflect.TypeOf(q.AwayFromZero), constant.MakeInt64(int64(q.AwayFromZero))},
 			"Below":         {reflect.TypeOf(q.Below), constant.MakeInt64(int64(q.Below))},
@@ -61,7 +61,7 @@ func init() {
 			"ToPositiveInf": {reflect.TypeOf(q.ToPositiveInf), constant.MakeInt64(int64(q.ToPositiveInf))},
 			"ToZero":        {reflect.TypeOf(q.ToZero), constant.MakeInt64(int64(q.ToZero))},
 		},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		UntypedConsts: map[string]reg.UntypedConst{
 			"MaxBase": {"untyped rune", constant.MakeInt64(int64(q.MaxBase))},
 			"MaxExp":  {"untyped int", constant.MakeInt64(int64(q.MaxExp))},
 			"MaxPrec": {"untyped int", constant.MakeInt64(int64(q.MaxPrec))},

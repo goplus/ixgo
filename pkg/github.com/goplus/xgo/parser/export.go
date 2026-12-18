@@ -8,12 +8,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/parser", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/parser", func() *reg.Package {
+		return &reg.Package{
 			Name: "parser",
 			Path: "github.com/goplus/xgo/parser",
 			Deps: map[string]string{
@@ -67,7 +67,7 @@ func init() {
 				"ParseFiles":       reflect.ValueOf(q.ParseFiles),
 				"SetDebug":         reflect.ValueOf(q.SetDebug),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"AllErrors":         {Typ: reflect.TypeOf(q.AllErrors), Value: constant.MakeInt64(int64(q.AllErrors))},
 				"DeclarationErrors": {Typ: reflect.TypeOf(q.DeclarationErrors), Value: constant.MakeInt64(int64(q.DeclarationErrors))},
 				"ImportsOnly":       {Typ: reflect.TypeOf(q.ImportsOnly), Value: constant.MakeInt64(int64(q.ImportsOnly))},
@@ -80,7 +80,7 @@ func init() {
 				"SaveAbsFile":       {Typ: reflect.TypeOf(q.SaveAbsFile), Value: constant.MakeInt64(int64(q.SaveAbsFile))},
 				"Trace":             {Typ: reflect.TypeOf(q.Trace), Value: constant.MakeInt64(int64(q.Trace))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			UntypedConsts: map[string]reg.UntypedConst{
 				"DbgFlagAll":         {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DbgFlagAll))},
 				"DbgFlagParseError":  {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DbgFlagParseError))},
 				"DbgFlagParseOutput": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DbgFlagParseOutput))},

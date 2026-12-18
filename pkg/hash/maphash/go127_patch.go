@@ -6,12 +6,12 @@ package maphash
 import (
 	_ "embed"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 //go:embed _patch/maphash_go127.go
 var patch_data_go127 []byte
 
 func init() {
-	ixgo.RegisterPatch("hash/maphash", patch_data_go127)
+	reg.RegisterPatch("hash/maphash", patch_data_go127)
 }

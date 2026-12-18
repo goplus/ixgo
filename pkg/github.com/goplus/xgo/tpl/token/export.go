@@ -8,12 +8,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/xgo/tpl/token", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/xgo/tpl/token", func() *reg.Package {
+		return &reg.Package{
 			Name: "token",
 			Path: "github.com/goplus/xgo/tpl/token",
 			Deps: map[string]string{
@@ -35,7 +35,7 @@ func init() {
 				"ForEach":    reflect.ValueOf(q.ForEach),
 				"NewFileSet": reflect.ValueOf(q.NewFileSet),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"ADD_ASSIGN":     {Typ: reflect.TypeOf(q.ADD_ASSIGN), Value: constant.MakeInt64(int64(q.ADD_ASSIGN))},
 				"AND_ASSIGN":     {Typ: reflect.TypeOf(q.AND_ASSIGN), Value: constant.MakeInt64(int64(q.AND_ASSIGN))},
 				"AND_NOT":        {Typ: reflect.TypeOf(q.AND_NOT), Value: constant.MakeInt64(int64(q.AND_NOT))},
@@ -77,7 +77,7 @@ func init() {
 				"UNIT":           {Typ: reflect.TypeOf(q.UNIT), Value: constant.MakeInt64(int64(q.UNIT))},
 				"XOR_ASSIGN":     {Typ: reflect.TypeOf(q.XOR_ASSIGN), Value: constant.MakeInt64(int64(q.XOR_ASSIGN))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			UntypedConsts: map[string]reg.UntypedConst{
 				"ADD":       {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.ADD))},
 				"AND":       {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.AND))},
 				"ASSIGN":    {Typ: "untyped rune", Value: constant.MakeInt64(int64(q.ASSIGN))},

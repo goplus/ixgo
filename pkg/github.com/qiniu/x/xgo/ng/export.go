@@ -9,11 +9,11 @@ import (
 	"go/token"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackage(&ixgo.Package{
+	reg.RegisterPackage(&reg.Package{
 		Name: "ng",
 		Path: "github.com/qiniu/x/xgo/ng",
 		Deps: map[string]string{
@@ -100,8 +100,8 @@ func init() {
 			"UntypedBigrat_Init__1": reflect.ValueOf(q.UntypedBigrat_Init__1),
 			"XGo_istmp":             reflect.ValueOf(q.XGo_istmp),
 		},
-		TypedConsts: map[string]ixgo.TypedConst{},
-		UntypedConsts: map[string]ixgo.UntypedConst{
+		TypedConsts: map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{
 			"Int128_IsUntyped":  {Typ: "untyped bool", Value: constant.MakeBool(bool(q.Int128_IsUntyped))},
 			"Int128_Max":        {Typ: "untyped int", Value: constant.MakeFromLiteral("170141183460469231731687303715884105727", token.INT, 0)},
 			"Int128_Min":        {Typ: "untyped int", Value: constant.MakeFromLiteral("-170141183460469231731687303715884105728", token.INT, 0)},

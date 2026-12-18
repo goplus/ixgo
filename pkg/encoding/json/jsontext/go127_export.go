@@ -11,12 +11,12 @@ import (
 	"go/constant"
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("encoding/json/jsontext", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("encoding/json/jsontext", func() *reg.Package {
+		return &reg.Package{
 			Name: "jsontext",
 			Path: "encoding/json/jsontext",
 			Deps: map[string]string{
@@ -85,7 +85,7 @@ func init() {
 				"WithIndent":            reflect.ValueOf(q.WithIndent),
 				"WithIndentPrefix":      reflect.ValueOf(q.WithIndentPrefix),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{
+			TypedConsts: map[string]reg.TypedConst{
 				"KindBeginArray":  {Typ: reflect.TypeOf(q.KindBeginArray), Value: constant.MakeInt64(int64(q.KindBeginArray))},
 				"KindBeginObject": {Typ: reflect.TypeOf(q.KindBeginObject), Value: constant.MakeInt64(int64(q.KindBeginObject))},
 				"KindEndArray":    {Typ: reflect.TypeOf(q.KindEndArray), Value: constant.MakeInt64(int64(q.KindEndArray))},
@@ -97,7 +97,7 @@ func init() {
 				"KindString":      {Typ: reflect.TypeOf(q.KindString), Value: constant.MakeInt64(int64(q.KindString))},
 				"KindTrue":        {Typ: reflect.TypeOf(q.KindTrue), Value: constant.MakeInt64(int64(q.KindTrue))},
 			},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }

@@ -7,12 +7,12 @@ import (
 
 	"reflect"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/ixgo/x/testdeps", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/ixgo/x/testdeps", func() *reg.Package {
+		return &reg.Package{
 			Name: "testdeps",
 			Path: "github.com/goplus/ixgo/x/testdeps",
 			Deps: map[string]string{
@@ -45,8 +45,8 @@ func init() {
 				"ModulePath":                  reflect.ValueOf(&q.ModulePath),
 			},
 			Funcs:         map[string]reflect.Value{},
-			TypedConsts:   map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
 		}
 	})
 }
