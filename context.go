@@ -71,7 +71,11 @@ const (
 	EnableCachedReg                                 // Enable per-frame cache registers.
 	DisableMemo                                     // Disable the optional memo optimizer.
 	EnableGCExecutionPlan                           // Retained for compatibility; GC liveness plans are always lowered at compile time.
-	OptionLoadDefaultImethod       = 0              // Option load default imethod.
+	modeLimit
+	OptionLoadDefaultImethod = 0 // Option load default imethod.
+
+	// LastMode is the highest bit used by ixgo. Extensions allocate bits above it.
+	LastMode = modeLimit >> 1
 )
 
 // Loader types loader interface
