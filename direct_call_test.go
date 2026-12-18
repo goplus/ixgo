@@ -17,7 +17,6 @@
 package ixgo
 
 import (
-	"fmt"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -103,7 +102,7 @@ func clearExternalCallOverride(t testing.TB, key string) {
 
 func TestDirectCallContext(t *testing.T) {
 	fr := &frame{stack: []value{nil, nil}}
-	ctx := DirectCallContext{frame: fr, result: 1, args: []register{0}}
+	ctx := reg.NewDirectCallContext(&fr.stack, 1, []register{0})
 	if got := DirectCallArg[*int](ctx, 0); got != nil {
 		t.Fatalf("nil argument = %v; want nil", got)
 	}
@@ -158,20 +157,6 @@ func TestDirectCallMethodRegistrationDoesNotDependOnPackageOrder(t *testing.T) {
 	got, ok = resolveInvokeDirectCall(reflect.TypeOf((*pendingDirectCallReceiver)(nil)), "ValuePtr")
 	if !ok || got == nil {
 		t.Fatal("pending pointer method binding was not registered")
-	}
-}
-
-func TestDirectCallSymbolQualifiesMethods(t *testing.T) {
-	const pkgPath = "example.com/p"
-	tests := map[string]string{
-		"T.Value":    "(example.com/p.T).Value",
-		"(*T).Value": "(*example.com/p.T).Value",
-		"Add":        "example.com/p.Add",
-	}
-	for selector, want := range tests {
-		if got := directCallSymbol(pkgPath, selector); got != want {
-			t.Errorf("directCallSymbol(%q) = %q; want %q", selector, got, want)
-		}
 	}
 }
 
@@ -709,82 +694,6 @@ func BenchmarkDirectCall(b *testing.B) {
 	})
 }
 
-type lazyDirectCallReceiver struct{}
-
-var lazyRegistrationID atomic.Uint64
-
-func TestDirectCallLazyPackageRegistration(t *testing.T) {
-	path := fmt.Sprintf("ixgo.test/directcall-lazy/%d", lazyRegistrationID.Add(1))
-	const selector = "(*Receiver).Value"
-	receiver := reflect.TypeFor[*lazyDirectCallReceiver]()
-	t.Cleanup(func() {
-		hostBindings.packages.Delete(path)
-		hostBindings.selectors.Delete(path)
-		hostBindings.indexed.Delete(path)
-		hostBindings.adapters.Delete(directCallSymbol(path, selector))
-		hostBindings.methods.Delete(receiver)
-	})
-	loads := 0
-	reg.RegisterPackageLazy(path, func() *Package {
-		loads++
-		return &Package{Path: path, Name: "lazy", NamedTypes: map[string]reflect.Type{
-			"Receiver": receiver.Elem(),
-		}}
-	})
-	var result int
-	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: func(DirectCallContext) { result = 42 }})
-	if loads != 0 {
-		t.Fatal("registering an adapter loaded the lazy package")
-	}
-	if _, ok := resolveInvokeDirectCall(receiver, "Value"); ok {
-		t.Fatal("receiver was indexed before package materialization")
-	}
-	if _, ok := LookupPackage(path); !ok || loads != 1 {
-		t.Fatalf("LookupPackage returned ok=%v with %d loads", ok, loads)
-	}
-	adapter, ok := resolveInvokeDirectCall(receiver, "Value")
-	if !ok {
-		t.Fatal("receiver was not indexed after package materialization")
-	}
-	adapter(DirectCallContext{})
-	if result != 42 {
-		t.Fatalf("adapter result = %d; want 42", result)
-	}
-	// A repeated lookup leaves the existing index untouched.
-	hostBindings.methods.Delete(receiver)
-	LookupPackage(path)
-	if _, ok := resolveInvokeDirectCall(receiver, "Value"); ok {
-		t.Fatal("repeat lookup rebuilt the index")
-	}
-	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: func(DirectCallContext) { result = 43 }})
-	LookupPackage(path)
-	adapter, ok = resolveInvokeDirectCall(receiver, "Value")
-	if !ok {
-		t.Fatal("replacement adapter was not indexed")
-	}
-	adapter(DirectCallContext{})
-	if result != 43 {
-		t.Fatalf("replacement adapter result = %d; want 43", result)
-	}
-	// A package merge can make another receiver available for indexing.
-	const extraSelector = "(*Extra).Value"
-	extra := reflect.TypeFor[*struct{ extra bool }]()
-	t.Cleanup(func() {
-		hostBindings.adapters.Delete(directCallSymbol(path, extraSelector))
-		hostBindings.methods.Delete(extra)
-	})
-	RegisterDirectCalls(path, map[string]DirectCallAdapter{extraSelector: func(DirectCallContext) {}})
-	LookupPackage(path)
-	if _, ok := resolveInvokeDirectCall(extra, "Value"); ok {
-		t.Fatal("indexed an unregistered receiver")
-	}
-	reg.RegisterPackage(&Package{Path: path, NamedTypes: map[string]reflect.Type{"Extra": extra.Elem()}})
-	LookupPackage(path)
-	if _, ok := resolveInvokeDirectCall(extra, "Value"); !ok {
-		t.Fatal("merged receiver was not indexed")
-	}
-}
-
 // TestOverrideBareInterp verifies the override helpers tolerate an Interp built
 // without a runtimeConfig, like the direct-call benchmarks construct.
 func TestOverrideBareInterp(t *testing.T) {
@@ -800,4 +709,13 @@ func TestOverrideBareInterp(t *testing.T) {
 	if v := interp.overrideVersion(); v != reg.ExternalVersion() {
 		t.Fatalf("overrideVersion mismatch: %d", v)
 	}
+}
+
+func registerTestMethodAdapter(t *testing.T, path string, receiver reflect.Type, method string, adapter DirectCallAdapter) {
+	t.Helper()
+	old, _ := resolveInvokeDirectCall(receiver, method)
+	selector := "(*Receiver)." + method
+	RegisterPackage(&Package{Path: path, Name: "adapter", NamedTypes: map[string]reflect.Type{"Receiver": receiver.Elem()}})
+	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: adapter})
+	t.Cleanup(func() { RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: old}) })
 }

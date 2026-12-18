@@ -8,11 +8,11 @@ package utf8
 import (
 	q "unicode/utf8"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("unicode/utf8", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("unicode/utf8", map[string]reg.DirectCallAdapter{
 		"AppendRune":        func_AppendRune,
 		"EncodeRune":        func_EncodeRune,
 		"FullRune":          func_FullRune,
@@ -27,46 +27,46 @@ func init() {
 	})
 }
 
-func func_AppendRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AppendRune(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_AppendRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AppendRune(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_EncodeRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EncodeRune(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_EncodeRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EncodeRune(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_FullRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FullRune(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_FullRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FullRune(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_FullRuneInString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FullRuneInString(ixgo.DirectCallArg[string](ctx, 0)))
+func func_FullRuneInString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FullRuneInString(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_RuneCount(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RuneCount(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_RuneCount(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RuneCount(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_RuneCountInString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RuneCountInString(ixgo.DirectCallArg[string](ctx, 0)))
+func func_RuneCountInString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RuneCountInString(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_RuneLen(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RuneLen(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_RuneLen(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RuneLen(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_RuneStart(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RuneStart(ixgo.DirectCallArg[byte](ctx, 0)))
+func func_RuneStart(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RuneStart(reg.DirectCallArg[byte](ctx, 0)))
 }
 
-func func_Valid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Valid(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Valid(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Valid(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_ValidRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ValidRune(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_ValidRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ValidRune(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_ValidString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ValidString(ixgo.DirectCallArg[string](ctx, 0)))
+func func_ValidString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ValidString(reg.DirectCallArg[string](ctx, 0)))
 }

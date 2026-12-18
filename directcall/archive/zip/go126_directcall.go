@@ -8,14 +8,14 @@ package zip
 import (
 	q "archive/zip"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 	fs "io/fs"
 	time "time"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("archive/zip", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("archive/zip", map[string]reg.DirectCallAdapter{
 		"(*FileHeader).FileInfo":         method_ptr_FileHeader_FileInfo,
 		"(*FileHeader).ModTime":          method_ptr_FileHeader_ModTime,
 		"(*FileHeader).Mode":             method_ptr_FileHeader_Mode,
@@ -36,70 +36,70 @@ func init() {
 	})
 }
 
-func method_ptr_FileHeader_FileInfo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileHeader).FileInfo(ixgo.DirectCallArg[*q.FileHeader](ctx, 0)))
+func method_ptr_FileHeader_FileInfo(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileHeader).FileInfo(reg.DirectCallArg[*q.FileHeader](ctx, 0)))
 }
 
-func method_ptr_FileHeader_ModTime(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileHeader).ModTime(ixgo.DirectCallArg[*q.FileHeader](ctx, 0)))
+func method_ptr_FileHeader_ModTime(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileHeader).ModTime(reg.DirectCallArg[*q.FileHeader](ctx, 0)))
 }
 
-func method_ptr_FileHeader_Mode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileHeader).Mode(ixgo.DirectCallArg[*q.FileHeader](ctx, 0)))
+func method_ptr_FileHeader_Mode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileHeader).Mode(reg.DirectCallArg[*q.FileHeader](ctx, 0)))
 }
 
-func method_ptr_FileHeader_SetModTime(ctx ixgo.DirectCallContext) {
-	(*q.FileHeader).SetModTime(ixgo.DirectCallArg[*q.FileHeader](ctx, 0), ixgo.DirectCallArg[time.Time](ctx, 1))
+func method_ptr_FileHeader_SetModTime(ctx reg.DirectCallContext) {
+	(*q.FileHeader).SetModTime(reg.DirectCallArg[*q.FileHeader](ctx, 0), reg.DirectCallArg[time.Time](ctx, 1))
 }
 
-func method_ptr_FileHeader_SetMode(ctx ixgo.DirectCallContext) {
-	(*q.FileHeader).SetMode(ixgo.DirectCallArg[*q.FileHeader](ctx, 0), ixgo.DirectCallArg[fs.FileMode](ctx, 1))
+func method_ptr_FileHeader_SetMode(ctx reg.DirectCallContext) {
+	(*q.FileHeader).SetMode(reg.DirectCallArg[*q.FileHeader](ctx, 0), reg.DirectCallArg[fs.FileMode](ctx, 1))
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func method_ptr_ReadCloser_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ReadCloser).Close(ixgo.DirectCallArg[*q.ReadCloser](ctx, 0)))
+func method_ptr_ReadCloser_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ReadCloser).Close(reg.DirectCallArg[*q.ReadCloser](ctx, 0)))
 }
 
-func method_ptr_Reader_RegisterDecompressor(ctx ixgo.DirectCallContext) {
-	(*q.Reader).RegisterDecompressor(ixgo.DirectCallArg[*q.Reader](ctx, 0), ixgo.DirectCallArg[uint16](ctx, 1), ixgo.DirectCallArg[q.Decompressor](ctx, 2))
+func method_ptr_Reader_RegisterDecompressor(ctx reg.DirectCallContext) {
+	(*q.Reader).RegisterDecompressor(reg.DirectCallArg[*q.Reader](ctx, 0), reg.DirectCallArg[uint16](ctx, 1), reg.DirectCallArg[q.Decompressor](ctx, 2))
 }
 
-func func_RegisterCompressor(ctx ixgo.DirectCallContext) {
-	q.RegisterCompressor(ixgo.DirectCallArg[uint16](ctx, 0), ixgo.DirectCallArg[q.Compressor](ctx, 1))
+func func_RegisterCompressor(ctx reg.DirectCallContext) {
+	q.RegisterCompressor(reg.DirectCallArg[uint16](ctx, 0), reg.DirectCallArg[q.Compressor](ctx, 1))
 }
 
-func func_RegisterDecompressor(ctx ixgo.DirectCallContext) {
-	q.RegisterDecompressor(ixgo.DirectCallArg[uint16](ctx, 0), ixgo.DirectCallArg[q.Decompressor](ctx, 1))
+func func_RegisterDecompressor(ctx reg.DirectCallContext) {
+	q.RegisterDecompressor(reg.DirectCallArg[uint16](ctx, 0), reg.DirectCallArg[q.Decompressor](ctx, 1))
 }
 
-func method_ptr_Writer_AddFS(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).AddFS(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[fs.FS](ctx, 1)))
+func method_ptr_Writer_AddFS(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).AddFS(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[fs.FS](ctx, 1)))
 }
 
-func method_ptr_Writer_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Close(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Close(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Copy(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[*q.File](ctx, 1)))
+func method_ptr_Writer_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Copy(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[*q.File](ctx, 1)))
 }
 
-func method_ptr_Writer_Flush(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Flush(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Flush(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Flush(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_RegisterCompressor(ctx ixgo.DirectCallContext) {
-	(*q.Writer).RegisterCompressor(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[uint16](ctx, 1), ixgo.DirectCallArg[q.Compressor](ctx, 2))
+func method_ptr_Writer_RegisterCompressor(ctx reg.DirectCallContext) {
+	(*q.Writer).RegisterCompressor(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[uint16](ctx, 1), reg.DirectCallArg[q.Compressor](ctx, 2))
 }
 
-func method_ptr_Writer_SetComment(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).SetComment(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Writer_SetComment(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).SetComment(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Writer_SetOffset(ctx ixgo.DirectCallContext) {
-	(*q.Writer).SetOffset(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1))
+func method_ptr_Writer_SetOffset(ctx reg.DirectCallContext) {
+	(*q.Writer).SetOffset(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[int64](ctx, 1))
 }

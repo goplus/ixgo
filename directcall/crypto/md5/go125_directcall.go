@@ -8,20 +8,20 @@ package md5
 import (
 	q "crypto/md5"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/md5", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/md5", map[string]reg.DirectCallAdapter{
 		"New": func_New,
 		"Sum": func_Sum,
 	})
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
+func func_New(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New())
 }
 
-func func_Sum(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum(reg.DirectCallArg[[]byte](ctx, 0)))
 }

@@ -5,14 +5,14 @@ package pkg
 import (
 	q "github.com/goplus/ixgo/testdata/direct_call/pkg"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	"go/constant"
 	"reflect"
 )
 
 func init() {
-	ixgo.RegisterPackageLazy("github.com/goplus/ixgo/testdata/direct_call/pkg", func() *ixgo.Package {
-		return &ixgo.Package{
+	reg.RegisterPackageLazy("github.com/goplus/ixgo/testdata/direct_call/pkg", func() *reg.Package {
+		return &reg.Package{
 			Name: "pkg",
 			Path: "github.com/goplus/ixgo/testdata/direct_call/pkg",
 			Deps: map[string]string{
@@ -29,13 +29,13 @@ func init() {
 				"Add":     reflect.ValueOf(q.Add),
 				"Inspect": reflect.ValueOf(q.Inspect),
 			},
-			TypedConsts: map[string]ixgo.TypedConst{},
-			UntypedConsts: map[string]ixgo.UntypedConst{
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
 				"Marker": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.Marker))},
 			},
 		}
 	})
-	ixgo.RegisterDirectCalls("github.com/goplus/ixgo/testdata/direct_call/pkg", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("github.com/goplus/ixgo/testdata/direct_call/pkg", map[string]reg.DirectCallAdapter{
 		"(*Number).Value": method_ptr_Number_Value,
 		"(Number).Value":  method_Number_Value,
 		"Add":             func_Add,
@@ -43,18 +43,18 @@ func init() {
 	})
 }
 
-func func_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Add(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Add(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_Inspect(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Inspect(ixgo.DirectCallArg[reflect.Type](ctx, 0), ixgo.DirectCallArg[constant.Value](ctx, 1)))
+func func_Inspect(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Inspect(reg.DirectCallArg[reflect.Type](ctx, 0), reg.DirectCallArg[constant.Value](ctx, 1)))
 }
 
-func method_Number_Value(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Number.Value(ixgo.DirectCallArg[q.Number](ctx, 0)))
+func method_Number_Value(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Number.Value(reg.DirectCallArg[q.Number](ctx, 0)))
 }
 
-func method_ptr_Number_Value(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Number).Value(ixgo.DirectCallArg[*q.Number](ctx, 0)))
+func method_ptr_Number_Value(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Number).Value(reg.DirectCallArg[*q.Number](ctx, 0)))
 }

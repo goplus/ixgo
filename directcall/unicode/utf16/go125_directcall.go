@@ -8,11 +8,11 @@ package utf16
 import (
 	q "unicode/utf16"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("unicode/utf16", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("unicode/utf16", map[string]reg.DirectCallAdapter{
 		"AppendRune":  func_AppendRune,
 		"Decode":      func_Decode,
 		"DecodeRune":  func_DecodeRune,
@@ -22,26 +22,26 @@ func init() {
 	})
 }
 
-func func_AppendRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AppendRune(ixgo.DirectCallArg[[]uint16](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_AppendRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AppendRune(reg.DirectCallArg[[]uint16](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_Decode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Decode(ixgo.DirectCallArg[[]uint16](ctx, 0)))
+func func_Decode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Decode(reg.DirectCallArg[[]uint16](ctx, 0)))
 }
 
-func func_DecodeRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.DecodeRune(ixgo.DirectCallArg[rune](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_DecodeRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.DecodeRune(reg.DirectCallArg[rune](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_Encode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Encode(ixgo.DirectCallArg[[]rune](ctx, 0)))
+func func_Encode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Encode(reg.DirectCallArg[[]rune](ctx, 0)))
 }
 
-func func_IsSurrogate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsSurrogate(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsSurrogate(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsSurrogate(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_RuneLen(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RuneLen(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_RuneLen(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RuneLen(reg.DirectCallArg[rune](ctx, 0)))
 }

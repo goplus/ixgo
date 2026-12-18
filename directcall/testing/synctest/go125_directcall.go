@@ -8,21 +8,21 @@ package synctest
 import (
 	q "testing/synctest"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	testing "testing"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("testing/synctest", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("testing/synctest", map[string]reg.DirectCallAdapter{
 		"Test": func_Test,
 		"Wait": func_Wait,
 	})
 }
 
-func func_Test(ctx ixgo.DirectCallContext) {
-	q.Test(ixgo.DirectCallArg[*testing.T](ctx, 0), ixgo.DirectCallArg[func(*testing.T)](ctx, 1))
+func func_Test(ctx reg.DirectCallContext) {
+	q.Test(reg.DirectCallArg[*testing.T](ctx, 0), reg.DirectCallArg[func(*testing.T)](ctx, 1))
 }
 
-func func_Wait(ctx ixgo.DirectCallContext) {
+func func_Wait(ctx reg.DirectCallContext) {
 	q.Wait()
 }

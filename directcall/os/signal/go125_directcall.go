@@ -8,12 +8,12 @@ package signal
 import (
 	q "os/signal"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	os "os"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("os/signal", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("os/signal", map[string]reg.DirectCallAdapter{
 		"Ignore":  func_Ignore,
 		"Ignored": func_Ignored,
 		"Notify":  func_Notify,
@@ -22,22 +22,22 @@ func init() {
 	})
 }
 
-func func_Ignore(ctx ixgo.DirectCallContext) {
-	q.Ignore(ixgo.DirectCallArg[[]os.Signal](ctx, 0)...)
+func func_Ignore(ctx reg.DirectCallContext) {
+	q.Ignore(reg.DirectCallArg[[]os.Signal](ctx, 0)...)
 }
 
-func func_Ignored(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Ignored(ixgo.DirectCallArg[os.Signal](ctx, 0)))
+func func_Ignored(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Ignored(reg.DirectCallArg[os.Signal](ctx, 0)))
 }
 
-func func_Notify(ctx ixgo.DirectCallContext) {
-	q.Notify(ixgo.DirectCallArg[chan<- os.Signal](ctx, 0), ixgo.DirectCallArg[[]os.Signal](ctx, 1)...)
+func func_Notify(ctx reg.DirectCallContext) {
+	q.Notify(reg.DirectCallArg[chan<- os.Signal](ctx, 0), reg.DirectCallArg[[]os.Signal](ctx, 1)...)
 }
 
-func func_Reset(ctx ixgo.DirectCallContext) {
-	q.Reset(ixgo.DirectCallArg[[]os.Signal](ctx, 0)...)
+func func_Reset(ctx reg.DirectCallContext) {
+	q.Reset(reg.DirectCallArg[[]os.Signal](ctx, 0)...)
 }
 
-func func_Stop(ctx ixgo.DirectCallContext) {
-	q.Stop(ixgo.DirectCallArg[chan<- os.Signal](ctx, 0))
+func func_Stop(ctx reg.DirectCallContext) {
+	q.Stop(reg.DirectCallArg[chan<- os.Signal](ctx, 0))
 }

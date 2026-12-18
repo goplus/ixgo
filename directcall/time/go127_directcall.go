@@ -8,11 +8,11 @@ package time
 import (
 	q "time"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("time", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("time", map[string]reg.DirectCallAdapter{
 		"(*Duration).Abs":          method_ptr_Duration_Abs,
 		"(*Duration).Hours":        method_ptr_Duration_Hours,
 		"(*Duration).Microseconds": method_ptr_Duration_Microseconds,
@@ -128,450 +128,450 @@ func init() {
 	})
 }
 
-func func_After(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.After(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func func_After(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.After(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func func_AfterFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AfterFunc(ixgo.DirectCallArg[q.Duration](ctx, 0), ixgo.DirectCallArg[func()](ctx, 1)))
+func func_AfterFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AfterFunc(reg.DirectCallArg[q.Duration](ctx, 0), reg.DirectCallArg[func()](ctx, 1)))
 }
 
-func func_Date(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Date(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[q.Month](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[int](ctx, 3), ixgo.DirectCallArg[int](ctx, 4), ixgo.DirectCallArg[int](ctx, 5), ixgo.DirectCallArg[int](ctx, 6), ixgo.DirectCallArg[*q.Location](ctx, 7)))
+func func_Date(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Date(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[q.Month](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[int](ctx, 3), reg.DirectCallArg[int](ctx, 4), reg.DirectCallArg[int](ctx, 5), reg.DirectCallArg[int](ctx, 6), reg.DirectCallArg[*q.Location](ctx, 7)))
 }
 
-func method_Duration_Abs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Abs(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_Abs(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Abs(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_Abs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Abs(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_Abs(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Abs(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_Hours(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Hours(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_Hours(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Hours(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_Hours(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Hours(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_Hours(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Hours(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_Microseconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Microseconds(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_Microseconds(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Microseconds(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_Microseconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Microseconds(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_Microseconds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Microseconds(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_Milliseconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Milliseconds(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_Milliseconds(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Milliseconds(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_Milliseconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Milliseconds(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_Milliseconds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Milliseconds(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_Minutes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Minutes(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_Minutes(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Minutes(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_Minutes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Minutes(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_Minutes(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Minutes(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_Nanoseconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Nanoseconds(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_Nanoseconds(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Nanoseconds(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_Nanoseconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Nanoseconds(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_Nanoseconds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Nanoseconds(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_Round(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Round(ixgo.DirectCallArg[q.Duration](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_Duration_Round(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Round(reg.DirectCallArg[q.Duration](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_ptr_Duration_Round(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Round(ixgo.DirectCallArg[*q.Duration](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_ptr_Duration_Round(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Round(reg.DirectCallArg[*q.Duration](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_Duration_Seconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Seconds(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_Seconds(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Seconds(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_Seconds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Seconds(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_Seconds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Seconds(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.String(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func method_Duration_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.String(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Duration_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).String(ixgo.DirectCallArg[*q.Duration](ctx, 0)))
+func method_ptr_Duration_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).String(reg.DirectCallArg[*q.Duration](ctx, 0)))
 }
 
-func method_Duration_Truncate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration.Truncate(ixgo.DirectCallArg[q.Duration](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_Duration_Truncate(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration.Truncate(reg.DirectCallArg[q.Duration](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_ptr_Duration_Truncate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Duration).Truncate(ixgo.DirectCallArg[*q.Duration](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_ptr_Duration_Truncate(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Duration).Truncate(reg.DirectCallArg[*q.Duration](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func func_FixedZone(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FixedZone(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_FixedZone(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FixedZone(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Location_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Location).String(ixgo.DirectCallArg[*q.Location](ctx, 0)))
+func method_ptr_Location_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Location).String(reg.DirectCallArg[*q.Location](ctx, 0)))
 }
 
-func method_Month_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Month.String(ixgo.DirectCallArg[q.Month](ctx, 0)))
+func method_Month_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Month.String(reg.DirectCallArg[q.Month](ctx, 0)))
 }
 
-func method_ptr_Month_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Month).String(ixgo.DirectCallArg[*q.Month](ctx, 0)))
+func method_ptr_Month_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Month).String(reg.DirectCallArg[*q.Month](ctx, 0)))
 }
 
-func func_NewTicker(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewTicker(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func func_NewTicker(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewTicker(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func func_NewTimer(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewTimer(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func func_NewTimer(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewTimer(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func func_Now(ctx ixgo.DirectCallContext) {
+func func_Now(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Now())
 }
 
-func method_ptr_ParseError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ParseError).Error(ixgo.DirectCallArg[*q.ParseError](ctx, 0)))
+func method_ptr_ParseError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ParseError).Error(reg.DirectCallArg[*q.ParseError](ctx, 0)))
 }
 
-func func_Since(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Since(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func func_Since(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Since(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func func_Sleep(ctx ixgo.DirectCallContext) {
-	q.Sleep(ixgo.DirectCallArg[q.Duration](ctx, 0))
+func func_Sleep(ctx reg.DirectCallContext) {
+	q.Sleep(reg.DirectCallArg[q.Duration](ctx, 0))
 }
 
-func func_Tick(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Tick(ixgo.DirectCallArg[q.Duration](ctx, 0)))
+func func_Tick(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Tick(reg.DirectCallArg[q.Duration](ctx, 0)))
 }
 
-func method_ptr_Ticker_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Ticker).Reset(ixgo.DirectCallArg[*q.Ticker](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1))
+func method_ptr_Ticker_Reset(ctx reg.DirectCallContext) {
+	(*q.Ticker).Reset(reg.DirectCallArg[*q.Ticker](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1))
 }
 
-func method_ptr_Ticker_Stop(ctx ixgo.DirectCallContext) {
-	(*q.Ticker).Stop(ixgo.DirectCallArg[*q.Ticker](ctx, 0))
+func method_ptr_Ticker_Stop(ctx reg.DirectCallContext) {
+	(*q.Ticker).Stop(reg.DirectCallArg[*q.Ticker](ctx, 0))
 }
 
-func method_Time_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Add(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_Time_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Add(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_ptr_Time_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Add(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_ptr_Time_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Add(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_Time_AddDate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.AddDate(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[int](ctx, 3)))
+func method_Time_AddDate(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.AddDate(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[int](ctx, 3)))
 }
 
-func method_ptr_Time_AddDate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).AddDate(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[int](ctx, 3)))
+func method_ptr_Time_AddDate(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).AddDate(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[int](ctx, 3)))
 }
 
-func method_Time_After(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.After(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_Time_After(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.After(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_ptr_Time_After(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).After(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_ptr_Time_After(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).After(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_Time_AppendFormat(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.AppendFormat(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_Time_AppendFormat(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.AppendFormat(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_ptr_Time_AppendFormat(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).AppendFormat(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_ptr_Time_AppendFormat(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).AppendFormat(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_Time_Before(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Before(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_Time_Before(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Before(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_ptr_Time_Before(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Before(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_ptr_Time_Before(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Before(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_Time_Compare(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Compare(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_Time_Compare(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Compare(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_ptr_Time_Compare(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Compare(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_ptr_Time_Compare(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Compare(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_Time_Day(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Day(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Day(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Day(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Day(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Day(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Day(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Day(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Equal(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_Time_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Equal(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_ptr_Time_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Equal(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_ptr_Time_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Equal(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_Time_Format(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Format(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_Time_Format(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Format(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Time_Format(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Format(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Time_Format(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Format(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_Time_GoString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.GoString(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_GoString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.GoString(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_GoString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).GoString(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_GoString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).GoString(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_GobDecode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).GobDecode(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Time_GobDecode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).GobDecode(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_Time_Hour(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Hour(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Hour(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Hour(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Hour(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Hour(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Hour(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Hour(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_In(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.In(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[*q.Location](ctx, 1)))
+func method_Time_In(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.In(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[*q.Location](ctx, 1)))
 }
 
-func method_ptr_Time_In(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).In(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[*q.Location](ctx, 1)))
+func method_ptr_Time_In(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).In(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[*q.Location](ctx, 1)))
 }
 
-func method_Time_IsDST(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.IsDST(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_IsDST(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.IsDST(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_IsDST(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).IsDST(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_IsDST(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).IsDST(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_IsZero(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.IsZero(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_IsZero(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.IsZero(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_IsZero(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).IsZero(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_IsZero(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).IsZero(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Local(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Local(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Local(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Local(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Local(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Local(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Local(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Local(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Location(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Location(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Location(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Location(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Location(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Location(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Location(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Location(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Minute(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Minute(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Minute(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Minute(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Minute(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Minute(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Minute(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Minute(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Month(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Month(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Month(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Month(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Month(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Month(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Month(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Month(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Nanosecond(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Nanosecond(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Nanosecond(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Nanosecond(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Nanosecond(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Nanosecond(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Nanosecond(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Nanosecond(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Round(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Round(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_Time_Round(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Round(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_ptr_Time_Round(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Round(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_ptr_Time_Round(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Round(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_Time_Second(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Second(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Second(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Second(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Second(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Second(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Second(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Second(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.String(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.String(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).String(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).String(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Sub(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Sub(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_Time_Sub(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Sub(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_ptr_Time_Sub(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Sub(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Time](ctx, 1)))
+func method_ptr_Time_Sub(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Sub(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Time](ctx, 1)))
 }
 
-func method_Time_Truncate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Truncate(ixgo.DirectCallArg[q.Time](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_Time_Truncate(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Truncate(reg.DirectCallArg[q.Time](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_ptr_Time_Truncate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Truncate(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_ptr_Time_Truncate(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Truncate(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_Time_UTC(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.UTC(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_UTC(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.UTC(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_UTC(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).UTC(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_UTC(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).UTC(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Unix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Unix(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Unix(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Unix(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Unix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Unix(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Unix(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Unix(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_UnixMicro(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.UnixMicro(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_UnixMicro(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.UnixMicro(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_UnixMicro(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).UnixMicro(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_UnixMicro(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).UnixMicro(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_UnixMilli(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.UnixMilli(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_UnixMilli(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.UnixMilli(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_UnixMilli(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).UnixMilli(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_UnixMilli(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).UnixMilli(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_UnixNano(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.UnixNano(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_UnixNano(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.UnixNano(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_UnixNano(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).UnixNano(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_UnixNano(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).UnixNano(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_UnmarshalBinary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).UnmarshalBinary(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Time_UnmarshalBinary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).UnmarshalBinary(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Time_UnmarshalJSON(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).UnmarshalJSON(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Time_UnmarshalJSON(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).UnmarshalJSON(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Time_UnmarshalText(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).UnmarshalText(ixgo.DirectCallArg[*q.Time](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Time_UnmarshalText(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).UnmarshalText(reg.DirectCallArg[*q.Time](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_Time_Weekday(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Weekday(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Weekday(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Weekday(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Weekday(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Weekday(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Weekday(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Weekday(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_Year(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.Year(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_Year(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.Year(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_Year(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).Year(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_Year(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).Year(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_Time_YearDay(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Time.YearDay(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func method_Time_YearDay(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Time.YearDay(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_ptr_Time_YearDay(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Time).YearDay(ixgo.DirectCallArg[*q.Time](ctx, 0)))
+func method_ptr_Time_YearDay(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Time).YearDay(reg.DirectCallArg[*q.Time](ctx, 0)))
 }
 
-func method_ptr_Timer_Reset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Timer).Reset(ixgo.DirectCallArg[*q.Timer](ctx, 0), ixgo.DirectCallArg[q.Duration](ctx, 1)))
+func method_ptr_Timer_Reset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Timer).Reset(reg.DirectCallArg[*q.Timer](ctx, 0), reg.DirectCallArg[q.Duration](ctx, 1)))
 }
 
-func method_ptr_Timer_Stop(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Timer).Stop(ixgo.DirectCallArg[*q.Timer](ctx, 0)))
+func method_ptr_Timer_Stop(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Timer).Stop(reg.DirectCallArg[*q.Timer](ctx, 0)))
 }
 
-func func_Unix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Unix(ixgo.DirectCallArg[int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func func_Unix(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Unix(reg.DirectCallArg[int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func func_UnixMicro(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnixMicro(ixgo.DirectCallArg[int64](ctx, 0)))
+func func_UnixMicro(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnixMicro(reg.DirectCallArg[int64](ctx, 0)))
 }
 
-func func_UnixMilli(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnixMilli(ixgo.DirectCallArg[int64](ctx, 0)))
+func func_UnixMilli(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnixMilli(reg.DirectCallArg[int64](ctx, 0)))
 }
 
-func func_Until(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Until(ixgo.DirectCallArg[q.Time](ctx, 0)))
+func func_Until(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Until(reg.DirectCallArg[q.Time](ctx, 0)))
 }
 
-func method_Weekday_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Weekday.String(ixgo.DirectCallArg[q.Weekday](ctx, 0)))
+func method_Weekday_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Weekday.String(reg.DirectCallArg[q.Weekday](ctx, 0)))
 }
 
-func method_ptr_Weekday_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Weekday).String(ixgo.DirectCallArg[*q.Weekday](ctx, 0)))
+func method_ptr_Weekday_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Weekday).String(reg.DirectCallArg[*q.Weekday](ctx, 0)))
 }

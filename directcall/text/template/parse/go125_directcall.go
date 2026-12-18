@@ -8,11 +8,11 @@ package parse
 import (
 	q "text/template/parse"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("text/template/parse", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("text/template/parse", map[string]reg.DirectCallAdapter{
 		"(*ActionNode).Copy":        method_ptr_ActionNode_Copy,
 		"(*ActionNode).String":      method_ptr_ActionNode_String,
 		"(*BoolNode).Copy":          method_ptr_BoolNode_Copy,
@@ -72,226 +72,226 @@ func init() {
 	})
 }
 
-func method_ptr_ActionNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ActionNode).Copy(ixgo.DirectCallArg[*q.ActionNode](ctx, 0)))
+func method_ptr_ActionNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ActionNode).Copy(reg.DirectCallArg[*q.ActionNode](ctx, 0)))
 }
 
-func method_ptr_ActionNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ActionNode).String(ixgo.DirectCallArg[*q.ActionNode](ctx, 0)))
+func method_ptr_ActionNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ActionNode).String(reg.DirectCallArg[*q.ActionNode](ctx, 0)))
 }
 
-func method_ptr_BoolNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.BoolNode).Copy(ixgo.DirectCallArg[*q.BoolNode](ctx, 0)))
+func method_ptr_BoolNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.BoolNode).Copy(reg.DirectCallArg[*q.BoolNode](ctx, 0)))
 }
 
-func method_ptr_BoolNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.BoolNode).String(ixgo.DirectCallArg[*q.BoolNode](ctx, 0)))
+func method_ptr_BoolNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.BoolNode).String(reg.DirectCallArg[*q.BoolNode](ctx, 0)))
 }
 
-func method_ptr_BranchNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.BranchNode).Copy(ixgo.DirectCallArg[*q.BranchNode](ctx, 0)))
+func method_ptr_BranchNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.BranchNode).Copy(reg.DirectCallArg[*q.BranchNode](ctx, 0)))
 }
 
-func method_ptr_BranchNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.BranchNode).String(ixgo.DirectCallArg[*q.BranchNode](ctx, 0)))
+func method_ptr_BranchNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.BranchNode).String(reg.DirectCallArg[*q.BranchNode](ctx, 0)))
 }
 
-func method_ptr_BreakNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.BreakNode).Copy(ixgo.DirectCallArg[*q.BreakNode](ctx, 0)))
+func method_ptr_BreakNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.BreakNode).Copy(reg.DirectCallArg[*q.BreakNode](ctx, 0)))
 }
 
-func method_ptr_BreakNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.BreakNode).String(ixgo.DirectCallArg[*q.BreakNode](ctx, 0)))
+func method_ptr_BreakNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.BreakNode).String(reg.DirectCallArg[*q.BreakNode](ctx, 0)))
 }
 
-func method_ptr_ChainNode_Add(ctx ixgo.DirectCallContext) {
-	(*q.ChainNode).Add(ixgo.DirectCallArg[*q.ChainNode](ctx, 0), ixgo.DirectCallArg[string](ctx, 1))
+func method_ptr_ChainNode_Add(ctx reg.DirectCallContext) {
+	(*q.ChainNode).Add(reg.DirectCallArg[*q.ChainNode](ctx, 0), reg.DirectCallArg[string](ctx, 1))
 }
 
-func method_ptr_ChainNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ChainNode).Copy(ixgo.DirectCallArg[*q.ChainNode](ctx, 0)))
+func method_ptr_ChainNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ChainNode).Copy(reg.DirectCallArg[*q.ChainNode](ctx, 0)))
 }
 
-func method_ptr_ChainNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ChainNode).String(ixgo.DirectCallArg[*q.ChainNode](ctx, 0)))
+func method_ptr_ChainNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ChainNode).String(reg.DirectCallArg[*q.ChainNode](ctx, 0)))
 }
 
-func method_ptr_CommandNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CommandNode).Copy(ixgo.DirectCallArg[*q.CommandNode](ctx, 0)))
+func method_ptr_CommandNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CommandNode).Copy(reg.DirectCallArg[*q.CommandNode](ctx, 0)))
 }
 
-func method_ptr_CommandNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CommandNode).String(ixgo.DirectCallArg[*q.CommandNode](ctx, 0)))
+func method_ptr_CommandNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CommandNode).String(reg.DirectCallArg[*q.CommandNode](ctx, 0)))
 }
 
-func method_ptr_CommentNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CommentNode).Copy(ixgo.DirectCallArg[*q.CommentNode](ctx, 0)))
+func method_ptr_CommentNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CommentNode).Copy(reg.DirectCallArg[*q.CommentNode](ctx, 0)))
 }
 
-func method_ptr_CommentNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CommentNode).String(ixgo.DirectCallArg[*q.CommentNode](ctx, 0)))
+func method_ptr_CommentNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CommentNode).String(reg.DirectCallArg[*q.CommentNode](ctx, 0)))
 }
 
-func method_ptr_ContinueNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ContinueNode).Copy(ixgo.DirectCallArg[*q.ContinueNode](ctx, 0)))
+func method_ptr_ContinueNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ContinueNode).Copy(reg.DirectCallArg[*q.ContinueNode](ctx, 0)))
 }
 
-func method_ptr_ContinueNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ContinueNode).String(ixgo.DirectCallArg[*q.ContinueNode](ctx, 0)))
+func method_ptr_ContinueNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ContinueNode).String(reg.DirectCallArg[*q.ContinueNode](ctx, 0)))
 }
 
-func method_ptr_DotNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.DotNode).Copy(ixgo.DirectCallArg[*q.DotNode](ctx, 0)))
+func method_ptr_DotNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.DotNode).Copy(reg.DirectCallArg[*q.DotNode](ctx, 0)))
 }
 
-func method_ptr_DotNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.DotNode).String(ixgo.DirectCallArg[*q.DotNode](ctx, 0)))
+func method_ptr_DotNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.DotNode).String(reg.DirectCallArg[*q.DotNode](ctx, 0)))
 }
 
-func method_ptr_DotNode_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.DotNode).Type(ixgo.DirectCallArg[*q.DotNode](ctx, 0)))
+func method_ptr_DotNode_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.DotNode).Type(reg.DirectCallArg[*q.DotNode](ctx, 0)))
 }
 
-func method_ptr_FieldNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FieldNode).Copy(ixgo.DirectCallArg[*q.FieldNode](ctx, 0)))
+func method_ptr_FieldNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FieldNode).Copy(reg.DirectCallArg[*q.FieldNode](ctx, 0)))
 }
 
-func method_ptr_FieldNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FieldNode).String(ixgo.DirectCallArg[*q.FieldNode](ctx, 0)))
+func method_ptr_FieldNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FieldNode).String(reg.DirectCallArg[*q.FieldNode](ctx, 0)))
 }
 
-func method_ptr_IdentifierNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IdentifierNode).Copy(ixgo.DirectCallArg[*q.IdentifierNode](ctx, 0)))
+func method_ptr_IdentifierNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IdentifierNode).Copy(reg.DirectCallArg[*q.IdentifierNode](ctx, 0)))
 }
 
-func method_ptr_IdentifierNode_SetPos(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IdentifierNode).SetPos(ixgo.DirectCallArg[*q.IdentifierNode](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1)))
+func method_ptr_IdentifierNode_SetPos(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IdentifierNode).SetPos(reg.DirectCallArg[*q.IdentifierNode](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1)))
 }
 
-func method_ptr_IdentifierNode_SetTree(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IdentifierNode).SetTree(ixgo.DirectCallArg[*q.IdentifierNode](ctx, 0), ixgo.DirectCallArg[*q.Tree](ctx, 1)))
+func method_ptr_IdentifierNode_SetTree(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IdentifierNode).SetTree(reg.DirectCallArg[*q.IdentifierNode](ctx, 0), reg.DirectCallArg[*q.Tree](ctx, 1)))
 }
 
-func method_ptr_IdentifierNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IdentifierNode).String(ixgo.DirectCallArg[*q.IdentifierNode](ctx, 0)))
+func method_ptr_IdentifierNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IdentifierNode).String(reg.DirectCallArg[*q.IdentifierNode](ctx, 0)))
 }
 
-func method_ptr_IfNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IfNode).Copy(ixgo.DirectCallArg[*q.IfNode](ctx, 0)))
+func method_ptr_IfNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IfNode).Copy(reg.DirectCallArg[*q.IfNode](ctx, 0)))
 }
 
-func func_IsEmptyTree(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsEmptyTree(ixgo.DirectCallArg[q.Node](ctx, 0)))
+func func_IsEmptyTree(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsEmptyTree(reg.DirectCallArg[q.Node](ctx, 0)))
 }
 
-func method_ptr_ListNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ListNode).Copy(ixgo.DirectCallArg[*q.ListNode](ctx, 0)))
+func method_ptr_ListNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ListNode).Copy(reg.DirectCallArg[*q.ListNode](ctx, 0)))
 }
 
-func method_ptr_ListNode_CopyList(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ListNode).CopyList(ixgo.DirectCallArg[*q.ListNode](ctx, 0)))
+func method_ptr_ListNode_CopyList(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ListNode).CopyList(reg.DirectCallArg[*q.ListNode](ctx, 0)))
 }
 
-func method_ptr_ListNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ListNode).String(ixgo.DirectCallArg[*q.ListNode](ctx, 0)))
+func method_ptr_ListNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ListNode).String(reg.DirectCallArg[*q.ListNode](ctx, 0)))
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.New(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[[]map[string]any](ctx, 1)...))
+func func_New(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[[]map[string]any](ctx, 1)...))
 }
 
-func func_NewIdentifier(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewIdentifier(ixgo.DirectCallArg[string](ctx, 0)))
+func func_NewIdentifier(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewIdentifier(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_ptr_NilNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NilNode).Copy(ixgo.DirectCallArg[*q.NilNode](ctx, 0)))
+func method_ptr_NilNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NilNode).Copy(reg.DirectCallArg[*q.NilNode](ctx, 0)))
 }
 
-func method_ptr_NilNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NilNode).String(ixgo.DirectCallArg[*q.NilNode](ctx, 0)))
+func method_ptr_NilNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NilNode).String(reg.DirectCallArg[*q.NilNode](ctx, 0)))
 }
 
-func method_ptr_NilNode_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NilNode).Type(ixgo.DirectCallArg[*q.NilNode](ctx, 0)))
+func method_ptr_NilNode_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NilNode).Type(reg.DirectCallArg[*q.NilNode](ctx, 0)))
 }
 
-func method_NodeType_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NodeType.Type(ixgo.DirectCallArg[q.NodeType](ctx, 0)))
+func method_NodeType_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NodeType.Type(reg.DirectCallArg[q.NodeType](ctx, 0)))
 }
 
-func method_ptr_NodeType_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NodeType).Type(ixgo.DirectCallArg[*q.NodeType](ctx, 0)))
+func method_ptr_NodeType_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NodeType).Type(reg.DirectCallArg[*q.NodeType](ctx, 0)))
 }
 
-func method_ptr_NumberNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NumberNode).Copy(ixgo.DirectCallArg[*q.NumberNode](ctx, 0)))
+func method_ptr_NumberNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NumberNode).Copy(reg.DirectCallArg[*q.NumberNode](ctx, 0)))
 }
 
-func method_ptr_NumberNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NumberNode).String(ixgo.DirectCallArg[*q.NumberNode](ctx, 0)))
+func method_ptr_NumberNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NumberNode).String(reg.DirectCallArg[*q.NumberNode](ctx, 0)))
 }
 
-func method_ptr_PipeNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PipeNode).Copy(ixgo.DirectCallArg[*q.PipeNode](ctx, 0)))
+func method_ptr_PipeNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PipeNode).Copy(reg.DirectCallArg[*q.PipeNode](ctx, 0)))
 }
 
-func method_ptr_PipeNode_CopyPipe(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PipeNode).CopyPipe(ixgo.DirectCallArg[*q.PipeNode](ctx, 0)))
+func method_ptr_PipeNode_CopyPipe(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PipeNode).CopyPipe(reg.DirectCallArg[*q.PipeNode](ctx, 0)))
 }
 
-func method_ptr_PipeNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PipeNode).String(ixgo.DirectCallArg[*q.PipeNode](ctx, 0)))
+func method_ptr_PipeNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PipeNode).String(reg.DirectCallArg[*q.PipeNode](ctx, 0)))
 }
 
-func method_Pos_Position(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Pos.Position(ixgo.DirectCallArg[q.Pos](ctx, 0)))
+func method_Pos_Position(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Pos.Position(reg.DirectCallArg[q.Pos](ctx, 0)))
 }
 
-func method_ptr_Pos_Position(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Pos).Position(ixgo.DirectCallArg[*q.Pos](ctx, 0)))
+func method_ptr_Pos_Position(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Pos).Position(reg.DirectCallArg[*q.Pos](ctx, 0)))
 }
 
-func method_ptr_RangeNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RangeNode).Copy(ixgo.DirectCallArg[*q.RangeNode](ctx, 0)))
+func method_ptr_RangeNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RangeNode).Copy(reg.DirectCallArg[*q.RangeNode](ctx, 0)))
 }
 
-func method_ptr_StringNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StringNode).Copy(ixgo.DirectCallArg[*q.StringNode](ctx, 0)))
+func method_ptr_StringNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StringNode).Copy(reg.DirectCallArg[*q.StringNode](ctx, 0)))
 }
 
-func method_ptr_StringNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StringNode).String(ixgo.DirectCallArg[*q.StringNode](ctx, 0)))
+func method_ptr_StringNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StringNode).String(reg.DirectCallArg[*q.StringNode](ctx, 0)))
 }
 
-func method_ptr_TemplateNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TemplateNode).Copy(ixgo.DirectCallArg[*q.TemplateNode](ctx, 0)))
+func method_ptr_TemplateNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TemplateNode).Copy(reg.DirectCallArg[*q.TemplateNode](ctx, 0)))
 }
 
-func method_ptr_TemplateNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TemplateNode).String(ixgo.DirectCallArg[*q.TemplateNode](ctx, 0)))
+func method_ptr_TemplateNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TemplateNode).String(reg.DirectCallArg[*q.TemplateNode](ctx, 0)))
 }
 
-func method_ptr_TextNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TextNode).Copy(ixgo.DirectCallArg[*q.TextNode](ctx, 0)))
+func method_ptr_TextNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TextNode).Copy(reg.DirectCallArg[*q.TextNode](ctx, 0)))
 }
 
-func method_ptr_TextNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TextNode).String(ixgo.DirectCallArg[*q.TextNode](ctx, 0)))
+func method_ptr_TextNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TextNode).String(reg.DirectCallArg[*q.TextNode](ctx, 0)))
 }
 
-func method_ptr_Tree_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Tree).Copy(ixgo.DirectCallArg[*q.Tree](ctx, 0)))
+func method_ptr_Tree_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Tree).Copy(reg.DirectCallArg[*q.Tree](ctx, 0)))
 }
 
-func method_ptr_VariableNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.VariableNode).Copy(ixgo.DirectCallArg[*q.VariableNode](ctx, 0)))
+func method_ptr_VariableNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.VariableNode).Copy(reg.DirectCallArg[*q.VariableNode](ctx, 0)))
 }
 
-func method_ptr_VariableNode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.VariableNode).String(ixgo.DirectCallArg[*q.VariableNode](ctx, 0)))
+func method_ptr_VariableNode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.VariableNode).String(reg.DirectCallArg[*q.VariableNode](ctx, 0)))
 }
 
-func method_ptr_WithNode_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.WithNode).Copy(ixgo.DirectCallArg[*q.WithNode](ctx, 0)))
+func method_ptr_WithNode_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.WithNode).Copy(reg.DirectCallArg[*q.WithNode](ctx, 0)))
 }

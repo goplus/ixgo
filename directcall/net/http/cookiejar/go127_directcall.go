@@ -8,22 +8,22 @@ package cookiejar
 import (
 	q "net/http/cookiejar"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	http "net/http"
 	url "net/url"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("net/http/cookiejar", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("net/http/cookiejar", map[string]reg.DirectCallAdapter{
 		"(*Jar).Cookies":    method_ptr_Jar_Cookies,
 		"(*Jar).SetCookies": method_ptr_Jar_SetCookies,
 	})
 }
 
-func method_ptr_Jar_Cookies(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Jar).Cookies(ixgo.DirectCallArg[*q.Jar](ctx, 0), ixgo.DirectCallArg[*url.URL](ctx, 1)))
+func method_ptr_Jar_Cookies(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Jar).Cookies(reg.DirectCallArg[*q.Jar](ctx, 0), reg.DirectCallArg[*url.URL](ctx, 1)))
 }
 
-func method_ptr_Jar_SetCookies(ctx ixgo.DirectCallContext) {
-	(*q.Jar).SetCookies(ixgo.DirectCallArg[*q.Jar](ctx, 0), ixgo.DirectCallArg[*url.URL](ctx, 1), ixgo.DirectCallArg[[]*http.Cookie](ctx, 2))
+func method_ptr_Jar_SetCookies(ctx reg.DirectCallContext) {
+	(*q.Jar).SetCookies(reg.DirectCallArg[*q.Jar](ctx, 0), reg.DirectCallArg[*url.URL](ctx, 1), reg.DirectCallArg[[]*http.Cookie](ctx, 2))
 }

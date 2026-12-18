@@ -8,22 +8,22 @@ package gif
 import (
 	q "image/gif"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	image "image"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("image/gif", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("image/gif", map[string]reg.DirectCallAdapter{
 		"Encode":    func_Encode,
 		"EncodeAll": func_EncodeAll,
 	})
 }
 
-func func_Encode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Encode(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[image.Image](ctx, 1), ixgo.DirectCallArg[*q.Options](ctx, 2)))
+func func_Encode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Encode(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[image.Image](ctx, 1), reg.DirectCallArg[*q.Options](ctx, 2)))
 }
 
-func func_EncodeAll(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EncodeAll(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[*q.GIF](ctx, 1)))
+func func_EncodeAll(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EncodeAll(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[*q.GIF](ctx, 1)))
 }

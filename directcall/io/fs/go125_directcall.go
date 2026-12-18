@@ -8,11 +8,11 @@ package fs
 import (
 	q "io/fs"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("io/fs", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("io/fs", map[string]reg.DirectCallAdapter{
 		"(*FileMode).IsDir":     method_ptr_FileMode_IsDir,
 		"(*FileMode).IsRegular": method_ptr_FileMode_IsRegular,
 		"(*FileMode).Perm":      method_ptr_FileMode_Perm,
@@ -34,74 +34,74 @@ func init() {
 	})
 }
 
-func func_FileInfoToDirEntry(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FileInfoToDirEntry(ixgo.DirectCallArg[q.FileInfo](ctx, 0)))
+func func_FileInfoToDirEntry(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FileInfoToDirEntry(reg.DirectCallArg[q.FileInfo](ctx, 0)))
 }
 
-func method_FileMode_IsDir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FileMode.IsDir(ixgo.DirectCallArg[q.FileMode](ctx, 0)))
+func method_FileMode_IsDir(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FileMode.IsDir(reg.DirectCallArg[q.FileMode](ctx, 0)))
 }
 
-func method_ptr_FileMode_IsDir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileMode).IsDir(ixgo.DirectCallArg[*q.FileMode](ctx, 0)))
+func method_ptr_FileMode_IsDir(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileMode).IsDir(reg.DirectCallArg[*q.FileMode](ctx, 0)))
 }
 
-func method_FileMode_IsRegular(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FileMode.IsRegular(ixgo.DirectCallArg[q.FileMode](ctx, 0)))
+func method_FileMode_IsRegular(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FileMode.IsRegular(reg.DirectCallArg[q.FileMode](ctx, 0)))
 }
 
-func method_ptr_FileMode_IsRegular(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileMode).IsRegular(ixgo.DirectCallArg[*q.FileMode](ctx, 0)))
+func method_ptr_FileMode_IsRegular(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileMode).IsRegular(reg.DirectCallArg[*q.FileMode](ctx, 0)))
 }
 
-func method_FileMode_Perm(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FileMode.Perm(ixgo.DirectCallArg[q.FileMode](ctx, 0)))
+func method_FileMode_Perm(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FileMode.Perm(reg.DirectCallArg[q.FileMode](ctx, 0)))
 }
 
-func method_ptr_FileMode_Perm(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileMode).Perm(ixgo.DirectCallArg[*q.FileMode](ctx, 0)))
+func method_ptr_FileMode_Perm(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileMode).Perm(reg.DirectCallArg[*q.FileMode](ctx, 0)))
 }
 
-func method_FileMode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FileMode.String(ixgo.DirectCallArg[q.FileMode](ctx, 0)))
+func method_FileMode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FileMode.String(reg.DirectCallArg[q.FileMode](ctx, 0)))
 }
 
-func method_ptr_FileMode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileMode).String(ixgo.DirectCallArg[*q.FileMode](ctx, 0)))
+func method_ptr_FileMode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileMode).String(reg.DirectCallArg[*q.FileMode](ctx, 0)))
 }
 
-func method_FileMode_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FileMode.Type(ixgo.DirectCallArg[q.FileMode](ctx, 0)))
+func method_FileMode_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FileMode.Type(reg.DirectCallArg[q.FileMode](ctx, 0)))
 }
 
-func method_ptr_FileMode_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileMode).Type(ixgo.DirectCallArg[*q.FileMode](ctx, 0)))
+func method_ptr_FileMode_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileMode).Type(reg.DirectCallArg[*q.FileMode](ctx, 0)))
 }
 
-func func_FormatDirEntry(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FormatDirEntry(ixgo.DirectCallArg[q.DirEntry](ctx, 0)))
+func func_FormatDirEntry(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FormatDirEntry(reg.DirectCallArg[q.DirEntry](ctx, 0)))
 }
 
-func func_FormatFileInfo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FormatFileInfo(ixgo.DirectCallArg[q.FileInfo](ctx, 0)))
+func func_FormatFileInfo(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FormatFileInfo(reg.DirectCallArg[q.FileInfo](ctx, 0)))
 }
 
-func method_ptr_PathError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PathError).Error(ixgo.DirectCallArg[*q.PathError](ctx, 0)))
+func method_ptr_PathError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PathError).Error(reg.DirectCallArg[*q.PathError](ctx, 0)))
 }
 
-func method_ptr_PathError_Timeout(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PathError).Timeout(ixgo.DirectCallArg[*q.PathError](ctx, 0)))
+func method_ptr_PathError_Timeout(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PathError).Timeout(reg.DirectCallArg[*q.PathError](ctx, 0)))
 }
 
-func method_ptr_PathError_Unwrap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PathError).Unwrap(ixgo.DirectCallArg[*q.PathError](ctx, 0)))
+func method_ptr_PathError_Unwrap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PathError).Unwrap(reg.DirectCallArg[*q.PathError](ctx, 0)))
 }
 
-func func_ValidPath(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ValidPath(ixgo.DirectCallArg[string](ctx, 0)))
+func func_ValidPath(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ValidPath(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_WalkDir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WalkDir(ixgo.DirectCallArg[q.FS](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[q.WalkDirFunc](ctx, 2)))
+func func_WalkDir(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WalkDir(reg.DirectCallArg[q.FS](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[q.WalkDirFunc](ctx, 2)))
 }

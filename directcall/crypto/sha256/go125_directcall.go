@@ -8,11 +8,11 @@ package sha256
 import (
 	q "crypto/sha256"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/sha256", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/sha256", map[string]reg.DirectCallAdapter{
 		"New":    func_New,
 		"New224": func_New224,
 		"Sum224": func_Sum224,
@@ -20,18 +20,18 @@ func init() {
 	})
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
+func func_New(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New())
 }
 
-func func_New224(ctx ixgo.DirectCallContext) {
+func func_New224(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New224())
 }
 
-func func_Sum224(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum224(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum224(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum224(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_Sum256(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum256(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum256(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum256(reg.DirectCallArg[[]byte](ctx, 0)))
 }

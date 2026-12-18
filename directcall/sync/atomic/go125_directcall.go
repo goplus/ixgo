@@ -8,12 +8,12 @@ package atomic
 import (
 	q "sync/atomic"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	unsafe "unsafe"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("sync/atomic", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("sync/atomic", map[string]reg.DirectCallAdapter{
 		"(*Bool).CompareAndSwap":    method_ptr_Bool_CompareAndSwap,
 		"(*Bool).Load":              method_ptr_Bool_Load,
 		"(*Bool).Store":             method_ptr_Bool_Store,
@@ -99,330 +99,330 @@ func init() {
 	})
 }
 
-func func_AddInt32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AddInt32(ixgo.DirectCallArg[*int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func func_AddInt32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AddInt32(reg.DirectCallArg[*int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func func_AddInt64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AddInt64(ixgo.DirectCallArg[*int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func func_AddInt64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AddInt64(reg.DirectCallArg[*int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func func_AddUint32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AddUint32(ixgo.DirectCallArg[*uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func func_AddUint32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AddUint32(reg.DirectCallArg[*uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func func_AddUint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AddUint64(ixgo.DirectCallArg[*uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func func_AddUint64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AddUint64(reg.DirectCallArg[*uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func func_AddUintptr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AddUintptr(ixgo.DirectCallArg[*uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func func_AddUintptr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AddUintptr(reg.DirectCallArg[*uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func func_AndInt32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AndInt32(ixgo.DirectCallArg[*int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func func_AndInt32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AndInt32(reg.DirectCallArg[*int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func func_AndInt64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AndInt64(ixgo.DirectCallArg[*int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func func_AndInt64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AndInt64(reg.DirectCallArg[*int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func func_AndUint32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AndUint32(ixgo.DirectCallArg[*uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func func_AndUint32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AndUint32(reg.DirectCallArg[*uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func func_AndUint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AndUint64(ixgo.DirectCallArg[*uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func func_AndUint64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AndUint64(reg.DirectCallArg[*uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func func_AndUintptr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AndUintptr(ixgo.DirectCallArg[*uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func func_AndUintptr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AndUintptr(reg.DirectCallArg[*uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func method_ptr_Bool_CompareAndSwap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Bool).CompareAndSwap(ixgo.DirectCallArg[*q.Bool](ctx, 0), ixgo.DirectCallArg[bool](ctx, 1), ixgo.DirectCallArg[bool](ctx, 2)))
+func method_ptr_Bool_CompareAndSwap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Bool).CompareAndSwap(reg.DirectCallArg[*q.Bool](ctx, 0), reg.DirectCallArg[bool](ctx, 1), reg.DirectCallArg[bool](ctx, 2)))
 }
 
-func method_ptr_Bool_Load(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Bool).Load(ixgo.DirectCallArg[*q.Bool](ctx, 0)))
+func method_ptr_Bool_Load(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Bool).Load(reg.DirectCallArg[*q.Bool](ctx, 0)))
 }
 
-func method_ptr_Bool_Store(ctx ixgo.DirectCallContext) {
-	(*q.Bool).Store(ixgo.DirectCallArg[*q.Bool](ctx, 0), ixgo.DirectCallArg[bool](ctx, 1))
+func method_ptr_Bool_Store(ctx reg.DirectCallContext) {
+	(*q.Bool).Store(reg.DirectCallArg[*q.Bool](ctx, 0), reg.DirectCallArg[bool](ctx, 1))
 }
 
-func method_ptr_Bool_Swap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Bool).Swap(ixgo.DirectCallArg[*q.Bool](ctx, 0), ixgo.DirectCallArg[bool](ctx, 1)))
+func method_ptr_Bool_Swap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Bool).Swap(reg.DirectCallArg[*q.Bool](ctx, 0), reg.DirectCallArg[bool](ctx, 1)))
 }
 
-func func_CompareAndSwapInt32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CompareAndSwapInt32(ixgo.DirectCallArg[*int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1), ixgo.DirectCallArg[int32](ctx, 2)))
+func func_CompareAndSwapInt32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CompareAndSwapInt32(reg.DirectCallArg[*int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1), reg.DirectCallArg[int32](ctx, 2)))
 }
 
-func func_CompareAndSwapInt64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CompareAndSwapInt64(ixgo.DirectCallArg[*int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1), ixgo.DirectCallArg[int64](ctx, 2)))
+func func_CompareAndSwapInt64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CompareAndSwapInt64(reg.DirectCallArg[*int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1), reg.DirectCallArg[int64](ctx, 2)))
 }
 
-func func_CompareAndSwapPointer(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CompareAndSwapPointer(ixgo.DirectCallArg[*unsafe.Pointer](ctx, 0), ixgo.DirectCallArg[unsafe.Pointer](ctx, 1), ixgo.DirectCallArg[unsafe.Pointer](ctx, 2)))
+func func_CompareAndSwapPointer(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CompareAndSwapPointer(reg.DirectCallArg[*unsafe.Pointer](ctx, 0), reg.DirectCallArg[unsafe.Pointer](ctx, 1), reg.DirectCallArg[unsafe.Pointer](ctx, 2)))
 }
 
-func func_CompareAndSwapUint32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CompareAndSwapUint32(ixgo.DirectCallArg[*uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1), ixgo.DirectCallArg[uint32](ctx, 2)))
+func func_CompareAndSwapUint32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CompareAndSwapUint32(reg.DirectCallArg[*uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1), reg.DirectCallArg[uint32](ctx, 2)))
 }
 
-func func_CompareAndSwapUint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CompareAndSwapUint64(ixgo.DirectCallArg[*uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1), ixgo.DirectCallArg[uint64](ctx, 2)))
+func func_CompareAndSwapUint64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CompareAndSwapUint64(reg.DirectCallArg[*uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1), reg.DirectCallArg[uint64](ctx, 2)))
 }
 
-func func_CompareAndSwapUintptr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CompareAndSwapUintptr(ixgo.DirectCallArg[*uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1), ixgo.DirectCallArg[uintptr](ctx, 2)))
+func func_CompareAndSwapUintptr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CompareAndSwapUintptr(reg.DirectCallArg[*uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1), reg.DirectCallArg[uintptr](ctx, 2)))
 }
 
-func method_ptr_Int32_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int32).Add(ixgo.DirectCallArg[*q.Int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func method_ptr_Int32_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int32).Add(reg.DirectCallArg[*q.Int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func method_ptr_Int32_And(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int32).And(ixgo.DirectCallArg[*q.Int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func method_ptr_Int32_And(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int32).And(reg.DirectCallArg[*q.Int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func method_ptr_Int32_CompareAndSwap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int32).CompareAndSwap(ixgo.DirectCallArg[*q.Int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1), ixgo.DirectCallArg[int32](ctx, 2)))
+func method_ptr_Int32_CompareAndSwap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int32).CompareAndSwap(reg.DirectCallArg[*q.Int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1), reg.DirectCallArg[int32](ctx, 2)))
 }
 
-func method_ptr_Int32_Load(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int32).Load(ixgo.DirectCallArg[*q.Int32](ctx, 0)))
+func method_ptr_Int32_Load(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int32).Load(reg.DirectCallArg[*q.Int32](ctx, 0)))
 }
 
-func method_ptr_Int32_Or(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int32).Or(ixgo.DirectCallArg[*q.Int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func method_ptr_Int32_Or(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int32).Or(reg.DirectCallArg[*q.Int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func method_ptr_Int32_Store(ctx ixgo.DirectCallContext) {
-	(*q.Int32).Store(ixgo.DirectCallArg[*q.Int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1))
+func method_ptr_Int32_Store(ctx reg.DirectCallContext) {
+	(*q.Int32).Store(reg.DirectCallArg[*q.Int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1))
 }
 
-func method_ptr_Int32_Swap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int32).Swap(ixgo.DirectCallArg[*q.Int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func method_ptr_Int32_Swap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int32).Swap(reg.DirectCallArg[*q.Int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func method_ptr_Int64_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int64).Add(ixgo.DirectCallArg[*q.Int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func method_ptr_Int64_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int64).Add(reg.DirectCallArg[*q.Int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func method_ptr_Int64_And(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int64).And(ixgo.DirectCallArg[*q.Int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func method_ptr_Int64_And(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int64).And(reg.DirectCallArg[*q.Int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func method_ptr_Int64_CompareAndSwap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int64).CompareAndSwap(ixgo.DirectCallArg[*q.Int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1), ixgo.DirectCallArg[int64](ctx, 2)))
+func method_ptr_Int64_CompareAndSwap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int64).CompareAndSwap(reg.DirectCallArg[*q.Int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1), reg.DirectCallArg[int64](ctx, 2)))
 }
 
-func method_ptr_Int64_Load(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int64).Load(ixgo.DirectCallArg[*q.Int64](ctx, 0)))
+func method_ptr_Int64_Load(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int64).Load(reg.DirectCallArg[*q.Int64](ctx, 0)))
 }
 
-func method_ptr_Int64_Or(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int64).Or(ixgo.DirectCallArg[*q.Int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func method_ptr_Int64_Or(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int64).Or(reg.DirectCallArg[*q.Int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func method_ptr_Int64_Store(ctx ixgo.DirectCallContext) {
-	(*q.Int64).Store(ixgo.DirectCallArg[*q.Int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1))
+func method_ptr_Int64_Store(ctx reg.DirectCallContext) {
+	(*q.Int64).Store(reg.DirectCallArg[*q.Int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1))
 }
 
-func method_ptr_Int64_Swap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Int64).Swap(ixgo.DirectCallArg[*q.Int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func method_ptr_Int64_Swap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Int64).Swap(reg.DirectCallArg[*q.Int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func func_LoadInt32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LoadInt32(ixgo.DirectCallArg[*int32](ctx, 0)))
+func func_LoadInt32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LoadInt32(reg.DirectCallArg[*int32](ctx, 0)))
 }
 
-func func_LoadInt64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LoadInt64(ixgo.DirectCallArg[*int64](ctx, 0)))
+func func_LoadInt64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LoadInt64(reg.DirectCallArg[*int64](ctx, 0)))
 }
 
-func func_LoadPointer(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LoadPointer(ixgo.DirectCallArg[*unsafe.Pointer](ctx, 0)))
+func func_LoadPointer(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LoadPointer(reg.DirectCallArg[*unsafe.Pointer](ctx, 0)))
 }
 
-func func_LoadUint32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LoadUint32(ixgo.DirectCallArg[*uint32](ctx, 0)))
+func func_LoadUint32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LoadUint32(reg.DirectCallArg[*uint32](ctx, 0)))
 }
 
-func func_LoadUint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LoadUint64(ixgo.DirectCallArg[*uint64](ctx, 0)))
+func func_LoadUint64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LoadUint64(reg.DirectCallArg[*uint64](ctx, 0)))
 }
 
-func func_LoadUintptr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LoadUintptr(ixgo.DirectCallArg[*uintptr](ctx, 0)))
+func func_LoadUintptr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LoadUintptr(reg.DirectCallArg[*uintptr](ctx, 0)))
 }
 
-func func_OrInt32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OrInt32(ixgo.DirectCallArg[*int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func func_OrInt32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OrInt32(reg.DirectCallArg[*int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func func_OrInt64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OrInt64(ixgo.DirectCallArg[*int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func func_OrInt64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OrInt64(reg.DirectCallArg[*int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func func_OrUint32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OrUint32(ixgo.DirectCallArg[*uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func func_OrUint32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OrUint32(reg.DirectCallArg[*uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func func_OrUint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OrUint64(ixgo.DirectCallArg[*uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func func_OrUint64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OrUint64(reg.DirectCallArg[*uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func func_OrUintptr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OrUintptr(ixgo.DirectCallArg[*uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func func_OrUintptr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OrUintptr(reg.DirectCallArg[*uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func func_StoreInt32(ctx ixgo.DirectCallContext) {
-	q.StoreInt32(ixgo.DirectCallArg[*int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1))
+func func_StoreInt32(ctx reg.DirectCallContext) {
+	q.StoreInt32(reg.DirectCallArg[*int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1))
 }
 
-func func_StoreInt64(ctx ixgo.DirectCallContext) {
-	q.StoreInt64(ixgo.DirectCallArg[*int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1))
+func func_StoreInt64(ctx reg.DirectCallContext) {
+	q.StoreInt64(reg.DirectCallArg[*int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1))
 }
 
-func func_StorePointer(ctx ixgo.DirectCallContext) {
-	q.StorePointer(ixgo.DirectCallArg[*unsafe.Pointer](ctx, 0), ixgo.DirectCallArg[unsafe.Pointer](ctx, 1))
+func func_StorePointer(ctx reg.DirectCallContext) {
+	q.StorePointer(reg.DirectCallArg[*unsafe.Pointer](ctx, 0), reg.DirectCallArg[unsafe.Pointer](ctx, 1))
 }
 
-func func_StoreUint32(ctx ixgo.DirectCallContext) {
-	q.StoreUint32(ixgo.DirectCallArg[*uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1))
+func func_StoreUint32(ctx reg.DirectCallContext) {
+	q.StoreUint32(reg.DirectCallArg[*uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1))
 }
 
-func func_StoreUint64(ctx ixgo.DirectCallContext) {
-	q.StoreUint64(ixgo.DirectCallArg[*uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1))
+func func_StoreUint64(ctx reg.DirectCallContext) {
+	q.StoreUint64(reg.DirectCallArg[*uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1))
 }
 
-func func_StoreUintptr(ctx ixgo.DirectCallContext) {
-	q.StoreUintptr(ixgo.DirectCallArg[*uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1))
+func func_StoreUintptr(ctx reg.DirectCallContext) {
+	q.StoreUintptr(reg.DirectCallArg[*uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1))
 }
 
-func func_SwapInt32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SwapInt32(ixgo.DirectCallArg[*int32](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func func_SwapInt32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SwapInt32(reg.DirectCallArg[*int32](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func func_SwapInt64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SwapInt64(ixgo.DirectCallArg[*int64](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func func_SwapInt64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SwapInt64(reg.DirectCallArg[*int64](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func func_SwapPointer(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SwapPointer(ixgo.DirectCallArg[*unsafe.Pointer](ctx, 0), ixgo.DirectCallArg[unsafe.Pointer](ctx, 1)))
+func func_SwapPointer(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SwapPointer(reg.DirectCallArg[*unsafe.Pointer](ctx, 0), reg.DirectCallArg[unsafe.Pointer](ctx, 1)))
 }
 
-func func_SwapUint32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SwapUint32(ixgo.DirectCallArg[*uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func func_SwapUint32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SwapUint32(reg.DirectCallArg[*uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func func_SwapUint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SwapUint64(ixgo.DirectCallArg[*uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func func_SwapUint64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SwapUint64(reg.DirectCallArg[*uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func func_SwapUintptr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SwapUintptr(ixgo.DirectCallArg[*uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func func_SwapUintptr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SwapUintptr(reg.DirectCallArg[*uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func method_ptr_Uint32_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint32).Add(ixgo.DirectCallArg[*q.Uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func method_ptr_Uint32_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint32).Add(reg.DirectCallArg[*q.Uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func method_ptr_Uint32_And(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint32).And(ixgo.DirectCallArg[*q.Uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func method_ptr_Uint32_And(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint32).And(reg.DirectCallArg[*q.Uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func method_ptr_Uint32_CompareAndSwap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint32).CompareAndSwap(ixgo.DirectCallArg[*q.Uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1), ixgo.DirectCallArg[uint32](ctx, 2)))
+func method_ptr_Uint32_CompareAndSwap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint32).CompareAndSwap(reg.DirectCallArg[*q.Uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1), reg.DirectCallArg[uint32](ctx, 2)))
 }
 
-func method_ptr_Uint32_Load(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint32).Load(ixgo.DirectCallArg[*q.Uint32](ctx, 0)))
+func method_ptr_Uint32_Load(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint32).Load(reg.DirectCallArg[*q.Uint32](ctx, 0)))
 }
 
-func method_ptr_Uint32_Or(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint32).Or(ixgo.DirectCallArg[*q.Uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func method_ptr_Uint32_Or(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint32).Or(reg.DirectCallArg[*q.Uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func method_ptr_Uint32_Store(ctx ixgo.DirectCallContext) {
-	(*q.Uint32).Store(ixgo.DirectCallArg[*q.Uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1))
+func method_ptr_Uint32_Store(ctx reg.DirectCallContext) {
+	(*q.Uint32).Store(reg.DirectCallArg[*q.Uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1))
 }
 
-func method_ptr_Uint32_Swap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint32).Swap(ixgo.DirectCallArg[*q.Uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func method_ptr_Uint32_Swap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint32).Swap(reg.DirectCallArg[*q.Uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func method_ptr_Uint64_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint64).Add(ixgo.DirectCallArg[*q.Uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func method_ptr_Uint64_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint64).Add(reg.DirectCallArg[*q.Uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func method_ptr_Uint64_And(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint64).And(ixgo.DirectCallArg[*q.Uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func method_ptr_Uint64_And(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint64).And(reg.DirectCallArg[*q.Uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func method_ptr_Uint64_CompareAndSwap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint64).CompareAndSwap(ixgo.DirectCallArg[*q.Uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1), ixgo.DirectCallArg[uint64](ctx, 2)))
+func method_ptr_Uint64_CompareAndSwap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint64).CompareAndSwap(reg.DirectCallArg[*q.Uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1), reg.DirectCallArg[uint64](ctx, 2)))
 }
 
-func method_ptr_Uint64_Load(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint64).Load(ixgo.DirectCallArg[*q.Uint64](ctx, 0)))
+func method_ptr_Uint64_Load(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint64).Load(reg.DirectCallArg[*q.Uint64](ctx, 0)))
 }
 
-func method_ptr_Uint64_Or(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint64).Or(ixgo.DirectCallArg[*q.Uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func method_ptr_Uint64_Or(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint64).Or(reg.DirectCallArg[*q.Uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func method_ptr_Uint64_Store(ctx ixgo.DirectCallContext) {
-	(*q.Uint64).Store(ixgo.DirectCallArg[*q.Uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1))
+func method_ptr_Uint64_Store(ctx reg.DirectCallContext) {
+	(*q.Uint64).Store(reg.DirectCallArg[*q.Uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1))
 }
 
-func method_ptr_Uint64_Swap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uint64).Swap(ixgo.DirectCallArg[*q.Uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func method_ptr_Uint64_Swap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uint64).Swap(reg.DirectCallArg[*q.Uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func method_ptr_Uintptr_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uintptr).Add(ixgo.DirectCallArg[*q.Uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func method_ptr_Uintptr_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uintptr).Add(reg.DirectCallArg[*q.Uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func method_ptr_Uintptr_And(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uintptr).And(ixgo.DirectCallArg[*q.Uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func method_ptr_Uintptr_And(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uintptr).And(reg.DirectCallArg[*q.Uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func method_ptr_Uintptr_CompareAndSwap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uintptr).CompareAndSwap(ixgo.DirectCallArg[*q.Uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1), ixgo.DirectCallArg[uintptr](ctx, 2)))
+func method_ptr_Uintptr_CompareAndSwap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uintptr).CompareAndSwap(reg.DirectCallArg[*q.Uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1), reg.DirectCallArg[uintptr](ctx, 2)))
 }
 
-func method_ptr_Uintptr_Load(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uintptr).Load(ixgo.DirectCallArg[*q.Uintptr](ctx, 0)))
+func method_ptr_Uintptr_Load(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uintptr).Load(reg.DirectCallArg[*q.Uintptr](ctx, 0)))
 }
 
-func method_ptr_Uintptr_Or(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uintptr).Or(ixgo.DirectCallArg[*q.Uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func method_ptr_Uintptr_Or(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uintptr).Or(reg.DirectCallArg[*q.Uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func method_ptr_Uintptr_Store(ctx ixgo.DirectCallContext) {
-	(*q.Uintptr).Store(ixgo.DirectCallArg[*q.Uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1))
+func method_ptr_Uintptr_Store(ctx reg.DirectCallContext) {
+	(*q.Uintptr).Store(reg.DirectCallArg[*q.Uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1))
 }
 
-func method_ptr_Uintptr_Swap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uintptr).Swap(ixgo.DirectCallArg[*q.Uintptr](ctx, 0), ixgo.DirectCallArg[uintptr](ctx, 1)))
+func method_ptr_Uintptr_Swap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uintptr).Swap(reg.DirectCallArg[*q.Uintptr](ctx, 0), reg.DirectCallArg[uintptr](ctx, 1)))
 }
 
-func method_ptr_Value_CompareAndSwap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Value).CompareAndSwap(ixgo.DirectCallArg[*q.Value](ctx, 0), ixgo.DirectCallArg[any](ctx, 1), ixgo.DirectCallArg[any](ctx, 2)))
+func method_ptr_Value_CompareAndSwap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Value).CompareAndSwap(reg.DirectCallArg[*q.Value](ctx, 0), reg.DirectCallArg[any](ctx, 1), reg.DirectCallArg[any](ctx, 2)))
 }
 
-func method_ptr_Value_Load(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Value).Load(ixgo.DirectCallArg[*q.Value](ctx, 0)))
+func method_ptr_Value_Load(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Value).Load(reg.DirectCallArg[*q.Value](ctx, 0)))
 }
 
-func method_ptr_Value_Store(ctx ixgo.DirectCallContext) {
-	(*q.Value).Store(ixgo.DirectCallArg[*q.Value](ctx, 0), ixgo.DirectCallArg[any](ctx, 1))
+func method_ptr_Value_Store(ctx reg.DirectCallContext) {
+	(*q.Value).Store(reg.DirectCallArg[*q.Value](ctx, 0), reg.DirectCallArg[any](ctx, 1))
 }
 
-func method_ptr_Value_Swap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Value).Swap(ixgo.DirectCallArg[*q.Value](ctx, 0), ixgo.DirectCallArg[any](ctx, 1)))
+func method_ptr_Value_Swap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Value).Swap(reg.DirectCallArg[*q.Value](ctx, 0), reg.DirectCallArg[any](ctx, 1)))
 }

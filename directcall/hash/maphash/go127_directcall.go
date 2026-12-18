@@ -8,11 +8,11 @@ package maphash
 import (
 	q "hash/maphash"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("hash/maphash", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("hash/maphash", map[string]reg.DirectCallAdapter{
 		"(*Hash).BlockSize": method_ptr_Hash_BlockSize,
 		"(*Hash).Reset":     method_ptr_Hash_Reset,
 		"(*Hash).Seed":      method_ptr_Hash_Seed,
@@ -27,46 +27,46 @@ func init() {
 	})
 }
 
-func func_Bytes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Bytes(ixgo.DirectCallArg[q.Seed](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_Bytes(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Bytes(reg.DirectCallArg[q.Seed](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Hash_BlockSize(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).BlockSize(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_BlockSize(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).BlockSize(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Hash).Reset(ixgo.DirectCallArg[*q.Hash](ctx, 0))
+func method_ptr_Hash_Reset(ctx reg.DirectCallContext) {
+	(*q.Hash).Reset(reg.DirectCallArg[*q.Hash](ctx, 0))
 }
 
-func method_ptr_Hash_Seed(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).Seed(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_Seed(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).Seed(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_SetSeed(ctx ixgo.DirectCallContext) {
-	(*q.Hash).SetSeed(ixgo.DirectCallArg[*q.Hash](ctx, 0), ixgo.DirectCallArg[q.Seed](ctx, 1))
+func method_ptr_Hash_SetSeed(ctx reg.DirectCallContext) {
+	(*q.Hash).SetSeed(reg.DirectCallArg[*q.Hash](ctx, 0), reg.DirectCallArg[q.Seed](ctx, 1))
 }
 
-func method_ptr_Hash_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).Size(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).Size(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_Sum(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).Sum(ixgo.DirectCallArg[*q.Hash](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Hash_Sum(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).Sum(reg.DirectCallArg[*q.Hash](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Hash_Sum64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).Sum64(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_Sum64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).Sum64(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_WriteByte(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).WriteByte(ixgo.DirectCallArg[*q.Hash](ctx, 0), ixgo.DirectCallArg[byte](ctx, 1)))
+func method_ptr_Hash_WriteByte(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).WriteByte(reg.DirectCallArg[*q.Hash](ctx, 0), reg.DirectCallArg[byte](ctx, 1)))
 }
 
-func func_MakeSeed(ctx ixgo.DirectCallContext) {
+func func_MakeSeed(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.MakeSeed())
 }
 
-func func_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.String(ixgo.DirectCallArg[q.Seed](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.String(reg.DirectCallArg[q.Seed](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }

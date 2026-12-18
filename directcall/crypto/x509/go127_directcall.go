@@ -12,11 +12,11 @@ import (
 	pkix "crypto/x509/pkix"
 	asn1 "encoding/asn1"
 	pem "encoding/pem"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/x509", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/x509", map[string]reg.DirectCallAdapter{
 		"(*CertPool).AddCert":                  method_ptr_CertPool_AddCert,
 		"(*CertPool).AddCertWithConstraint":    method_ptr_CertPool_AddCertWithConstraint,
 		"(*CertPool).AppendCertsFromPEM":       method_ptr_CertPool_AppendCertsFromPEM,
@@ -72,210 +72,210 @@ func init() {
 	})
 }
 
-func method_ptr_CertPool_AddCert(ctx ixgo.DirectCallContext) {
-	(*q.CertPool).AddCert(ixgo.DirectCallArg[*q.CertPool](ctx, 0), ixgo.DirectCallArg[*q.Certificate](ctx, 1))
+func method_ptr_CertPool_AddCert(ctx reg.DirectCallContext) {
+	(*q.CertPool).AddCert(reg.DirectCallArg[*q.CertPool](ctx, 0), reg.DirectCallArg[*q.Certificate](ctx, 1))
 }
 
-func method_ptr_CertPool_AddCertWithConstraint(ctx ixgo.DirectCallContext) {
-	(*q.CertPool).AddCertWithConstraint(ixgo.DirectCallArg[*q.CertPool](ctx, 0), ixgo.DirectCallArg[*q.Certificate](ctx, 1), ixgo.DirectCallArg[func([]*q.Certificate) error](ctx, 2))
+func method_ptr_CertPool_AddCertWithConstraint(ctx reg.DirectCallContext) {
+	(*q.CertPool).AddCertWithConstraint(reg.DirectCallArg[*q.CertPool](ctx, 0), reg.DirectCallArg[*q.Certificate](ctx, 1), reg.DirectCallArg[func([]*q.Certificate) error](ctx, 2))
 }
 
-func method_ptr_CertPool_AppendCertsFromPEM(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CertPool).AppendCertsFromPEM(ixgo.DirectCallArg[*q.CertPool](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_CertPool_AppendCertsFromPEM(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CertPool).AppendCertsFromPEM(reg.DirectCallArg[*q.CertPool](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_CertPool_Clone(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CertPool).Clone(ixgo.DirectCallArg[*q.CertPool](ctx, 0)))
+func method_ptr_CertPool_Clone(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CertPool).Clone(reg.DirectCallArg[*q.CertPool](ctx, 0)))
 }
 
-func method_ptr_CertPool_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CertPool).Equal(ixgo.DirectCallArg[*q.CertPool](ctx, 0), ixgo.DirectCallArg[*q.CertPool](ctx, 1)))
+func method_ptr_CertPool_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CertPool).Equal(reg.DirectCallArg[*q.CertPool](ctx, 0), reg.DirectCallArg[*q.CertPool](ctx, 1)))
 }
 
-func method_ptr_CertPool_Subjects(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CertPool).Subjects(ixgo.DirectCallArg[*q.CertPool](ctx, 0)))
+func method_ptr_CertPool_Subjects(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CertPool).Subjects(reg.DirectCallArg[*q.CertPool](ctx, 0)))
 }
 
-func method_ptr_Certificate_CheckCRLSignature(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Certificate).CheckCRLSignature(ixgo.DirectCallArg[*q.Certificate](ctx, 0), ixgo.DirectCallArg[*pkix.CertificateList](ctx, 1)))
+func method_ptr_Certificate_CheckCRLSignature(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Certificate).CheckCRLSignature(reg.DirectCallArg[*q.Certificate](ctx, 0), reg.DirectCallArg[*pkix.CertificateList](ctx, 1)))
 }
 
-func method_ptr_Certificate_CheckSignature(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Certificate).CheckSignature(ixgo.DirectCallArg[*q.Certificate](ctx, 0), ixgo.DirectCallArg[q.SignatureAlgorithm](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2), ixgo.DirectCallArg[[]byte](ctx, 3)))
+func method_ptr_Certificate_CheckSignature(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Certificate).CheckSignature(reg.DirectCallArg[*q.Certificate](ctx, 0), reg.DirectCallArg[q.SignatureAlgorithm](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2), reg.DirectCallArg[[]byte](ctx, 3)))
 }
 
-func method_ptr_Certificate_CheckSignatureFrom(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Certificate).CheckSignatureFrom(ixgo.DirectCallArg[*q.Certificate](ctx, 0), ixgo.DirectCallArg[*q.Certificate](ctx, 1)))
+func method_ptr_Certificate_CheckSignatureFrom(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Certificate).CheckSignatureFrom(reg.DirectCallArg[*q.Certificate](ctx, 0), reg.DirectCallArg[*q.Certificate](ctx, 1)))
 }
 
-func method_ptr_Certificate_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Certificate).Equal(ixgo.DirectCallArg[*q.Certificate](ctx, 0), ixgo.DirectCallArg[*q.Certificate](ctx, 1)))
+func method_ptr_Certificate_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Certificate).Equal(reg.DirectCallArg[*q.Certificate](ctx, 0), reg.DirectCallArg[*q.Certificate](ctx, 1)))
 }
 
-func method_ptr_Certificate_VerifyHostname(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Certificate).VerifyHostname(ixgo.DirectCallArg[*q.Certificate](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Certificate_VerifyHostname(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Certificate).VerifyHostname(reg.DirectCallArg[*q.Certificate](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_CertificateInvalidError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CertificateInvalidError.Error(ixgo.DirectCallArg[q.CertificateInvalidError](ctx, 0)))
+func method_CertificateInvalidError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CertificateInvalidError.Error(reg.DirectCallArg[q.CertificateInvalidError](ctx, 0)))
 }
 
-func method_ptr_CertificateInvalidError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CertificateInvalidError).Error(ixgo.DirectCallArg[*q.CertificateInvalidError](ctx, 0)))
+func method_ptr_CertificateInvalidError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CertificateInvalidError).Error(reg.DirectCallArg[*q.CertificateInvalidError](ctx, 0)))
 }
 
-func method_ptr_CertificateRequest_CheckSignature(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CertificateRequest).CheckSignature(ixgo.DirectCallArg[*q.CertificateRequest](ctx, 0)))
+func method_ptr_CertificateRequest_CheckSignature(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CertificateRequest).CheckSignature(reg.DirectCallArg[*q.CertificateRequest](ctx, 0)))
 }
 
-func method_ConstraintViolationError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ConstraintViolationError.Error(ixgo.DirectCallArg[q.ConstraintViolationError](ctx, 0)))
+func method_ConstraintViolationError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ConstraintViolationError.Error(reg.DirectCallArg[q.ConstraintViolationError](ctx, 0)))
 }
 
-func method_ptr_ConstraintViolationError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ConstraintViolationError).Error(ixgo.DirectCallArg[*q.ConstraintViolationError](ctx, 0)))
+func method_ptr_ConstraintViolationError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ConstraintViolationError).Error(reg.DirectCallArg[*q.ConstraintViolationError](ctx, 0)))
 }
 
-func method_ExtKeyUsage_OID(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ExtKeyUsage.OID(ixgo.DirectCallArg[q.ExtKeyUsage](ctx, 0)))
+func method_ExtKeyUsage_OID(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ExtKeyUsage.OID(reg.DirectCallArg[q.ExtKeyUsage](ctx, 0)))
 }
 
-func method_ptr_ExtKeyUsage_OID(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ExtKeyUsage).OID(ixgo.DirectCallArg[*q.ExtKeyUsage](ctx, 0)))
+func method_ptr_ExtKeyUsage_OID(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ExtKeyUsage).OID(reg.DirectCallArg[*q.ExtKeyUsage](ctx, 0)))
 }
 
-func method_ExtKeyUsage_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ExtKeyUsage.String(ixgo.DirectCallArg[q.ExtKeyUsage](ctx, 0)))
+func method_ExtKeyUsage_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ExtKeyUsage.String(reg.DirectCallArg[q.ExtKeyUsage](ctx, 0)))
 }
 
-func method_ptr_ExtKeyUsage_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ExtKeyUsage).String(ixgo.DirectCallArg[*q.ExtKeyUsage](ctx, 0)))
+func method_ptr_ExtKeyUsage_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ExtKeyUsage).String(reg.DirectCallArg[*q.ExtKeyUsage](ctx, 0)))
 }
 
-func method_HostnameError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.HostnameError.Error(ixgo.DirectCallArg[q.HostnameError](ctx, 0)))
+func method_HostnameError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.HostnameError.Error(reg.DirectCallArg[q.HostnameError](ctx, 0)))
 }
 
-func method_ptr_HostnameError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.HostnameError).Error(ixgo.DirectCallArg[*q.HostnameError](ctx, 0)))
+func method_ptr_HostnameError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.HostnameError).Error(reg.DirectCallArg[*q.HostnameError](ctx, 0)))
 }
 
-func method_InsecureAlgorithmError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.InsecureAlgorithmError.Error(ixgo.DirectCallArg[q.InsecureAlgorithmError](ctx, 0)))
+func method_InsecureAlgorithmError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.InsecureAlgorithmError.Error(reg.DirectCallArg[q.InsecureAlgorithmError](ctx, 0)))
 }
 
-func method_ptr_InsecureAlgorithmError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.InsecureAlgorithmError).Error(ixgo.DirectCallArg[*q.InsecureAlgorithmError](ctx, 0)))
+func method_ptr_InsecureAlgorithmError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.InsecureAlgorithmError).Error(reg.DirectCallArg[*q.InsecureAlgorithmError](ctx, 0)))
 }
 
-func func_IsEncryptedPEMBlock(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsEncryptedPEMBlock(ixgo.DirectCallArg[*pem.Block](ctx, 0)))
+func func_IsEncryptedPEMBlock(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsEncryptedPEMBlock(reg.DirectCallArg[*pem.Block](ctx, 0)))
 }
 
-func method_KeyUsage_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.KeyUsage.String(ixgo.DirectCallArg[q.KeyUsage](ctx, 0)))
+func method_KeyUsage_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.KeyUsage.String(reg.DirectCallArg[q.KeyUsage](ctx, 0)))
 }
 
-func method_ptr_KeyUsage_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.KeyUsage).String(ixgo.DirectCallArg[*q.KeyUsage](ctx, 0)))
+func method_ptr_KeyUsage_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.KeyUsage).String(reg.DirectCallArg[*q.KeyUsage](ctx, 0)))
 }
 
-func func_MarshalPKCS1PrivateKey(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MarshalPKCS1PrivateKey(ixgo.DirectCallArg[*rsa.PrivateKey](ctx, 0)))
+func func_MarshalPKCS1PrivateKey(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MarshalPKCS1PrivateKey(reg.DirectCallArg[*rsa.PrivateKey](ctx, 0)))
 }
 
-func func_MarshalPKCS1PublicKey(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MarshalPKCS1PublicKey(ixgo.DirectCallArg[*rsa.PublicKey](ctx, 0)))
+func func_MarshalPKCS1PublicKey(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MarshalPKCS1PublicKey(reg.DirectCallArg[*rsa.PublicKey](ctx, 0)))
 }
 
-func func_NewCertPool(ctx ixgo.DirectCallContext) {
+func func_NewCertPool(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NewCertPool())
 }
 
-func method_OID_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OID.Equal(ixgo.DirectCallArg[q.OID](ctx, 0), ixgo.DirectCallArg[q.OID](ctx, 1)))
+func method_OID_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OID.Equal(reg.DirectCallArg[q.OID](ctx, 0), reg.DirectCallArg[q.OID](ctx, 1)))
 }
 
-func method_ptr_OID_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.OID).Equal(ixgo.DirectCallArg[*q.OID](ctx, 0), ixgo.DirectCallArg[q.OID](ctx, 1)))
+func method_ptr_OID_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.OID).Equal(reg.DirectCallArg[*q.OID](ctx, 0), reg.DirectCallArg[q.OID](ctx, 1)))
 }
 
-func method_OID_EqualASN1OID(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OID.EqualASN1OID(ixgo.DirectCallArg[q.OID](ctx, 0), ixgo.DirectCallArg[asn1.ObjectIdentifier](ctx, 1)))
+func method_OID_EqualASN1OID(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OID.EqualASN1OID(reg.DirectCallArg[q.OID](ctx, 0), reg.DirectCallArg[asn1.ObjectIdentifier](ctx, 1)))
 }
 
-func method_ptr_OID_EqualASN1OID(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.OID).EqualASN1OID(ixgo.DirectCallArg[*q.OID](ctx, 0), ixgo.DirectCallArg[asn1.ObjectIdentifier](ctx, 1)))
+func method_ptr_OID_EqualASN1OID(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.OID).EqualASN1OID(reg.DirectCallArg[*q.OID](ctx, 0), reg.DirectCallArg[asn1.ObjectIdentifier](ctx, 1)))
 }
 
-func method_OID_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OID.String(ixgo.DirectCallArg[q.OID](ctx, 0)))
+func method_OID_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OID.String(reg.DirectCallArg[q.OID](ctx, 0)))
 }
 
-func method_ptr_OID_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.OID).String(ixgo.DirectCallArg[*q.OID](ctx, 0)))
+func method_ptr_OID_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.OID).String(reg.DirectCallArg[*q.OID](ctx, 0)))
 }
 
-func method_ptr_OID_UnmarshalBinary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.OID).UnmarshalBinary(ixgo.DirectCallArg[*q.OID](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_OID_UnmarshalBinary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.OID).UnmarshalBinary(reg.DirectCallArg[*q.OID](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_OID_UnmarshalText(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.OID).UnmarshalText(ixgo.DirectCallArg[*q.OID](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_OID_UnmarshalText(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.OID).UnmarshalText(reg.DirectCallArg[*q.OID](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_PublicKeyAlgorithm_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.PublicKeyAlgorithm.String(ixgo.DirectCallArg[q.PublicKeyAlgorithm](ctx, 0)))
+func method_PublicKeyAlgorithm_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.PublicKeyAlgorithm.String(reg.DirectCallArg[q.PublicKeyAlgorithm](ctx, 0)))
 }
 
-func method_ptr_PublicKeyAlgorithm_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PublicKeyAlgorithm).String(ixgo.DirectCallArg[*q.PublicKeyAlgorithm](ctx, 0)))
+func method_ptr_PublicKeyAlgorithm_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PublicKeyAlgorithm).String(reg.DirectCallArg[*q.PublicKeyAlgorithm](ctx, 0)))
 }
 
-func method_ptr_RevocationList_CheckSignatureFrom(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RevocationList).CheckSignatureFrom(ixgo.DirectCallArg[*q.RevocationList](ctx, 0), ixgo.DirectCallArg[*q.Certificate](ctx, 1)))
+func method_ptr_RevocationList_CheckSignatureFrom(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RevocationList).CheckSignatureFrom(reg.DirectCallArg[*q.RevocationList](ctx, 0), reg.DirectCallArg[*q.Certificate](ctx, 1)))
 }
 
-func func_SetFallbackRoots(ctx ixgo.DirectCallContext) {
-	q.SetFallbackRoots(ixgo.DirectCallArg[*q.CertPool](ctx, 0))
+func func_SetFallbackRoots(ctx reg.DirectCallContext) {
+	q.SetFallbackRoots(reg.DirectCallArg[*q.CertPool](ctx, 0))
 }
 
-func method_SignatureAlgorithm_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SignatureAlgorithm.String(ixgo.DirectCallArg[q.SignatureAlgorithm](ctx, 0)))
+func method_SignatureAlgorithm_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SignatureAlgorithm.String(reg.DirectCallArg[q.SignatureAlgorithm](ctx, 0)))
 }
 
-func method_ptr_SignatureAlgorithm_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SignatureAlgorithm).String(ixgo.DirectCallArg[*q.SignatureAlgorithm](ctx, 0)))
+func method_ptr_SignatureAlgorithm_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SignatureAlgorithm).String(reg.DirectCallArg[*q.SignatureAlgorithm](ctx, 0)))
 }
 
-func method_SystemRootsError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SystemRootsError.Error(ixgo.DirectCallArg[q.SystemRootsError](ctx, 0)))
+func method_SystemRootsError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SystemRootsError.Error(reg.DirectCallArg[q.SystemRootsError](ctx, 0)))
 }
 
-func method_ptr_SystemRootsError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SystemRootsError).Error(ixgo.DirectCallArg[*q.SystemRootsError](ctx, 0)))
+func method_ptr_SystemRootsError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SystemRootsError).Error(reg.DirectCallArg[*q.SystemRootsError](ctx, 0)))
 }
 
-func method_SystemRootsError_Unwrap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SystemRootsError.Unwrap(ixgo.DirectCallArg[q.SystemRootsError](ctx, 0)))
+func method_SystemRootsError_Unwrap(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SystemRootsError.Unwrap(reg.DirectCallArg[q.SystemRootsError](ctx, 0)))
 }
 
-func method_ptr_SystemRootsError_Unwrap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SystemRootsError).Unwrap(ixgo.DirectCallArg[*q.SystemRootsError](ctx, 0)))
+func method_ptr_SystemRootsError_Unwrap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SystemRootsError).Unwrap(reg.DirectCallArg[*q.SystemRootsError](ctx, 0)))
 }
 
-func method_UnhandledCriticalExtension_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnhandledCriticalExtension.Error(ixgo.DirectCallArg[q.UnhandledCriticalExtension](ctx, 0)))
+func method_UnhandledCriticalExtension_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnhandledCriticalExtension.Error(reg.DirectCallArg[q.UnhandledCriticalExtension](ctx, 0)))
 }
 
-func method_ptr_UnhandledCriticalExtension_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.UnhandledCriticalExtension).Error(ixgo.DirectCallArg[*q.UnhandledCriticalExtension](ctx, 0)))
+func method_ptr_UnhandledCriticalExtension_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.UnhandledCriticalExtension).Error(reg.DirectCallArg[*q.UnhandledCriticalExtension](ctx, 0)))
 }
 
-func method_UnknownAuthorityError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnknownAuthorityError.Error(ixgo.DirectCallArg[q.UnknownAuthorityError](ctx, 0)))
+func method_UnknownAuthorityError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnknownAuthorityError.Error(reg.DirectCallArg[q.UnknownAuthorityError](ctx, 0)))
 }
 
-func method_ptr_UnknownAuthorityError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.UnknownAuthorityError).Error(ixgo.DirectCallArg[*q.UnknownAuthorityError](ctx, 0)))
+func method_ptr_UnknownAuthorityError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.UnknownAuthorityError).Error(reg.DirectCallArg[*q.UnknownAuthorityError](ctx, 0)))
 }

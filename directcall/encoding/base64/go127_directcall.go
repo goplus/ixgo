@@ -8,12 +8,12 @@ package base64
 import (
 	q "encoding/base64"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("encoding/base64", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("encoding/base64", map[string]reg.DirectCallAdapter{
 		"(*CorruptInputError).Error": method_ptr_CorruptInputError_Error,
 		"(*Encoding).AppendEncode":   method_ptr_Encoding_AppendEncode,
 		"(*Encoding).DecodedLen":     method_ptr_Encoding_DecodedLen,
@@ -31,58 +31,58 @@ func init() {
 	})
 }
 
-func method_CorruptInputError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CorruptInputError.Error(ixgo.DirectCallArg[q.CorruptInputError](ctx, 0)))
+func method_CorruptInputError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CorruptInputError.Error(reg.DirectCallArg[q.CorruptInputError](ctx, 0)))
 }
 
-func method_ptr_CorruptInputError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CorruptInputError).Error(ixgo.DirectCallArg[*q.CorruptInputError](ctx, 0)))
+func method_ptr_CorruptInputError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CorruptInputError).Error(reg.DirectCallArg[*q.CorruptInputError](ctx, 0)))
 }
 
-func method_ptr_Encoding_AppendEncode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoding).AppendEncode(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2)))
+func method_ptr_Encoding_AppendEncode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoding).AppendEncode(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2)))
 }
 
-func method_ptr_Encoding_DecodedLen(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoding).DecodedLen(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Encoding_DecodedLen(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoding).DecodedLen(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Encoding_Encode(ctx ixgo.DirectCallContext) {
-	(*q.Encoding).Encode(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2))
+func method_ptr_Encoding_Encode(ctx reg.DirectCallContext) {
+	(*q.Encoding).Encode(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2))
 }
 
-func method_ptr_Encoding_EncodeToString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoding).EncodeToString(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Encoding_EncodeToString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoding).EncodeToString(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Encoding_EncodedLen(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoding).EncodedLen(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Encoding_EncodedLen(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoding).EncodedLen(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_Encoding_Strict(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Encoding.Strict(ixgo.DirectCallArg[q.Encoding](ctx, 0)))
+func method_Encoding_Strict(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Encoding.Strict(reg.DirectCallArg[q.Encoding](ctx, 0)))
 }
 
-func method_ptr_Encoding_Strict(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoding).Strict(ixgo.DirectCallArg[*q.Encoding](ctx, 0)))
+func method_ptr_Encoding_Strict(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoding).Strict(reg.DirectCallArg[*q.Encoding](ctx, 0)))
 }
 
-func method_Encoding_WithPadding(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Encoding.WithPadding(ixgo.DirectCallArg[q.Encoding](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_Encoding_WithPadding(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Encoding.WithPadding(reg.DirectCallArg[q.Encoding](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_ptr_Encoding_WithPadding(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoding).WithPadding(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_ptr_Encoding_WithPadding(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoding).WithPadding(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_NewDecoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewDecoder(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[io.Reader](ctx, 1)))
+func func_NewDecoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewDecoder(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[io.Reader](ctx, 1)))
 }
 
-func func_NewEncoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewEncoder(ixgo.DirectCallArg[*q.Encoding](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1)))
+func func_NewEncoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewEncoder(reg.DirectCallArg[*q.Encoding](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1)))
 }
 
-func func_NewEncoding(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewEncoding(ixgo.DirectCallArg[string](ctx, 0)))
+func func_NewEncoding(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewEncoding(reg.DirectCallArg[string](ctx, 0)))
 }

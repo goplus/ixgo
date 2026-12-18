@@ -8,11 +8,11 @@ package rand
 import (
 	q "math/rand/v2"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("math/rand/v2", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("math/rand/v2", map[string]reg.DirectCallAdapter{
 		"(*ChaCha8).Seed":            method_ptr_ChaCha8_Seed,
 		"(*ChaCha8).Uint64":          method_ptr_ChaCha8_Uint64,
 		"(*ChaCha8).UnmarshalBinary": method_ptr_ChaCha8_UnmarshalBinary,
@@ -63,190 +63,190 @@ func init() {
 	})
 }
 
-func method_ptr_ChaCha8_Seed(ctx ixgo.DirectCallContext) {
-	(*q.ChaCha8).Seed(ixgo.DirectCallArg[*q.ChaCha8](ctx, 0), ixgo.DirectCallArg[[32]byte](ctx, 1))
+func method_ptr_ChaCha8_Seed(ctx reg.DirectCallContext) {
+	(*q.ChaCha8).Seed(reg.DirectCallArg[*q.ChaCha8](ctx, 0), reg.DirectCallArg[[32]byte](ctx, 1))
 }
 
-func method_ptr_ChaCha8_Uint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ChaCha8).Uint64(ixgo.DirectCallArg[*q.ChaCha8](ctx, 0)))
+func method_ptr_ChaCha8_Uint64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ChaCha8).Uint64(reg.DirectCallArg[*q.ChaCha8](ctx, 0)))
 }
 
-func method_ptr_ChaCha8_UnmarshalBinary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ChaCha8).UnmarshalBinary(ixgo.DirectCallArg[*q.ChaCha8](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_ChaCha8_UnmarshalBinary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ChaCha8).UnmarshalBinary(reg.DirectCallArg[*q.ChaCha8](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_ExpFloat64(ctx ixgo.DirectCallContext) {
+func func_ExpFloat64(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.ExpFloat64())
 }
 
-func func_Float32(ctx ixgo.DirectCallContext) {
+func func_Float32(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Float32())
 }
 
-func func_Float64(ctx ixgo.DirectCallContext) {
+func func_Float64(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Float64())
 }
 
-func func_Int(ctx ixgo.DirectCallContext) {
+func func_Int(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Int())
 }
 
-func func_Int32(ctx ixgo.DirectCallContext) {
+func func_Int32(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Int32())
 }
 
-func func_Int32N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Int32N(ixgo.DirectCallArg[int32](ctx, 0)))
+func func_Int32N(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Int32N(reg.DirectCallArg[int32](ctx, 0)))
 }
 
-func func_Int64(ctx ixgo.DirectCallContext) {
+func func_Int64(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Int64())
 }
 
-func func_Int64N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Int64N(ixgo.DirectCallArg[int64](ctx, 0)))
+func func_Int64N(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Int64N(reg.DirectCallArg[int64](ctx, 0)))
 }
 
-func func_IntN(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IntN(ixgo.DirectCallArg[int](ctx, 0)))
+func func_IntN(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IntN(reg.DirectCallArg[int](ctx, 0)))
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.New(ixgo.DirectCallArg[q.Source](ctx, 0)))
+func func_New(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New(reg.DirectCallArg[q.Source](ctx, 0)))
 }
 
-func func_NewChaCha8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewChaCha8(ixgo.DirectCallArg[[32]byte](ctx, 0)))
+func func_NewChaCha8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewChaCha8(reg.DirectCallArg[[32]byte](ctx, 0)))
 }
 
-func func_NewPCG(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewPCG(ixgo.DirectCallArg[uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func func_NewPCG(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewPCG(reg.DirectCallArg[uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func func_NewZipf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewZipf(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1), ixgo.DirectCallArg[float64](ctx, 2), ixgo.DirectCallArg[uint64](ctx, 3)))
+func func_NewZipf(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewZipf(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[float64](ctx, 1), reg.DirectCallArg[float64](ctx, 2), reg.DirectCallArg[uint64](ctx, 3)))
 }
 
-func func_NormFloat64(ctx ixgo.DirectCallContext) {
+func func_NormFloat64(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NormFloat64())
 }
 
-func method_ptr_PCG_Seed(ctx ixgo.DirectCallContext) {
-	(*q.PCG).Seed(ixgo.DirectCallArg[*q.PCG](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1), ixgo.DirectCallArg[uint64](ctx, 2))
+func method_ptr_PCG_Seed(ctx reg.DirectCallContext) {
+	(*q.PCG).Seed(reg.DirectCallArg[*q.PCG](ctx, 0), reg.DirectCallArg[uint64](ctx, 1), reg.DirectCallArg[uint64](ctx, 2))
 }
 
-func method_ptr_PCG_Uint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PCG).Uint64(ixgo.DirectCallArg[*q.PCG](ctx, 0)))
+func method_ptr_PCG_Uint64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PCG).Uint64(reg.DirectCallArg[*q.PCG](ctx, 0)))
 }
 
-func method_ptr_PCG_UnmarshalBinary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PCG).UnmarshalBinary(ixgo.DirectCallArg[*q.PCG](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_PCG_UnmarshalBinary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PCG).UnmarshalBinary(reg.DirectCallArg[*q.PCG](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_Perm(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Perm(ixgo.DirectCallArg[int](ctx, 0)))
+func func_Perm(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Perm(reg.DirectCallArg[int](ctx, 0)))
 }
 
-func method_ptr_Rand_ExpFloat64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).ExpFloat64(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_ExpFloat64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).ExpFloat64(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Float32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Float32(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Float32(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Float32(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Float64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Float64(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Float64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Float64(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Int(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Int(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Int(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Int(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Int32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Int32(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Int32(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Int32(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Int32N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Int32N(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[int32](ctx, 1)))
+func method_ptr_Rand_Int32N(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Int32N(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[int32](ctx, 1)))
 }
 
-func method_ptr_Rand_Int64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Int64(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Int64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Int64(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Int64N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Int64N(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func method_ptr_Rand_Int64N(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Int64N(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func method_ptr_Rand_IntN(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).IntN(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Rand_IntN(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).IntN(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Rand_NormFloat64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).NormFloat64(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_NormFloat64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).NormFloat64(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Perm(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Perm(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Rand_Perm(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Perm(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Rand_Shuffle(ctx ixgo.DirectCallContext) {
-	(*q.Rand).Shuffle(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[func(i int, j int)](ctx, 2))
+func method_ptr_Rand_Shuffle(ctx reg.DirectCallContext) {
+	(*q.Rand).Shuffle(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[func(i int, j int)](ctx, 2))
 }
 
-func method_ptr_Rand_Uint(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Uint(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Uint(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Uint(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Uint32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Uint32(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Uint32(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Uint32(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Uint32N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Uint32N(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1)))
+func method_ptr_Rand_Uint32N(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Uint32N(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[uint32](ctx, 1)))
 }
 
-func method_ptr_Rand_Uint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Uint64(ixgo.DirectCallArg[*q.Rand](ctx, 0)))
+func method_ptr_Rand_Uint64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Uint64(reg.DirectCallArg[*q.Rand](ctx, 0)))
 }
 
-func method_ptr_Rand_Uint64N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).Uint64N(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1)))
+func method_ptr_Rand_Uint64N(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).Uint64N(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[uint64](ctx, 1)))
 }
 
-func method_ptr_Rand_UintN(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rand).UintN(ixgo.DirectCallArg[*q.Rand](ctx, 0), ixgo.DirectCallArg[uint](ctx, 1)))
+func method_ptr_Rand_UintN(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rand).UintN(reg.DirectCallArg[*q.Rand](ctx, 0), reg.DirectCallArg[uint](ctx, 1)))
 }
 
-func func_Shuffle(ctx ixgo.DirectCallContext) {
-	q.Shuffle(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[func(i int, j int)](ctx, 1))
+func func_Shuffle(ctx reg.DirectCallContext) {
+	q.Shuffle(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[func(i int, j int)](ctx, 1))
 }
 
-func func_Uint(ctx ixgo.DirectCallContext) {
+func func_Uint(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Uint())
 }
 
-func func_Uint32(ctx ixgo.DirectCallContext) {
+func func_Uint32(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Uint32())
 }
 
-func func_Uint32N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Uint32N(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_Uint32N(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Uint32N(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_Uint64(ctx ixgo.DirectCallContext) {
+func func_Uint64(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Uint64())
 }
 
-func func_Uint64N(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Uint64N(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_Uint64N(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Uint64N(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_UintN(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UintN(ixgo.DirectCallArg[uint](ctx, 0)))
+func func_UintN(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UintN(reg.DirectCallArg[uint](ctx, 0)))
 }
 
-func method_ptr_Zipf_Uint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Zipf).Uint64(ixgo.DirectCallArg[*q.Zipf](ctx, 0)))
+func method_ptr_Zipf_Uint64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Zipf).Uint64(reg.DirectCallArg[*q.Zipf](ctx, 0)))
 }

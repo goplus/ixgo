@@ -8,12 +8,12 @@ package filepath
 import (
 	q "path/filepath"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	fs "io/fs"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("path/filepath", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("path/filepath", map[string]reg.DirectCallAdapter{
 		"Base":       func_Base,
 		"Clean":      func_Clean,
 		"Dir":        func_Dir,
@@ -31,58 +31,58 @@ func init() {
 	})
 }
 
-func func_Base(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Base(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Base(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Base(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Clean(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Clean(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Clean(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Clean(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Dir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Dir(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Dir(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Dir(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Ext(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Ext(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Ext(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Ext(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_FromSlash(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FromSlash(ixgo.DirectCallArg[string](ctx, 0)))
+func func_FromSlash(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FromSlash(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_HasPrefix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.HasPrefix(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_HasPrefix(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.HasPrefix(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_IsAbs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsAbs(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsAbs(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsAbs(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_IsLocal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsLocal(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsLocal(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsLocal(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Join(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Join(ixgo.DirectCallArg[[]string](ctx, 0)...))
+func func_Join(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Join(reg.DirectCallArg[[]string](ctx, 0)...))
 }
 
-func func_SplitList(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SplitList(ixgo.DirectCallArg[string](ctx, 0)))
+func func_SplitList(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SplitList(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_ToSlash(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToSlash(ixgo.DirectCallArg[string](ctx, 0)))
+func func_ToSlash(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToSlash(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_VolumeName(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.VolumeName(ixgo.DirectCallArg[string](ctx, 0)))
+func func_VolumeName(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.VolumeName(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Walk(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Walk(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[q.WalkFunc](ctx, 1)))
+func func_Walk(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Walk(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[q.WalkFunc](ctx, 1)))
 }
 
-func func_WalkDir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WalkDir(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[fs.WalkDirFunc](ctx, 1)))
+func func_WalkDir(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WalkDir(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[fs.WalkDirFunc](ctx, 1)))
 }

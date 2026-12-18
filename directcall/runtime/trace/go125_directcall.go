@@ -9,12 +9,12 @@ import (
 	q "runtime/trace"
 
 	context "context"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("runtime/trace", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("runtime/trace", map[string]reg.DirectCallAdapter{
 		"(*FlightRecorder).Enabled": method_ptr_FlightRecorder_Enabled,
 		"(*FlightRecorder).Start":   method_ptr_FlightRecorder_Start,
 		"(*FlightRecorder).Stop":    method_ptr_FlightRecorder_Stop,
@@ -31,54 +31,54 @@ func init() {
 	})
 }
 
-func method_ptr_FlightRecorder_Enabled(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlightRecorder).Enabled(ixgo.DirectCallArg[*q.FlightRecorder](ctx, 0)))
+func method_ptr_FlightRecorder_Enabled(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlightRecorder).Enabled(reg.DirectCallArg[*q.FlightRecorder](ctx, 0)))
 }
 
-func method_ptr_FlightRecorder_Start(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlightRecorder).Start(ixgo.DirectCallArg[*q.FlightRecorder](ctx, 0)))
+func method_ptr_FlightRecorder_Start(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlightRecorder).Start(reg.DirectCallArg[*q.FlightRecorder](ctx, 0)))
 }
 
-func method_ptr_FlightRecorder_Stop(ctx ixgo.DirectCallContext) {
-	(*q.FlightRecorder).Stop(ixgo.DirectCallArg[*q.FlightRecorder](ctx, 0))
+func method_ptr_FlightRecorder_Stop(ctx reg.DirectCallContext) {
+	(*q.FlightRecorder).Stop(reg.DirectCallArg[*q.FlightRecorder](ctx, 0))
 }
 
-func func_IsEnabled(ctx ixgo.DirectCallContext) {
+func func_IsEnabled(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.IsEnabled())
 }
 
-func func_Log(ctx ixgo.DirectCallContext) {
-	q.Log(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2))
+func func_Log(ctx reg.DirectCallContext) {
+	q.Log(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2))
 }
 
-func func_Logf(ctx ixgo.DirectCallContext) {
-	q.Logf(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[[]any](ctx, 3)...)
+func func_Logf(ctx reg.DirectCallContext) {
+	q.Logf(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[[]any](ctx, 3)...)
 }
 
-func func_NewFlightRecorder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewFlightRecorder(ixgo.DirectCallArg[q.FlightRecorderConfig](ctx, 0)))
+func func_NewFlightRecorder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewFlightRecorder(reg.DirectCallArg[q.FlightRecorderConfig](ctx, 0)))
 }
 
-func method_ptr_Region_End(ctx ixgo.DirectCallContext) {
-	(*q.Region).End(ixgo.DirectCallArg[*q.Region](ctx, 0))
+func method_ptr_Region_End(ctx reg.DirectCallContext) {
+	(*q.Region).End(reg.DirectCallArg[*q.Region](ctx, 0))
 }
 
-func func_Start(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Start(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_Start(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Start(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_StartRegion(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StartRegion(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_StartRegion(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StartRegion(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Stop(ctx ixgo.DirectCallContext) {
+func func_Stop(ctx reg.DirectCallContext) {
 	q.Stop()
 }
 
-func method_ptr_Task_End(ctx ixgo.DirectCallContext) {
-	(*q.Task).End(ixgo.DirectCallArg[*q.Task](ctx, 0))
+func method_ptr_Task_End(ctx reg.DirectCallContext) {
+	(*q.Task).End(reg.DirectCallArg[*q.Task](ctx, 0))
 }
 
-func func_WithRegion(ctx ixgo.DirectCallContext) {
-	q.WithRegion(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[func()](ctx, 2))
+func func_WithRegion(ctx reg.DirectCallContext) {
+	q.WithRegion(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[func()](ctx, 2))
 }

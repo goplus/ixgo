@@ -104,7 +104,7 @@ func filterEmptyPackages(info struct{ goBuild, buildTag, file string }, pkgs []s
 		if err != nil {
 			panic(err)
 		}
-		if bytes.Contains(data, []byte("map[string]ixgo.DirectCallAdapter{}")) {
+		if bytes.Contains(data, []byte("map[string]reg.DirectCallAdapter{}")) {
 			if err := os.Remove(filename); err != nil {
 				panic(err)
 			}

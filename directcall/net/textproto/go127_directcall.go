@@ -9,12 +9,12 @@ import (
 	q "net/textproto"
 
 	bufio "bufio"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("net/textproto", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("net/textproto", map[string]reg.DirectCallAdapter{
 		"(*Conn).Close":             method_ptr_Conn_Close,
 		"(*Error).Error":            method_ptr_Error_Error,
 		"(*MIMEHeader).Add":         method_ptr_MIMEHeader_Add,
@@ -46,114 +46,114 @@ func init() {
 	})
 }
 
-func func_CanonicalMIMEHeaderKey(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CanonicalMIMEHeaderKey(ixgo.DirectCallArg[string](ctx, 0)))
+func func_CanonicalMIMEHeaderKey(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CanonicalMIMEHeaderKey(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_ptr_Conn_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Conn).Close(ixgo.DirectCallArg[*q.Conn](ctx, 0)))
+func method_ptr_Conn_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Conn).Close(reg.DirectCallArg[*q.Conn](ctx, 0)))
 }
 
-func method_ptr_Error_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Error).Error(ixgo.DirectCallArg[*q.Error](ctx, 0)))
+func method_ptr_Error_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Error).Error(reg.DirectCallArg[*q.Error](ctx, 0)))
 }
 
-func method_MIMEHeader_Add(ctx ixgo.DirectCallContext) {
-	q.MIMEHeader.Add(ixgo.DirectCallArg[q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2))
+func method_MIMEHeader_Add(ctx reg.DirectCallContext) {
+	q.MIMEHeader.Add(reg.DirectCallArg[q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2))
 }
 
-func method_ptr_MIMEHeader_Add(ctx ixgo.DirectCallContext) {
-	(*q.MIMEHeader).Add(ixgo.DirectCallArg[*q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2))
+func method_ptr_MIMEHeader_Add(ctx reg.DirectCallContext) {
+	(*q.MIMEHeader).Add(reg.DirectCallArg[*q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2))
 }
 
-func method_MIMEHeader_Del(ctx ixgo.DirectCallContext) {
-	q.MIMEHeader.Del(ixgo.DirectCallArg[q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1))
+func method_MIMEHeader_Del(ctx reg.DirectCallContext) {
+	q.MIMEHeader.Del(reg.DirectCallArg[q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1))
 }
 
-func method_ptr_MIMEHeader_Del(ctx ixgo.DirectCallContext) {
-	(*q.MIMEHeader).Del(ixgo.DirectCallArg[*q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1))
+func method_ptr_MIMEHeader_Del(ctx reg.DirectCallContext) {
+	(*q.MIMEHeader).Del(reg.DirectCallArg[*q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1))
 }
 
-func method_MIMEHeader_Get(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MIMEHeader.Get(ixgo.DirectCallArg[q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_MIMEHeader_Get(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MIMEHeader.Get(reg.DirectCallArg[q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_MIMEHeader_Get(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MIMEHeader).Get(ixgo.DirectCallArg[*q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_MIMEHeader_Get(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MIMEHeader).Get(reg.DirectCallArg[*q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_MIMEHeader_Set(ctx ixgo.DirectCallContext) {
-	q.MIMEHeader.Set(ixgo.DirectCallArg[q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2))
+func method_MIMEHeader_Set(ctx reg.DirectCallContext) {
+	q.MIMEHeader.Set(reg.DirectCallArg[q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2))
 }
 
-func method_ptr_MIMEHeader_Set(ctx ixgo.DirectCallContext) {
-	(*q.MIMEHeader).Set(ixgo.DirectCallArg[*q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2))
+func method_ptr_MIMEHeader_Set(ctx reg.DirectCallContext) {
+	(*q.MIMEHeader).Set(reg.DirectCallArg[*q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2))
 }
 
-func method_MIMEHeader_Values(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MIMEHeader.Values(ixgo.DirectCallArg[q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_MIMEHeader_Values(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MIMEHeader.Values(reg.DirectCallArg[q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_MIMEHeader_Values(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MIMEHeader).Values(ixgo.DirectCallArg[*q.MIMEHeader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_MIMEHeader_Values(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MIMEHeader).Values(reg.DirectCallArg[*q.MIMEHeader](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_NewConn(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewConn(ixgo.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
+func func_NewConn(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewConn(reg.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
 }
 
-func func_NewReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReader(ixgo.DirectCallArg[*bufio.Reader](ctx, 0)))
+func func_NewReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReader(reg.DirectCallArg[*bufio.Reader](ctx, 0)))
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[*bufio.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[*bufio.Writer](ctx, 0)))
 }
 
-func method_ptr_Pipeline_EndRequest(ctx ixgo.DirectCallContext) {
-	(*q.Pipeline).EndRequest(ixgo.DirectCallArg[*q.Pipeline](ctx, 0), ixgo.DirectCallArg[uint](ctx, 1))
+func method_ptr_Pipeline_EndRequest(ctx reg.DirectCallContext) {
+	(*q.Pipeline).EndRequest(reg.DirectCallArg[*q.Pipeline](ctx, 0), reg.DirectCallArg[uint](ctx, 1))
 }
 
-func method_ptr_Pipeline_EndResponse(ctx ixgo.DirectCallContext) {
-	(*q.Pipeline).EndResponse(ixgo.DirectCallArg[*q.Pipeline](ctx, 0), ixgo.DirectCallArg[uint](ctx, 1))
+func method_ptr_Pipeline_EndResponse(ctx reg.DirectCallContext) {
+	(*q.Pipeline).EndResponse(reg.DirectCallArg[*q.Pipeline](ctx, 0), reg.DirectCallArg[uint](ctx, 1))
 }
 
-func method_ptr_Pipeline_Next(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Pipeline).Next(ixgo.DirectCallArg[*q.Pipeline](ctx, 0)))
+func method_ptr_Pipeline_Next(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Pipeline).Next(reg.DirectCallArg[*q.Pipeline](ctx, 0)))
 }
 
-func method_ptr_Pipeline_StartRequest(ctx ixgo.DirectCallContext) {
-	(*q.Pipeline).StartRequest(ixgo.DirectCallArg[*q.Pipeline](ctx, 0), ixgo.DirectCallArg[uint](ctx, 1))
+func method_ptr_Pipeline_StartRequest(ctx reg.DirectCallContext) {
+	(*q.Pipeline).StartRequest(reg.DirectCallArg[*q.Pipeline](ctx, 0), reg.DirectCallArg[uint](ctx, 1))
 }
 
-func method_ptr_Pipeline_StartResponse(ctx ixgo.DirectCallContext) {
-	(*q.Pipeline).StartResponse(ixgo.DirectCallArg[*q.Pipeline](ctx, 0), ixgo.DirectCallArg[uint](ctx, 1))
+func method_ptr_Pipeline_StartResponse(ctx reg.DirectCallContext) {
+	(*q.Pipeline).StartResponse(reg.DirectCallArg[*q.Pipeline](ctx, 0), reg.DirectCallArg[uint](ctx, 1))
 }
 
-func method_ProtocolError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ProtocolError.Error(ixgo.DirectCallArg[q.ProtocolError](ctx, 0)))
+func method_ProtocolError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ProtocolError.Error(reg.DirectCallArg[q.ProtocolError](ctx, 0)))
 }
 
-func method_ptr_ProtocolError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ProtocolError).Error(ixgo.DirectCallArg[*q.ProtocolError](ctx, 0)))
+func method_ptr_ProtocolError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ProtocolError).Error(reg.DirectCallArg[*q.ProtocolError](ctx, 0)))
 }
 
-func method_ptr_Reader_DotReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).DotReader(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_DotReader(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).DotReader(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func func_TrimBytes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimBytes(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_TrimBytes(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimBytes(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_TrimString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimString(ixgo.DirectCallArg[string](ctx, 0)))
+func func_TrimString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimString(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_ptr_Writer_DotWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).DotWriter(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_DotWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).DotWriter(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_PrintfLine(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).PrintfLine(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[[]any](ctx, 2)...))
+func method_ptr_Writer_PrintfLine(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).PrintfLine(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[[]any](ctx, 2)...))
 }

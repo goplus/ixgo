@@ -8,11 +8,11 @@ package build
 import (
 	q "go/build"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("go/build", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("go/build", map[string]reg.DirectCallAdapter{
 		"(*Context).SrcDirs":            method_ptr_Context_SrcDirs,
 		"(*MultiplePackageError).Error": method_ptr_MultiplePackageError_Error,
 		"(*NoGoError).Error":            method_ptr_NoGoError_Error,
@@ -21,22 +21,22 @@ func init() {
 	})
 }
 
-func method_ptr_Context_SrcDirs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Context).SrcDirs(ixgo.DirectCallArg[*q.Context](ctx, 0)))
+func method_ptr_Context_SrcDirs(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Context).SrcDirs(reg.DirectCallArg[*q.Context](ctx, 0)))
 }
 
-func func_IsLocalImport(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsLocalImport(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsLocalImport(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsLocalImport(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_ptr_MultiplePackageError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MultiplePackageError).Error(ixgo.DirectCallArg[*q.MultiplePackageError](ctx, 0)))
+func method_ptr_MultiplePackageError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MultiplePackageError).Error(reg.DirectCallArg[*q.MultiplePackageError](ctx, 0)))
 }
 
-func method_ptr_NoGoError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NoGoError).Error(ixgo.DirectCallArg[*q.NoGoError](ctx, 0)))
+func method_ptr_NoGoError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NoGoError).Error(reg.DirectCallArg[*q.NoGoError](ctx, 0)))
 }
 
-func method_ptr_Package_IsCommand(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).IsCommand(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_IsCommand(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).IsCommand(reg.DirectCallArg[*q.Package](ctx, 0)))
 }

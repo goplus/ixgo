@@ -134,34 +134,33 @@ func exportPkg(pkg *Package, sname string, id string, tagList []string, fname st
 		importAliases["github.com/goplus/ixgo/alias"] = "alias"
 		ext = "\nAlias: map[string]alias.Type{" + joinList(pkg.Alias) + "},"
 	}
-	if !flagDirectCallsOnly {
-		imports = append(imports, "", `"github.com/goplus/ixgo/reg"`)
-		importAliases["github.com/goplus/ixgo/reg"] = "reg"
-	}
-	if flagDirectCallsOnly || !pkg.directCalls.isEmpty() {
-		imports = append(imports, `"github.com/goplus/ixgo"`)
-		importAliases["github.com/goplus/ixgo"] = "ixgo"
-	}
+	imports = append(imports, "", `"github.com/goplus/ixgo/reg"`)
+	importAliases["github.com/goplus/ixgo/reg"] = "reg"
 	if !flagDirectCallsOnly && pkg.TypesData != nil && !pkg.IsEmpty() && len(pkg.Source) == 0 {
 		imports = append(imports, `"github.com/goplus/ixgo/xgobuild/typesdata"`, `_ "embed"`)
 		importAliases["github.com/goplus/ixgo/xgobuild/typesdata"] = "typesdata"
+	}
+	usedAliases := map[string]bool{sname: true}
+	for _, alias := range importAliases {
+		usedAliases[alias] = true
 	}
 	entries, adapters := pkg.directCalls.render(sname, func(importPath, packageName string) string {
 		if alias, ok := importAliases[importPath]; ok {
 			return alias
 		}
-		// Reserve the registry qualifier when a signature uses another package named reg.
-		if packageName == "reg" && !flagDirectCallsOnly {
-			packageName = "directreg"
+		alias := packageName
+		for n := 2; usedAliases[alias]; n++ {
+			alias = fmt.Sprintf("%s%d", packageName, n)
 		}
-		importAliases[importPath] = packageName
-		imports = append(imports, fmt.Sprintf("%s %q", packageName, importPath))
-		return packageName
+		usedAliases[alias] = true
+		importAliases[importPath] = alias
+		imports = append(imports, fmt.Sprintf("%s %q", alias, importPath))
+		return alias
 	})
 	var directCalls string
 	var directCallsOnly string
 	if len(entries) != 0 {
-		directCalls = fmt.Sprintf("\n\tixgo.RegisterDirectCalls(%q, map[string]ixgo.DirectCallAdapter{%s})", pkg.Path, joinList(entries))
+		directCalls = fmt.Sprintf("\n\treg.RegisterDirectCalls(%q, map[string]reg.DirectCallAdapter{%s})", pkg.Path, joinList(entries))
 		directCallsOnly = joinList(entries)
 	}
 	directCallAdapters := strings.Join(adapters, "\n\n")
@@ -234,7 +233,7 @@ import (
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("$PKGPATH", map[string]ixgo.DirectCallAdapter{$D_CALLS_ONLY})
+	reg.RegisterDirectCalls("$PKGPATH", map[string]reg.DirectCallAdapter{$D_CALLS_ONLY})
 }
 
 $DIRECTCALLADAPTERS

@@ -8,20 +8,20 @@ package des
 import (
 	q "crypto/des"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/des", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/des", map[string]reg.DirectCallAdapter{
 		"(*KeySizeError).Error": method_ptr_KeySizeError_Error,
 		"(KeySizeError).Error":  method_KeySizeError_Error,
 	})
 }
 
-func method_KeySizeError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.KeySizeError.Error(ixgo.DirectCallArg[q.KeySizeError](ctx, 0)))
+func method_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.KeySizeError.Error(reg.DirectCallArg[q.KeySizeError](ctx, 0)))
 }
 
-func method_ptr_KeySizeError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.KeySizeError).Error(ixgo.DirectCallArg[*q.KeySizeError](ctx, 0)))
+func method_ptr_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.KeySizeError).Error(reg.DirectCallArg[*q.KeySizeError](ctx, 0)))
 }

@@ -8,17 +8,17 @@ package format
 import (
 	q "go/format"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	token "go/token"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("go/format", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("go/format", map[string]reg.DirectCallAdapter{
 		"Node": func_Node,
 	})
 }
 
-func func_Node(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Node(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[*token.FileSet](ctx, 1), ixgo.DirectCallArg[any](ctx, 2)))
+func func_Node(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Node(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[*token.FileSet](ctx, 1), reg.DirectCallArg[any](ctx, 2)))
 }

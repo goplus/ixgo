@@ -8,11 +8,11 @@ package fips140
 import (
 	q "crypto/fips140"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/fips140", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/fips140", map[string]reg.DirectCallAdapter{
 		"Enabled":            func_Enabled,
 		"Enforced":           func_Enforced,
 		"Version":            func_Version,
@@ -20,18 +20,18 @@ func init() {
 	})
 }
 
-func func_Enabled(ctx ixgo.DirectCallContext) {
+func func_Enabled(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Enabled())
 }
 
-func func_Enforced(ctx ixgo.DirectCallContext) {
+func func_Enforced(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Enforced())
 }
 
-func func_Version(ctx ixgo.DirectCallContext) {
+func func_Version(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Version())
 }
 
-func func_WithoutEnforcement(ctx ixgo.DirectCallContext) {
-	q.WithoutEnforcement(ixgo.DirectCallArg[func()](ctx, 0))
+func func_WithoutEnforcement(ctx reg.DirectCallContext) {
+	q.WithoutEnforcement(reg.DirectCallArg[func()](ctx, 0))
 }

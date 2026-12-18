@@ -9,11 +9,11 @@ import (
 	q "os/exec"
 
 	context "context"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("os/exec", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("os/exec", map[string]reg.DirectCallAdapter{
 		"(*Cmd).Environ":     method_ptr_Cmd_Environ,
 		"(*Cmd).Run":         method_ptr_Cmd_Run,
 		"(*Cmd).Start":       method_ptr_Cmd_Start,
@@ -27,42 +27,42 @@ func init() {
 	})
 }
 
-func method_ptr_Cmd_Environ(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Cmd).Environ(ixgo.DirectCallArg[*q.Cmd](ctx, 0)))
+func method_ptr_Cmd_Environ(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Cmd).Environ(reg.DirectCallArg[*q.Cmd](ctx, 0)))
 }
 
-func method_ptr_Cmd_Run(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Cmd).Run(ixgo.DirectCallArg[*q.Cmd](ctx, 0)))
+func method_ptr_Cmd_Run(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Cmd).Run(reg.DirectCallArg[*q.Cmd](ctx, 0)))
 }
 
-func method_ptr_Cmd_Start(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Cmd).Start(ixgo.DirectCallArg[*q.Cmd](ctx, 0)))
+func method_ptr_Cmd_Start(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Cmd).Start(reg.DirectCallArg[*q.Cmd](ctx, 0)))
 }
 
-func method_ptr_Cmd_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Cmd).String(ixgo.DirectCallArg[*q.Cmd](ctx, 0)))
+func method_ptr_Cmd_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Cmd).String(reg.DirectCallArg[*q.Cmd](ctx, 0)))
 }
 
-func method_ptr_Cmd_Wait(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Cmd).Wait(ixgo.DirectCallArg[*q.Cmd](ctx, 0)))
+func method_ptr_Cmd_Wait(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Cmd).Wait(reg.DirectCallArg[*q.Cmd](ctx, 0)))
 }
 
-func func_Command(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Command(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[[]string](ctx, 1)...))
+func func_Command(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Command(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[[]string](ctx, 1)...))
 }
 
-func func_CommandContext(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CommandContext(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[[]string](ctx, 2)...))
+func func_CommandContext(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CommandContext(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[[]string](ctx, 2)...))
 }
 
-func method_ptr_Error_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Error).Error(ixgo.DirectCallArg[*q.Error](ctx, 0)))
+func method_ptr_Error_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Error).Error(reg.DirectCallArg[*q.Error](ctx, 0)))
 }
 
-func method_ptr_Error_Unwrap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Error).Unwrap(ixgo.DirectCallArg[*q.Error](ctx, 0)))
+func method_ptr_Error_Unwrap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Error).Unwrap(reg.DirectCallArg[*q.Error](ctx, 0)))
 }
 
-func method_ptr_ExitError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ExitError).Error(ixgo.DirectCallArg[*q.ExitError](ctx, 0)))
+func method_ptr_ExitError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ExitError).Error(reg.DirectCallArg[*q.ExitError](ctx, 0)))
 }

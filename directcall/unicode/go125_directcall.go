@@ -8,11 +8,11 @@ package unicode
 import (
 	q "unicode"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("unicode", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("unicode", map[string]reg.DirectCallAdapter{
 		"(*SpecialCase).ToLower": method_ptr_SpecialCase_ToLower,
 		"(*SpecialCase).ToTitle": method_ptr_SpecialCase_ToTitle,
 		"(*SpecialCase).ToUpper": method_ptr_SpecialCase_ToUpper,
@@ -43,110 +43,110 @@ func init() {
 	})
 }
 
-func func_In(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.In(ixgo.DirectCallArg[rune](ctx, 0), ixgo.DirectCallArg[[]*q.RangeTable](ctx, 1)...))
+func func_In(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.In(reg.DirectCallArg[rune](ctx, 0), reg.DirectCallArg[[]*q.RangeTable](ctx, 1)...))
 }
 
-func func_Is(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Is(ixgo.DirectCallArg[*q.RangeTable](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_Is(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Is(reg.DirectCallArg[*q.RangeTable](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_IsControl(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsControl(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsControl(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsControl(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsDigit(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsDigit(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsDigit(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsDigit(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsGraphic(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsGraphic(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsGraphic(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsGraphic(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsLetter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsLetter(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsLetter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsLetter(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsLower(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsLower(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsLower(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsLower(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsMark(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsMark(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsMark(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsMark(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsNumber(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsNumber(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsNumber(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsNumber(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsOneOf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsOneOf(ixgo.DirectCallArg[[]*q.RangeTable](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_IsOneOf(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsOneOf(reg.DirectCallArg[[]*q.RangeTable](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_IsPrint(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsPrint(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsPrint(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsPrint(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsPunct(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsPunct(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsPunct(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsPunct(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsSpace(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsSpace(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsSpace(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsSpace(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsSymbol(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsSymbol(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsSymbol(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsSymbol(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsTitle(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsTitle(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsTitle(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsTitle(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_IsUpper(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsUpper(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsUpper(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsUpper(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_SimpleFold(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SimpleFold(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_SimpleFold(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SimpleFold(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func method_SpecialCase_ToLower(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SpecialCase.ToLower(ixgo.DirectCallArg[q.SpecialCase](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_SpecialCase_ToLower(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SpecialCase.ToLower(reg.DirectCallArg[q.SpecialCase](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_ptr_SpecialCase_ToLower(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SpecialCase).ToLower(ixgo.DirectCallArg[*q.SpecialCase](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_ptr_SpecialCase_ToLower(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SpecialCase).ToLower(reg.DirectCallArg[*q.SpecialCase](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_SpecialCase_ToTitle(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SpecialCase.ToTitle(ixgo.DirectCallArg[q.SpecialCase](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_SpecialCase_ToTitle(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SpecialCase.ToTitle(reg.DirectCallArg[q.SpecialCase](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_ptr_SpecialCase_ToTitle(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SpecialCase).ToTitle(ixgo.DirectCallArg[*q.SpecialCase](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_ptr_SpecialCase_ToTitle(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SpecialCase).ToTitle(reg.DirectCallArg[*q.SpecialCase](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_SpecialCase_ToUpper(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SpecialCase.ToUpper(ixgo.DirectCallArg[q.SpecialCase](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_SpecialCase_ToUpper(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SpecialCase.ToUpper(reg.DirectCallArg[q.SpecialCase](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_ptr_SpecialCase_ToUpper(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SpecialCase).ToUpper(ixgo.DirectCallArg[*q.SpecialCase](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_ptr_SpecialCase_ToUpper(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SpecialCase).ToUpper(reg.DirectCallArg[*q.SpecialCase](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_To(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.To(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_To(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.To(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_ToLower(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToLower(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_ToLower(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToLower(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_ToTitle(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToTitle(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_ToTitle(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToTitle(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func func_ToUpper(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToUpper(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_ToUpper(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToUpper(reg.DirectCallArg[rune](ctx, 0)))
 }

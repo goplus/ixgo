@@ -8,22 +8,22 @@ package ioutil
 import (
 	q "io/ioutil"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 	fs "io/fs"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("io/ioutil", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("io/ioutil", map[string]reg.DirectCallAdapter{
 		"NopCloser": func_NopCloser,
 		"WriteFile": func_WriteFile,
 	})
 }
 
-func func_NopCloser(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NopCloser(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NopCloser(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NopCloser(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_WriteFile(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WriteFile(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[fs.FileMode](ctx, 2)))
+func func_WriteFile(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WriteFile(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[fs.FileMode](ctx, 2)))
 }

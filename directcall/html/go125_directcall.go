@@ -8,20 +8,20 @@ package html
 import (
 	q "html"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("html", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("html", map[string]reg.DirectCallAdapter{
 		"EscapeString":   func_EscapeString,
 		"UnescapeString": func_UnescapeString,
 	})
 }
 
-func func_EscapeString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EscapeString(ixgo.DirectCallArg[string](ctx, 0)))
+func func_EscapeString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EscapeString(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_UnescapeString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnescapeString(ixgo.DirectCallArg[string](ctx, 0)))
+func func_UnescapeString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnescapeString(reg.DirectCallArg[string](ctx, 0)))
 }

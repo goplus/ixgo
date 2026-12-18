@@ -9,12 +9,12 @@ import (
 	q "encoding/json/v2"
 
 	jsontext "encoding/json/jsontext"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("encoding/json/v2", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("encoding/json/v2", map[string]reg.DirectCallAdapter{
 		"(*SemanticError).Error":    method_ptr_SemanticError_Error,
 		"(*SemanticError).Unwrap":   method_ptr_SemanticError_Unwrap,
 		"DefaultOptionsV2":          func_DefaultOptionsV2,
@@ -34,66 +34,66 @@ func init() {
 	})
 }
 
-func func_DefaultOptionsV2(ctx ixgo.DirectCallContext) {
+func func_DefaultOptionsV2(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.DefaultOptionsV2())
 }
 
-func func_Deterministic(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Deterministic(ixgo.DirectCallArg[bool](ctx, 0)))
+func func_Deterministic(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Deterministic(reg.DirectCallArg[bool](ctx, 0)))
 }
 
-func func_FormatNilMapAsNull(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FormatNilMapAsNull(ixgo.DirectCallArg[bool](ctx, 0)))
+func func_FormatNilMapAsNull(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FormatNilMapAsNull(reg.DirectCallArg[bool](ctx, 0)))
 }
 
-func func_FormatNilSliceAsNull(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FormatNilSliceAsNull(ixgo.DirectCallArg[bool](ctx, 0)))
+func func_FormatNilSliceAsNull(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FormatNilSliceAsNull(reg.DirectCallArg[bool](ctx, 0)))
 }
 
-func func_JoinOptions(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.JoinOptions(ixgo.DirectCallArg[[]q.Options](ctx, 0)...))
+func func_JoinOptions(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.JoinOptions(reg.DirectCallArg[[]q.Options](ctx, 0)...))
 }
 
-func func_MarshalEncode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MarshalEncode(ixgo.DirectCallArg[*jsontext.Encoder](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[[]q.Options](ctx, 2)...))
+func func_MarshalEncode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MarshalEncode(reg.DirectCallArg[*jsontext.Encoder](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[[]q.Options](ctx, 2)...))
 }
 
-func func_MarshalWrite(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MarshalWrite(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[[]q.Options](ctx, 2)...))
+func func_MarshalWrite(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MarshalWrite(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[[]q.Options](ctx, 2)...))
 }
 
-func func_MatchCaseInsensitiveNames(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MatchCaseInsensitiveNames(ixgo.DirectCallArg[bool](ctx, 0)))
+func func_MatchCaseInsensitiveNames(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MatchCaseInsensitiveNames(reg.DirectCallArg[bool](ctx, 0)))
 }
 
-func func_OmitZeroStructFields(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OmitZeroStructFields(ixgo.DirectCallArg[bool](ctx, 0)))
+func func_OmitZeroStructFields(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OmitZeroStructFields(reg.DirectCallArg[bool](ctx, 0)))
 }
 
-func func_RejectUnknownMembers(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RejectUnknownMembers(ixgo.DirectCallArg[bool](ctx, 0)))
+func func_RejectUnknownMembers(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RejectUnknownMembers(reg.DirectCallArg[bool](ctx, 0)))
 }
 
-func method_ptr_SemanticError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SemanticError).Error(ixgo.DirectCallArg[*q.SemanticError](ctx, 0)))
+func method_ptr_SemanticError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SemanticError).Error(reg.DirectCallArg[*q.SemanticError](ctx, 0)))
 }
 
-func method_ptr_SemanticError_Unwrap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SemanticError).Unwrap(ixgo.DirectCallArg[*q.SemanticError](ctx, 0)))
+func method_ptr_SemanticError_Unwrap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SemanticError).Unwrap(reg.DirectCallArg[*q.SemanticError](ctx, 0)))
 }
 
-func func_StringifyNumbers(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StringifyNumbers(ixgo.DirectCallArg[bool](ctx, 0)))
+func func_StringifyNumbers(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StringifyNumbers(reg.DirectCallArg[bool](ctx, 0)))
 }
 
-func func_Unmarshal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Unmarshal(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[[]q.Options](ctx, 2)...))
+func func_Unmarshal(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Unmarshal(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[[]q.Options](ctx, 2)...))
 }
 
-func func_UnmarshalDecode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnmarshalDecode(ixgo.DirectCallArg[*jsontext.Decoder](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[[]q.Options](ctx, 2)...))
+func func_UnmarshalDecode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnmarshalDecode(reg.DirectCallArg[*jsontext.Decoder](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[[]q.Options](ctx, 2)...))
 }
 
-func func_UnmarshalRead(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnmarshalRead(ixgo.DirectCallArg[io.Reader](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[[]q.Options](ctx, 2)...))
+func func_UnmarshalRead(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnmarshalRead(reg.DirectCallArg[io.Reader](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[[]q.Options](ctx, 2)...))
 }

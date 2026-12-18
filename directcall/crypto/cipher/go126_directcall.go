@@ -8,11 +8,11 @@ package cipher
 import (
 	q "crypto/cipher"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/cipher", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/cipher", map[string]reg.DirectCallAdapter{
 		"(*StreamWriter).Close": method_ptr_StreamWriter_Close,
 		"(StreamWriter).Close":  method_StreamWriter_Close,
 		"NewCBCDecrypter":       func_NewCBCDecrypter,
@@ -24,34 +24,34 @@ func init() {
 	})
 }
 
-func func_NewCBCDecrypter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCBCDecrypter(ixgo.DirectCallArg[q.Block](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewCBCDecrypter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCBCDecrypter(reg.DirectCallArg[q.Block](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewCBCEncrypter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCBCEncrypter(ixgo.DirectCallArg[q.Block](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewCBCEncrypter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCBCEncrypter(reg.DirectCallArg[q.Block](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewCFBDecrypter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCFBDecrypter(ixgo.DirectCallArg[q.Block](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewCFBDecrypter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCFBDecrypter(reg.DirectCallArg[q.Block](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewCFBEncrypter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCFBEncrypter(ixgo.DirectCallArg[q.Block](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewCFBEncrypter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCFBEncrypter(reg.DirectCallArg[q.Block](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewCTR(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCTR(ixgo.DirectCallArg[q.Block](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewCTR(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCTR(reg.DirectCallArg[q.Block](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewOFB(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewOFB(ixgo.DirectCallArg[q.Block](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewOFB(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewOFB(reg.DirectCallArg[q.Block](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_StreamWriter_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StreamWriter.Close(ixgo.DirectCallArg[q.StreamWriter](ctx, 0)))
+func method_StreamWriter_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StreamWriter.Close(reg.DirectCallArg[q.StreamWriter](ctx, 0)))
 }
 
-func method_ptr_StreamWriter_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StreamWriter).Close(ixgo.DirectCallArg[*q.StreamWriter](ctx, 0)))
+func method_ptr_StreamWriter_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StreamWriter).Close(reg.DirectCallArg[*q.StreamWriter](ctx, 0)))
 }

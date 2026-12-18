@@ -8,11 +8,11 @@ package rc4
 import (
 	q "crypto/rc4"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/rc4", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/rc4", map[string]reg.DirectCallAdapter{
 		"(*Cipher).Reset":        method_ptr_Cipher_Reset,
 		"(*Cipher).XORKeyStream": method_ptr_Cipher_XORKeyStream,
 		"(*KeySizeError).Error":  method_ptr_KeySizeError_Error,
@@ -20,18 +20,18 @@ func init() {
 	})
 }
 
-func method_ptr_Cipher_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Cipher).Reset(ixgo.DirectCallArg[*q.Cipher](ctx, 0))
+func method_ptr_Cipher_Reset(ctx reg.DirectCallContext) {
+	(*q.Cipher).Reset(reg.DirectCallArg[*q.Cipher](ctx, 0))
 }
 
-func method_ptr_Cipher_XORKeyStream(ctx ixgo.DirectCallContext) {
-	(*q.Cipher).XORKeyStream(ixgo.DirectCallArg[*q.Cipher](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2))
+func method_ptr_Cipher_XORKeyStream(ctx reg.DirectCallContext) {
+	(*q.Cipher).XORKeyStream(reg.DirectCallArg[*q.Cipher](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2))
 }
 
-func method_KeySizeError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.KeySizeError.Error(ixgo.DirectCallArg[q.KeySizeError](ctx, 0)))
+func method_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.KeySizeError.Error(reg.DirectCallArg[q.KeySizeError](ctx, 0)))
 }
 
-func method_ptr_KeySizeError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.KeySizeError).Error(ixgo.DirectCallArg[*q.KeySizeError](ctx, 0)))
+func method_ptr_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.KeySizeError).Error(reg.DirectCallArg[*q.KeySizeError](ctx, 0)))
 }

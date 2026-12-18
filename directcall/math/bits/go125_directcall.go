@@ -8,11 +8,11 @@ package bits
 import (
 	q "math/bits"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("math/bits", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("math/bits", map[string]reg.DirectCallAdapter{
 		"LeadingZeros":    func_LeadingZeros,
 		"LeadingZeros16":  func_LeadingZeros16,
 		"LeadingZeros32":  func_LeadingZeros32,
@@ -53,150 +53,150 @@ func init() {
 	})
 }
 
-func func_LeadingZeros(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LeadingZeros(ixgo.DirectCallArg[uint](ctx, 0)))
+func func_LeadingZeros(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LeadingZeros(reg.DirectCallArg[uint](ctx, 0)))
 }
 
-func func_LeadingZeros16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LeadingZeros16(ixgo.DirectCallArg[uint16](ctx, 0)))
+func func_LeadingZeros16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LeadingZeros16(reg.DirectCallArg[uint16](ctx, 0)))
 }
 
-func func_LeadingZeros32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LeadingZeros32(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_LeadingZeros32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LeadingZeros32(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_LeadingZeros64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LeadingZeros64(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_LeadingZeros64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LeadingZeros64(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_LeadingZeros8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LeadingZeros8(ixgo.DirectCallArg[uint8](ctx, 0)))
+func func_LeadingZeros8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LeadingZeros8(reg.DirectCallArg[uint8](ctx, 0)))
 }
 
-func func_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Len(ixgo.DirectCallArg[uint](ctx, 0)))
+func func_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Len(reg.DirectCallArg[uint](ctx, 0)))
 }
 
-func func_Len16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Len16(ixgo.DirectCallArg[uint16](ctx, 0)))
+func func_Len16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Len16(reg.DirectCallArg[uint16](ctx, 0)))
 }
 
-func func_Len32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Len32(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_Len32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Len32(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_Len64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Len64(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_Len64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Len64(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_Len8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Len8(ixgo.DirectCallArg[uint8](ctx, 0)))
+func func_Len8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Len8(reg.DirectCallArg[uint8](ctx, 0)))
 }
 
-func func_OnesCount(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OnesCount(ixgo.DirectCallArg[uint](ctx, 0)))
+func func_OnesCount(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OnesCount(reg.DirectCallArg[uint](ctx, 0)))
 }
 
-func func_OnesCount16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OnesCount16(ixgo.DirectCallArg[uint16](ctx, 0)))
+func func_OnesCount16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OnesCount16(reg.DirectCallArg[uint16](ctx, 0)))
 }
 
-func func_OnesCount32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OnesCount32(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_OnesCount32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OnesCount32(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_OnesCount64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OnesCount64(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_OnesCount64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OnesCount64(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_OnesCount8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OnesCount8(ixgo.DirectCallArg[uint8](ctx, 0)))
+func func_OnesCount8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OnesCount8(reg.DirectCallArg[uint8](ctx, 0)))
 }
 
-func func_Rem(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rem(ixgo.DirectCallArg[uint](ctx, 0), ixgo.DirectCallArg[uint](ctx, 1), ixgo.DirectCallArg[uint](ctx, 2)))
+func func_Rem(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rem(reg.DirectCallArg[uint](ctx, 0), reg.DirectCallArg[uint](ctx, 1), reg.DirectCallArg[uint](ctx, 2)))
 }
 
-func func_Rem32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rem32(ixgo.DirectCallArg[uint32](ctx, 0), ixgo.DirectCallArg[uint32](ctx, 1), ixgo.DirectCallArg[uint32](ctx, 2)))
+func func_Rem32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rem32(reg.DirectCallArg[uint32](ctx, 0), reg.DirectCallArg[uint32](ctx, 1), reg.DirectCallArg[uint32](ctx, 2)))
 }
 
-func func_Rem64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rem64(ixgo.DirectCallArg[uint64](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1), ixgo.DirectCallArg[uint64](ctx, 2)))
+func func_Rem64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rem64(reg.DirectCallArg[uint64](ctx, 0), reg.DirectCallArg[uint64](ctx, 1), reg.DirectCallArg[uint64](ctx, 2)))
 }
 
-func func_Reverse(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Reverse(ixgo.DirectCallArg[uint](ctx, 0)))
+func func_Reverse(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Reverse(reg.DirectCallArg[uint](ctx, 0)))
 }
 
-func func_Reverse16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Reverse16(ixgo.DirectCallArg[uint16](ctx, 0)))
+func func_Reverse16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Reverse16(reg.DirectCallArg[uint16](ctx, 0)))
 }
 
-func func_Reverse32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Reverse32(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_Reverse32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Reverse32(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_Reverse64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Reverse64(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_Reverse64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Reverse64(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_Reverse8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Reverse8(ixgo.DirectCallArg[uint8](ctx, 0)))
+func func_Reverse8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Reverse8(reg.DirectCallArg[uint8](ctx, 0)))
 }
 
-func func_ReverseBytes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ReverseBytes(ixgo.DirectCallArg[uint](ctx, 0)))
+func func_ReverseBytes(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ReverseBytes(reg.DirectCallArg[uint](ctx, 0)))
 }
 
-func func_ReverseBytes16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ReverseBytes16(ixgo.DirectCallArg[uint16](ctx, 0)))
+func func_ReverseBytes16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ReverseBytes16(reg.DirectCallArg[uint16](ctx, 0)))
 }
 
-func func_ReverseBytes32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ReverseBytes32(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_ReverseBytes32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ReverseBytes32(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_ReverseBytes64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ReverseBytes64(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_ReverseBytes64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ReverseBytes64(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_RotateLeft(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RotateLeft(ixgo.DirectCallArg[uint](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_RotateLeft(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RotateLeft(reg.DirectCallArg[uint](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_RotateLeft16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RotateLeft16(ixgo.DirectCallArg[uint16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_RotateLeft16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RotateLeft16(reg.DirectCallArg[uint16](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_RotateLeft32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RotateLeft32(ixgo.DirectCallArg[uint32](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_RotateLeft32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RotateLeft32(reg.DirectCallArg[uint32](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_RotateLeft64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RotateLeft64(ixgo.DirectCallArg[uint64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_RotateLeft64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RotateLeft64(reg.DirectCallArg[uint64](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_RotateLeft8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RotateLeft8(ixgo.DirectCallArg[uint8](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_RotateLeft8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RotateLeft8(reg.DirectCallArg[uint8](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_TrailingZeros(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrailingZeros(ixgo.DirectCallArg[uint](ctx, 0)))
+func func_TrailingZeros(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrailingZeros(reg.DirectCallArg[uint](ctx, 0)))
 }
 
-func func_TrailingZeros16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrailingZeros16(ixgo.DirectCallArg[uint16](ctx, 0)))
+func func_TrailingZeros16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrailingZeros16(reg.DirectCallArg[uint16](ctx, 0)))
 }
 
-func func_TrailingZeros32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrailingZeros32(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_TrailingZeros32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrailingZeros32(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_TrailingZeros64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrailingZeros64(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_TrailingZeros64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrailingZeros64(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_TrailingZeros8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrailingZeros8(ixgo.DirectCallArg[uint8](ctx, 0)))
+func func_TrailingZeros8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrailingZeros8(reg.DirectCallArg[uint8](ctx, 0)))
 }

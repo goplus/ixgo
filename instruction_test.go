@@ -5061,18 +5061,9 @@ func Run(p *record) *int { return &p.hidden }
 }
 
 func TestInstructionReviewedInvokeAdapterDestinations(t *testing.T) {
-	receiver := reflect.TypeOf((*bytes.Buffer)(nil))
-	methods := new(sync.Map)
-	methods.Store("ReadByte", DirectCallAdapter(func(c DirectCallContext) { c.SetResult(tuple{byte(42), nil}) }))
-	old, existed := hostBindings.methods.Load(receiver)
-	hostBindings.methods.Store(receiver, methods)
-	defer func() {
-		if existed {
-			hostBindings.methods.Store(receiver, old)
-		} else {
-			hostBindings.methods.Delete(receiver)
-		}
-	}()
+	registerTestMethodAdapter(t, "ixgo.test/adapter-buffer", reflect.TypeFor[*bytes.Buffer](), "ReadByte", func(c DirectCallContext) {
+		c.SetResult(tuple{byte(42), nil})
+	})
 	const source = `package main
 import("bytes";"io")
 func Run() int {
@@ -5249,8 +5240,11 @@ func TestSharedMissingInitRule(t *testing.T) {
 		t.Fatal("missing package initializer must be omitted")
 	}
 	key := fn.String()
-	hostBindings.adapters.Store(key, DirectCallAdapter(func(DirectCallContext) {}))
-	defer hostBindings.adapters.Delete(key)
+	setAdapter := func(adapter DirectCallAdapter) {
+		RegisterDirectCalls(pkg.Pkg.Path(), map[string]DirectCallAdapter{"init": adapter})
+	}
+	setAdapter(func(DirectCallContext) {})
+	defer setAdapter(nil)
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("direct initializer must not be omitted")
 	}
@@ -5264,7 +5258,7 @@ func TestSharedMissingInitRule(t *testing.T) {
 		t.Fatal("reflected initializer must not be omitted")
 	}
 	ctx.override.Delete(key)
-	hostBindings.adapters.Delete(key)
+	setAdapter(nil)
 	fn.Blocks = []*ssa.BasicBlock{{}}
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("source initializer must not be omitted")

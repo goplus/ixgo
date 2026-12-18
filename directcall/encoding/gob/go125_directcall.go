@@ -8,13 +8,13 @@ package gob
 import (
 	q "encoding/gob"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 	reflect "reflect"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("encoding/gob", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("encoding/gob", map[string]reg.DirectCallAdapter{
 		"(*Decoder).Decode":      method_ptr_Decoder_Decode,
 		"(*Decoder).DecodeValue": method_ptr_Decoder_DecodeValue,
 		"(*Encoder).Encode":      method_ptr_Encoder_Encode,
@@ -26,34 +26,34 @@ func init() {
 	})
 }
 
-func method_ptr_Decoder_Decode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Decoder).Decode(ixgo.DirectCallArg[*q.Decoder](ctx, 0), ixgo.DirectCallArg[any](ctx, 1)))
+func method_ptr_Decoder_Decode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Decoder).Decode(reg.DirectCallArg[*q.Decoder](ctx, 0), reg.DirectCallArg[any](ctx, 1)))
 }
 
-func method_ptr_Decoder_DecodeValue(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Decoder).DecodeValue(ixgo.DirectCallArg[*q.Decoder](ctx, 0), ixgo.DirectCallArg[reflect.Value](ctx, 1)))
+func method_ptr_Decoder_DecodeValue(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Decoder).DecodeValue(reg.DirectCallArg[*q.Decoder](ctx, 0), reg.DirectCallArg[reflect.Value](ctx, 1)))
 }
 
-func method_ptr_Encoder_Encode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoder).Encode(ixgo.DirectCallArg[*q.Encoder](ctx, 0), ixgo.DirectCallArg[any](ctx, 1)))
+func method_ptr_Encoder_Encode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoder).Encode(reg.DirectCallArg[*q.Encoder](ctx, 0), reg.DirectCallArg[any](ctx, 1)))
 }
 
-func method_ptr_Encoder_EncodeValue(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoder).EncodeValue(ixgo.DirectCallArg[*q.Encoder](ctx, 0), ixgo.DirectCallArg[reflect.Value](ctx, 1)))
+func method_ptr_Encoder_EncodeValue(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoder).EncodeValue(reg.DirectCallArg[*q.Encoder](ctx, 0), reg.DirectCallArg[reflect.Value](ctx, 1)))
 }
 
-func func_NewDecoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewDecoder(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NewDecoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewDecoder(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewEncoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewEncoder(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewEncoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewEncoder(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_Register(ctx ixgo.DirectCallContext) {
-	q.Register(ixgo.DirectCallArg[any](ctx, 0))
+func func_Register(ctx reg.DirectCallContext) {
+	q.Register(reg.DirectCallArg[any](ctx, 0))
 }
 
-func func_RegisterName(ctx ixgo.DirectCallContext) {
-	q.RegisterName(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[any](ctx, 1))
+func func_RegisterName(ctx reg.DirectCallContext) {
+	q.RegisterName(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[any](ctx, 1))
 }

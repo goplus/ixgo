@@ -120,7 +120,14 @@ func HasPackage(path string) bool {
 // LookupPackage returns the registered descriptor, loading it on first use.
 func LookupPackage(path string) (*Package, bool) {
 	e, ok := packages[path]
-	return e.get(), ok
+	if !ok {
+		return nil, false
+	}
+	pkg := e.get()
+	if pkg != nil {
+		hostBindings.registerDirectCallMethods(pkg.Path, pkg.NamedTypes)
+	}
+	return pkg, true
 }
 
 // LookupEagerPackage returns the descriptor if path was first registered eagerly.
@@ -133,24 +140,27 @@ func LookupEagerPackage(path string) (*Package, bool) {
 // RegisterPackage registers pkg or merges it into the existing descriptor.
 // Register packages before constructing interpreters that use them.
 func RegisterPackage(pkg *Package) {
-	if old, ok := LookupPackage(pkg.Path); ok {
+	if entry, ok := packages[pkg.Path]; ok {
+		old := entry.get()
 		old.merge(pkg)
-		entry := packages[pkg.Path]
 		entry.version++
 		packages[pkg.Path] = entry
+		hostBindings.registerDirectCallMethods(old.Path, old.NamedTypes)
 		return
 	}
 	packages[pkg.Path] = packageEntry{pkg: pkg, version: 1}
+	hostBindings.registerDirectCallMethods(pkg.Path, pkg.NamedTypes)
 }
 
 // RegisterPackageLazy registers a loader that runs once on first lookup.
 // If path is already registered, load runs immediately to merge its descriptor.
 func RegisterPackageLazy(path string, load func() *Package) {
-	if old, ok := LookupPackage(path); ok {
+	if entry, ok := packages[path]; ok {
+		old := entry.get()
 		old.merge(load())
-		entry := packages[path]
 		entry.version++
 		packages[path] = entry
+		hostBindings.registerDirectCallMethods(old.Path, old.NamedTypes)
 		return
 	}
 	packages[path] = packageEntry{load: sync.OnceValue(load), version: 1}

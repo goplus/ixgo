@@ -2566,8 +2566,8 @@ func TestBytecodeRuntimeTypeShapes(t *testing.T) {
 func TestBytecodeDirectAdapterResolution(t *testing.T) {
 	const key = "ixgo.coverage.Adapter"
 	adapter := bytecodeCapturedDirectAdapter(1)
-	hostBindings.adapters.Store(key, adapter)
-	defer hostBindings.adapters.Delete(key)
+	RegisterDirectCalls("ixgo.coverage", map[string]DirectCallAdapter{"Adapter": adapter})
+	t.Cleanup(func() { RegisterDirectCalls("ixgo.coverage", map[string]DirectCallAdapter{"Adapter": nil}) })
 	e := bytecodeEncoder{interp: &Interp{bytecodeSnapshot: bytecodeSnapshot{exportHost: bytecodeExportHost{adapters: make(map[bytecodeFunctionKey]string)}}}}
 	rememberBytecodeSymbol(e.interp.exportHost.adapters, key, reflect.ValueOf(adapter))
 	if got := e.directAdapter(adapter); got != key || e.err != nil {
@@ -3875,11 +3875,7 @@ func viaGlobal(p *int) int { return *p }
 		}, Vars: map[string]reflect.Value{"G": reflect.ValueOf(g)}})
 	}
 	t.Cleanup(func() {
-		hostBindings.packages.Delete(path)
-		hostBindings.selectors.Delete(path)
-		hostBindings.indexed.Delete(path)
-		hostBindings.adapters.Delete(path + ".A")
-		hostBindings.adapters.Delete(path + ".B")
+		RegisterDirectCalls(path, map[string]DirectCallAdapter{"A": nil, "B": nil})
 	})
 	for _, direct := range []bool{false, true} {
 		name := "reflected"

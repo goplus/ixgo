@@ -8,26 +8,26 @@ package importer
 import (
 	q "go/importer"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	token "go/token"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("go/importer", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("go/importer", map[string]reg.DirectCallAdapter{
 		"Default":     func_Default,
 		"For":         func_For,
 		"ForCompiler": func_ForCompiler,
 	})
 }
 
-func func_Default(ctx ixgo.DirectCallContext) {
+func func_Default(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Default())
 }
 
-func func_For(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.For(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[q.Lookup](ctx, 1)))
+func func_For(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.For(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[q.Lookup](ctx, 1)))
 }
 
-func func_ForCompiler(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ForCompiler(ixgo.DirectCallArg[*token.FileSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[q.Lookup](ctx, 2)))
+func func_ForCompiler(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ForCompiler(reg.DirectCallArg[*token.FileSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[q.Lookup](ctx, 2)))
 }

@@ -2479,23 +2479,12 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
  import "io"
  import "fmt"
  func Read(r io.Reader)string{b:=make([]byte,2);n,e:=r.Read(b);if n!=2||e!=nil{panic(fmt.Sprintf("n=%d err=%v",n,e))};s:=string(b);n,e=r.Read(b);if n!=1||e!=nil{panic("second read")};s+=string(b[:n]);n,e=r.Read(b);if n!=0||e!=io.EOF{panic("EOF")};return s}`
-	typ := reflect.TypeFor[*strings.Reader]()
-	old, exists := hostBindings.methods.Load(typ)
-	methods := new(sync.Map)
 	calls := 0
-	methods.Store("Read", DirectCallAdapter(func(c DirectCallContext) {
+	registerTestMethodAdapter(t, "ixgo.test/adapter-reader", reflect.TypeFor[*strings.Reader](), "Read", func(c DirectCallContext) {
 		calls++
 		n, e := DirectCallArg[*strings.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
 		c.SetResult(tuple{n, e})
-	}))
-	hostBindings.methods.Store(typ, methods)
-	defer func() {
-		if exists {
-			hostBindings.methods.Store(typ, old)
-		} else {
-			hostBindings.methods.Delete(typ)
-		}
-	}()
+	})
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("external_reader.go", src)
 		if err != nil {

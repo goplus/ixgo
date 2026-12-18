@@ -8,12 +8,12 @@ package coverage
 import (
 	q "runtime/coverage"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("runtime/coverage", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("runtime/coverage", map[string]reg.DirectCallAdapter{
 		"ClearCounters":    func_ClearCounters,
 		"WriteCounters":    func_WriteCounters,
 		"WriteCountersDir": func_WriteCountersDir,
@@ -22,22 +22,22 @@ func init() {
 	})
 }
 
-func func_ClearCounters(ctx ixgo.DirectCallContext) {
+func func_ClearCounters(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.ClearCounters())
 }
 
-func func_WriteCounters(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WriteCounters(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_WriteCounters(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WriteCounters(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_WriteCountersDir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WriteCountersDir(ixgo.DirectCallArg[string](ctx, 0)))
+func func_WriteCountersDir(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WriteCountersDir(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_WriteMeta(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WriteMeta(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_WriteMeta(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WriteMeta(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_WriteMetaDir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WriteMetaDir(ixgo.DirectCallArg[string](ctx, 0)))
+func func_WriteMetaDir(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WriteMetaDir(reg.DirectCallArg[string](ctx, 0)))
 }

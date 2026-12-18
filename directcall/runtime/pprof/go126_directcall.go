@@ -9,12 +9,12 @@ import (
 	q "runtime/pprof"
 
 	context "context"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("runtime/pprof", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("runtime/pprof", map[string]reg.DirectCallAdapter{
 		"(*Profile).Add":     method_ptr_Profile_Add,
 		"(*Profile).Count":   method_ptr_Profile_Count,
 		"(*Profile).Name":    method_ptr_Profile_Name,
@@ -34,66 +34,66 @@ func init() {
 	})
 }
 
-func func_Do(ctx ixgo.DirectCallContext) {
-	q.Do(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[q.LabelSet](ctx, 1), ixgo.DirectCallArg[func(context.Context)](ctx, 2))
+func func_Do(ctx reg.DirectCallContext) {
+	q.Do(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[q.LabelSet](ctx, 1), reg.DirectCallArg[func(context.Context)](ctx, 2))
 }
 
-func func_ForLabels(ctx ixgo.DirectCallContext) {
-	q.ForLabels(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[func(key string, value string) bool](ctx, 1))
+func func_ForLabels(ctx reg.DirectCallContext) {
+	q.ForLabels(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[func(key string, value string) bool](ctx, 1))
 }
 
-func func_Labels(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Labels(ixgo.DirectCallArg[[]string](ctx, 0)...))
+func func_Labels(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Labels(reg.DirectCallArg[[]string](ctx, 0)...))
 }
 
-func func_Lookup(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Lookup(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Lookup(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Lookup(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_NewProfile(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewProfile(ixgo.DirectCallArg[string](ctx, 0)))
+func func_NewProfile(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewProfile(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_ptr_Profile_Add(ctx ixgo.DirectCallContext) {
-	(*q.Profile).Add(ixgo.DirectCallArg[*q.Profile](ctx, 0), ixgo.DirectCallArg[any](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_ptr_Profile_Add(ctx reg.DirectCallContext) {
+	(*q.Profile).Add(reg.DirectCallArg[*q.Profile](ctx, 0), reg.DirectCallArg[any](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func method_ptr_Profile_Count(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Profile).Count(ixgo.DirectCallArg[*q.Profile](ctx, 0)))
+func method_ptr_Profile_Count(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Profile).Count(reg.DirectCallArg[*q.Profile](ctx, 0)))
 }
 
-func method_ptr_Profile_Name(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Profile).Name(ixgo.DirectCallArg[*q.Profile](ctx, 0)))
+func method_ptr_Profile_Name(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Profile).Name(reg.DirectCallArg[*q.Profile](ctx, 0)))
 }
 
-func method_ptr_Profile_Remove(ctx ixgo.DirectCallContext) {
-	(*q.Profile).Remove(ixgo.DirectCallArg[*q.Profile](ctx, 0), ixgo.DirectCallArg[any](ctx, 1))
+func method_ptr_Profile_Remove(ctx reg.DirectCallContext) {
+	(*q.Profile).Remove(reg.DirectCallArg[*q.Profile](ctx, 0), reg.DirectCallArg[any](ctx, 1))
 }
 
-func method_ptr_Profile_WriteTo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Profile).WriteTo(ixgo.DirectCallArg[*q.Profile](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Profile_WriteTo(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Profile).WriteTo(reg.DirectCallArg[*q.Profile](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func func_Profiles(ctx ixgo.DirectCallContext) {
+func func_Profiles(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Profiles())
 }
 
-func func_SetGoroutineLabels(ctx ixgo.DirectCallContext) {
-	q.SetGoroutineLabels(ixgo.DirectCallArg[context.Context](ctx, 0))
+func func_SetGoroutineLabels(ctx reg.DirectCallContext) {
+	q.SetGoroutineLabels(reg.DirectCallArg[context.Context](ctx, 0))
 }
 
-func func_StartCPUProfile(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StartCPUProfile(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_StartCPUProfile(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StartCPUProfile(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_StopCPUProfile(ctx ixgo.DirectCallContext) {
+func func_StopCPUProfile(ctx reg.DirectCallContext) {
 	q.StopCPUProfile()
 }
 
-func func_WithLabels(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WithLabels(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[q.LabelSet](ctx, 1)))
+func func_WithLabels(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WithLabels(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[q.LabelSet](ctx, 1)))
 }
 
-func func_WriteHeapProfile(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WriteHeapProfile(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_WriteHeapProfile(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WriteHeapProfile(reg.DirectCallArg[io.Writer](ctx, 0)))
 }

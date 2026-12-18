@@ -8,13 +8,13 @@ package tar
 import (
 	q "archive/tar"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 	fs "io/fs"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("archive/tar", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("archive/tar", map[string]reg.DirectCallAdapter{
 		"(*Format).String":      method_ptr_Format_String,
 		"(*Header).FileInfo":    method_ptr_Header_FileInfo,
 		"(*Writer).AddFS":       method_ptr_Writer_AddFS,
@@ -27,38 +27,38 @@ func init() {
 	})
 }
 
-func method_Format_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Format.String(ixgo.DirectCallArg[q.Format](ctx, 0)))
+func method_Format_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Format.String(reg.DirectCallArg[q.Format](ctx, 0)))
 }
 
-func method_ptr_Format_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Format).String(ixgo.DirectCallArg[*q.Format](ctx, 0)))
+func method_ptr_Format_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Format).String(reg.DirectCallArg[*q.Format](ctx, 0)))
 }
 
-func method_ptr_Header_FileInfo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Header).FileInfo(ixgo.DirectCallArg[*q.Header](ctx, 0)))
+func method_ptr_Header_FileInfo(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Header).FileInfo(reg.DirectCallArg[*q.Header](ctx, 0)))
 }
 
-func func_NewReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReader(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NewReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReader(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_AddFS(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).AddFS(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[fs.FS](ctx, 1)))
+func method_ptr_Writer_AddFS(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).AddFS(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[fs.FS](ctx, 1)))
 }
 
-func method_ptr_Writer_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Close(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Close(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Flush(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Flush(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Flush(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Flush(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_WriteHeader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).WriteHeader(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[*q.Header](ctx, 1)))
+func method_ptr_Writer_WriteHeader(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).WriteHeader(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[*q.Header](ctx, 1)))
 }

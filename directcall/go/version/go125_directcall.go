@@ -8,25 +8,25 @@ package version
 import (
 	q "go/version"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("go/version", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("go/version", map[string]reg.DirectCallAdapter{
 		"Compare": func_Compare,
 		"IsValid": func_IsValid,
 		"Lang":    func_Lang,
 	})
 }
 
-func func_Compare(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Compare(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Compare(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Compare(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_IsValid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsValid(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsValid(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsValid(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Lang(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Lang(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Lang(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Lang(reg.DirectCallArg[string](ctx, 0)))
 }

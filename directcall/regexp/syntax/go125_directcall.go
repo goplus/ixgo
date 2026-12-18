@@ -8,11 +8,11 @@ package syntax
 import (
 	q "regexp/syntax"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("regexp/syntax", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("regexp/syntax", map[string]reg.DirectCallAdapter{
 		"(*Error).Error":          method_ptr_Error_Error,
 		"(*ErrorCode).String":     method_ptr_ErrorCode_String,
 		"(*Inst).MatchEmptyWidth": method_ptr_Inst_MatchEmptyWidth,
@@ -36,82 +36,82 @@ func init() {
 	})
 }
 
-func func_EmptyOpContext(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EmptyOpContext(ixgo.DirectCallArg[rune](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_EmptyOpContext(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EmptyOpContext(reg.DirectCallArg[rune](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_ptr_Error_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Error).Error(ixgo.DirectCallArg[*q.Error](ctx, 0)))
+func method_ptr_Error_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Error).Error(reg.DirectCallArg[*q.Error](ctx, 0)))
 }
 
-func method_ErrorCode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ErrorCode.String(ixgo.DirectCallArg[q.ErrorCode](ctx, 0)))
+func method_ErrorCode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ErrorCode.String(reg.DirectCallArg[q.ErrorCode](ctx, 0)))
 }
 
-func method_ptr_ErrorCode_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ErrorCode).String(ixgo.DirectCallArg[*q.ErrorCode](ctx, 0)))
+func method_ptr_ErrorCode_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ErrorCode).String(reg.DirectCallArg[*q.ErrorCode](ctx, 0)))
 }
 
-func method_ptr_Inst_MatchEmptyWidth(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Inst).MatchEmptyWidth(ixgo.DirectCallArg[*q.Inst](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1), ixgo.DirectCallArg[rune](ctx, 2)))
+func method_ptr_Inst_MatchEmptyWidth(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Inst).MatchEmptyWidth(reg.DirectCallArg[*q.Inst](ctx, 0), reg.DirectCallArg[rune](ctx, 1), reg.DirectCallArg[rune](ctx, 2)))
 }
 
-func method_ptr_Inst_MatchRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Inst).MatchRune(ixgo.DirectCallArg[*q.Inst](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_ptr_Inst_MatchRune(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Inst).MatchRune(reg.DirectCallArg[*q.Inst](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_ptr_Inst_MatchRunePos(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Inst).MatchRunePos(ixgo.DirectCallArg[*q.Inst](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func method_ptr_Inst_MatchRunePos(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Inst).MatchRunePos(reg.DirectCallArg[*q.Inst](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func method_ptr_Inst_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Inst).String(ixgo.DirectCallArg[*q.Inst](ctx, 0)))
+func method_ptr_Inst_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Inst).String(reg.DirectCallArg[*q.Inst](ctx, 0)))
 }
 
-func method_InstOp_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.InstOp.String(ixgo.DirectCallArg[q.InstOp](ctx, 0)))
+func method_InstOp_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.InstOp.String(reg.DirectCallArg[q.InstOp](ctx, 0)))
 }
 
-func method_ptr_InstOp_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.InstOp).String(ixgo.DirectCallArg[*q.InstOp](ctx, 0)))
+func method_ptr_InstOp_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.InstOp).String(reg.DirectCallArg[*q.InstOp](ctx, 0)))
 }
 
-func func_IsWordChar(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsWordChar(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_IsWordChar(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsWordChar(reg.DirectCallArg[rune](ctx, 0)))
 }
 
-func method_Op_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Op.String(ixgo.DirectCallArg[q.Op](ctx, 0)))
+func method_Op_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Op.String(reg.DirectCallArg[q.Op](ctx, 0)))
 }
 
-func method_ptr_Op_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Op).String(ixgo.DirectCallArg[*q.Op](ctx, 0)))
+func method_ptr_Op_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Op).String(reg.DirectCallArg[*q.Op](ctx, 0)))
 }
 
-func method_ptr_Prog_StartCond(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Prog).StartCond(ixgo.DirectCallArg[*q.Prog](ctx, 0)))
+func method_ptr_Prog_StartCond(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Prog).StartCond(reg.DirectCallArg[*q.Prog](ctx, 0)))
 }
 
-func method_ptr_Prog_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Prog).String(ixgo.DirectCallArg[*q.Prog](ctx, 0)))
+func method_ptr_Prog_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Prog).String(reg.DirectCallArg[*q.Prog](ctx, 0)))
 }
 
-func method_ptr_Regexp_CapNames(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).CapNames(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_CapNames(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).CapNames(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }
 
-func method_ptr_Regexp_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).Equal(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[*q.Regexp](ctx, 1)))
+func method_ptr_Regexp_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).Equal(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[*q.Regexp](ctx, 1)))
 }
 
-func method_ptr_Regexp_MaxCap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).MaxCap(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_MaxCap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).MaxCap(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }
 
-func method_ptr_Regexp_Simplify(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).Simplify(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_Simplify(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).Simplify(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }
 
-func method_ptr_Regexp_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).String(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).String(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }

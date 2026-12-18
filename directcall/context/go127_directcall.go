@@ -8,11 +8,11 @@ package context
 import (
 	q "context"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("context", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("context", map[string]reg.DirectCallAdapter{
 		"AfterFunc":     func_AfterFunc,
 		"Background":    func_Background,
 		"Cause":         func_Cause,
@@ -22,26 +22,26 @@ func init() {
 	})
 }
 
-func func_AfterFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AfterFunc(ixgo.DirectCallArg[q.Context](ctx, 0), ixgo.DirectCallArg[func()](ctx, 1)))
+func func_AfterFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AfterFunc(reg.DirectCallArg[q.Context](ctx, 0), reg.DirectCallArg[func()](ctx, 1)))
 }
 
-func func_Background(ctx ixgo.DirectCallContext) {
+func func_Background(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Background())
 }
 
-func func_Cause(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Cause(ixgo.DirectCallArg[q.Context](ctx, 0)))
+func func_Cause(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Cause(reg.DirectCallArg[q.Context](ctx, 0)))
 }
 
-func func_TODO(ctx ixgo.DirectCallContext) {
+func func_TODO(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.TODO())
 }
 
-func func_WithValue(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WithValue(ixgo.DirectCallArg[q.Context](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[interface{}](ctx, 2)))
+func func_WithValue(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WithValue(reg.DirectCallArg[q.Context](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[interface{}](ctx, 2)))
 }
 
-func func_WithoutCancel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WithoutCancel(ixgo.DirectCallArg[q.Context](ctx, 0)))
+func func_WithoutCancel(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WithoutCancel(reg.DirectCallArg[q.Context](ctx, 0)))
 }
