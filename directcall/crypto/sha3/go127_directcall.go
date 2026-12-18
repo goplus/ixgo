@@ -8,11 +8,11 @@ package sha3
 import (
 	q "crypto/sha3"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/sha3", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/sha3", map[string]reg.DirectCallAdapter{
 		"(*SHA3).BlockSize":        method_ptr_SHA3_BlockSize,
 		"(*SHA3).Reset":            method_ptr_SHA3_Reset,
 		"(*SHA3).Size":             method_ptr_SHA3_Size,
@@ -38,90 +38,90 @@ func init() {
 	})
 }
 
-func func_New224(ctx ixgo.DirectCallContext) {
+func func_New224(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New224())
 }
 
-func func_New256(ctx ixgo.DirectCallContext) {
+func func_New256(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New256())
 }
 
-func func_New384(ctx ixgo.DirectCallContext) {
+func func_New384(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New384())
 }
 
-func func_New512(ctx ixgo.DirectCallContext) {
+func func_New512(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New512())
 }
 
-func func_NewCSHAKE128(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCSHAKE128(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewCSHAKE128(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCSHAKE128(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewCSHAKE256(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCSHAKE256(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_NewCSHAKE256(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCSHAKE256(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewSHAKE128(ctx ixgo.DirectCallContext) {
+func func_NewSHAKE128(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NewSHAKE128())
 }
 
-func func_NewSHAKE256(ctx ixgo.DirectCallContext) {
+func func_NewSHAKE256(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NewSHAKE256())
 }
 
-func method_ptr_SHA3_BlockSize(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SHA3).BlockSize(ixgo.DirectCallArg[*q.SHA3](ctx, 0)))
+func method_ptr_SHA3_BlockSize(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SHA3).BlockSize(reg.DirectCallArg[*q.SHA3](ctx, 0)))
 }
 
-func method_ptr_SHA3_Reset(ctx ixgo.DirectCallContext) {
-	(*q.SHA3).Reset(ixgo.DirectCallArg[*q.SHA3](ctx, 0))
+func method_ptr_SHA3_Reset(ctx reg.DirectCallContext) {
+	(*q.SHA3).Reset(reg.DirectCallArg[*q.SHA3](ctx, 0))
 }
 
-func method_ptr_SHA3_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SHA3).Size(ixgo.DirectCallArg[*q.SHA3](ctx, 0)))
+func method_ptr_SHA3_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SHA3).Size(reg.DirectCallArg[*q.SHA3](ctx, 0)))
 }
 
-func method_ptr_SHA3_Sum(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SHA3).Sum(ixgo.DirectCallArg[*q.SHA3](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_SHA3_Sum(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SHA3).Sum(reg.DirectCallArg[*q.SHA3](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_SHA3_UnmarshalBinary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SHA3).UnmarshalBinary(ixgo.DirectCallArg[*q.SHA3](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_SHA3_UnmarshalBinary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SHA3).UnmarshalBinary(reg.DirectCallArg[*q.SHA3](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_SHAKE_BlockSize(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SHAKE).BlockSize(ixgo.DirectCallArg[*q.SHAKE](ctx, 0)))
+func method_ptr_SHAKE_BlockSize(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SHAKE).BlockSize(reg.DirectCallArg[*q.SHAKE](ctx, 0)))
 }
 
-func method_ptr_SHAKE_Reset(ctx ixgo.DirectCallContext) {
-	(*q.SHAKE).Reset(ixgo.DirectCallArg[*q.SHAKE](ctx, 0))
+func method_ptr_SHAKE_Reset(ctx reg.DirectCallContext) {
+	(*q.SHAKE).Reset(reg.DirectCallArg[*q.SHAKE](ctx, 0))
 }
 
-func method_ptr_SHAKE_UnmarshalBinary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SHAKE).UnmarshalBinary(ixgo.DirectCallArg[*q.SHAKE](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_SHAKE_UnmarshalBinary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SHAKE).UnmarshalBinary(reg.DirectCallArg[*q.SHAKE](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_Sum224(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum224(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum224(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum224(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_Sum256(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum256(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum256(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum256(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_Sum384(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum384(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum384(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum384(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_Sum512(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum512(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum512(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum512(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_SumSHAKE128(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SumSHAKE128(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_SumSHAKE128(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SumSHAKE128(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_SumSHAKE256(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SumSHAKE256(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_SumSHAKE256(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SumSHAKE256(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }

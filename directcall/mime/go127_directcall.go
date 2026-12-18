@@ -8,11 +8,11 @@ package mime
 import (
 	q "mime"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("mime", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("mime", map[string]reg.DirectCallAdapter{
 		"(*WordEncoder).Encode": method_ptr_WordEncoder_Encode,
 		"(WordEncoder).Encode":  method_WordEncoder_Encode,
 		"AddExtensionType":      func_AddExtensionType,
@@ -21,22 +21,22 @@ func init() {
 	})
 }
 
-func func_AddExtensionType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AddExtensionType(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_AddExtensionType(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AddExtensionType(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_FormatMediaType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FormatMediaType(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[map[string]string](ctx, 1)))
+func func_FormatMediaType(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FormatMediaType(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[map[string]string](ctx, 1)))
 }
 
-func func_TypeByExtension(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeByExtension(ixgo.DirectCallArg[string](ctx, 0)))
+func func_TypeByExtension(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeByExtension(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_WordEncoder_Encode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WordEncoder.Encode(ixgo.DirectCallArg[q.WordEncoder](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_WordEncoder_Encode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WordEncoder.Encode(reg.DirectCallArg[q.WordEncoder](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_ptr_WordEncoder_Encode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.WordEncoder).Encode(ixgo.DirectCallArg[*q.WordEncoder](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_ptr_WordEncoder_Encode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.WordEncoder).Encode(reg.DirectCallArg[*q.WordEncoder](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }

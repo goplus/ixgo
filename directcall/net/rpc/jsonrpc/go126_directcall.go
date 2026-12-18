@@ -8,12 +8,12 @@ package jsonrpc
 import (
 	q "net/rpc/jsonrpc"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("net/rpc/jsonrpc", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("net/rpc/jsonrpc", map[string]reg.DirectCallAdapter{
 		"NewClient":      func_NewClient,
 		"NewClientCodec": func_NewClientCodec,
 		"NewServerCodec": func_NewServerCodec,
@@ -21,18 +21,18 @@ func init() {
 	})
 }
 
-func func_NewClient(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewClient(ixgo.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
+func func_NewClient(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewClient(reg.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
 }
 
-func func_NewClientCodec(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewClientCodec(ixgo.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
+func func_NewClientCodec(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewClientCodec(reg.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
 }
 
-func func_NewServerCodec(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewServerCodec(ixgo.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
+func func_NewServerCodec(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewServerCodec(reg.DirectCallArg[io.ReadWriteCloser](ctx, 0)))
 }
 
-func func_ServeConn(ctx ixgo.DirectCallContext) {
-	q.ServeConn(ixgo.DirectCallArg[io.ReadWriteCloser](ctx, 0))
+func func_ServeConn(ctx reg.DirectCallContext) {
+	q.ServeConn(reg.DirectCallArg[io.ReadWriteCloser](ctx, 0))
 }

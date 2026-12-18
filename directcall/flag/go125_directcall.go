@@ -9,13 +9,13 @@ import (
 	q "flag"
 
 	encoding "encoding"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 	time "time"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("flag", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("flag", map[string]reg.DirectCallAdapter{
 		"(*FlagSet).Arg":           method_ptr_FlagSet_Arg,
 		"(*FlagSet).Args":          method_ptr_FlagSet_Args,
 		"(*FlagSet).Bool":          method_ptr_FlagSet_Bool,
@@ -87,274 +87,274 @@ func init() {
 	})
 }
 
-func func_Arg(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Arg(ixgo.DirectCallArg[int](ctx, 0)))
+func func_Arg(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Arg(reg.DirectCallArg[int](ctx, 0)))
 }
 
-func func_Args(ctx ixgo.DirectCallContext) {
+func func_Args(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Args())
 }
 
-func func_Bool(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Bool(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[bool](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_Bool(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Bool(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[bool](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_BoolFunc(ctx ixgo.DirectCallContext) {
-	q.BoolFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[func(string) error](ctx, 2))
+func func_BoolFunc(ctx reg.DirectCallContext) {
+	q.BoolFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[func(string) error](ctx, 2))
 }
 
-func func_BoolVar(ctx ixgo.DirectCallContext) {
-	q.BoolVar(ixgo.DirectCallArg[*bool](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[bool](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_BoolVar(ctx reg.DirectCallContext) {
+	q.BoolVar(reg.DirectCallArg[*bool](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[bool](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_Duration(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Duration(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[time.Duration](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_Duration(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Duration(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[time.Duration](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_DurationVar(ctx ixgo.DirectCallContext) {
-	q.DurationVar(ixgo.DirectCallArg[*time.Duration](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[time.Duration](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_DurationVar(ctx reg.DirectCallContext) {
+	q.DurationVar(reg.DirectCallArg[*time.Duration](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[time.Duration](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func method_ptr_FlagSet_Arg(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Arg(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_FlagSet_Arg(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Arg(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_FlagSet_Args(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Args(ixgo.DirectCallArg[*q.FlagSet](ctx, 0)))
+func method_ptr_FlagSet_Args(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Args(reg.DirectCallArg[*q.FlagSet](ctx, 0)))
 }
 
-func method_ptr_FlagSet_Bool(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Bool(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[bool](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_Bool(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Bool(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[bool](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_BoolFunc(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).BoolFunc(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[func(string) error](ctx, 3))
+func method_ptr_FlagSet_BoolFunc(ctx reg.DirectCallContext) {
+	(*q.FlagSet).BoolFunc(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[func(string) error](ctx, 3))
 }
 
-func method_ptr_FlagSet_BoolVar(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).BoolVar(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*bool](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[bool](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_BoolVar(ctx reg.DirectCallContext) {
+	(*q.FlagSet).BoolVar(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*bool](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[bool](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_Duration(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Duration(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[time.Duration](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_Duration(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Duration(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[time.Duration](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_DurationVar(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).DurationVar(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*time.Duration](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[time.Duration](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_DurationVar(ctx reg.DirectCallContext) {
+	(*q.FlagSet).DurationVar(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*time.Duration](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[time.Duration](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_ErrorHandling(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).ErrorHandling(ixgo.DirectCallArg[*q.FlagSet](ctx, 0)))
+func method_ptr_FlagSet_ErrorHandling(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).ErrorHandling(reg.DirectCallArg[*q.FlagSet](ctx, 0)))
 }
 
-func method_ptr_FlagSet_Float64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Float64(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[float64](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_Float64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Float64(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[float64](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_Float64Var(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).Float64Var(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*float64](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[float64](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_Float64Var(ctx reg.DirectCallContext) {
+	(*q.FlagSet).Float64Var(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*float64](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[float64](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_Func(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).Func(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[func(string) error](ctx, 3))
+func method_ptr_FlagSet_Func(ctx reg.DirectCallContext) {
+	(*q.FlagSet).Func(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[func(string) error](ctx, 3))
 }
 
-func method_ptr_FlagSet_Init(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).Init(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[q.ErrorHandling](ctx, 2))
+func method_ptr_FlagSet_Init(ctx reg.DirectCallContext) {
+	(*q.FlagSet).Init(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[q.ErrorHandling](ctx, 2))
 }
 
-func method_ptr_FlagSet_Int(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Int(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_Int(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Int(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_Int64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Int64(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int64](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_Int64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Int64(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int64](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_Int64Var(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).Int64Var(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*int64](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[int64](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_Int64Var(ctx reg.DirectCallContext) {
+	(*q.FlagSet).Int64Var(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*int64](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[int64](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_IntVar(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).IntVar(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*int](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[int](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_IntVar(ctx reg.DirectCallContext) {
+	(*q.FlagSet).IntVar(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*int](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[int](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_Lookup(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Lookup(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_FlagSet_Lookup(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Lookup(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_FlagSet_NArg(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).NArg(ixgo.DirectCallArg[*q.FlagSet](ctx, 0)))
+func method_ptr_FlagSet_NArg(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).NArg(reg.DirectCallArg[*q.FlagSet](ctx, 0)))
 }
 
-func method_ptr_FlagSet_NFlag(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).NFlag(ixgo.DirectCallArg[*q.FlagSet](ctx, 0)))
+func method_ptr_FlagSet_NFlag(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).NFlag(reg.DirectCallArg[*q.FlagSet](ctx, 0)))
 }
 
-func method_ptr_FlagSet_Name(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Name(ixgo.DirectCallArg[*q.FlagSet](ctx, 0)))
+func method_ptr_FlagSet_Name(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Name(reg.DirectCallArg[*q.FlagSet](ctx, 0)))
 }
 
-func method_ptr_FlagSet_Output(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Output(ixgo.DirectCallArg[*q.FlagSet](ctx, 0)))
+func method_ptr_FlagSet_Output(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Output(reg.DirectCallArg[*q.FlagSet](ctx, 0)))
 }
 
-func method_ptr_FlagSet_Parse(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Parse(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[[]string](ctx, 1)))
+func method_ptr_FlagSet_Parse(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Parse(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[[]string](ctx, 1)))
 }
 
-func method_ptr_FlagSet_Parsed(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Parsed(ixgo.DirectCallArg[*q.FlagSet](ctx, 0)))
+func method_ptr_FlagSet_Parsed(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Parsed(reg.DirectCallArg[*q.FlagSet](ctx, 0)))
 }
 
-func method_ptr_FlagSet_PrintDefaults(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).PrintDefaults(ixgo.DirectCallArg[*q.FlagSet](ctx, 0))
+func method_ptr_FlagSet_PrintDefaults(ctx reg.DirectCallContext) {
+	(*q.FlagSet).PrintDefaults(reg.DirectCallArg[*q.FlagSet](ctx, 0))
 }
 
-func method_ptr_FlagSet_Set(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Set(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_ptr_FlagSet_Set(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Set(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_ptr_FlagSet_SetOutput(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).SetOutput(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1))
+func method_ptr_FlagSet_SetOutput(ctx reg.DirectCallContext) {
+	(*q.FlagSet).SetOutput(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1))
 }
 
-func method_ptr_FlagSet_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).String(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).String(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_StringVar(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).StringVar(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[string](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_StringVar(ctx reg.DirectCallContext) {
+	(*q.FlagSet).StringVar(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*string](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[string](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_TextVar(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).TextVar(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[encoding.TextUnmarshaler](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[encoding.TextMarshaler](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_TextVar(ctx reg.DirectCallContext) {
+	(*q.FlagSet).TextVar(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[encoding.TextUnmarshaler](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[encoding.TextMarshaler](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_Uint(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Uint(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[uint](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_Uint(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Uint(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[uint](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_Uint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FlagSet).Uint64(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[uint64](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func method_ptr_FlagSet_Uint64(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FlagSet).Uint64(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[uint64](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func method_ptr_FlagSet_Uint64Var(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).Uint64Var(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*uint64](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[uint64](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_Uint64Var(ctx reg.DirectCallContext) {
+	(*q.FlagSet).Uint64Var(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*uint64](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[uint64](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_UintVar(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).UintVar(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[*uint](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[uint](ctx, 3), ixgo.DirectCallArg[string](ctx, 4))
+func method_ptr_FlagSet_UintVar(ctx reg.DirectCallContext) {
+	(*q.FlagSet).UintVar(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[*uint](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[uint](ctx, 3), reg.DirectCallArg[string](ctx, 4))
 }
 
-func method_ptr_FlagSet_Var(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).Var(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[q.Value](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func method_ptr_FlagSet_Var(ctx reg.DirectCallContext) {
+	(*q.FlagSet).Var(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[q.Value](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func method_ptr_FlagSet_Visit(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).Visit(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[func(*q.Flag)](ctx, 1))
+func method_ptr_FlagSet_Visit(ctx reg.DirectCallContext) {
+	(*q.FlagSet).Visit(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[func(*q.Flag)](ctx, 1))
 }
 
-func method_ptr_FlagSet_VisitAll(ctx ixgo.DirectCallContext) {
-	(*q.FlagSet).VisitAll(ixgo.DirectCallArg[*q.FlagSet](ctx, 0), ixgo.DirectCallArg[func(*q.Flag)](ctx, 1))
+func method_ptr_FlagSet_VisitAll(ctx reg.DirectCallContext) {
+	(*q.FlagSet).VisitAll(reg.DirectCallArg[*q.FlagSet](ctx, 0), reg.DirectCallArg[func(*q.Flag)](ctx, 1))
 }
 
-func func_Float64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float64(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_Float64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float64(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[float64](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_Float64Var(ctx ixgo.DirectCallContext) {
-	q.Float64Var(ixgo.DirectCallArg[*float64](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[float64](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_Float64Var(ctx reg.DirectCallContext) {
+	q.Float64Var(reg.DirectCallArg[*float64](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[float64](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_Func(ctx ixgo.DirectCallContext) {
-	q.Func(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[func(string) error](ctx, 2))
+func func_Func(ctx reg.DirectCallContext) {
+	q.Func(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[func(string) error](ctx, 2))
 }
 
-func func_Int(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Int(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_Int(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Int(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_Int64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Int64(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_Int64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Int64(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[int64](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_Int64Var(ctx ixgo.DirectCallContext) {
-	q.Int64Var(ixgo.DirectCallArg[*int64](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int64](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_Int64Var(ctx reg.DirectCallContext) {
+	q.Int64Var(reg.DirectCallArg[*int64](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int64](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_IntVar(ctx ixgo.DirectCallContext) {
-	q.IntVar(ixgo.DirectCallArg[*int](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_IntVar(ctx reg.DirectCallContext) {
+	q.IntVar(reg.DirectCallArg[*int](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_Lookup(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Lookup(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Lookup(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Lookup(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_NArg(ctx ixgo.DirectCallContext) {
+func func_NArg(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NArg())
 }
 
-func func_NFlag(ctx ixgo.DirectCallContext) {
+func func_NFlag(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NFlag())
 }
 
-func func_NewFlagSet(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewFlagSet(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[q.ErrorHandling](ctx, 1)))
+func func_NewFlagSet(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewFlagSet(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[q.ErrorHandling](ctx, 1)))
 }
 
-func func_Parse(ctx ixgo.DirectCallContext) {
+func func_Parse(ctx reg.DirectCallContext) {
 	q.Parse()
 }
 
-func func_Parsed(ctx ixgo.DirectCallContext) {
+func func_Parsed(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Parsed())
 }
 
-func func_PrintDefaults(ctx ixgo.DirectCallContext) {
+func func_PrintDefaults(ctx reg.DirectCallContext) {
 	q.PrintDefaults()
 }
 
-func func_Set(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Set(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Set(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Set(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.String(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.String(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_StringVar(ctx ixgo.DirectCallContext) {
-	q.StringVar(ixgo.DirectCallArg[*string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_StringVar(ctx reg.DirectCallContext) {
+	q.StringVar(reg.DirectCallArg[*string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_TextVar(ctx ixgo.DirectCallContext) {
-	q.TextVar(ixgo.DirectCallArg[encoding.TextUnmarshaler](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[encoding.TextMarshaler](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_TextVar(ctx reg.DirectCallContext) {
+	q.TextVar(reg.DirectCallArg[encoding.TextUnmarshaler](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[encoding.TextMarshaler](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_Uint(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Uint(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[uint](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_Uint(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Uint(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[uint](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_Uint64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Uint64(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_Uint64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Uint64(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[uint64](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_Uint64Var(ctx ixgo.DirectCallContext) {
-	q.Uint64Var(ixgo.DirectCallArg[*uint64](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[uint64](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_Uint64Var(ctx reg.DirectCallContext) {
+	q.Uint64Var(reg.DirectCallArg[*uint64](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[uint64](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_UintVar(ctx ixgo.DirectCallContext) {
-	q.UintVar(ixgo.DirectCallArg[*uint](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[uint](ctx, 2), ixgo.DirectCallArg[string](ctx, 3))
+func func_UintVar(ctx reg.DirectCallContext) {
+	q.UintVar(reg.DirectCallArg[*uint](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[uint](ctx, 2), reg.DirectCallArg[string](ctx, 3))
 }
 
-func func_Var(ctx ixgo.DirectCallContext) {
-	q.Var(ixgo.DirectCallArg[q.Value](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2))
+func func_Var(ctx reg.DirectCallContext) {
+	q.Var(reg.DirectCallArg[q.Value](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2))
 }
 
-func func_Visit(ctx ixgo.DirectCallContext) {
-	q.Visit(ixgo.DirectCallArg[func(*q.Flag)](ctx, 0))
+func func_Visit(ctx reg.DirectCallContext) {
+	q.Visit(reg.DirectCallArg[func(*q.Flag)](ctx, 0))
 }
 
-func func_VisitAll(ctx ixgo.DirectCallContext) {
-	q.VisitAll(ixgo.DirectCallArg[func(*q.Flag)](ctx, 0))
+func func_VisitAll(ctx reg.DirectCallContext) {
+	q.VisitAll(reg.DirectCallArg[func(*q.Flag)](ctx, 0))
 }

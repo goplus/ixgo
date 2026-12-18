@@ -8,16 +8,16 @@ package cryptotest
 import (
 	q "testing/cryptotest"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	testing "testing"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("testing/cryptotest", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("testing/cryptotest", map[string]reg.DirectCallAdapter{
 		"SetGlobalRandom": func_SetGlobalRandom,
 	})
 }
 
-func func_SetGlobalRandom(ctx ixgo.DirectCallContext) {
-	q.SetGlobalRandom(ixgo.DirectCallArg[*testing.T](ctx, 0), ixgo.DirectCallArg[uint64](ctx, 1))
+func func_SetGlobalRandom(ctx reg.DirectCallContext) {
+	q.SetGlobalRandom(reg.DirectCallArg[*testing.T](ctx, 0), reg.DirectCallArg[uint64](ctx, 1))
 }

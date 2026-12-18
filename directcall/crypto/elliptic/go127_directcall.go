@@ -8,12 +8,12 @@ package elliptic
 import (
 	q "crypto/elliptic"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	big "math/big"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/elliptic", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/elliptic", map[string]reg.DirectCallAdapter{
 		"(*CurveParams).IsOnCurve": method_ptr_CurveParams_IsOnCurve,
 		"(*CurveParams).Params":    method_ptr_CurveParams_Params,
 		"Marshal":                  func_Marshal,
@@ -25,34 +25,34 @@ func init() {
 	})
 }
 
-func method_ptr_CurveParams_IsOnCurve(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CurveParams).IsOnCurve(ixgo.DirectCallArg[*q.CurveParams](ctx, 0), ixgo.DirectCallArg[*big.Int](ctx, 1), ixgo.DirectCallArg[*big.Int](ctx, 2)))
+func method_ptr_CurveParams_IsOnCurve(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CurveParams).IsOnCurve(reg.DirectCallArg[*q.CurveParams](ctx, 0), reg.DirectCallArg[*big.Int](ctx, 1), reg.DirectCallArg[*big.Int](ctx, 2)))
 }
 
-func method_ptr_CurveParams_Params(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CurveParams).Params(ixgo.DirectCallArg[*q.CurveParams](ctx, 0)))
+func method_ptr_CurveParams_Params(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CurveParams).Params(reg.DirectCallArg[*q.CurveParams](ctx, 0)))
 }
 
-func func_Marshal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Marshal(ixgo.DirectCallArg[q.Curve](ctx, 0), ixgo.DirectCallArg[*big.Int](ctx, 1), ixgo.DirectCallArg[*big.Int](ctx, 2)))
+func func_Marshal(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Marshal(reg.DirectCallArg[q.Curve](ctx, 0), reg.DirectCallArg[*big.Int](ctx, 1), reg.DirectCallArg[*big.Int](ctx, 2)))
 }
 
-func func_MarshalCompressed(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MarshalCompressed(ixgo.DirectCallArg[q.Curve](ctx, 0), ixgo.DirectCallArg[*big.Int](ctx, 1), ixgo.DirectCallArg[*big.Int](ctx, 2)))
+func func_MarshalCompressed(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MarshalCompressed(reg.DirectCallArg[q.Curve](ctx, 0), reg.DirectCallArg[*big.Int](ctx, 1), reg.DirectCallArg[*big.Int](ctx, 2)))
 }
 
-func func_P224(ctx ixgo.DirectCallContext) {
+func func_P224(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.P224())
 }
 
-func func_P256(ctx ixgo.DirectCallContext) {
+func func_P256(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.P256())
 }
 
-func func_P384(ctx ixgo.DirectCallContext) {
+func func_P384(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.P384())
 }
 
-func func_P521(ctx ixgo.DirectCallContext) {
+func func_P521(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.P521())
 }

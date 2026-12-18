@@ -8,12 +8,12 @@ package gzip
 import (
 	q "compress/gzip"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("compress/gzip", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("compress/gzip", map[string]reg.DirectCallAdapter{
 		"(*Reader).Close":       method_ptr_Reader_Close,
 		"(*Reader).Multistream": method_ptr_Reader_Multistream,
 		"(*Reader).Reset":       method_ptr_Reader_Reset,
@@ -24,30 +24,30 @@ func init() {
 	})
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func method_ptr_Reader_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).Close(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).Close(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Reader_Multistream(ctx ixgo.DirectCallContext) {
-	(*q.Reader).Multistream(ixgo.DirectCallArg[*q.Reader](ctx, 0), ixgo.DirectCallArg[bool](ctx, 1))
+func method_ptr_Reader_Multistream(ctx reg.DirectCallContext) {
+	(*q.Reader).Multistream(reg.DirectCallArg[*q.Reader](ctx, 0), reg.DirectCallArg[bool](ctx, 1))
 }
 
-func method_ptr_Reader_Reset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).Reset(ixgo.DirectCallArg[*q.Reader](ctx, 0), ixgo.DirectCallArg[io.Reader](ctx, 1)))
+func method_ptr_Reader_Reset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).Reset(reg.DirectCallArg[*q.Reader](ctx, 0), reg.DirectCallArg[io.Reader](ctx, 1)))
 }
 
-func method_ptr_Writer_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Close(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Close(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Flush(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Flush(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Flush(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Flush(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Writer).Reset(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1))
+func method_ptr_Writer_Reset(ctx reg.DirectCallContext) {
+	(*q.Writer).Reset(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1))
 }

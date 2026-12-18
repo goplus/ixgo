@@ -8,12 +8,12 @@ package hex
 import (
 	q "encoding/hex"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("encoding/hex", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("encoding/hex", map[string]reg.DirectCallAdapter{
 		"(*InvalidByteError).Error": method_ptr_InvalidByteError_Error,
 		"(InvalidByteError).Error":  method_InvalidByteError_Error,
 		"AppendEncode":              func_AppendEncode,
@@ -28,46 +28,46 @@ func init() {
 	})
 }
 
-func func_AppendEncode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AppendEncode(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_AppendEncode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AppendEncode(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_DecodedLen(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.DecodedLen(ixgo.DirectCallArg[int](ctx, 0)))
+func func_DecodedLen(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.DecodedLen(reg.DirectCallArg[int](ctx, 0)))
 }
 
-func func_Dump(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Dump(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Dump(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Dump(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_Dumper(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Dumper(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_Dumper(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Dumper(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_Encode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Encode(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_Encode(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Encode(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_EncodeToString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EncodeToString(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_EncodeToString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EncodeToString(reg.DirectCallArg[[]byte](ctx, 0)))
 }
 
-func func_EncodedLen(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EncodedLen(ixgo.DirectCallArg[int](ctx, 0)))
+func func_EncodedLen(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EncodedLen(reg.DirectCallArg[int](ctx, 0)))
 }
 
-func method_InvalidByteError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.InvalidByteError.Error(ixgo.DirectCallArg[q.InvalidByteError](ctx, 0)))
+func method_InvalidByteError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.InvalidByteError.Error(reg.DirectCallArg[q.InvalidByteError](ctx, 0)))
 }
 
-func method_ptr_InvalidByteError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.InvalidByteError).Error(ixgo.DirectCallArg[*q.InvalidByteError](ctx, 0)))
+func method_ptr_InvalidByteError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.InvalidByteError).Error(reg.DirectCallArg[*q.InvalidByteError](ctx, 0)))
 }
 
-func func_NewDecoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewDecoder(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NewDecoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewDecoder(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewEncoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewEncoder(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewEncoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewEncoder(reg.DirectCallArg[io.Writer](ctx, 0)))
 }

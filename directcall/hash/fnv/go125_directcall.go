@@ -8,11 +8,11 @@ package fnv
 import (
 	q "hash/fnv"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("hash/fnv", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("hash/fnv", map[string]reg.DirectCallAdapter{
 		"New128":  func_New128,
 		"New128a": func_New128a,
 		"New32":   func_New32,
@@ -22,26 +22,26 @@ func init() {
 	})
 }
 
-func func_New128(ctx ixgo.DirectCallContext) {
+func func_New128(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New128())
 }
 
-func func_New128a(ctx ixgo.DirectCallContext) {
+func func_New128a(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New128a())
 }
 
-func func_New32(ctx ixgo.DirectCallContext) {
+func func_New32(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New32())
 }
 
-func func_New32a(ctx ixgo.DirectCallContext) {
+func func_New32a(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New32a())
 }
 
-func func_New64(ctx ixgo.DirectCallContext) {
+func func_New64(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New64())
 }
 
-func func_New64a(ctx ixgo.DirectCallContext) {
+func func_New64a(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New64a())
 }

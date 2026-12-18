@@ -8,11 +8,11 @@ package sort
 import (
 	q "sort"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("sort", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("sort", map[string]reg.DirectCallAdapter{
 		"(*Float64Slice).Len":    method_ptr_Float64Slice_Len,
 		"(*Float64Slice).Less":   method_ptr_Float64Slice_Less,
 		"(*Float64Slice).Search": method_ptr_Float64Slice_Search,
@@ -63,190 +63,190 @@ func init() {
 	})
 }
 
-func method_Float64Slice_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float64Slice.Len(ixgo.DirectCallArg[q.Float64Slice](ctx, 0)))
+func method_Float64Slice_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float64Slice.Len(reg.DirectCallArg[q.Float64Slice](ctx, 0)))
 }
 
-func method_ptr_Float64Slice_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Float64Slice).Len(ixgo.DirectCallArg[*q.Float64Slice](ctx, 0)))
+func method_ptr_Float64Slice_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Float64Slice).Len(reg.DirectCallArg[*q.Float64Slice](ctx, 0)))
 }
 
-func method_Float64Slice_Less(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float64Slice.Less(ixgo.DirectCallArg[q.Float64Slice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_Float64Slice_Less(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float64Slice.Less(reg.DirectCallArg[q.Float64Slice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Float64Slice_Less(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Float64Slice).Less(ixgo.DirectCallArg[*q.Float64Slice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Float64Slice_Less(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Float64Slice).Less(reg.DirectCallArg[*q.Float64Slice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_Float64Slice_Search(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float64Slice.Search(ixgo.DirectCallArg[q.Float64Slice](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func method_Float64Slice_Search(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float64Slice.Search(reg.DirectCallArg[q.Float64Slice](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func method_ptr_Float64Slice_Search(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Float64Slice).Search(ixgo.DirectCallArg[*q.Float64Slice](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func method_ptr_Float64Slice_Search(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Float64Slice).Search(reg.DirectCallArg[*q.Float64Slice](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func method_Float64Slice_Sort(ctx ixgo.DirectCallContext) {
-	q.Float64Slice.Sort(ixgo.DirectCallArg[q.Float64Slice](ctx, 0))
+func method_Float64Slice_Sort(ctx reg.DirectCallContext) {
+	q.Float64Slice.Sort(reg.DirectCallArg[q.Float64Slice](ctx, 0))
 }
 
-func method_ptr_Float64Slice_Sort(ctx ixgo.DirectCallContext) {
-	(*q.Float64Slice).Sort(ixgo.DirectCallArg[*q.Float64Slice](ctx, 0))
+func method_ptr_Float64Slice_Sort(ctx reg.DirectCallContext) {
+	(*q.Float64Slice).Sort(reg.DirectCallArg[*q.Float64Slice](ctx, 0))
 }
 
-func method_Float64Slice_Swap(ctx ixgo.DirectCallContext) {
-	q.Float64Slice.Swap(ixgo.DirectCallArg[q.Float64Slice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_Float64Slice_Swap(ctx reg.DirectCallContext) {
+	q.Float64Slice.Swap(reg.DirectCallArg[q.Float64Slice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func method_ptr_Float64Slice_Swap(ctx ixgo.DirectCallContext) {
-	(*q.Float64Slice).Swap(ixgo.DirectCallArg[*q.Float64Slice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_ptr_Float64Slice_Swap(ctx reg.DirectCallContext) {
+	(*q.Float64Slice).Swap(reg.DirectCallArg[*q.Float64Slice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func func_Float64s(ctx ixgo.DirectCallContext) {
-	q.Float64s(ixgo.DirectCallArg[[]float64](ctx, 0))
+func func_Float64s(ctx reg.DirectCallContext) {
+	q.Float64s(reg.DirectCallArg[[]float64](ctx, 0))
 }
 
-func func_Float64sAreSorted(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float64sAreSorted(ixgo.DirectCallArg[[]float64](ctx, 0)))
+func func_Float64sAreSorted(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float64sAreSorted(reg.DirectCallArg[[]float64](ctx, 0)))
 }
 
-func method_IntSlice_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IntSlice.Len(ixgo.DirectCallArg[q.IntSlice](ctx, 0)))
+func method_IntSlice_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IntSlice.Len(reg.DirectCallArg[q.IntSlice](ctx, 0)))
 }
 
-func method_ptr_IntSlice_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IntSlice).Len(ixgo.DirectCallArg[*q.IntSlice](ctx, 0)))
+func method_ptr_IntSlice_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IntSlice).Len(reg.DirectCallArg[*q.IntSlice](ctx, 0)))
 }
 
-func method_IntSlice_Less(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IntSlice.Less(ixgo.DirectCallArg[q.IntSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_IntSlice_Less(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IntSlice.Less(reg.DirectCallArg[q.IntSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_IntSlice_Less(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IntSlice).Less(ixgo.DirectCallArg[*q.IntSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_IntSlice_Less(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IntSlice).Less(reg.DirectCallArg[*q.IntSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_IntSlice_Search(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IntSlice.Search(ixgo.DirectCallArg[q.IntSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_IntSlice_Search(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IntSlice.Search(reg.DirectCallArg[q.IntSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_IntSlice_Search(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.IntSlice).Search(ixgo.DirectCallArg[*q.IntSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_IntSlice_Search(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.IntSlice).Search(reg.DirectCallArg[*q.IntSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_IntSlice_Sort(ctx ixgo.DirectCallContext) {
-	q.IntSlice.Sort(ixgo.DirectCallArg[q.IntSlice](ctx, 0))
+func method_IntSlice_Sort(ctx reg.DirectCallContext) {
+	q.IntSlice.Sort(reg.DirectCallArg[q.IntSlice](ctx, 0))
 }
 
-func method_ptr_IntSlice_Sort(ctx ixgo.DirectCallContext) {
-	(*q.IntSlice).Sort(ixgo.DirectCallArg[*q.IntSlice](ctx, 0))
+func method_ptr_IntSlice_Sort(ctx reg.DirectCallContext) {
+	(*q.IntSlice).Sort(reg.DirectCallArg[*q.IntSlice](ctx, 0))
 }
 
-func method_IntSlice_Swap(ctx ixgo.DirectCallContext) {
-	q.IntSlice.Swap(ixgo.DirectCallArg[q.IntSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_IntSlice_Swap(ctx reg.DirectCallContext) {
+	q.IntSlice.Swap(reg.DirectCallArg[q.IntSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func method_ptr_IntSlice_Swap(ctx ixgo.DirectCallContext) {
-	(*q.IntSlice).Swap(ixgo.DirectCallArg[*q.IntSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_ptr_IntSlice_Swap(ctx reg.DirectCallContext) {
+	(*q.IntSlice).Swap(reg.DirectCallArg[*q.IntSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func func_Ints(ctx ixgo.DirectCallContext) {
-	q.Ints(ixgo.DirectCallArg[[]int](ctx, 0))
+func func_Ints(ctx reg.DirectCallContext) {
+	q.Ints(reg.DirectCallArg[[]int](ctx, 0))
 }
 
-func func_IntsAreSorted(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IntsAreSorted(ixgo.DirectCallArg[[]int](ctx, 0)))
+func func_IntsAreSorted(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IntsAreSorted(reg.DirectCallArg[[]int](ctx, 0)))
 }
 
-func func_IsSorted(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsSorted(ixgo.DirectCallArg[q.Interface](ctx, 0)))
+func func_IsSorted(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsSorted(reg.DirectCallArg[q.Interface](ctx, 0)))
 }
 
-func func_Reverse(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Reverse(ixgo.DirectCallArg[q.Interface](ctx, 0)))
+func func_Reverse(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Reverse(reg.DirectCallArg[q.Interface](ctx, 0)))
 }
 
-func func_Search(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Search(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[func(int) bool](ctx, 1)))
+func func_Search(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Search(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[func(int) bool](ctx, 1)))
 }
 
-func func_SearchFloat64s(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SearchFloat64s(ixgo.DirectCallArg[[]float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_SearchFloat64s(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SearchFloat64s(reg.DirectCallArg[[]float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_SearchInts(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SearchInts(ixgo.DirectCallArg[[]int](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_SearchInts(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SearchInts(reg.DirectCallArg[[]int](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_SearchStrings(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SearchStrings(ixgo.DirectCallArg[[]string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_SearchStrings(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SearchStrings(reg.DirectCallArg[[]string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Slice(ctx ixgo.DirectCallContext) {
-	q.Slice(ixgo.DirectCallArg[any](ctx, 0), ixgo.DirectCallArg[func(i int, j int) bool](ctx, 1))
+func func_Slice(ctx reg.DirectCallContext) {
+	q.Slice(reg.DirectCallArg[any](ctx, 0), reg.DirectCallArg[func(i int, j int) bool](ctx, 1))
 }
 
-func func_SliceIsSorted(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SliceIsSorted(ixgo.DirectCallArg[any](ctx, 0), ixgo.DirectCallArg[func(i int, j int) bool](ctx, 1)))
+func func_SliceIsSorted(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SliceIsSorted(reg.DirectCallArg[any](ctx, 0), reg.DirectCallArg[func(i int, j int) bool](ctx, 1)))
 }
 
-func func_SliceStable(ctx ixgo.DirectCallContext) {
-	q.SliceStable(ixgo.DirectCallArg[any](ctx, 0), ixgo.DirectCallArg[func(i int, j int) bool](ctx, 1))
+func func_SliceStable(ctx reg.DirectCallContext) {
+	q.SliceStable(reg.DirectCallArg[any](ctx, 0), reg.DirectCallArg[func(i int, j int) bool](ctx, 1))
 }
 
-func func_Sort(ctx ixgo.DirectCallContext) {
-	q.Sort(ixgo.DirectCallArg[q.Interface](ctx, 0))
+func func_Sort(ctx reg.DirectCallContext) {
+	q.Sort(reg.DirectCallArg[q.Interface](ctx, 0))
 }
 
-func func_Stable(ctx ixgo.DirectCallContext) {
-	q.Stable(ixgo.DirectCallArg[q.Interface](ctx, 0))
+func func_Stable(ctx reg.DirectCallContext) {
+	q.Stable(reg.DirectCallArg[q.Interface](ctx, 0))
 }
 
-func method_StringSlice_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StringSlice.Len(ixgo.DirectCallArg[q.StringSlice](ctx, 0)))
+func method_StringSlice_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StringSlice.Len(reg.DirectCallArg[q.StringSlice](ctx, 0)))
 }
 
-func method_ptr_StringSlice_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StringSlice).Len(ixgo.DirectCallArg[*q.StringSlice](ctx, 0)))
+func method_ptr_StringSlice_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StringSlice).Len(reg.DirectCallArg[*q.StringSlice](ctx, 0)))
 }
 
-func method_StringSlice_Less(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StringSlice.Less(ixgo.DirectCallArg[q.StringSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_StringSlice_Less(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StringSlice.Less(reg.DirectCallArg[q.StringSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_StringSlice_Less(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StringSlice).Less(ixgo.DirectCallArg[*q.StringSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_StringSlice_Less(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StringSlice).Less(reg.DirectCallArg[*q.StringSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_StringSlice_Search(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StringSlice.Search(ixgo.DirectCallArg[q.StringSlice](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_StringSlice_Search(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StringSlice.Search(reg.DirectCallArg[q.StringSlice](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_StringSlice_Search(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StringSlice).Search(ixgo.DirectCallArg[*q.StringSlice](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_StringSlice_Search(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StringSlice).Search(reg.DirectCallArg[*q.StringSlice](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_StringSlice_Sort(ctx ixgo.DirectCallContext) {
-	q.StringSlice.Sort(ixgo.DirectCallArg[q.StringSlice](ctx, 0))
+func method_StringSlice_Sort(ctx reg.DirectCallContext) {
+	q.StringSlice.Sort(reg.DirectCallArg[q.StringSlice](ctx, 0))
 }
 
-func method_ptr_StringSlice_Sort(ctx ixgo.DirectCallContext) {
-	(*q.StringSlice).Sort(ixgo.DirectCallArg[*q.StringSlice](ctx, 0))
+func method_ptr_StringSlice_Sort(ctx reg.DirectCallContext) {
+	(*q.StringSlice).Sort(reg.DirectCallArg[*q.StringSlice](ctx, 0))
 }
 
-func method_StringSlice_Swap(ctx ixgo.DirectCallContext) {
-	q.StringSlice.Swap(ixgo.DirectCallArg[q.StringSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_StringSlice_Swap(ctx reg.DirectCallContext) {
+	q.StringSlice.Swap(reg.DirectCallArg[q.StringSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func method_ptr_StringSlice_Swap(ctx ixgo.DirectCallContext) {
-	(*q.StringSlice).Swap(ixgo.DirectCallArg[*q.StringSlice](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_ptr_StringSlice_Swap(ctx reg.DirectCallContext) {
+	(*q.StringSlice).Swap(reg.DirectCallArg[*q.StringSlice](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func func_Strings(ctx ixgo.DirectCallContext) {
-	q.Strings(ixgo.DirectCallArg[[]string](ctx, 0))
+func func_Strings(ctx reg.DirectCallContext) {
+	q.Strings(reg.DirectCallArg[[]string](ctx, 0))
 }
 
-func func_StringsAreSorted(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StringsAreSorted(ixgo.DirectCallArg[[]string](ctx, 0)))
+func func_StringsAreSorted(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StringsAreSorted(reg.DirectCallArg[[]string](ctx, 0)))
 }

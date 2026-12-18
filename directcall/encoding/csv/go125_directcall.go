@@ -8,12 +8,12 @@ package csv
 import (
 	q "encoding/csv"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("encoding/csv", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("encoding/csv", map[string]reg.DirectCallAdapter{
 		"(*ParseError).Error":   method_ptr_ParseError_Error,
 		"(*ParseError).Unwrap":  method_ptr_ParseError_Unwrap,
 		"(*Reader).InputOffset": method_ptr_Reader_InputOffset,
@@ -26,38 +26,38 @@ func init() {
 	})
 }
 
-func func_NewReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReader(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NewReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReader(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func method_ptr_ParseError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ParseError).Error(ixgo.DirectCallArg[*q.ParseError](ctx, 0)))
+func method_ptr_ParseError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ParseError).Error(reg.DirectCallArg[*q.ParseError](ctx, 0)))
 }
 
-func method_ptr_ParseError_Unwrap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ParseError).Unwrap(ixgo.DirectCallArg[*q.ParseError](ctx, 0)))
+func method_ptr_ParseError_Unwrap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ParseError).Unwrap(reg.DirectCallArg[*q.ParseError](ctx, 0)))
 }
 
-func method_ptr_Reader_InputOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).InputOffset(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_InputOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).InputOffset(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Writer_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Error(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Error(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Flush(ctx ixgo.DirectCallContext) {
-	(*q.Writer).Flush(ixgo.DirectCallArg[*q.Writer](ctx, 0))
+func method_ptr_Writer_Flush(ctx reg.DirectCallContext) {
+	(*q.Writer).Flush(reg.DirectCallArg[*q.Writer](ctx, 0))
 }
 
-func method_ptr_Writer_Write(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Write(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[[]string](ctx, 1)))
+func method_ptr_Writer_Write(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Write(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[[]string](ctx, 1)))
 }
 
-func method_ptr_Writer_WriteAll(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).WriteAll(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[[][]string](ctx, 1)))
+func method_ptr_Writer_WriteAll(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).WriteAll(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[[][]string](ctx, 1)))
 }

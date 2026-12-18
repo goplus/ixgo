@@ -8,11 +8,11 @@ package constraint
 import (
 	q "go/build/constraint"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("go/build/constraint", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("go/build/constraint", map[string]reg.DirectCallAdapter{
 		"(*AndExpr).Eval":      method_ptr_AndExpr_Eval,
 		"(*AndExpr).String":    method_ptr_AndExpr_String,
 		"(*NotExpr).Eval":      method_ptr_NotExpr_Eval,
@@ -28,50 +28,50 @@ func init() {
 	})
 }
 
-func method_ptr_AndExpr_Eval(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.AndExpr).Eval(ixgo.DirectCallArg[*q.AndExpr](ctx, 0), ixgo.DirectCallArg[func(tag string) bool](ctx, 1)))
+func method_ptr_AndExpr_Eval(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.AndExpr).Eval(reg.DirectCallArg[*q.AndExpr](ctx, 0), reg.DirectCallArg[func(tag string) bool](ctx, 1)))
 }
 
-func method_ptr_AndExpr_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.AndExpr).String(ixgo.DirectCallArg[*q.AndExpr](ctx, 0)))
+func method_ptr_AndExpr_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.AndExpr).String(reg.DirectCallArg[*q.AndExpr](ctx, 0)))
 }
 
-func func_GoVersion(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.GoVersion(ixgo.DirectCallArg[q.Expr](ctx, 0)))
+func func_GoVersion(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.GoVersion(reg.DirectCallArg[q.Expr](ctx, 0)))
 }
 
-func func_IsGoBuild(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsGoBuild(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsGoBuild(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsGoBuild(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_IsPlusBuild(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsPlusBuild(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsPlusBuild(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsPlusBuild(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_ptr_NotExpr_Eval(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NotExpr).Eval(ixgo.DirectCallArg[*q.NotExpr](ctx, 0), ixgo.DirectCallArg[func(tag string) bool](ctx, 1)))
+func method_ptr_NotExpr_Eval(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NotExpr).Eval(reg.DirectCallArg[*q.NotExpr](ctx, 0), reg.DirectCallArg[func(tag string) bool](ctx, 1)))
 }
 
-func method_ptr_NotExpr_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NotExpr).String(ixgo.DirectCallArg[*q.NotExpr](ctx, 0)))
+func method_ptr_NotExpr_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NotExpr).String(reg.DirectCallArg[*q.NotExpr](ctx, 0)))
 }
 
-func method_ptr_OrExpr_Eval(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.OrExpr).Eval(ixgo.DirectCallArg[*q.OrExpr](ctx, 0), ixgo.DirectCallArg[func(tag string) bool](ctx, 1)))
+func method_ptr_OrExpr_Eval(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.OrExpr).Eval(reg.DirectCallArg[*q.OrExpr](ctx, 0), reg.DirectCallArg[func(tag string) bool](ctx, 1)))
 }
 
-func method_ptr_OrExpr_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.OrExpr).String(ixgo.DirectCallArg[*q.OrExpr](ctx, 0)))
+func method_ptr_OrExpr_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.OrExpr).String(reg.DirectCallArg[*q.OrExpr](ctx, 0)))
 }
 
-func method_ptr_SyntaxError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SyntaxError).Error(ixgo.DirectCallArg[*q.SyntaxError](ctx, 0)))
+func method_ptr_SyntaxError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SyntaxError).Error(reg.DirectCallArg[*q.SyntaxError](ctx, 0)))
 }
 
-func method_ptr_TagExpr_Eval(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TagExpr).Eval(ixgo.DirectCallArg[*q.TagExpr](ctx, 0), ixgo.DirectCallArg[func(tag string) bool](ctx, 1)))
+func method_ptr_TagExpr_Eval(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TagExpr).Eval(reg.DirectCallArg[*q.TagExpr](ctx, 0), reg.DirectCallArg[func(tag string) bool](ctx, 1)))
 }
 
-func method_ptr_TagExpr_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TagExpr).String(ixgo.DirectCallArg[*q.TagExpr](ctx, 0)))
+func method_ptr_TagExpr_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TagExpr).String(reg.DirectCallArg[*q.TagExpr](ctx, 0)))
 }

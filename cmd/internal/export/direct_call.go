@@ -73,7 +73,7 @@ func (r *directCallRenderer) registryEntry(binding directCallBinding) string {
 func (r *directCallRenderer) adapterDeclaration(binding directCallBinding) string {
 	args := make([]string, len(binding.argumentTypes))
 	for i, typ := range binding.argumentTypes {
-		args[i] = fmt.Sprintf("ixgo.DirectCallArg[%s](ctx, %d)", r.typeExpr(typ), i)
+		args[i] = fmt.Sprintf("reg.DirectCallArg[%s](ctx, %d)", r.typeExpr(typ), i)
 	}
 	if binding.variadic {
 		args[len(args)-1] += "..."
@@ -82,7 +82,7 @@ func (r *directCallRenderer) adapterDeclaration(binding directCallBinding) strin
 	if binding.hasResult {
 		call = "ctx.SetResult(" + call + ")"
 	}
-	return fmt.Sprintf("func %s(ctx ixgo.DirectCallContext) {\n\t%s\n}", binding.adapterName, call)
+	return fmt.Sprintf("func %s(ctx reg.DirectCallContext) {\n\t%s\n}", binding.adapterName, call)
 }
 
 type directCallOutput struct {

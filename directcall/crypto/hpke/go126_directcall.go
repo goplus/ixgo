@@ -9,11 +9,11 @@ import (
 	q "crypto/hpke"
 
 	ecdh "crypto/ecdh"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/hpke", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/hpke", map[string]reg.DirectCallAdapter{
 		"AES128GCM":        func_AES128GCM,
 		"AES256GCM":        func_AES256GCM,
 		"ChaCha20Poly1305": func_ChaCha20Poly1305,
@@ -32,62 +32,62 @@ func init() {
 	})
 }
 
-func func_AES128GCM(ctx ixgo.DirectCallContext) {
+func func_AES128GCM(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.AES128GCM())
 }
 
-func func_AES256GCM(ctx ixgo.DirectCallContext) {
+func func_AES256GCM(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.AES256GCM())
 }
 
-func func_ChaCha20Poly1305(ctx ixgo.DirectCallContext) {
+func func_ChaCha20Poly1305(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.ChaCha20Poly1305())
 }
 
-func func_DHKEM(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.DHKEM(ixgo.DirectCallArg[ecdh.Curve](ctx, 0)))
+func func_DHKEM(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.DHKEM(reg.DirectCallArg[ecdh.Curve](ctx, 0)))
 }
 
-func func_ExportOnly(ctx ixgo.DirectCallContext) {
+func func_ExportOnly(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.ExportOnly())
 }
 
-func func_HKDFSHA256(ctx ixgo.DirectCallContext) {
+func func_HKDFSHA256(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.HKDFSHA256())
 }
 
-func func_HKDFSHA384(ctx ixgo.DirectCallContext) {
+func func_HKDFSHA384(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.HKDFSHA384())
 }
 
-func func_HKDFSHA512(ctx ixgo.DirectCallContext) {
+func func_HKDFSHA512(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.HKDFSHA512())
 }
 
-func func_MLKEM1024(ctx ixgo.DirectCallContext) {
+func func_MLKEM1024(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.MLKEM1024())
 }
 
-func func_MLKEM1024P384(ctx ixgo.DirectCallContext) {
+func func_MLKEM1024P384(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.MLKEM1024P384())
 }
 
-func func_MLKEM768(ctx ixgo.DirectCallContext) {
+func func_MLKEM768(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.MLKEM768())
 }
 
-func func_MLKEM768P256(ctx ixgo.DirectCallContext) {
+func func_MLKEM768P256(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.MLKEM768P256())
 }
 
-func func_MLKEM768X25519(ctx ixgo.DirectCallContext) {
+func func_MLKEM768X25519(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.MLKEM768X25519())
 }
 
-func func_SHAKE128(ctx ixgo.DirectCallContext) {
+func func_SHAKE128(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.SHAKE128())
 }
 
-func func_SHAKE256(ctx ixgo.DirectCallContext) {
+func func_SHAKE256(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.SHAKE256())
 }

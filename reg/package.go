@@ -23,6 +23,7 @@ import (
 	"reflect"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"github.com/goplus/ixgo/alias"
 )
@@ -91,12 +92,24 @@ func PackageVersion(path string) uint64 { return packages[path].version }
 type packageEntry struct {
 	version uint64
 	pkg     *Package
-	load    func() *Package
+	lazy    *lazyPackage
+}
+
+type lazyPackage struct {
+	load func() *Package
+	pkg  atomic.Pointer[Package]
+}
+
+func (e packageEntry) loaded() *Package {
+	if e.lazy != nil {
+		return e.lazy.pkg.Load()
+	}
+	return e.pkg
 }
 
 func (e packageEntry) get() *Package {
-	if e.load != nil {
-		return e.load()
+	if e.lazy != nil {
+		return e.lazy.load()
 	}
 	return e.pkg
 }
@@ -117,10 +130,18 @@ func HasPackage(path string) bool {
 	return ok
 }
 
-// LookupPackage returns the registered descriptor, loading it on first use.
+// LookupPackage returns the registered descriptor, loading it on first use
+// and updating its direct-call method index.
 func LookupPackage(path string) (*Package, bool) {
 	e, ok := packages[path]
-	return e.get(), ok
+	if !ok {
+		return nil, false
+	}
+	pkg := e.get()
+	if pkg != nil {
+		hostBindings.registerDirectCallMethods(pkg.Path, pkg.NamedTypes)
+	}
+	return pkg, true
 }
 
 // LookupEagerPackage returns the descriptor if path was first registered eagerly.
@@ -131,27 +152,38 @@ func LookupEagerPackage(path string) (*Package, bool) {
 }
 
 // RegisterPackage registers pkg or merges it into the existing descriptor.
-// Register packages before constructing interpreters that use them.
+// It updates the direct-call method index. Register packages before constructing
+// interpreters that use them.
 func RegisterPackage(pkg *Package) {
-	if old, ok := LookupPackage(pkg.Path); ok {
+	if entry, ok := packages[pkg.Path]; ok {
+		old := entry.get()
 		old.merge(pkg)
-		entry := packages[pkg.Path]
 		entry.version++
 		packages[pkg.Path] = entry
+		hostBindings.registerDirectCallMethods(old.Path, old.NamedTypes)
 		return
 	}
 	packages[pkg.Path] = packageEntry{pkg: pkg, version: 1}
+	hostBindings.registerDirectCallMethods(pkg.Path, pkg.NamedTypes)
 }
 
 // RegisterPackageLazy registers a loader that runs once on first lookup.
-// If path is already registered, load runs immediately to merge its descriptor.
+// If path is already registered, load runs immediately to merge its descriptor
+// and update the direct-call method index.
 func RegisterPackageLazy(path string, load func() *Package) {
-	if old, ok := LookupPackage(path); ok {
+	if entry, ok := packages[path]; ok {
+		old := entry.get()
 		old.merge(load())
-		entry := packages[path]
 		entry.version++
 		packages[path] = entry
+		hostBindings.registerDirectCallMethods(old.Path, old.NamedTypes)
 		return
 	}
-	packages[path] = packageEntry{load: sync.OnceValue(load), version: 1}
+	lazy := new(lazyPackage)
+	lazy.load = sync.OnceValue(func() *Package {
+		pkg := load()
+		lazy.pkg.Store(pkg)
+		return pkg
+	})
+	packages[path] = packageEntry{lazy: lazy, version: 1}
 }

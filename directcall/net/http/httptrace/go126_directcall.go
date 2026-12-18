@@ -9,20 +9,20 @@ import (
 	q "net/http/httptrace"
 
 	context "context"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("net/http/httptrace", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("net/http/httptrace", map[string]reg.DirectCallAdapter{
 		"ContextClientTrace": func_ContextClientTrace,
 		"WithClientTrace":    func_WithClientTrace,
 	})
 }
 
-func func_ContextClientTrace(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ContextClientTrace(ixgo.DirectCallArg[context.Context](ctx, 0)))
+func func_ContextClientTrace(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ContextClientTrace(reg.DirectCallArg[context.Context](ctx, 0)))
 }
 
-func func_WithClientTrace(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.WithClientTrace(ixgo.DirectCallArg[context.Context](ctx, 0), ixgo.DirectCallArg[*q.ClientTrace](ctx, 1)))
+func func_WithClientTrace(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.WithClientTrace(reg.DirectCallArg[context.Context](ctx, 0), reg.DirectCallArg[*q.ClientTrace](ctx, 1)))
 }

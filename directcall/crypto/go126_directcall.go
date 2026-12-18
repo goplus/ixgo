@@ -8,12 +8,12 @@ package crypto
 import (
 	q "crypto"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	hash "hash"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto", map[string]reg.DirectCallAdapter{
 		"(*Hash).Available": method_ptr_Hash_Available,
 		"(*Hash).HashFunc":  method_ptr_Hash_HashFunc,
 		"(*Hash).New":       method_ptr_Hash_New,
@@ -28,46 +28,46 @@ func init() {
 	})
 }
 
-func method_Hash_Available(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Hash.Available(ixgo.DirectCallArg[q.Hash](ctx, 0)))
+func method_Hash_Available(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Hash.Available(reg.DirectCallArg[q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_Available(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).Available(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_Available(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).Available(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_Hash_HashFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Hash.HashFunc(ixgo.DirectCallArg[q.Hash](ctx, 0)))
+func method_Hash_HashFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Hash.HashFunc(reg.DirectCallArg[q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_HashFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).HashFunc(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_HashFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).HashFunc(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_Hash_New(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Hash.New(ixgo.DirectCallArg[q.Hash](ctx, 0)))
+func method_Hash_New(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Hash.New(reg.DirectCallArg[q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_New(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).New(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_New(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).New(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_Hash_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Hash.Size(ixgo.DirectCallArg[q.Hash](ctx, 0)))
+func method_Hash_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Hash.Size(reg.DirectCallArg[q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).Size(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).Size(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func method_Hash_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Hash.String(ixgo.DirectCallArg[q.Hash](ctx, 0)))
+func method_Hash_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Hash.String(reg.DirectCallArg[q.Hash](ctx, 0)))
 }
 
-func method_ptr_Hash_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Hash).String(ixgo.DirectCallArg[*q.Hash](ctx, 0)))
+func method_ptr_Hash_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Hash).String(reg.DirectCallArg[*q.Hash](ctx, 0)))
 }
 
-func func_RegisterHash(ctx ixgo.DirectCallContext) {
-	q.RegisterHash(ixgo.DirectCallArg[q.Hash](ctx, 0), ixgo.DirectCallArg[func() hash.Hash](ctx, 1))
+func func_RegisterHash(ctx reg.DirectCallContext) {
+	q.RegisterHash(reg.DirectCallArg[q.Hash](ctx, 0), reg.DirectCallArg[func() hash.Hash](ctx, 1))
 }

@@ -8,21 +8,21 @@ package hmac
 import (
 	q "crypto/hmac"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	hash "hash"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/hmac", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/hmac", map[string]reg.DirectCallAdapter{
 		"Equal": func_Equal,
 		"New":   func_New,
 	})
 }
 
-func func_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Equal(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Equal(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.New(ixgo.DirectCallArg[func() hash.Hash](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_New(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New(reg.DirectCallArg[func() hash.Hash](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }

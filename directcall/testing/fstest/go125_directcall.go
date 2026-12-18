@@ -8,16 +8,16 @@ package fstest
 import (
 	q "testing/fstest"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	fs "io/fs"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("testing/fstest", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("testing/fstest", map[string]reg.DirectCallAdapter{
 		"TestFS": func_TestFS,
 	})
 }
 
-func func_TestFS(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TestFS(ixgo.DirectCallArg[fs.FS](ctx, 0), ixgo.DirectCallArg[[]string](ctx, 1)...))
+func func_TestFS(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TestFS(reg.DirectCallArg[fs.FS](ctx, 0), reg.DirectCallArg[[]string](ctx, 1)...))
 }

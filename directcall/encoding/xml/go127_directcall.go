@@ -8,12 +8,12 @@ package xml
 import (
 	q "encoding/xml"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("encoding/xml", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("encoding/xml", map[string]reg.DirectCallAdapter{
 		"(*CharData).Copy":              method_ptr_CharData_Copy,
 		"(*Comment).Copy":               method_ptr_Comment_Copy,
 		"(*Decoder).Decode":             method_ptr_Decoder_Decode,
@@ -51,138 +51,138 @@ func init() {
 	})
 }
 
-func method_CharData_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CharData.Copy(ixgo.DirectCallArg[q.CharData](ctx, 0)))
+func method_CharData_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CharData.Copy(reg.DirectCallArg[q.CharData](ctx, 0)))
 }
 
-func method_ptr_CharData_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CharData).Copy(ixgo.DirectCallArg[*q.CharData](ctx, 0)))
+func method_ptr_CharData_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CharData).Copy(reg.DirectCallArg[*q.CharData](ctx, 0)))
 }
 
-func method_Comment_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Comment.Copy(ixgo.DirectCallArg[q.Comment](ctx, 0)))
+func method_Comment_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Comment.Copy(reg.DirectCallArg[q.Comment](ctx, 0)))
 }
 
-func method_ptr_Comment_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Comment).Copy(ixgo.DirectCallArg[*q.Comment](ctx, 0)))
+func method_ptr_Comment_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Comment).Copy(reg.DirectCallArg[*q.Comment](ctx, 0)))
 }
 
-func func_CopyToken(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CopyToken(ixgo.DirectCallArg[q.Token](ctx, 0)))
+func func_CopyToken(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CopyToken(reg.DirectCallArg[q.Token](ctx, 0)))
 }
 
-func method_ptr_Decoder_Decode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Decoder).Decode(ixgo.DirectCallArg[*q.Decoder](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1)))
+func method_ptr_Decoder_Decode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Decoder).Decode(reg.DirectCallArg[*q.Decoder](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1)))
 }
 
-func method_ptr_Decoder_DecodeElement(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Decoder).DecodeElement(ixgo.DirectCallArg[*q.Decoder](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[*q.StartElement](ctx, 2)))
+func method_ptr_Decoder_DecodeElement(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Decoder).DecodeElement(reg.DirectCallArg[*q.Decoder](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[*q.StartElement](ctx, 2)))
 }
 
-func method_ptr_Decoder_InputOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Decoder).InputOffset(ixgo.DirectCallArg[*q.Decoder](ctx, 0)))
+func method_ptr_Decoder_InputOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Decoder).InputOffset(reg.DirectCallArg[*q.Decoder](ctx, 0)))
 }
 
-func method_ptr_Decoder_Skip(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Decoder).Skip(ixgo.DirectCallArg[*q.Decoder](ctx, 0)))
+func method_ptr_Decoder_Skip(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Decoder).Skip(reg.DirectCallArg[*q.Decoder](ctx, 0)))
 }
 
-func method_Directive_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Directive.Copy(ixgo.DirectCallArg[q.Directive](ctx, 0)))
+func method_Directive_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Directive.Copy(reg.DirectCallArg[q.Directive](ctx, 0)))
 }
 
-func method_ptr_Directive_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Directive).Copy(ixgo.DirectCallArg[*q.Directive](ctx, 0)))
+func method_ptr_Directive_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Directive).Copy(reg.DirectCallArg[*q.Directive](ctx, 0)))
 }
 
-func method_ptr_Encoder_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoder).Close(ixgo.DirectCallArg[*q.Encoder](ctx, 0)))
+func method_ptr_Encoder_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoder).Close(reg.DirectCallArg[*q.Encoder](ctx, 0)))
 }
 
-func method_ptr_Encoder_Encode(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoder).Encode(ixgo.DirectCallArg[*q.Encoder](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1)))
+func method_ptr_Encoder_Encode(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoder).Encode(reg.DirectCallArg[*q.Encoder](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1)))
 }
 
-func method_ptr_Encoder_EncodeElement(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoder).EncodeElement(ixgo.DirectCallArg[*q.Encoder](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[q.StartElement](ctx, 2)))
+func method_ptr_Encoder_EncodeElement(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoder).EncodeElement(reg.DirectCallArg[*q.Encoder](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[q.StartElement](ctx, 2)))
 }
 
-func method_ptr_Encoder_EncodeToken(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoder).EncodeToken(ixgo.DirectCallArg[*q.Encoder](ctx, 0), ixgo.DirectCallArg[q.Token](ctx, 1)))
+func method_ptr_Encoder_EncodeToken(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoder).EncodeToken(reg.DirectCallArg[*q.Encoder](ctx, 0), reg.DirectCallArg[q.Token](ctx, 1)))
 }
 
-func method_ptr_Encoder_Flush(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Encoder).Flush(ixgo.DirectCallArg[*q.Encoder](ctx, 0)))
+func method_ptr_Encoder_Flush(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Encoder).Flush(reg.DirectCallArg[*q.Encoder](ctx, 0)))
 }
 
-func method_ptr_Encoder_Indent(ctx ixgo.DirectCallContext) {
-	(*q.Encoder).Indent(ixgo.DirectCallArg[*q.Encoder](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2))
+func method_ptr_Encoder_Indent(ctx reg.DirectCallContext) {
+	(*q.Encoder).Indent(reg.DirectCallArg[*q.Encoder](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2))
 }
 
-func func_Escape(ctx ixgo.DirectCallContext) {
-	q.Escape(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1))
+func func_Escape(ctx reg.DirectCallContext) {
+	q.Escape(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1))
 }
 
-func func_EscapeText(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EscapeText(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_EscapeText(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EscapeText(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_NewDecoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewDecoder(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NewDecoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewDecoder(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewEncoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewEncoder(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewEncoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewEncoder(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_NewTokenDecoder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewTokenDecoder(ixgo.DirectCallArg[q.TokenReader](ctx, 0)))
+func func_NewTokenDecoder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewTokenDecoder(reg.DirectCallArg[q.TokenReader](ctx, 0)))
 }
 
-func method_ProcInst_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ProcInst.Copy(ixgo.DirectCallArg[q.ProcInst](ctx, 0)))
+func method_ProcInst_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ProcInst.Copy(reg.DirectCallArg[q.ProcInst](ctx, 0)))
 }
 
-func method_ptr_ProcInst_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ProcInst).Copy(ixgo.DirectCallArg[*q.ProcInst](ctx, 0)))
+func method_ptr_ProcInst_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ProcInst).Copy(reg.DirectCallArg[*q.ProcInst](ctx, 0)))
 }
 
-func method_StartElement_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StartElement.Copy(ixgo.DirectCallArg[q.StartElement](ctx, 0)))
+func method_StartElement_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StartElement.Copy(reg.DirectCallArg[q.StartElement](ctx, 0)))
 }
 
-func method_ptr_StartElement_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StartElement).Copy(ixgo.DirectCallArg[*q.StartElement](ctx, 0)))
+func method_ptr_StartElement_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StartElement).Copy(reg.DirectCallArg[*q.StartElement](ctx, 0)))
 }
 
-func method_StartElement_End(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.StartElement.End(ixgo.DirectCallArg[q.StartElement](ctx, 0)))
+func method_StartElement_End(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.StartElement.End(reg.DirectCallArg[q.StartElement](ctx, 0)))
 }
 
-func method_ptr_StartElement_End(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StartElement).End(ixgo.DirectCallArg[*q.StartElement](ctx, 0)))
+func method_ptr_StartElement_End(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StartElement).End(reg.DirectCallArg[*q.StartElement](ctx, 0)))
 }
 
-func method_ptr_SyntaxError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SyntaxError).Error(ixgo.DirectCallArg[*q.SyntaxError](ctx, 0)))
+func method_ptr_SyntaxError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SyntaxError).Error(reg.DirectCallArg[*q.SyntaxError](ctx, 0)))
 }
 
-func method_ptr_TagPathError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TagPathError).Error(ixgo.DirectCallArg[*q.TagPathError](ctx, 0)))
+func method_ptr_TagPathError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TagPathError).Error(reg.DirectCallArg[*q.TagPathError](ctx, 0)))
 }
 
-func func_Unmarshal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Unmarshal(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1)))
+func func_Unmarshal(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Unmarshal(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1)))
 }
 
-func method_UnmarshalError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.UnmarshalError.Error(ixgo.DirectCallArg[q.UnmarshalError](ctx, 0)))
+func method_UnmarshalError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.UnmarshalError.Error(reg.DirectCallArg[q.UnmarshalError](ctx, 0)))
 }
 
-func method_ptr_UnmarshalError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.UnmarshalError).Error(ixgo.DirectCallArg[*q.UnmarshalError](ctx, 0)))
+func method_ptr_UnmarshalError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.UnmarshalError).Error(reg.DirectCallArg[*q.UnmarshalError](ctx, 0)))
 }
 
-func method_ptr_UnsupportedTypeError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.UnsupportedTypeError).Error(ixgo.DirectCallArg[*q.UnsupportedTypeError](ctx, 0)))
+func method_ptr_UnsupportedTypeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.UnsupportedTypeError).Error(reg.DirectCallArg[*q.UnsupportedTypeError](ctx, 0)))
 }

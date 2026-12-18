@@ -8,13 +8,13 @@ package image
 import (
 	q "image"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	color "image/color"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("image", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("image", map[string]reg.DirectCallAdapter{
 		"(*Alpha).AlphaAt":              method_ptr_Alpha_AlphaAt,
 		"(*Alpha).At":                   method_ptr_Alpha_At,
 		"(*Alpha).Bounds":               method_ptr_Alpha_Bounds,
@@ -218,802 +218,802 @@ func init() {
 	})
 }
 
-func method_ptr_Alpha_AlphaAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).AlphaAt(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha_AlphaAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).AlphaAt(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).At(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).At(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).Bounds(ixgo.DirectCallArg[*q.Alpha](ctx, 0)))
+func method_ptr_Alpha_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).Bounds(reg.DirectCallArg[*q.Alpha](ctx, 0)))
 }
 
-func method_ptr_Alpha_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).ColorModel(ixgo.DirectCallArg[*q.Alpha](ctx, 0)))
+func method_ptr_Alpha_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).ColorModel(reg.DirectCallArg[*q.Alpha](ctx, 0)))
 }
 
-func method_ptr_Alpha_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).Opaque(ixgo.DirectCallArg[*q.Alpha](ctx, 0)))
+func method_ptr_Alpha_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).Opaque(reg.DirectCallArg[*q.Alpha](ctx, 0)))
 }
 
-func method_ptr_Alpha_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).PixOffset(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).PixOffset(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).RGBA64At(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).RGBA64At(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha_Set(ctx ixgo.DirectCallContext) {
-	(*q.Alpha).Set(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_Alpha_Set(ctx reg.DirectCallContext) {
+	(*q.Alpha).Set(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_Alpha_SetAlpha(ctx ixgo.DirectCallContext) {
-	(*q.Alpha).SetAlpha(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Alpha](ctx, 3))
+func method_ptr_Alpha_SetAlpha(ctx reg.DirectCallContext) {
+	(*q.Alpha).SetAlpha(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Alpha](ctx, 3))
 }
 
-func method_ptr_Alpha_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.Alpha).SetRGBA64(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_Alpha_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.Alpha).SetRGBA64(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_Alpha_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha).SubImage(ixgo.DirectCallArg[*q.Alpha](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Alpha_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha).SubImage(reg.DirectCallArg[*q.Alpha](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Alpha16_Alpha16At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).Alpha16At(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha16_Alpha16At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).Alpha16At(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha16_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).At(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha16_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).At(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha16_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).Bounds(ixgo.DirectCallArg[*q.Alpha16](ctx, 0)))
+func method_ptr_Alpha16_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).Bounds(reg.DirectCallArg[*q.Alpha16](ctx, 0)))
 }
 
-func method_ptr_Alpha16_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).ColorModel(ixgo.DirectCallArg[*q.Alpha16](ctx, 0)))
+func method_ptr_Alpha16_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).ColorModel(reg.DirectCallArg[*q.Alpha16](ctx, 0)))
 }
 
-func method_ptr_Alpha16_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).Opaque(ixgo.DirectCallArg[*q.Alpha16](ctx, 0)))
+func method_ptr_Alpha16_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).Opaque(reg.DirectCallArg[*q.Alpha16](ctx, 0)))
 }
 
-func method_ptr_Alpha16_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).PixOffset(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha16_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).PixOffset(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha16_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).RGBA64At(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Alpha16_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).RGBA64At(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Alpha16_Set(ctx ixgo.DirectCallContext) {
-	(*q.Alpha16).Set(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_Alpha16_Set(ctx reg.DirectCallContext) {
+	(*q.Alpha16).Set(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_Alpha16_SetAlpha16(ctx ixgo.DirectCallContext) {
-	(*q.Alpha16).SetAlpha16(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Alpha16](ctx, 3))
+func method_ptr_Alpha16_SetAlpha16(ctx reg.DirectCallContext) {
+	(*q.Alpha16).SetAlpha16(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Alpha16](ctx, 3))
 }
 
-func method_ptr_Alpha16_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.Alpha16).SetRGBA64(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_Alpha16_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.Alpha16).SetRGBA64(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_Alpha16_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alpha16).SubImage(ixgo.DirectCallArg[*q.Alpha16](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Alpha16_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alpha16).SubImage(reg.DirectCallArg[*q.Alpha16](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_CMYK_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).At(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_CMYK_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).At(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_CMYK_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).Bounds(ixgo.DirectCallArg[*q.CMYK](ctx, 0)))
+func method_ptr_CMYK_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).Bounds(reg.DirectCallArg[*q.CMYK](ctx, 0)))
 }
 
-func method_ptr_CMYK_CMYKAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).CMYKAt(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_CMYK_CMYKAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).CMYKAt(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_CMYK_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).ColorModel(ixgo.DirectCallArg[*q.CMYK](ctx, 0)))
+func method_ptr_CMYK_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).ColorModel(reg.DirectCallArg[*q.CMYK](ctx, 0)))
 }
 
-func method_ptr_CMYK_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).Opaque(ixgo.DirectCallArg[*q.CMYK](ctx, 0)))
+func method_ptr_CMYK_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).Opaque(reg.DirectCallArg[*q.CMYK](ctx, 0)))
 }
 
-func method_ptr_CMYK_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).PixOffset(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_CMYK_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).PixOffset(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_CMYK_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).RGBA64At(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_CMYK_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).RGBA64At(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_CMYK_Set(ctx ixgo.DirectCallContext) {
-	(*q.CMYK).Set(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_CMYK_Set(ctx reg.DirectCallContext) {
+	(*q.CMYK).Set(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_CMYK_SetCMYK(ctx ixgo.DirectCallContext) {
-	(*q.CMYK).SetCMYK(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.CMYK](ctx, 3))
+func method_ptr_CMYK_SetCMYK(ctx reg.DirectCallContext) {
+	(*q.CMYK).SetCMYK(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.CMYK](ctx, 3))
 }
 
-func method_ptr_CMYK_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.CMYK).SetRGBA64(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_CMYK_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.CMYK).SetRGBA64(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_CMYK_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CMYK).SubImage(ixgo.DirectCallArg[*q.CMYK](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_CMYK_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CMYK).SubImage(reg.DirectCallArg[*q.CMYK](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Gray_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).At(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).At(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).Bounds(ixgo.DirectCallArg[*q.Gray](ctx, 0)))
+func method_ptr_Gray_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).Bounds(reg.DirectCallArg[*q.Gray](ctx, 0)))
 }
 
-func method_ptr_Gray_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).ColorModel(ixgo.DirectCallArg[*q.Gray](ctx, 0)))
+func method_ptr_Gray_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).ColorModel(reg.DirectCallArg[*q.Gray](ctx, 0)))
 }
 
-func method_ptr_Gray_GrayAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).GrayAt(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray_GrayAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).GrayAt(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).Opaque(ixgo.DirectCallArg[*q.Gray](ctx, 0)))
+func method_ptr_Gray_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).Opaque(reg.DirectCallArg[*q.Gray](ctx, 0)))
 }
 
-func method_ptr_Gray_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).PixOffset(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).PixOffset(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).RGBA64At(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).RGBA64At(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray_Set(ctx ixgo.DirectCallContext) {
-	(*q.Gray).Set(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_Gray_Set(ctx reg.DirectCallContext) {
+	(*q.Gray).Set(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_Gray_SetGray(ctx ixgo.DirectCallContext) {
-	(*q.Gray).SetGray(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Gray](ctx, 3))
+func method_ptr_Gray_SetGray(ctx reg.DirectCallContext) {
+	(*q.Gray).SetGray(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Gray](ctx, 3))
 }
 
-func method_ptr_Gray_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.Gray).SetRGBA64(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_Gray_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.Gray).SetRGBA64(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_Gray_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray).SubImage(ixgo.DirectCallArg[*q.Gray](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Gray_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray).SubImage(reg.DirectCallArg[*q.Gray](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Gray16_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).At(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray16_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).At(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray16_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).Bounds(ixgo.DirectCallArg[*q.Gray16](ctx, 0)))
+func method_ptr_Gray16_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).Bounds(reg.DirectCallArg[*q.Gray16](ctx, 0)))
 }
 
-func method_ptr_Gray16_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).ColorModel(ixgo.DirectCallArg[*q.Gray16](ctx, 0)))
+func method_ptr_Gray16_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).ColorModel(reg.DirectCallArg[*q.Gray16](ctx, 0)))
 }
 
-func method_ptr_Gray16_Gray16At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).Gray16At(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray16_Gray16At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).Gray16At(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray16_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).Opaque(ixgo.DirectCallArg[*q.Gray16](ctx, 0)))
+func method_ptr_Gray16_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).Opaque(reg.DirectCallArg[*q.Gray16](ctx, 0)))
 }
 
-func method_ptr_Gray16_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).PixOffset(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray16_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).PixOffset(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray16_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).RGBA64At(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Gray16_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).RGBA64At(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Gray16_Set(ctx ixgo.DirectCallContext) {
-	(*q.Gray16).Set(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_Gray16_Set(ctx reg.DirectCallContext) {
+	(*q.Gray16).Set(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_Gray16_SetGray16(ctx ixgo.DirectCallContext) {
-	(*q.Gray16).SetGray16(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Gray16](ctx, 3))
+func method_ptr_Gray16_SetGray16(ctx reg.DirectCallContext) {
+	(*q.Gray16).SetGray16(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Gray16](ctx, 3))
 }
 
-func method_ptr_Gray16_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.Gray16).SetRGBA64(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_Gray16_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.Gray16).SetRGBA64(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_Gray16_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Gray16).SubImage(ixgo.DirectCallArg[*q.Gray16](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Gray16_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Gray16).SubImage(reg.DirectCallArg[*q.Gray16](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_NRGBA_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).At(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).At(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).Bounds(ixgo.DirectCallArg[*q.NRGBA](ctx, 0)))
+func method_ptr_NRGBA_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).Bounds(reg.DirectCallArg[*q.NRGBA](ctx, 0)))
 }
 
-func method_ptr_NRGBA_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).ColorModel(ixgo.DirectCallArg[*q.NRGBA](ctx, 0)))
+func method_ptr_NRGBA_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).ColorModel(reg.DirectCallArg[*q.NRGBA](ctx, 0)))
 }
 
-func method_ptr_NRGBA_NRGBAAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).NRGBAAt(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA_NRGBAAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).NRGBAAt(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).Opaque(ixgo.DirectCallArg[*q.NRGBA](ctx, 0)))
+func method_ptr_NRGBA_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).Opaque(reg.DirectCallArg[*q.NRGBA](ctx, 0)))
 }
 
-func method_ptr_NRGBA_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).PixOffset(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).PixOffset(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).RGBA64At(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).RGBA64At(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA_Set(ctx ixgo.DirectCallContext) {
-	(*q.NRGBA).Set(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_NRGBA_Set(ctx reg.DirectCallContext) {
+	(*q.NRGBA).Set(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_NRGBA_SetNRGBA(ctx ixgo.DirectCallContext) {
-	(*q.NRGBA).SetNRGBA(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.NRGBA](ctx, 3))
+func method_ptr_NRGBA_SetNRGBA(ctx reg.DirectCallContext) {
+	(*q.NRGBA).SetNRGBA(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.NRGBA](ctx, 3))
 }
 
-func method_ptr_NRGBA_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.NRGBA).SetRGBA64(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_NRGBA_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.NRGBA).SetRGBA64(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_NRGBA_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA).SubImage(ixgo.DirectCallArg[*q.NRGBA](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_NRGBA_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA).SubImage(reg.DirectCallArg[*q.NRGBA](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_NRGBA64_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).At(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA64_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).At(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA64_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).Bounds(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0)))
+func method_ptr_NRGBA64_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).Bounds(reg.DirectCallArg[*q.NRGBA64](ctx, 0)))
 }
 
-func method_ptr_NRGBA64_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).ColorModel(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0)))
+func method_ptr_NRGBA64_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).ColorModel(reg.DirectCallArg[*q.NRGBA64](ctx, 0)))
 }
 
-func method_ptr_NRGBA64_NRGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).NRGBA64At(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA64_NRGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).NRGBA64At(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA64_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).Opaque(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0)))
+func method_ptr_NRGBA64_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).Opaque(reg.DirectCallArg[*q.NRGBA64](ctx, 0)))
 }
 
-func method_ptr_NRGBA64_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).PixOffset(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA64_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).PixOffset(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA64_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).RGBA64At(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NRGBA64_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).RGBA64At(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NRGBA64_Set(ctx ixgo.DirectCallContext) {
-	(*q.NRGBA64).Set(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_NRGBA64_Set(ctx reg.DirectCallContext) {
+	(*q.NRGBA64).Set(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_NRGBA64_SetNRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.NRGBA64).SetNRGBA64(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.NRGBA64](ctx, 3))
+func method_ptr_NRGBA64_SetNRGBA64(ctx reg.DirectCallContext) {
+	(*q.NRGBA64).SetNRGBA64(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.NRGBA64](ctx, 3))
 }
 
-func method_ptr_NRGBA64_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.NRGBA64).SetRGBA64(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_NRGBA64_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.NRGBA64).SetRGBA64(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_NRGBA64_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NRGBA64).SubImage(ixgo.DirectCallArg[*q.NRGBA64](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_NRGBA64_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NRGBA64).SubImage(reg.DirectCallArg[*q.NRGBA64](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_NYCbCrA_AOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NYCbCrA).AOffset(ixgo.DirectCallArg[*q.NYCbCrA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NYCbCrA_AOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NYCbCrA).AOffset(reg.DirectCallArg[*q.NYCbCrA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NYCbCrA_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NYCbCrA).At(ixgo.DirectCallArg[*q.NYCbCrA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NYCbCrA_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NYCbCrA).At(reg.DirectCallArg[*q.NYCbCrA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NYCbCrA_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NYCbCrA).ColorModel(ixgo.DirectCallArg[*q.NYCbCrA](ctx, 0)))
+func method_ptr_NYCbCrA_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NYCbCrA).ColorModel(reg.DirectCallArg[*q.NYCbCrA](ctx, 0)))
 }
 
-func method_ptr_NYCbCrA_NYCbCrAAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NYCbCrA).NYCbCrAAt(ixgo.DirectCallArg[*q.NYCbCrA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NYCbCrA_NYCbCrAAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NYCbCrA).NYCbCrAAt(reg.DirectCallArg[*q.NYCbCrA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NYCbCrA_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NYCbCrA).Opaque(ixgo.DirectCallArg[*q.NYCbCrA](ctx, 0)))
+func method_ptr_NYCbCrA_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NYCbCrA).Opaque(reg.DirectCallArg[*q.NYCbCrA](ctx, 0)))
 }
 
-func method_ptr_NYCbCrA_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NYCbCrA).RGBA64At(ixgo.DirectCallArg[*q.NYCbCrA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_NYCbCrA_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NYCbCrA).RGBA64At(reg.DirectCallArg[*q.NYCbCrA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_NYCbCrA_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.NYCbCrA).SubImage(ixgo.DirectCallArg[*q.NYCbCrA](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_NYCbCrA_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.NYCbCrA).SubImage(reg.DirectCallArg[*q.NYCbCrA](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func func_NewAlpha(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewAlpha(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewAlpha(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewAlpha(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewAlpha16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewAlpha16(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewAlpha16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewAlpha16(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewCMYK(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewCMYK(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewCMYK(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewCMYK(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewGray(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewGray(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewGray(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewGray(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewGray16(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewGray16(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewGray16(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewGray16(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewNRGBA(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewNRGBA(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewNRGBA(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewNRGBA(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewNRGBA64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewNRGBA64(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewNRGBA64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewNRGBA64(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewNYCbCrA(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewNYCbCrA(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.YCbCrSubsampleRatio](ctx, 1)))
+func func_NewNYCbCrA(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewNYCbCrA(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.YCbCrSubsampleRatio](ctx, 1)))
 }
 
-func func_NewPaletted(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewPaletted(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[color.Palette](ctx, 1)))
+func func_NewPaletted(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewPaletted(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[color.Palette](ctx, 1)))
 }
 
-func func_NewRGBA(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewRGBA(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewRGBA(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewRGBA(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewRGBA64(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewRGBA64(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func func_NewRGBA64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewRGBA64(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func func_NewUniform(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewUniform(ixgo.DirectCallArg[color.Color](ctx, 0)))
+func func_NewUniform(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewUniform(reg.DirectCallArg[color.Color](ctx, 0)))
 }
 
-func func_NewYCbCr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewYCbCr(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.YCbCrSubsampleRatio](ctx, 1)))
+func func_NewYCbCr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewYCbCr(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.YCbCrSubsampleRatio](ctx, 1)))
 }
 
-func method_ptr_Paletted_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).At(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Paletted_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).At(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Paletted_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).Bounds(ixgo.DirectCallArg[*q.Paletted](ctx, 0)))
+func method_ptr_Paletted_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).Bounds(reg.DirectCallArg[*q.Paletted](ctx, 0)))
 }
 
-func method_ptr_Paletted_ColorIndexAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).ColorIndexAt(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Paletted_ColorIndexAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).ColorIndexAt(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Paletted_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).ColorModel(ixgo.DirectCallArg[*q.Paletted](ctx, 0)))
+func method_ptr_Paletted_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).ColorModel(reg.DirectCallArg[*q.Paletted](ctx, 0)))
 }
 
-func method_ptr_Paletted_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).Opaque(ixgo.DirectCallArg[*q.Paletted](ctx, 0)))
+func method_ptr_Paletted_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).Opaque(reg.DirectCallArg[*q.Paletted](ctx, 0)))
 }
 
-func method_ptr_Paletted_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).PixOffset(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Paletted_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).PixOffset(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Paletted_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).RGBA64At(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Paletted_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).RGBA64At(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Paletted_Set(ctx ixgo.DirectCallContext) {
-	(*q.Paletted).Set(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_Paletted_Set(ctx reg.DirectCallContext) {
+	(*q.Paletted).Set(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_Paletted_SetColorIndex(ctx ixgo.DirectCallContext) {
-	(*q.Paletted).SetColorIndex(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[uint8](ctx, 3))
+func method_ptr_Paletted_SetColorIndex(ctx reg.DirectCallContext) {
+	(*q.Paletted).SetColorIndex(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[uint8](ctx, 3))
 }
 
-func method_ptr_Paletted_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.Paletted).SetRGBA64(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_Paletted_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.Paletted).SetRGBA64(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_Paletted_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Paletted).SubImage(ixgo.DirectCallArg[*q.Paletted](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Paletted_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Paletted).SubImage(reg.DirectCallArg[*q.Paletted](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_Point_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.Add(ixgo.DirectCallArg[q.Point](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_Point_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.Add(reg.DirectCallArg[q.Point](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_ptr_Point_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).Add(ixgo.DirectCallArg[*q.Point](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_ptr_Point_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).Add(reg.DirectCallArg[*q.Point](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_Point_Div(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.Div(ixgo.DirectCallArg[q.Point](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_Point_Div(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.Div(reg.DirectCallArg[q.Point](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Point_Div(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).Div(ixgo.DirectCallArg[*q.Point](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Point_Div(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).Div(reg.DirectCallArg[*q.Point](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_Point_Eq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.Eq(ixgo.DirectCallArg[q.Point](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_Point_Eq(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.Eq(reg.DirectCallArg[q.Point](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_ptr_Point_Eq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).Eq(ixgo.DirectCallArg[*q.Point](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_ptr_Point_Eq(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).Eq(reg.DirectCallArg[*q.Point](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_Point_In(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.In(ixgo.DirectCallArg[q.Point](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_Point_In(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.In(reg.DirectCallArg[q.Point](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Point_In(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).In(ixgo.DirectCallArg[*q.Point](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Point_In(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).In(reg.DirectCallArg[*q.Point](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_Point_Mod(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.Mod(ixgo.DirectCallArg[q.Point](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_Point_Mod(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.Mod(reg.DirectCallArg[q.Point](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Point_Mod(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).Mod(ixgo.DirectCallArg[*q.Point](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Point_Mod(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).Mod(reg.DirectCallArg[*q.Point](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_Point_Mul(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.Mul(ixgo.DirectCallArg[q.Point](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_Point_Mul(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.Mul(reg.DirectCallArg[q.Point](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Point_Mul(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).Mul(ixgo.DirectCallArg[*q.Point](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Point_Mul(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).Mul(reg.DirectCallArg[*q.Point](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_Point_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.String(ixgo.DirectCallArg[q.Point](ctx, 0)))
+func method_Point_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.String(reg.DirectCallArg[q.Point](ctx, 0)))
 }
 
-func method_ptr_Point_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).String(ixgo.DirectCallArg[*q.Point](ctx, 0)))
+func method_ptr_Point_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).String(reg.DirectCallArg[*q.Point](ctx, 0)))
 }
 
-func method_Point_Sub(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Point.Sub(ixgo.DirectCallArg[q.Point](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_Point_Sub(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Point.Sub(reg.DirectCallArg[q.Point](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_ptr_Point_Sub(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Point).Sub(ixgo.DirectCallArg[*q.Point](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_ptr_Point_Sub(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Point).Sub(reg.DirectCallArg[*q.Point](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func func_Pt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Pt(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_Pt(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Pt(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_RGBA_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).At(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_RGBA_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).At(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_RGBA_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).Bounds(ixgo.DirectCallArg[*q.RGBA](ctx, 0)))
+func method_ptr_RGBA_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).Bounds(reg.DirectCallArg[*q.RGBA](ctx, 0)))
 }
 
-func method_ptr_RGBA_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).ColorModel(ixgo.DirectCallArg[*q.RGBA](ctx, 0)))
+func method_ptr_RGBA_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).ColorModel(reg.DirectCallArg[*q.RGBA](ctx, 0)))
 }
 
-func method_ptr_RGBA_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).Opaque(ixgo.DirectCallArg[*q.RGBA](ctx, 0)))
+func method_ptr_RGBA_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).Opaque(reg.DirectCallArg[*q.RGBA](ctx, 0)))
 }
 
-func method_ptr_RGBA_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).PixOffset(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_RGBA_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).PixOffset(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_RGBA_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).RGBA64At(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_RGBA_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).RGBA64At(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_RGBA_RGBAAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).RGBAAt(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_RGBA_RGBAAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).RGBAAt(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_RGBA_Set(ctx ixgo.DirectCallContext) {
-	(*q.RGBA).Set(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_RGBA_Set(ctx reg.DirectCallContext) {
+	(*q.RGBA).Set(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_RGBA_SetRGBA(ctx ixgo.DirectCallContext) {
-	(*q.RGBA).SetRGBA(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA](ctx, 3))
+func method_ptr_RGBA_SetRGBA(ctx reg.DirectCallContext) {
+	(*q.RGBA).SetRGBA(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA](ctx, 3))
 }
 
-func method_ptr_RGBA_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.RGBA).SetRGBA64(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_RGBA_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.RGBA).SetRGBA64(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_RGBA_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA).SubImage(ixgo.DirectCallArg[*q.RGBA](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_RGBA_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA).SubImage(reg.DirectCallArg[*q.RGBA](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_RGBA64_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA64).At(ixgo.DirectCallArg[*q.RGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_RGBA64_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA64).At(reg.DirectCallArg[*q.RGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_RGBA64_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA64).Bounds(ixgo.DirectCallArg[*q.RGBA64](ctx, 0)))
+func method_ptr_RGBA64_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA64).Bounds(reg.DirectCallArg[*q.RGBA64](ctx, 0)))
 }
 
-func method_ptr_RGBA64_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA64).ColorModel(ixgo.DirectCallArg[*q.RGBA64](ctx, 0)))
+func method_ptr_RGBA64_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA64).ColorModel(reg.DirectCallArg[*q.RGBA64](ctx, 0)))
 }
 
-func method_ptr_RGBA64_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA64).Opaque(ixgo.DirectCallArg[*q.RGBA64](ctx, 0)))
+func method_ptr_RGBA64_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA64).Opaque(reg.DirectCallArg[*q.RGBA64](ctx, 0)))
 }
 
-func method_ptr_RGBA64_PixOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA64).PixOffset(ixgo.DirectCallArg[*q.RGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_RGBA64_PixOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA64).PixOffset(reg.DirectCallArg[*q.RGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_RGBA64_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA64).RGBA64At(ixgo.DirectCallArg[*q.RGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_RGBA64_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA64).RGBA64At(reg.DirectCallArg[*q.RGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_RGBA64_Set(ctx ixgo.DirectCallContext) {
-	(*q.RGBA64).Set(ixgo.DirectCallArg[*q.RGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.Color](ctx, 3))
+func method_ptr_RGBA64_Set(ctx reg.DirectCallContext) {
+	(*q.RGBA64).Set(reg.DirectCallArg[*q.RGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.Color](ctx, 3))
 }
 
-func method_ptr_RGBA64_SetRGBA64(ctx ixgo.DirectCallContext) {
-	(*q.RGBA64).SetRGBA64(ixgo.DirectCallArg[*q.RGBA64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[color.RGBA64](ctx, 3))
+func method_ptr_RGBA64_SetRGBA64(ctx reg.DirectCallContext) {
+	(*q.RGBA64).SetRGBA64(reg.DirectCallArg[*q.RGBA64](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[color.RGBA64](ctx, 3))
 }
 
-func method_ptr_RGBA64_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.RGBA64).SubImage(ixgo.DirectCallArg[*q.RGBA64](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_RGBA64_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.RGBA64).SubImage(reg.DirectCallArg[*q.RGBA64](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func func_Rect(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rect(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[int](ctx, 3)))
+func func_Rect(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rect(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[int](ctx, 3)))
 }
 
-func method_Rectangle_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Add(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_Rectangle_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Add(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_ptr_Rectangle_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Add(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_ptr_Rectangle_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Add(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_Rectangle_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.At(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_Rectangle_At(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.At(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Rectangle_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).At(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Rectangle_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).At(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_Rectangle_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Bounds(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Bounds(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Bounds(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Bounds(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_Canon(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Canon(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_Canon(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Canon(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_Canon(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Canon(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_Canon(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Canon(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.ColorModel(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.ColorModel(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).ColorModel(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).ColorModel(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_Dx(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Dx(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_Dx(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Dx(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_Dx(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Dx(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_Dx(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Dx(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_Dy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Dy(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_Dy(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Dy(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_Dy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Dy(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_Dy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Dy(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_Empty(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Empty(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_Empty(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Empty(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_Empty(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Empty(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_Empty(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Empty(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_Eq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Eq(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_Rectangle_Eq(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Eq(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Rectangle_Eq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Eq(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Rectangle_Eq(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Eq(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_Rectangle_In(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.In(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_Rectangle_In(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.In(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Rectangle_In(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).In(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Rectangle_In(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).In(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_Rectangle_Inset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Inset(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_Rectangle_Inset(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Inset(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Rectangle_Inset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Inset(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Rectangle_Inset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Inset(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_Rectangle_Intersect(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Intersect(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_Rectangle_Intersect(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Intersect(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Rectangle_Intersect(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Intersect(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Rectangle_Intersect(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Intersect(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_Rectangle_Overlaps(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Overlaps(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_Rectangle_Overlaps(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Overlaps(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Rectangle_Overlaps(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Overlaps(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Rectangle_Overlaps(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Overlaps(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_Rectangle_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.RGBA64At(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_Rectangle_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.RGBA64At(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Rectangle_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).RGBA64At(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Rectangle_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).RGBA64At(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_Rectangle_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Size(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Size(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Size(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Size(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.String(ixgo.DirectCallArg[q.Rectangle](ctx, 0)))
+func method_Rectangle_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.String(reg.DirectCallArg[q.Rectangle](ctx, 0)))
 }
 
-func method_ptr_Rectangle_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).String(ixgo.DirectCallArg[*q.Rectangle](ctx, 0)))
+func method_ptr_Rectangle_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).String(reg.DirectCallArg[*q.Rectangle](ctx, 0)))
 }
 
-func method_Rectangle_Sub(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Sub(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_Rectangle_Sub(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Sub(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_ptr_Rectangle_Sub(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Sub(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Point](ctx, 1)))
+func method_ptr_Rectangle_Sub(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Sub(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[q.Point](ctx, 1)))
 }
 
-func method_Rectangle_Union(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Rectangle.Union(ixgo.DirectCallArg[q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_Rectangle_Union(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Rectangle.Union(reg.DirectCallArg[q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_Rectangle_Union(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Rectangle).Union(ixgo.DirectCallArg[*q.Rectangle](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_Rectangle_Union(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Rectangle).Union(reg.DirectCallArg[*q.Rectangle](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func func_RegisterFormat(ctx ixgo.DirectCallContext) {
-	q.RegisterFormat(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[func(io.Reader) (q.Image, error)](ctx, 2), ixgo.DirectCallArg[func(io.Reader) (q.Config, error)](ctx, 3))
+func func_RegisterFormat(ctx reg.DirectCallContext) {
+	q.RegisterFormat(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[func(io.Reader) (q.Image, error)](ctx, 2), reg.DirectCallArg[func(io.Reader) (q.Config, error)](ctx, 3))
 }
 
-func method_ptr_Uniform_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uniform).At(ixgo.DirectCallArg[*q.Uniform](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Uniform_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uniform).At(reg.DirectCallArg[*q.Uniform](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Uniform_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uniform).Bounds(ixgo.DirectCallArg[*q.Uniform](ctx, 0)))
+func method_ptr_Uniform_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uniform).Bounds(reg.DirectCallArg[*q.Uniform](ctx, 0)))
 }
 
-func method_ptr_Uniform_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uniform).ColorModel(ixgo.DirectCallArg[*q.Uniform](ctx, 0)))
+func method_ptr_Uniform_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uniform).ColorModel(reg.DirectCallArg[*q.Uniform](ctx, 0)))
 }
 
-func method_ptr_Uniform_Convert(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uniform).Convert(ixgo.DirectCallArg[*q.Uniform](ctx, 0), ixgo.DirectCallArg[color.Color](ctx, 1)))
+func method_ptr_Uniform_Convert(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uniform).Convert(reg.DirectCallArg[*q.Uniform](ctx, 0), reg.DirectCallArg[color.Color](ctx, 1)))
 }
 
-func method_ptr_Uniform_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uniform).Opaque(ixgo.DirectCallArg[*q.Uniform](ctx, 0)))
+func method_ptr_Uniform_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uniform).Opaque(reg.DirectCallArg[*q.Uniform](ctx, 0)))
 }
 
-func method_ptr_Uniform_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Uniform).RGBA64At(ixgo.DirectCallArg[*q.Uniform](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Uniform_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Uniform).RGBA64At(reg.DirectCallArg[*q.Uniform](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_YCbCr_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).At(ixgo.DirectCallArg[*q.YCbCr](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_YCbCr_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).At(reg.DirectCallArg[*q.YCbCr](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_YCbCr_Bounds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).Bounds(ixgo.DirectCallArg[*q.YCbCr](ctx, 0)))
+func method_ptr_YCbCr_Bounds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).Bounds(reg.DirectCallArg[*q.YCbCr](ctx, 0)))
 }
 
-func method_ptr_YCbCr_COffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).COffset(ixgo.DirectCallArg[*q.YCbCr](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_YCbCr_COffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).COffset(reg.DirectCallArg[*q.YCbCr](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_YCbCr_ColorModel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).ColorModel(ixgo.DirectCallArg[*q.YCbCr](ctx, 0)))
+func method_ptr_YCbCr_ColorModel(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).ColorModel(reg.DirectCallArg[*q.YCbCr](ctx, 0)))
 }
 
-func method_ptr_YCbCr_Opaque(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).Opaque(ixgo.DirectCallArg[*q.YCbCr](ctx, 0)))
+func method_ptr_YCbCr_Opaque(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).Opaque(reg.DirectCallArg[*q.YCbCr](ctx, 0)))
 }
 
-func method_ptr_YCbCr_RGBA64At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).RGBA64At(ixgo.DirectCallArg[*q.YCbCr](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_YCbCr_RGBA64At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).RGBA64At(reg.DirectCallArg[*q.YCbCr](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_YCbCr_SubImage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).SubImage(ixgo.DirectCallArg[*q.YCbCr](ctx, 0), ixgo.DirectCallArg[q.Rectangle](ctx, 1)))
+func method_ptr_YCbCr_SubImage(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).SubImage(reg.DirectCallArg[*q.YCbCr](ctx, 0), reg.DirectCallArg[q.Rectangle](ctx, 1)))
 }
 
-func method_ptr_YCbCr_YCbCrAt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).YCbCrAt(ixgo.DirectCallArg[*q.YCbCr](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_YCbCr_YCbCrAt(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).YCbCrAt(reg.DirectCallArg[*q.YCbCr](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_YCbCr_YOffset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCr).YOffset(ixgo.DirectCallArg[*q.YCbCr](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_YCbCr_YOffset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCr).YOffset(reg.DirectCallArg[*q.YCbCr](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_YCbCrSubsampleRatio_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.YCbCrSubsampleRatio.String(ixgo.DirectCallArg[q.YCbCrSubsampleRatio](ctx, 0)))
+func method_YCbCrSubsampleRatio_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.YCbCrSubsampleRatio.String(reg.DirectCallArg[q.YCbCrSubsampleRatio](ctx, 0)))
 }
 
-func method_ptr_YCbCrSubsampleRatio_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.YCbCrSubsampleRatio).String(ixgo.DirectCallArg[*q.YCbCrSubsampleRatio](ctx, 0)))
+func method_ptr_YCbCrSubsampleRatio_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.YCbCrSubsampleRatio).String(reg.DirectCallArg[*q.YCbCrSubsampleRatio](ctx, 0)))
 }

@@ -8,20 +8,20 @@ package driver
 import (
 	q "database/sql/driver"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("database/sql/driver", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("database/sql/driver", map[string]reg.DirectCallAdapter{
 		"IsScanValue": func_IsScanValue,
 		"IsValue":     func_IsValue,
 	})
 }
 
-func func_IsScanValue(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsScanValue(ixgo.DirectCallArg[interface{}](ctx, 0)))
+func func_IsScanValue(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsScanValue(reg.DirectCallArg[interface{}](ctx, 0)))
 }
 
-func func_IsValue(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsValue(ixgo.DirectCallArg[interface{}](ctx, 0)))
+func func_IsValue(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsValue(reg.DirectCallArg[interface{}](ctx, 0)))
 }

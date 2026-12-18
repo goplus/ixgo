@@ -8,11 +8,11 @@ package color
 import (
 	q "image/color"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("image/color", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("image/color", map[string]reg.DirectCallAdapter{
 		"(*Palette).Convert": method_ptr_Palette_Convert,
 		"(*Palette).Index":   method_ptr_Palette_Index,
 		"(Palette).Convert":  method_Palette_Convert,
@@ -21,22 +21,22 @@ func init() {
 	})
 }
 
-func func_ModelFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ModelFunc(ixgo.DirectCallArg[func(q.Color) q.Color](ctx, 0)))
+func func_ModelFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ModelFunc(reg.DirectCallArg[func(q.Color) q.Color](ctx, 0)))
 }
 
-func method_Palette_Convert(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Palette.Convert(ixgo.DirectCallArg[q.Palette](ctx, 0), ixgo.DirectCallArg[q.Color](ctx, 1)))
+func method_Palette_Convert(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Palette.Convert(reg.DirectCallArg[q.Palette](ctx, 0), reg.DirectCallArg[q.Color](ctx, 1)))
 }
 
-func method_ptr_Palette_Convert(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Palette).Convert(ixgo.DirectCallArg[*q.Palette](ctx, 0), ixgo.DirectCallArg[q.Color](ctx, 1)))
+func method_ptr_Palette_Convert(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Palette).Convert(reg.DirectCallArg[*q.Palette](ctx, 0), reg.DirectCallArg[q.Color](ctx, 1)))
 }
 
-func method_Palette_Index(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Palette.Index(ixgo.DirectCallArg[q.Palette](ctx, 0), ixgo.DirectCallArg[q.Color](ctx, 1)))
+func method_Palette_Index(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Palette.Index(reg.DirectCallArg[q.Palette](ctx, 0), reg.DirectCallArg[q.Color](ctx, 1)))
 }
 
-func method_ptr_Palette_Index(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Palette).Index(ixgo.DirectCallArg[*q.Palette](ctx, 0), ixgo.DirectCallArg[q.Color](ctx, 1)))
+func method_ptr_Palette_Index(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Palette).Index(reg.DirectCallArg[*q.Palette](ctx, 0), reg.DirectCallArg[q.Color](ctx, 1)))
 }

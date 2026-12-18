@@ -8,20 +8,20 @@ package aes
 import (
 	q "crypto/aes"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/aes", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/aes", map[string]reg.DirectCallAdapter{
 		"(*KeySizeError).Error": method_ptr_KeySizeError_Error,
 		"(KeySizeError).Error":  method_KeySizeError_Error,
 	})
 }
 
-func method_KeySizeError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.KeySizeError.Error(ixgo.DirectCallArg[q.KeySizeError](ctx, 0)))
+func method_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.KeySizeError.Error(reg.DirectCallArg[q.KeySizeError](ctx, 0)))
 }
 
-func method_ptr_KeySizeError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.KeySizeError).Error(ixgo.DirectCallArg[*q.KeySizeError](ctx, 0)))
+func method_ptr_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.KeySizeError).Error(reg.DirectCallArg[*q.KeySizeError](ctx, 0)))
 }

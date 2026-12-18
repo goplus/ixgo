@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 
 	xconst "github.com/goplus/ixgo/internal/constant"
+	"github.com/goplus/ixgo/reg"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -417,7 +418,7 @@ func (r *Repl) eval(tok token.Token, expr string) (err error) {
 			if _, ok := r.importPkgs[im.Path()]; !ok {
 				// Direct-call adapters execute against the already initialized host
 				// package. Re-running its source init mixes host and interpreter values.
-				if hasDirectCalls(im.Path()) || r.ctx.SourcePackage(im.Path()) == nil {
+				if reg.HasDirectCalls(im.Path()) || r.ctx.SourcePackage(im.Path()) == nil {
 					r.importPkgs[im.Path()] = im
 					continue
 				}

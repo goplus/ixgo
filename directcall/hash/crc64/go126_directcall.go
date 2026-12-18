@@ -8,11 +8,11 @@ package crc64
 import (
 	q "hash/crc64"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("hash/crc64", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("hash/crc64", map[string]reg.DirectCallAdapter{
 		"Checksum":  func_Checksum,
 		"MakeTable": func_MakeTable,
 		"New":       func_New,
@@ -20,18 +20,18 @@ func init() {
 	})
 }
 
-func func_Checksum(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Checksum(ixgo.DirectCallArg[[]byte](ctx, 0), ixgo.DirectCallArg[*q.Table](ctx, 1)))
+func func_Checksum(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Checksum(reg.DirectCallArg[[]byte](ctx, 0), reg.DirectCallArg[*q.Table](ctx, 1)))
 }
 
-func func_MakeTable(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MakeTable(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_MakeTable(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MakeTable(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.New(ixgo.DirectCallArg[*q.Table](ctx, 0)))
+func func_New(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New(reg.DirectCallArg[*q.Table](ctx, 0)))
 }
 
-func func_Update(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Update(ixgo.DirectCallArg[uint64](ctx, 0), ixgo.DirectCallArg[*q.Table](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2)))
+func func_Update(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Update(reg.DirectCallArg[uint64](ctx, 0), reg.DirectCallArg[*q.Table](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2)))
 }

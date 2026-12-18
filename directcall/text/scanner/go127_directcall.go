@@ -8,12 +8,12 @@ package scanner
 import (
 	q "text/scanner"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("text/scanner", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("text/scanner", map[string]reg.DirectCallAdapter{
 		"(*Position).IsValid":  method_ptr_Position_IsValid,
 		"(*Position).String":   method_ptr_Position_String,
 		"(*Scanner).Init":      method_ptr_Scanner_Init,
@@ -27,42 +27,42 @@ func init() {
 	})
 }
 
-func method_ptr_Position_IsValid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Position).IsValid(ixgo.DirectCallArg[*q.Position](ctx, 0)))
+func method_ptr_Position_IsValid(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Position).IsValid(reg.DirectCallArg[*q.Position](ctx, 0)))
 }
 
-func method_Position_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Position.String(ixgo.DirectCallArg[q.Position](ctx, 0)))
+func method_Position_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Position.String(reg.DirectCallArg[q.Position](ctx, 0)))
 }
 
-func method_ptr_Position_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Position).String(ixgo.DirectCallArg[*q.Position](ctx, 0)))
+func method_ptr_Position_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Position).String(reg.DirectCallArg[*q.Position](ctx, 0)))
 }
 
-func method_ptr_Scanner_Init(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Init(ixgo.DirectCallArg[*q.Scanner](ctx, 0), ixgo.DirectCallArg[io.Reader](ctx, 1)))
+func method_ptr_Scanner_Init(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Init(reg.DirectCallArg[*q.Scanner](ctx, 0), reg.DirectCallArg[io.Reader](ctx, 1)))
 }
 
-func method_ptr_Scanner_Next(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Next(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Next(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Next(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Scanner_Peek(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Peek(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Peek(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Peek(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Scanner_Pos(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Pos(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Pos(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Pos(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Scanner_Scan(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Scan(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Scan(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Scan(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Scanner_TokenText(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).TokenText(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_TokenText(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).TokenText(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func func_TokenString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TokenString(ixgo.DirectCallArg[rune](ctx, 0)))
+func func_TokenString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TokenString(reg.DirectCallArg[rune](ctx, 0)))
 }

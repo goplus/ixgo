@@ -1,4 +1,4 @@
-// Package reg stores host package, source patch, and external registrations.
+// Package reg stores host package, source patch, external, and direct-call registrations.
 package reg
 
 import (

@@ -20,6 +20,7 @@ import (
 	"time"
 	"unsafe"
 
+	directcalltest "github.com/goplus/ixgo/testdata/direct_call/host"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -5061,22 +5062,12 @@ func Run(p *record) *int { return &p.hidden }
 }
 
 func TestInstructionReviewedInvokeAdapterDestinations(t *testing.T) {
-	receiver := reflect.TypeOf((*bytes.Buffer)(nil))
-	methods := new(sync.Map)
-	methods.Store("ReadByte", DirectCallAdapter(func(c DirectCallContext) { c.SetResult(tuple{byte(42), nil}) }))
-	old, existed := hostBindings.methods.Load(receiver)
-	hostBindings.methods.Store(receiver, methods)
-	defer func() {
-		if existed {
-			hostBindings.methods.Store(receiver, old)
-		} else {
-			hostBindings.methods.Delete(receiver)
-		}
-	}()
+	registerTestMethodAdapter(t, "(*ByteReader).ReadByte", func(c DirectCallContext) {
+		c.SetResult(tuple{byte(42), nil})
+	})
 	const source = `package main
-import("bytes";"io")
-func Run() int {
- var r io.ByteReader=bytes.NewBufferString("abc")
+import "io"
+func Run(r io.ByteReader) int {
  total:=0
  for j:=0;j<3;j++ { b,err:=r.ReadByte();if err!=nil {panic(err)};total+=int(b) }
  return total
@@ -5086,7 +5077,7 @@ func Run() int {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	got, err := i.RunFunc("Run")
+	got, err := i.RunFunc("Run", &directcalltest.ByteReader{Buffer: bytes.NewBufferString("abc")})
 	if err != nil || got != 126 {
 		t.Fatalf("got %v, %v; want 126", got, err)
 	}
@@ -5249,8 +5240,11 @@ func TestSharedMissingInitRule(t *testing.T) {
 		t.Fatal("missing package initializer must be omitted")
 	}
 	key := fn.String()
-	hostBindings.adapters.Store(key, DirectCallAdapter(func(DirectCallContext) {}))
-	defer hostBindings.adapters.Delete(key)
+	setAdapter := func(adapter DirectCallAdapter) {
+		RegisterDirectCalls(pkg.Pkg.Path(), map[string]DirectCallAdapter{"init": adapter})
+	}
+	setAdapter(func(DirectCallContext) {})
+	defer setAdapter(nil)
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("direct initializer must not be omitted")
 	}
@@ -5264,7 +5258,7 @@ func TestSharedMissingInitRule(t *testing.T) {
 		t.Fatal("reflected initializer must not be omitted")
 	}
 	ctx.override.Delete(key)
-	hostBindings.adapters.Delete(key)
+	setAdapter(nil)
 	fn.Blocks = []*ssa.BasicBlock{{}}
 	if skipMissingInit(i, fn, ctx) {
 		t.Fatal("source initializer must not be omitted")

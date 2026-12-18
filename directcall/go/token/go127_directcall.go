@@ -8,11 +8,11 @@ package token
 import (
 	q "go/token"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("go/token", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("go/token", map[string]reg.DirectCallAdapter{
 		"(*File).AddLine":             method_ptr_File_AddLine,
 		"(*File).AddLineColumnInfo":   method_ptr_File_AddLineColumnInfo,
 		"(*File).AddLineInfo":         method_ptr_File_AddLineInfo,
@@ -65,198 +65,198 @@ func init() {
 	})
 }
 
-func method_ptr_File_AddLine(ctx ixgo.DirectCallContext) {
-	(*q.File).AddLine(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[int](ctx, 1))
+func method_ptr_File_AddLine(ctx reg.DirectCallContext) {
+	(*q.File).AddLine(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[int](ctx, 1))
 }
 
-func method_ptr_File_AddLineColumnInfo(ctx ixgo.DirectCallContext) {
-	(*q.File).AddLineColumnInfo(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[int](ctx, 3), ixgo.DirectCallArg[int](ctx, 4))
+func method_ptr_File_AddLineColumnInfo(ctx reg.DirectCallContext) {
+	(*q.File).AddLineColumnInfo(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[int](ctx, 3), reg.DirectCallArg[int](ctx, 4))
 }
 
-func method_ptr_File_AddLineInfo(ctx ixgo.DirectCallContext) {
-	(*q.File).AddLineInfo(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[int](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[int](ctx, 3))
+func method_ptr_File_AddLineInfo(ctx reg.DirectCallContext) {
+	(*q.File).AddLineInfo(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[int](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[int](ctx, 3))
 }
 
-func method_ptr_File_Base(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Base(ixgo.DirectCallArg[*q.File](ctx, 0)))
+func method_ptr_File_Base(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Base(reg.DirectCallArg[*q.File](ctx, 0)))
 }
 
-func method_ptr_File_End(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).End(ixgo.DirectCallArg[*q.File](ctx, 0)))
+func method_ptr_File_End(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).End(reg.DirectCallArg[*q.File](ctx, 0)))
 }
 
-func method_ptr_File_Line(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Line(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1)))
+func method_ptr_File_Line(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Line(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1)))
 }
 
-func method_ptr_File_LineCount(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).LineCount(ixgo.DirectCallArg[*q.File](ctx, 0)))
+func method_ptr_File_LineCount(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).LineCount(reg.DirectCallArg[*q.File](ctx, 0)))
 }
 
-func method_ptr_File_LineStart(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).LineStart(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_File_LineStart(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).LineStart(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_File_Lines(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Lines(ixgo.DirectCallArg[*q.File](ctx, 0)))
+func method_ptr_File_Lines(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Lines(reg.DirectCallArg[*q.File](ctx, 0)))
 }
 
-func method_ptr_File_MergeLine(ctx ixgo.DirectCallContext) {
-	(*q.File).MergeLine(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[int](ctx, 1))
+func method_ptr_File_MergeLine(ctx reg.DirectCallContext) {
+	(*q.File).MergeLine(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[int](ctx, 1))
 }
 
-func method_ptr_File_Name(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Name(ixgo.DirectCallArg[*q.File](ctx, 0)))
+func method_ptr_File_Name(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Name(reg.DirectCallArg[*q.File](ctx, 0)))
 }
 
-func method_ptr_File_Offset(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Offset(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1)))
+func method_ptr_File_Offset(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Offset(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1)))
 }
 
-func method_ptr_File_Pos(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Pos(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_File_Pos(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Pos(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_File_Position(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Position(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1)))
+func method_ptr_File_Position(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Position(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1)))
 }
 
-func method_ptr_File_PositionFor(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).PositionFor(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1), ixgo.DirectCallArg[bool](ctx, 2)))
+func method_ptr_File_PositionFor(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).PositionFor(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1), reg.DirectCallArg[bool](ctx, 2)))
 }
 
-func method_ptr_File_SetLines(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).SetLines(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[[]int](ctx, 1)))
+func method_ptr_File_SetLines(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).SetLines(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[[]int](ctx, 1)))
 }
 
-func method_ptr_File_SetLinesForContent(ctx ixgo.DirectCallContext) {
-	(*q.File).SetLinesForContent(ixgo.DirectCallArg[*q.File](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1))
+func method_ptr_File_SetLinesForContent(ctx reg.DirectCallContext) {
+	(*q.File).SetLinesForContent(reg.DirectCallArg[*q.File](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1))
 }
 
-func method_ptr_File_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).Size(ixgo.DirectCallArg[*q.File](ctx, 0)))
+func method_ptr_File_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).Size(reg.DirectCallArg[*q.File](ctx, 0)))
 }
 
-func method_ptr_File_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.File).String(ixgo.DirectCallArg[*q.File](ctx, 0)))
+func method_ptr_File_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.File).String(reg.DirectCallArg[*q.File](ctx, 0)))
 }
 
-func method_ptr_FileSet_AddExistingFiles(ctx ixgo.DirectCallContext) {
-	(*q.FileSet).AddExistingFiles(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[[]*q.File](ctx, 1)...)
+func method_ptr_FileSet_AddExistingFiles(ctx reg.DirectCallContext) {
+	(*q.FileSet).AddExistingFiles(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[[]*q.File](ctx, 1)...)
 }
 
-func method_ptr_FileSet_AddFile(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileSet).AddFile(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[int](ctx, 3)))
+func method_ptr_FileSet_AddFile(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileSet).AddFile(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[int](ctx, 3)))
 }
 
-func method_ptr_FileSet_Base(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileSet).Base(ixgo.DirectCallArg[*q.FileSet](ctx, 0)))
+func method_ptr_FileSet_Base(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileSet).Base(reg.DirectCallArg[*q.FileSet](ctx, 0)))
 }
 
-func method_ptr_FileSet_File(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileSet).File(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1)))
+func method_ptr_FileSet_File(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileSet).File(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1)))
 }
 
-func method_ptr_FileSet_Iterate(ctx ixgo.DirectCallContext) {
-	(*q.FileSet).Iterate(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[func(*q.File) bool](ctx, 1))
+func method_ptr_FileSet_Iterate(ctx reg.DirectCallContext) {
+	(*q.FileSet).Iterate(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[func(*q.File) bool](ctx, 1))
 }
 
-func method_ptr_FileSet_Position(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileSet).Position(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1)))
+func method_ptr_FileSet_Position(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileSet).Position(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1)))
 }
 
-func method_ptr_FileSet_PositionFor(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileSet).PositionFor(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[q.Pos](ctx, 1), ixgo.DirectCallArg[bool](ctx, 2)))
+func method_ptr_FileSet_PositionFor(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileSet).PositionFor(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[q.Pos](ctx, 1), reg.DirectCallArg[bool](ctx, 2)))
 }
 
-func method_ptr_FileSet_Read(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileSet).Read(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[func(any) error](ctx, 1)))
+func method_ptr_FileSet_Read(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileSet).Read(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[func(any) error](ctx, 1)))
 }
 
-func method_ptr_FileSet_RemoveFile(ctx ixgo.DirectCallContext) {
-	(*q.FileSet).RemoveFile(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[*q.File](ctx, 1))
+func method_ptr_FileSet_RemoveFile(ctx reg.DirectCallContext) {
+	(*q.FileSet).RemoveFile(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[*q.File](ctx, 1))
 }
 
-func method_ptr_FileSet_Write(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.FileSet).Write(ixgo.DirectCallArg[*q.FileSet](ctx, 0), ixgo.DirectCallArg[func(any) error](ctx, 1)))
+func method_ptr_FileSet_Write(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.FileSet).Write(reg.DirectCallArg[*q.FileSet](ctx, 0), reg.DirectCallArg[func(any) error](ctx, 1)))
 }
 
-func func_IsExported(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsExported(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsExported(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsExported(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_IsIdentifier(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsIdentifier(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsIdentifier(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsIdentifier(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_IsKeyword(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsKeyword(ixgo.DirectCallArg[string](ctx, 0)))
+func func_IsKeyword(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsKeyword(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Lookup(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Lookup(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Lookup(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Lookup(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_NewFileSet(ctx ixgo.DirectCallContext) {
+func func_NewFileSet(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NewFileSet())
 }
 
-func method_Pos_IsValid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Pos.IsValid(ixgo.DirectCallArg[q.Pos](ctx, 0)))
+func method_Pos_IsValid(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Pos.IsValid(reg.DirectCallArg[q.Pos](ctx, 0)))
 }
 
-func method_ptr_Pos_IsValid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Pos).IsValid(ixgo.DirectCallArg[*q.Pos](ctx, 0)))
+func method_ptr_Pos_IsValid(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Pos).IsValid(reg.DirectCallArg[*q.Pos](ctx, 0)))
 }
 
-func method_ptr_Position_IsValid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Position).IsValid(ixgo.DirectCallArg[*q.Position](ctx, 0)))
+func method_ptr_Position_IsValid(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Position).IsValid(reg.DirectCallArg[*q.Position](ctx, 0)))
 }
 
-func method_Position_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Position.String(ixgo.DirectCallArg[q.Position](ctx, 0)))
+func method_Position_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Position.String(reg.DirectCallArg[q.Position](ctx, 0)))
 }
 
-func method_ptr_Position_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Position).String(ixgo.DirectCallArg[*q.Position](ctx, 0)))
+func method_ptr_Position_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Position).String(reg.DirectCallArg[*q.Position](ctx, 0)))
 }
 
-func method_Token_IsKeyword(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Token.IsKeyword(ixgo.DirectCallArg[q.Token](ctx, 0)))
+func method_Token_IsKeyword(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Token.IsKeyword(reg.DirectCallArg[q.Token](ctx, 0)))
 }
 
-func method_ptr_Token_IsKeyword(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Token).IsKeyword(ixgo.DirectCallArg[*q.Token](ctx, 0)))
+func method_ptr_Token_IsKeyword(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Token).IsKeyword(reg.DirectCallArg[*q.Token](ctx, 0)))
 }
 
-func method_Token_IsLiteral(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Token.IsLiteral(ixgo.DirectCallArg[q.Token](ctx, 0)))
+func method_Token_IsLiteral(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Token.IsLiteral(reg.DirectCallArg[q.Token](ctx, 0)))
 }
 
-func method_ptr_Token_IsLiteral(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Token).IsLiteral(ixgo.DirectCallArg[*q.Token](ctx, 0)))
+func method_ptr_Token_IsLiteral(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Token).IsLiteral(reg.DirectCallArg[*q.Token](ctx, 0)))
 }
 
-func method_Token_IsOperator(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Token.IsOperator(ixgo.DirectCallArg[q.Token](ctx, 0)))
+func method_Token_IsOperator(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Token.IsOperator(reg.DirectCallArg[q.Token](ctx, 0)))
 }
 
-func method_ptr_Token_IsOperator(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Token).IsOperator(ixgo.DirectCallArg[*q.Token](ctx, 0)))
+func method_ptr_Token_IsOperator(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Token).IsOperator(reg.DirectCallArg[*q.Token](ctx, 0)))
 }
 
-func method_Token_Precedence(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Token.Precedence(ixgo.DirectCallArg[q.Token](ctx, 0)))
+func method_Token_Precedence(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Token.Precedence(reg.DirectCallArg[q.Token](ctx, 0)))
 }
 
-func method_ptr_Token_Precedence(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Token).Precedence(ixgo.DirectCallArg[*q.Token](ctx, 0)))
+func method_ptr_Token_Precedence(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Token).Precedence(reg.DirectCallArg[*q.Token](ctx, 0)))
 }
 
-func method_Token_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Token.String(ixgo.DirectCallArg[q.Token](ctx, 0)))
+func method_Token_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Token.String(reg.DirectCallArg[q.Token](ctx, 0)))
 }
 
-func method_ptr_Token_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Token).String(ixgo.DirectCallArg[*q.Token](ctx, 0)))
+func method_ptr_Token_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Token).String(reg.DirectCallArg[*q.Token](ctx, 0)))
 }

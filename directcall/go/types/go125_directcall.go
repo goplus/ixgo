@@ -9,7 +9,7 @@ import (
 	q "go/types"
 
 	bytes "bytes"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	ast "go/ast"
 	constant "go/constant"
 	token "go/token"
@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("go/types", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("go/types", map[string]reg.DirectCallAdapter{
 		"(*Alias).Obj":                    method_ptr_Alias_Obj,
 		"(*Alias).Origin":                 method_ptr_Alias_Origin,
 		"(*Alias).Rhs":                    method_ptr_Alias_Rhs,
@@ -261,962 +261,962 @@ func init() {
 	})
 }
 
-func method_ptr_Alias_Obj(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alias).Obj(ixgo.DirectCallArg[*q.Alias](ctx, 0)))
+func method_ptr_Alias_Obj(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alias).Obj(reg.DirectCallArg[*q.Alias](ctx, 0)))
 }
 
-func method_ptr_Alias_Origin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alias).Origin(ixgo.DirectCallArg[*q.Alias](ctx, 0)))
+func method_ptr_Alias_Origin(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alias).Origin(reg.DirectCallArg[*q.Alias](ctx, 0)))
 }
 
-func method_ptr_Alias_Rhs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alias).Rhs(ixgo.DirectCallArg[*q.Alias](ctx, 0)))
+func method_ptr_Alias_Rhs(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alias).Rhs(reg.DirectCallArg[*q.Alias](ctx, 0)))
 }
 
-func method_ptr_Alias_SetTypeParams(ctx ixgo.DirectCallContext) {
-	(*q.Alias).SetTypeParams(ixgo.DirectCallArg[*q.Alias](ctx, 0), ixgo.DirectCallArg[[]*q.TypeParam](ctx, 1))
+func method_ptr_Alias_SetTypeParams(ctx reg.DirectCallContext) {
+	(*q.Alias).SetTypeParams(reg.DirectCallArg[*q.Alias](ctx, 0), reg.DirectCallArg[[]*q.TypeParam](ctx, 1))
 }
 
-func method_ptr_Alias_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alias).String(ixgo.DirectCallArg[*q.Alias](ctx, 0)))
+func method_ptr_Alias_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alias).String(reg.DirectCallArg[*q.Alias](ctx, 0)))
 }
 
-func method_ptr_Alias_TypeArgs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alias).TypeArgs(ixgo.DirectCallArg[*q.Alias](ctx, 0)))
+func method_ptr_Alias_TypeArgs(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alias).TypeArgs(reg.DirectCallArg[*q.Alias](ctx, 0)))
 }
 
-func method_ptr_Alias_TypeParams(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alias).TypeParams(ixgo.DirectCallArg[*q.Alias](ctx, 0)))
+func method_ptr_Alias_TypeParams(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alias).TypeParams(reg.DirectCallArg[*q.Alias](ctx, 0)))
 }
 
-func method_ptr_Alias_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Alias).Underlying(ixgo.DirectCallArg[*q.Alias](ctx, 0)))
+func method_ptr_Alias_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Alias).Underlying(reg.DirectCallArg[*q.Alias](ctx, 0)))
 }
 
-func method_ptr_ArgumentError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ArgumentError).Error(ixgo.DirectCallArg[*q.ArgumentError](ctx, 0)))
+func method_ptr_ArgumentError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ArgumentError).Error(reg.DirectCallArg[*q.ArgumentError](ctx, 0)))
 }
 
-func method_ptr_ArgumentError_Unwrap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.ArgumentError).Unwrap(ixgo.DirectCallArg[*q.ArgumentError](ctx, 0)))
+func method_ptr_ArgumentError_Unwrap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.ArgumentError).Unwrap(reg.DirectCallArg[*q.ArgumentError](ctx, 0)))
 }
 
-func method_ptr_Array_Elem(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Array).Elem(ixgo.DirectCallArg[*q.Array](ctx, 0)))
+func method_ptr_Array_Elem(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Array).Elem(reg.DirectCallArg[*q.Array](ctx, 0)))
 }
 
-func method_ptr_Array_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Array).Len(ixgo.DirectCallArg[*q.Array](ctx, 0)))
+func method_ptr_Array_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Array).Len(reg.DirectCallArg[*q.Array](ctx, 0)))
 }
 
-func method_ptr_Array_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Array).String(ixgo.DirectCallArg[*q.Array](ctx, 0)))
+func method_ptr_Array_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Array).String(reg.DirectCallArg[*q.Array](ctx, 0)))
 }
 
-func method_ptr_Array_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Array).Underlying(ixgo.DirectCallArg[*q.Array](ctx, 0)))
+func method_ptr_Array_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Array).Underlying(reg.DirectCallArg[*q.Array](ctx, 0)))
 }
 
-func func_AssertableTo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AssertableTo(ixgo.DirectCallArg[*q.Interface](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_AssertableTo(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AssertableTo(reg.DirectCallArg[*q.Interface](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_AssignableTo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.AssignableTo(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_AssignableTo(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.AssignableTo(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func method_ptr_Basic_Info(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Basic).Info(ixgo.DirectCallArg[*q.Basic](ctx, 0)))
+func method_ptr_Basic_Info(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Basic).Info(reg.DirectCallArg[*q.Basic](ctx, 0)))
 }
 
-func method_ptr_Basic_Kind(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Basic).Kind(ixgo.DirectCallArg[*q.Basic](ctx, 0)))
+func method_ptr_Basic_Kind(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Basic).Kind(reg.DirectCallArg[*q.Basic](ctx, 0)))
 }
 
-func method_ptr_Basic_Name(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Basic).Name(ixgo.DirectCallArg[*q.Basic](ctx, 0)))
+func method_ptr_Basic_Name(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Basic).Name(reg.DirectCallArg[*q.Basic](ctx, 0)))
 }
 
-func method_ptr_Basic_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Basic).String(ixgo.DirectCallArg[*q.Basic](ctx, 0)))
+func method_ptr_Basic_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Basic).String(reg.DirectCallArg[*q.Basic](ctx, 0)))
 }
 
-func method_ptr_Basic_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Basic).Underlying(ixgo.DirectCallArg[*q.Basic](ctx, 0)))
+func method_ptr_Basic_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Basic).Underlying(reg.DirectCallArg[*q.Basic](ctx, 0)))
 }
 
-func method_ptr_Builtin_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Builtin).String(ixgo.DirectCallArg[*q.Builtin](ctx, 0)))
+func method_ptr_Builtin_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Builtin).String(reg.DirectCallArg[*q.Builtin](ctx, 0)))
 }
 
-func method_ptr_Chan_Dir(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Chan).Dir(ixgo.DirectCallArg[*q.Chan](ctx, 0)))
+func method_ptr_Chan_Dir(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Chan).Dir(reg.DirectCallArg[*q.Chan](ctx, 0)))
 }
 
-func method_ptr_Chan_Elem(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Chan).Elem(ixgo.DirectCallArg[*q.Chan](ctx, 0)))
+func method_ptr_Chan_Elem(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Chan).Elem(reg.DirectCallArg[*q.Chan](ctx, 0)))
 }
 
-func method_ptr_Chan_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Chan).String(ixgo.DirectCallArg[*q.Chan](ctx, 0)))
+func method_ptr_Chan_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Chan).String(reg.DirectCallArg[*q.Chan](ctx, 0)))
 }
 
-func method_ptr_Chan_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Chan).Underlying(ixgo.DirectCallArg[*q.Chan](ctx, 0)))
+func method_ptr_Chan_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Chan).Underlying(reg.DirectCallArg[*q.Chan](ctx, 0)))
 }
 
-func func_CheckExpr(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CheckExpr(ixgo.DirectCallArg[*token.FileSet](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[token.Pos](ctx, 2), ixgo.DirectCallArg[ast.Expr](ctx, 3), ixgo.DirectCallArg[*q.Info](ctx, 4)))
+func func_CheckExpr(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CheckExpr(reg.DirectCallArg[*token.FileSet](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[token.Pos](ctx, 2), reg.DirectCallArg[ast.Expr](ctx, 3), reg.DirectCallArg[*q.Info](ctx, 4)))
 }
 
-func method_ptr_Checker_Files(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Checker).Files(ixgo.DirectCallArg[*q.Checker](ctx, 0), ixgo.DirectCallArg[[]*ast.File](ctx, 1)))
+func method_ptr_Checker_Files(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Checker).Files(reg.DirectCallArg[*q.Checker](ctx, 0), reg.DirectCallArg[[]*ast.File](ctx, 1)))
 }
 
-func func_Comparable(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Comparable(ixgo.DirectCallArg[q.Type](ctx, 0)))
+func func_Comparable(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Comparable(reg.DirectCallArg[q.Type](ctx, 0)))
 }
 
-func method_ptr_Const_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Const).String(ixgo.DirectCallArg[*q.Const](ctx, 0)))
+func method_ptr_Const_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Const).String(reg.DirectCallArg[*q.Const](ctx, 0)))
 }
 
-func method_ptr_Const_Val(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Const).Val(ixgo.DirectCallArg[*q.Const](ctx, 0)))
+func method_ptr_Const_Val(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Const).Val(reg.DirectCallArg[*q.Const](ctx, 0)))
 }
 
-func func_ConvertibleTo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ConvertibleTo(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_ConvertibleTo(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ConvertibleTo(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_DefPredeclaredTestFuncs(ctx ixgo.DirectCallContext) {
+func func_DefPredeclaredTestFuncs(ctx reg.DirectCallContext) {
 	q.DefPredeclaredTestFuncs()
 }
 
-func func_Default(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Default(ixgo.DirectCallArg[q.Type](ctx, 0)))
+func func_Default(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Default(reg.DirectCallArg[q.Type](ctx, 0)))
 }
 
-func method_Error_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Error.Error(ixgo.DirectCallArg[q.Error](ctx, 0)))
+func method_Error_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Error.Error(reg.DirectCallArg[q.Error](ctx, 0)))
 }
 
-func method_ptr_Error_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Error).Error(ixgo.DirectCallArg[*q.Error](ctx, 0)))
+func method_ptr_Error_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Error).Error(reg.DirectCallArg[*q.Error](ctx, 0)))
 }
 
-func func_ExprString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ExprString(ixgo.DirectCallArg[ast.Expr](ctx, 0)))
+func func_ExprString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ExprString(reg.DirectCallArg[ast.Expr](ctx, 0)))
 }
 
-func method_ptr_Func_FullName(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Func).FullName(ixgo.DirectCallArg[*q.Func](ctx, 0)))
+func method_ptr_Func_FullName(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Func).FullName(reg.DirectCallArg[*q.Func](ctx, 0)))
 }
 
-func method_ptr_Func_Origin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Func).Origin(ixgo.DirectCallArg[*q.Func](ctx, 0)))
+func method_ptr_Func_Origin(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Func).Origin(reg.DirectCallArg[*q.Func](ctx, 0)))
 }
 
-func method_ptr_Func_Pkg(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Func).Pkg(ixgo.DirectCallArg[*q.Func](ctx, 0)))
+func method_ptr_Func_Pkg(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Func).Pkg(reg.DirectCallArg[*q.Func](ctx, 0)))
 }
 
-func method_ptr_Func_Scope(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Func).Scope(ixgo.DirectCallArg[*q.Func](ctx, 0)))
+func method_ptr_Func_Scope(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Func).Scope(reg.DirectCallArg[*q.Func](ctx, 0)))
 }
 
-func method_ptr_Func_Signature(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Func).Signature(ixgo.DirectCallArg[*q.Func](ctx, 0)))
+func method_ptr_Func_Signature(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Func).Signature(reg.DirectCallArg[*q.Func](ctx, 0)))
 }
 
-func method_ptr_Func_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Func).String(ixgo.DirectCallArg[*q.Func](ctx, 0)))
+func method_ptr_Func_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Func).String(reg.DirectCallArg[*q.Func](ctx, 0)))
 }
 
-func func_Id(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Id(ixgo.DirectCallArg[*q.Package](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Id(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Id(reg.DirectCallArg[*q.Package](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Identical(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Identical(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_Identical(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Identical(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_IdenticalIgnoreTags(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IdenticalIgnoreTags(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_IdenticalIgnoreTags(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IdenticalIgnoreTags(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_Implements(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Implements(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[*q.Interface](ctx, 1)))
+func func_Implements(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Implements(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[*q.Interface](ctx, 1)))
 }
 
-func method_ptr_Info_ObjectOf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Info).ObjectOf(ixgo.DirectCallArg[*q.Info](ctx, 0), ixgo.DirectCallArg[*ast.Ident](ctx, 1)))
+func method_ptr_Info_ObjectOf(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Info).ObjectOf(reg.DirectCallArg[*q.Info](ctx, 0), reg.DirectCallArg[*ast.Ident](ctx, 1)))
 }
 
-func method_ptr_Info_PkgNameOf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Info).PkgNameOf(ixgo.DirectCallArg[*q.Info](ctx, 0), ixgo.DirectCallArg[*ast.ImportSpec](ctx, 1)))
+func method_ptr_Info_PkgNameOf(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Info).PkgNameOf(reg.DirectCallArg[*q.Info](ctx, 0), reg.DirectCallArg[*ast.ImportSpec](ctx, 1)))
 }
 
-func method_ptr_Info_TypeOf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Info).TypeOf(ixgo.DirectCallArg[*q.Info](ctx, 0), ixgo.DirectCallArg[ast.Expr](ctx, 1)))
+func method_ptr_Info_TypeOf(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Info).TypeOf(reg.DirectCallArg[*q.Info](ctx, 0), reg.DirectCallArg[ast.Expr](ctx, 1)))
 }
 
-func method_ptr_Initializer_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Initializer).String(ixgo.DirectCallArg[*q.Initializer](ctx, 0)))
+func method_ptr_Initializer_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Initializer).String(reg.DirectCallArg[*q.Initializer](ctx, 0)))
 }
 
-func method_ptr_Interface_Complete(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).Complete(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_Complete(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).Complete(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_Embedded(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).Embedded(ixgo.DirectCallArg[*q.Interface](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Interface_Embedded(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).Embedded(reg.DirectCallArg[*q.Interface](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Interface_EmbeddedType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).EmbeddedType(ixgo.DirectCallArg[*q.Interface](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Interface_EmbeddedType(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).EmbeddedType(reg.DirectCallArg[*q.Interface](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Interface_EmbeddedTypes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).EmbeddedTypes(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_EmbeddedTypes(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).EmbeddedTypes(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_Empty(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).Empty(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_Empty(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).Empty(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_ExplicitMethod(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).ExplicitMethod(ixgo.DirectCallArg[*q.Interface](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Interface_ExplicitMethod(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).ExplicitMethod(reg.DirectCallArg[*q.Interface](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Interface_ExplicitMethods(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).ExplicitMethods(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_ExplicitMethods(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).ExplicitMethods(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_IsComparable(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).IsComparable(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_IsComparable(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).IsComparable(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_IsImplicit(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).IsImplicit(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_IsImplicit(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).IsImplicit(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_IsMethodSet(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).IsMethodSet(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_IsMethodSet(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).IsMethodSet(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_MarkImplicit(ctx ixgo.DirectCallContext) {
-	(*q.Interface).MarkImplicit(ixgo.DirectCallArg[*q.Interface](ctx, 0))
+func method_ptr_Interface_MarkImplicit(ctx reg.DirectCallContext) {
+	(*q.Interface).MarkImplicit(reg.DirectCallArg[*q.Interface](ctx, 0))
 }
 
-func method_ptr_Interface_Method(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).Method(ixgo.DirectCallArg[*q.Interface](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Interface_Method(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).Method(reg.DirectCallArg[*q.Interface](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Interface_Methods(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).Methods(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_Methods(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).Methods(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_NumEmbeddeds(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).NumEmbeddeds(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_NumEmbeddeds(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).NumEmbeddeds(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_NumExplicitMethods(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).NumExplicitMethods(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_NumExplicitMethods(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).NumExplicitMethods(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_NumMethods(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).NumMethods(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_NumMethods(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).NumMethods(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).String(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).String(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func method_ptr_Interface_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Interface).Underlying(ixgo.DirectCallArg[*q.Interface](ctx, 0)))
+func method_ptr_Interface_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Interface).Underlying(reg.DirectCallArg[*q.Interface](ctx, 0)))
 }
 
-func func_IsInterface(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsInterface(ixgo.DirectCallArg[q.Type](ctx, 0)))
+func func_IsInterface(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsInterface(reg.DirectCallArg[q.Type](ctx, 0)))
 }
 
-func method_ptr_Label_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Label).String(ixgo.DirectCallArg[*q.Label](ctx, 0)))
+func method_ptr_Label_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Label).String(reg.DirectCallArg[*q.Label](ctx, 0)))
 }
 
-func method_ptr_Map_Elem(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Map).Elem(ixgo.DirectCallArg[*q.Map](ctx, 0)))
+func method_ptr_Map_Elem(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Map).Elem(reg.DirectCallArg[*q.Map](ctx, 0)))
 }
 
-func method_ptr_Map_Key(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Map).Key(ixgo.DirectCallArg[*q.Map](ctx, 0)))
+func method_ptr_Map_Key(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Map).Key(reg.DirectCallArg[*q.Map](ctx, 0)))
 }
 
-func method_ptr_Map_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Map).String(ixgo.DirectCallArg[*q.Map](ctx, 0)))
+func method_ptr_Map_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Map).String(reg.DirectCallArg[*q.Map](ctx, 0)))
 }
 
-func method_ptr_Map_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Map).Underlying(ixgo.DirectCallArg[*q.Map](ctx, 0)))
+func method_ptr_Map_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Map).Underlying(reg.DirectCallArg[*q.Map](ctx, 0)))
 }
 
-func method_ptr_MethodSet_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MethodSet).At(ixgo.DirectCallArg[*q.MethodSet](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_MethodSet_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MethodSet).At(reg.DirectCallArg[*q.MethodSet](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_MethodSet_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MethodSet).Len(ixgo.DirectCallArg[*q.MethodSet](ctx, 0)))
+func method_ptr_MethodSet_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MethodSet).Len(reg.DirectCallArg[*q.MethodSet](ctx, 0)))
 }
 
-func method_ptr_MethodSet_Lookup(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MethodSet).Lookup(ixgo.DirectCallArg[*q.MethodSet](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_ptr_MethodSet_Lookup(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MethodSet).Lookup(reg.DirectCallArg[*q.MethodSet](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_ptr_MethodSet_Methods(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MethodSet).Methods(ixgo.DirectCallArg[*q.MethodSet](ctx, 0)))
+func method_ptr_MethodSet_Methods(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MethodSet).Methods(reg.DirectCallArg[*q.MethodSet](ctx, 0)))
 }
 
-func method_ptr_MethodSet_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.MethodSet).String(ixgo.DirectCallArg[*q.MethodSet](ctx, 0)))
+func method_ptr_MethodSet_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.MethodSet).String(reg.DirectCallArg[*q.MethodSet](ctx, 0)))
 }
 
-func method_ptr_Named_AddMethod(ctx ixgo.DirectCallContext) {
-	(*q.Named).AddMethod(ixgo.DirectCallArg[*q.Named](ctx, 0), ixgo.DirectCallArg[*q.Func](ctx, 1))
+func method_ptr_Named_AddMethod(ctx reg.DirectCallContext) {
+	(*q.Named).AddMethod(reg.DirectCallArg[*q.Named](ctx, 0), reg.DirectCallArg[*q.Func](ctx, 1))
 }
 
-func method_ptr_Named_Method(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).Method(ixgo.DirectCallArg[*q.Named](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Named_Method(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).Method(reg.DirectCallArg[*q.Named](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Named_Methods(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).Methods(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_Methods(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).Methods(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func method_ptr_Named_NumMethods(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).NumMethods(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_NumMethods(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).NumMethods(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func method_ptr_Named_Obj(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).Obj(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_Obj(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).Obj(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func method_ptr_Named_Origin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).Origin(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_Origin(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).Origin(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func method_ptr_Named_SetTypeParams(ctx ixgo.DirectCallContext) {
-	(*q.Named).SetTypeParams(ixgo.DirectCallArg[*q.Named](ctx, 0), ixgo.DirectCallArg[[]*q.TypeParam](ctx, 1))
+func method_ptr_Named_SetTypeParams(ctx reg.DirectCallContext) {
+	(*q.Named).SetTypeParams(reg.DirectCallArg[*q.Named](ctx, 0), reg.DirectCallArg[[]*q.TypeParam](ctx, 1))
 }
 
-func method_ptr_Named_SetUnderlying(ctx ixgo.DirectCallContext) {
-	(*q.Named).SetUnderlying(ixgo.DirectCallArg[*q.Named](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1))
+func method_ptr_Named_SetUnderlying(ctx reg.DirectCallContext) {
+	(*q.Named).SetUnderlying(reg.DirectCallArg[*q.Named](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1))
 }
 
-func method_ptr_Named_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).String(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).String(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func method_ptr_Named_TypeArgs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).TypeArgs(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_TypeArgs(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).TypeArgs(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func method_ptr_Named_TypeParams(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).TypeParams(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_TypeParams(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).TypeParams(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func method_ptr_Named_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Named).Underlying(ixgo.DirectCallArg[*q.Named](ctx, 0)))
+func method_ptr_Named_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Named).Underlying(reg.DirectCallArg[*q.Named](ctx, 0)))
 }
 
-func func_NewAlias(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewAlias(ixgo.DirectCallArg[*q.TypeName](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_NewAlias(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewAlias(reg.DirectCallArg[*q.TypeName](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_NewArray(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewArray(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func func_NewArray(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewArray(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
 
-func func_NewChan(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewChan(ixgo.DirectCallArg[q.ChanDir](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_NewChan(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewChan(reg.DirectCallArg[q.ChanDir](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_NewChecker(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewChecker(ixgo.DirectCallArg[*q.Config](ctx, 0), ixgo.DirectCallArg[*token.FileSet](ctx, 1), ixgo.DirectCallArg[*q.Package](ctx, 2), ixgo.DirectCallArg[*q.Info](ctx, 3)))
+func func_NewChecker(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewChecker(reg.DirectCallArg[*q.Config](ctx, 0), reg.DirectCallArg[*token.FileSet](ctx, 1), reg.DirectCallArg[*q.Package](ctx, 2), reg.DirectCallArg[*q.Info](ctx, 3)))
 }
 
-func func_NewConst(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewConst(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[q.Type](ctx, 3), ixgo.DirectCallArg[constant.Value](ctx, 4)))
+func func_NewConst(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewConst(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[q.Type](ctx, 3), reg.DirectCallArg[constant.Value](ctx, 4)))
 }
 
-func func_NewContext(ctx ixgo.DirectCallContext) {
+func func_NewContext(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NewContext())
 }
 
-func func_NewField(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewField(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[q.Type](ctx, 3), ixgo.DirectCallArg[bool](ctx, 4)))
+func func_NewField(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewField(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[q.Type](ctx, 3), reg.DirectCallArg[bool](ctx, 4)))
 }
 
-func func_NewFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewFunc(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[*q.Signature](ctx, 3)))
+func func_NewFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewFunc(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[*q.Signature](ctx, 3)))
 }
 
-func func_NewInterface(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewInterface(ixgo.DirectCallArg[[]*q.Func](ctx, 0), ixgo.DirectCallArg[[]*q.Named](ctx, 1)))
+func func_NewInterface(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewInterface(reg.DirectCallArg[[]*q.Func](ctx, 0), reg.DirectCallArg[[]*q.Named](ctx, 1)))
 }
 
-func func_NewInterfaceType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewInterfaceType(ixgo.DirectCallArg[[]*q.Func](ctx, 0), ixgo.DirectCallArg[[]q.Type](ctx, 1)))
+func func_NewInterfaceType(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewInterfaceType(reg.DirectCallArg[[]*q.Func](ctx, 0), reg.DirectCallArg[[]q.Type](ctx, 1)))
 }
 
-func func_NewLabel(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewLabel(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_NewLabel(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewLabel(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func func_NewMap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewMap(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_NewMap(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewMap(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_NewMethodSet(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewMethodSet(ixgo.DirectCallArg[q.Type](ctx, 0)))
+func func_NewMethodSet(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewMethodSet(reg.DirectCallArg[q.Type](ctx, 0)))
 }
 
-func func_NewNamed(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewNamed(ixgo.DirectCallArg[*q.TypeName](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1), ixgo.DirectCallArg[[]*q.Func](ctx, 2)))
+func func_NewNamed(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewNamed(reg.DirectCallArg[*q.TypeName](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1), reg.DirectCallArg[[]*q.Func](ctx, 2)))
 }
 
-func func_NewPackage(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewPackage(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_NewPackage(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewPackage(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_NewParam(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewParam(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[q.Type](ctx, 3)))
+func func_NewParam(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewParam(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[q.Type](ctx, 3)))
 }
 
-func func_NewPkgName(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewPkgName(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[*q.Package](ctx, 3)))
+func func_NewPkgName(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewPkgName(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[*q.Package](ctx, 3)))
 }
 
-func func_NewPointer(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewPointer(ixgo.DirectCallArg[q.Type](ctx, 0)))
+func func_NewPointer(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewPointer(reg.DirectCallArg[q.Type](ctx, 0)))
 }
 
-func func_NewScope(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewScope(ixgo.DirectCallArg[*q.Scope](ctx, 0), ixgo.DirectCallArg[token.Pos](ctx, 1), ixgo.DirectCallArg[token.Pos](ctx, 2), ixgo.DirectCallArg[string](ctx, 3)))
+func func_NewScope(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewScope(reg.DirectCallArg[*q.Scope](ctx, 0), reg.DirectCallArg[token.Pos](ctx, 1), reg.DirectCallArg[token.Pos](ctx, 2), reg.DirectCallArg[string](ctx, 3)))
 }
 
-func func_NewSignature(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewSignature(ixgo.DirectCallArg[*q.Var](ctx, 0), ixgo.DirectCallArg[*q.Tuple](ctx, 1), ixgo.DirectCallArg[*q.Tuple](ctx, 2), ixgo.DirectCallArg[bool](ctx, 3)))
+func func_NewSignature(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewSignature(reg.DirectCallArg[*q.Var](ctx, 0), reg.DirectCallArg[*q.Tuple](ctx, 1), reg.DirectCallArg[*q.Tuple](ctx, 2), reg.DirectCallArg[bool](ctx, 3)))
 }
 
-func func_NewSignatureType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewSignatureType(ixgo.DirectCallArg[*q.Var](ctx, 0), ixgo.DirectCallArg[[]*q.TypeParam](ctx, 1), ixgo.DirectCallArg[[]*q.TypeParam](ctx, 2), ixgo.DirectCallArg[*q.Tuple](ctx, 3), ixgo.DirectCallArg[*q.Tuple](ctx, 4), ixgo.DirectCallArg[bool](ctx, 5)))
+func func_NewSignatureType(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewSignatureType(reg.DirectCallArg[*q.Var](ctx, 0), reg.DirectCallArg[[]*q.TypeParam](ctx, 1), reg.DirectCallArg[[]*q.TypeParam](ctx, 2), reg.DirectCallArg[*q.Tuple](ctx, 3), reg.DirectCallArg[*q.Tuple](ctx, 4), reg.DirectCallArg[bool](ctx, 5)))
 }
 
-func func_NewSlice(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewSlice(ixgo.DirectCallArg[q.Type](ctx, 0)))
+func func_NewSlice(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewSlice(reg.DirectCallArg[q.Type](ctx, 0)))
 }
 
-func func_NewStruct(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewStruct(ixgo.DirectCallArg[[]*q.Var](ctx, 0), ixgo.DirectCallArg[[]string](ctx, 1)))
+func func_NewStruct(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewStruct(reg.DirectCallArg[[]*q.Var](ctx, 0), reg.DirectCallArg[[]string](ctx, 1)))
 }
 
-func func_NewTerm(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewTerm(ixgo.DirectCallArg[bool](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_NewTerm(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewTerm(reg.DirectCallArg[bool](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_NewTuple(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewTuple(ixgo.DirectCallArg[[]*q.Var](ctx, 0)...))
+func func_NewTuple(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewTuple(reg.DirectCallArg[[]*q.Var](ctx, 0)...))
 }
 
-func func_NewTypeName(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewTypeName(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[q.Type](ctx, 3)))
+func func_NewTypeName(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewTypeName(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[q.Type](ctx, 3)))
 }
 
-func func_NewTypeParam(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewTypeParam(ixgo.DirectCallArg[*q.TypeName](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func func_NewTypeParam(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewTypeParam(reg.DirectCallArg[*q.TypeName](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func func_NewUnion(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewUnion(ixgo.DirectCallArg[[]*q.Term](ctx, 0)))
+func func_NewUnion(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewUnion(reg.DirectCallArg[[]*q.Term](ctx, 0)))
 }
 
-func func_NewVar(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewVar(ixgo.DirectCallArg[token.Pos](ctx, 0), ixgo.DirectCallArg[*q.Package](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[q.Type](ctx, 3)))
+func func_NewVar(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewVar(reg.DirectCallArg[token.Pos](ctx, 0), reg.DirectCallArg[*q.Package](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[q.Type](ctx, 3)))
 }
 
-func method_ptr_Nil_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Nil).String(ixgo.DirectCallArg[*q.Nil](ctx, 0)))
+func method_ptr_Nil_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Nil).String(reg.DirectCallArg[*q.Nil](ctx, 0)))
 }
 
-func func_ObjectString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ObjectString(ixgo.DirectCallArg[q.Object](ctx, 0), ixgo.DirectCallArg[q.Qualifier](ctx, 1)))
+func func_ObjectString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ObjectString(reg.DirectCallArg[q.Object](ctx, 0), reg.DirectCallArg[q.Qualifier](ctx, 1)))
 }
 
-func method_ptr_Package_Complete(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).Complete(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_Complete(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).Complete(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func method_ptr_Package_GoVersion(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).GoVersion(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_GoVersion(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).GoVersion(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func method_ptr_Package_Imports(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).Imports(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_Imports(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).Imports(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func method_ptr_Package_MarkComplete(ctx ixgo.DirectCallContext) {
-	(*q.Package).MarkComplete(ixgo.DirectCallArg[*q.Package](ctx, 0))
+func method_ptr_Package_MarkComplete(ctx reg.DirectCallContext) {
+	(*q.Package).MarkComplete(reg.DirectCallArg[*q.Package](ctx, 0))
 }
 
-func method_ptr_Package_Name(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).Name(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_Name(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).Name(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func method_ptr_Package_Path(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).Path(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_Path(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).Path(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func method_ptr_Package_Scope(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).Scope(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_Scope(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).Scope(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func method_ptr_Package_SetImports(ctx ixgo.DirectCallContext) {
-	(*q.Package).SetImports(ixgo.DirectCallArg[*q.Package](ctx, 0), ixgo.DirectCallArg[[]*q.Package](ctx, 1))
+func method_ptr_Package_SetImports(ctx reg.DirectCallContext) {
+	(*q.Package).SetImports(reg.DirectCallArg[*q.Package](ctx, 0), reg.DirectCallArg[[]*q.Package](ctx, 1))
 }
 
-func method_ptr_Package_SetName(ctx ixgo.DirectCallContext) {
-	(*q.Package).SetName(ixgo.DirectCallArg[*q.Package](ctx, 0), ixgo.DirectCallArg[string](ctx, 1))
+func method_ptr_Package_SetName(ctx reg.DirectCallContext) {
+	(*q.Package).SetName(reg.DirectCallArg[*q.Package](ctx, 0), reg.DirectCallArg[string](ctx, 1))
 }
 
-func method_ptr_Package_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Package).String(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func method_ptr_Package_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Package).String(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func method_ptr_PkgName_Imported(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PkgName).Imported(ixgo.DirectCallArg[*q.PkgName](ctx, 0)))
+func method_ptr_PkgName_Imported(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PkgName).Imported(reg.DirectCallArg[*q.PkgName](ctx, 0)))
 }
 
-func method_ptr_PkgName_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PkgName).String(ixgo.DirectCallArg[*q.PkgName](ctx, 0)))
+func method_ptr_PkgName_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PkgName).String(reg.DirectCallArg[*q.PkgName](ctx, 0)))
 }
 
-func method_ptr_Pointer_Elem(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Pointer).Elem(ixgo.DirectCallArg[*q.Pointer](ctx, 0)))
+func method_ptr_Pointer_Elem(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Pointer).Elem(reg.DirectCallArg[*q.Pointer](ctx, 0)))
 }
 
-func method_ptr_Pointer_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Pointer).String(ixgo.DirectCallArg[*q.Pointer](ctx, 0)))
+func method_ptr_Pointer_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Pointer).String(reg.DirectCallArg[*q.Pointer](ctx, 0)))
 }
 
-func method_ptr_Pointer_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Pointer).Underlying(ixgo.DirectCallArg[*q.Pointer](ctx, 0)))
+func method_ptr_Pointer_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Pointer).Underlying(reg.DirectCallArg[*q.Pointer](ctx, 0)))
 }
 
-func func_RelativeTo(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RelativeTo(ixgo.DirectCallArg[*q.Package](ctx, 0)))
+func func_RelativeTo(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RelativeTo(reg.DirectCallArg[*q.Package](ctx, 0)))
 }
 
-func func_Satisfies(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Satisfies(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[*q.Interface](ctx, 1)))
+func func_Satisfies(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Satisfies(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[*q.Interface](ctx, 1)))
 }
 
-func method_ptr_Scope_Child(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Child(ixgo.DirectCallArg[*q.Scope](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Scope_Child(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Child(reg.DirectCallArg[*q.Scope](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Scope_Children(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Children(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_Children(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Children(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_Contains(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Contains(ixgo.DirectCallArg[*q.Scope](ctx, 0), ixgo.DirectCallArg[token.Pos](ctx, 1)))
+func method_ptr_Scope_Contains(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Contains(reg.DirectCallArg[*q.Scope](ctx, 0), reg.DirectCallArg[token.Pos](ctx, 1)))
 }
 
-func method_ptr_Scope_End(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).End(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_End(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).End(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_Innermost(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Innermost(ixgo.DirectCallArg[*q.Scope](ctx, 0), ixgo.DirectCallArg[token.Pos](ctx, 1)))
+func method_ptr_Scope_Innermost(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Innermost(reg.DirectCallArg[*q.Scope](ctx, 0), reg.DirectCallArg[token.Pos](ctx, 1)))
 }
 
-func method_ptr_Scope_Insert(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Insert(ixgo.DirectCallArg[*q.Scope](ctx, 0), ixgo.DirectCallArg[q.Object](ctx, 1)))
+func method_ptr_Scope_Insert(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Insert(reg.DirectCallArg[*q.Scope](ctx, 0), reg.DirectCallArg[q.Object](ctx, 1)))
 }
 
-func method_ptr_Scope_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Len(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Len(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_Lookup(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Lookup(ixgo.DirectCallArg[*q.Scope](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Scope_Lookup(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Lookup(reg.DirectCallArg[*q.Scope](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Scope_Names(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Names(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_Names(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Names(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_NumChildren(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).NumChildren(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_NumChildren(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).NumChildren(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_Parent(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Parent(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_Parent(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Parent(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_Pos(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).Pos(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_Pos(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).Pos(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scope).String(ixgo.DirectCallArg[*q.Scope](ctx, 0)))
+func method_ptr_Scope_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scope).String(reg.DirectCallArg[*q.Scope](ctx, 0)))
 }
 
-func method_ptr_Scope_WriteTo(ctx ixgo.DirectCallContext) {
-	(*q.Scope).WriteTo(ixgo.DirectCallArg[*q.Scope](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1), ixgo.DirectCallArg[int](ctx, 2), ixgo.DirectCallArg[bool](ctx, 3))
+func method_ptr_Scope_WriteTo(ctx reg.DirectCallContext) {
+	(*q.Scope).WriteTo(reg.DirectCallArg[*q.Scope](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1), reg.DirectCallArg[int](ctx, 2), reg.DirectCallArg[bool](ctx, 3))
 }
 
-func method_ptr_Selection_Index(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Selection).Index(ixgo.DirectCallArg[*q.Selection](ctx, 0)))
+func method_ptr_Selection_Index(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Selection).Index(reg.DirectCallArg[*q.Selection](ctx, 0)))
 }
 
-func method_ptr_Selection_Indirect(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Selection).Indirect(ixgo.DirectCallArg[*q.Selection](ctx, 0)))
+func method_ptr_Selection_Indirect(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Selection).Indirect(reg.DirectCallArg[*q.Selection](ctx, 0)))
 }
 
-func method_ptr_Selection_Kind(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Selection).Kind(ixgo.DirectCallArg[*q.Selection](ctx, 0)))
+func method_ptr_Selection_Kind(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Selection).Kind(reg.DirectCallArg[*q.Selection](ctx, 0)))
 }
 
-func method_ptr_Selection_Obj(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Selection).Obj(ixgo.DirectCallArg[*q.Selection](ctx, 0)))
+func method_ptr_Selection_Obj(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Selection).Obj(reg.DirectCallArg[*q.Selection](ctx, 0)))
 }
 
-func method_ptr_Selection_Recv(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Selection).Recv(ixgo.DirectCallArg[*q.Selection](ctx, 0)))
+func method_ptr_Selection_Recv(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Selection).Recv(reg.DirectCallArg[*q.Selection](ctx, 0)))
 }
 
-func method_ptr_Selection_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Selection).String(ixgo.DirectCallArg[*q.Selection](ctx, 0)))
+func method_ptr_Selection_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Selection).String(reg.DirectCallArg[*q.Selection](ctx, 0)))
 }
 
-func method_ptr_Selection_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Selection).Type(ixgo.DirectCallArg[*q.Selection](ctx, 0)))
+func method_ptr_Selection_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Selection).Type(reg.DirectCallArg[*q.Selection](ctx, 0)))
 }
 
-func func_SelectionString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SelectionString(ixgo.DirectCallArg[*q.Selection](ctx, 0), ixgo.DirectCallArg[q.Qualifier](ctx, 1)))
+func func_SelectionString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SelectionString(reg.DirectCallArg[*q.Selection](ctx, 0), reg.DirectCallArg[q.Qualifier](ctx, 1)))
 }
 
-func method_ptr_Signature_Params(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).Params(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_Params(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).Params(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func method_ptr_Signature_Recv(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).Recv(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_Recv(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).Recv(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func method_ptr_Signature_RecvTypeParams(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).RecvTypeParams(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_RecvTypeParams(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).RecvTypeParams(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func method_ptr_Signature_Results(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).Results(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_Results(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).Results(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func method_ptr_Signature_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).String(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).String(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func method_ptr_Signature_TypeParams(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).TypeParams(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_TypeParams(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).TypeParams(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func method_ptr_Signature_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).Underlying(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).Underlying(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func method_ptr_Signature_Variadic(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Signature).Variadic(ixgo.DirectCallArg[*q.Signature](ctx, 0)))
+func method_ptr_Signature_Variadic(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Signature).Variadic(reg.DirectCallArg[*q.Signature](ctx, 0)))
 }
 
-func func_SizesFor(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SizesFor(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_SizesFor(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SizesFor(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Slice_Elem(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Slice).Elem(ixgo.DirectCallArg[*q.Slice](ctx, 0)))
+func method_ptr_Slice_Elem(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Slice).Elem(reg.DirectCallArg[*q.Slice](ctx, 0)))
 }
 
-func method_ptr_Slice_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Slice).String(ixgo.DirectCallArg[*q.Slice](ctx, 0)))
+func method_ptr_Slice_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Slice).String(reg.DirectCallArg[*q.Slice](ctx, 0)))
 }
 
-func method_ptr_Slice_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Slice).Underlying(ixgo.DirectCallArg[*q.Slice](ctx, 0)))
+func method_ptr_Slice_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Slice).Underlying(reg.DirectCallArg[*q.Slice](ctx, 0)))
 }
 
-func method_ptr_StdSizes_Alignof(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StdSizes).Alignof(ixgo.DirectCallArg[*q.StdSizes](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func method_ptr_StdSizes_Alignof(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StdSizes).Alignof(reg.DirectCallArg[*q.StdSizes](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func method_ptr_StdSizes_Offsetsof(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StdSizes).Offsetsof(ixgo.DirectCallArg[*q.StdSizes](ctx, 0), ixgo.DirectCallArg[[]*q.Var](ctx, 1)))
+func method_ptr_StdSizes_Offsetsof(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StdSizes).Offsetsof(reg.DirectCallArg[*q.StdSizes](ctx, 0), reg.DirectCallArg[[]*q.Var](ctx, 1)))
 }
 
-func method_ptr_StdSizes_Sizeof(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.StdSizes).Sizeof(ixgo.DirectCallArg[*q.StdSizes](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1)))
+func method_ptr_StdSizes_Sizeof(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.StdSizes).Sizeof(reg.DirectCallArg[*q.StdSizes](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1)))
 }
 
-func method_ptr_Struct_Field(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Struct).Field(ixgo.DirectCallArg[*q.Struct](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Struct_Field(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Struct).Field(reg.DirectCallArg[*q.Struct](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Struct_Fields(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Struct).Fields(ixgo.DirectCallArg[*q.Struct](ctx, 0)))
+func method_ptr_Struct_Fields(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Struct).Fields(reg.DirectCallArg[*q.Struct](ctx, 0)))
 }
 
-func method_ptr_Struct_NumFields(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Struct).NumFields(ixgo.DirectCallArg[*q.Struct](ctx, 0)))
+func method_ptr_Struct_NumFields(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Struct).NumFields(reg.DirectCallArg[*q.Struct](ctx, 0)))
 }
 
-func method_ptr_Struct_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Struct).String(ixgo.DirectCallArg[*q.Struct](ctx, 0)))
+func method_ptr_Struct_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Struct).String(reg.DirectCallArg[*q.Struct](ctx, 0)))
 }
 
-func method_ptr_Struct_Tag(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Struct).Tag(ixgo.DirectCallArg[*q.Struct](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Struct_Tag(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Struct).Tag(reg.DirectCallArg[*q.Struct](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Struct_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Struct).Underlying(ixgo.DirectCallArg[*q.Struct](ctx, 0)))
+func method_ptr_Struct_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Struct).Underlying(reg.DirectCallArg[*q.Struct](ctx, 0)))
 }
 
-func method_ptr_Term_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Term).String(ixgo.DirectCallArg[*q.Term](ctx, 0)))
+func method_ptr_Term_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Term).String(reg.DirectCallArg[*q.Term](ctx, 0)))
 }
 
-func method_ptr_Term_Tilde(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Term).Tilde(ixgo.DirectCallArg[*q.Term](ctx, 0)))
+func method_ptr_Term_Tilde(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Term).Tilde(reg.DirectCallArg[*q.Term](ctx, 0)))
 }
 
-func method_ptr_Term_Type(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Term).Type(ixgo.DirectCallArg[*q.Term](ctx, 0)))
+func method_ptr_Term_Type(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Term).Type(reg.DirectCallArg[*q.Term](ctx, 0)))
 }
 
-func method_ptr_Tuple_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Tuple).At(ixgo.DirectCallArg[*q.Tuple](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Tuple_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Tuple).At(reg.DirectCallArg[*q.Tuple](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Tuple_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Tuple).Len(ixgo.DirectCallArg[*q.Tuple](ctx, 0)))
+func method_ptr_Tuple_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Tuple).Len(reg.DirectCallArg[*q.Tuple](ctx, 0)))
 }
 
-func method_ptr_Tuple_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Tuple).String(ixgo.DirectCallArg[*q.Tuple](ctx, 0)))
+func method_ptr_Tuple_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Tuple).String(reg.DirectCallArg[*q.Tuple](ctx, 0)))
 }
 
-func method_ptr_Tuple_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Tuple).Underlying(ixgo.DirectCallArg[*q.Tuple](ctx, 0)))
+func method_ptr_Tuple_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Tuple).Underlying(reg.DirectCallArg[*q.Tuple](ctx, 0)))
 }
 
-func method_ptr_Tuple_Variables(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Tuple).Variables(ixgo.DirectCallArg[*q.Tuple](ctx, 0)))
+func method_ptr_Tuple_Variables(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Tuple).Variables(reg.DirectCallArg[*q.Tuple](ctx, 0)))
 }
 
-func method_TypeAndValue_Addressable(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.Addressable(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_Addressable(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.Addressable(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_Addressable(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).Addressable(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_Addressable(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).Addressable(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_TypeAndValue_Assignable(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.Assignable(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_Assignable(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.Assignable(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_Assignable(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).Assignable(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_Assignable(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).Assignable(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_TypeAndValue_HasOk(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.HasOk(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_HasOk(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.HasOk(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_HasOk(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).HasOk(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_HasOk(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).HasOk(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_TypeAndValue_IsBuiltin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.IsBuiltin(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_IsBuiltin(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.IsBuiltin(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_IsBuiltin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).IsBuiltin(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_IsBuiltin(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).IsBuiltin(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_TypeAndValue_IsNil(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.IsNil(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_IsNil(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.IsNil(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_IsNil(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).IsNil(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_IsNil(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).IsNil(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_TypeAndValue_IsType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.IsType(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_IsType(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.IsType(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_IsType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).IsType(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_IsType(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).IsType(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_TypeAndValue_IsValue(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.IsValue(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_IsValue(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.IsValue(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_IsValue(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).IsValue(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_IsValue(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).IsValue(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_TypeAndValue_IsVoid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeAndValue.IsVoid(ixgo.DirectCallArg[q.TypeAndValue](ctx, 0)))
+func method_TypeAndValue_IsVoid(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeAndValue.IsVoid(reg.DirectCallArg[q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeAndValue_IsVoid(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeAndValue).IsVoid(ixgo.DirectCallArg[*q.TypeAndValue](ctx, 0)))
+func method_ptr_TypeAndValue_IsVoid(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeAndValue).IsVoid(reg.DirectCallArg[*q.TypeAndValue](ctx, 0)))
 }
 
-func method_ptr_TypeList_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeList).At(ixgo.DirectCallArg[*q.TypeList](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_TypeList_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeList).At(reg.DirectCallArg[*q.TypeList](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_TypeList_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeList).Len(ixgo.DirectCallArg[*q.TypeList](ctx, 0)))
+func method_ptr_TypeList_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeList).Len(reg.DirectCallArg[*q.TypeList](ctx, 0)))
 }
 
-func method_ptr_TypeList_Types(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeList).Types(ixgo.DirectCallArg[*q.TypeList](ctx, 0)))
+func method_ptr_TypeList_Types(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeList).Types(reg.DirectCallArg[*q.TypeList](ctx, 0)))
 }
 
-func method_ptr_TypeName_IsAlias(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeName).IsAlias(ixgo.DirectCallArg[*q.TypeName](ctx, 0)))
+func method_ptr_TypeName_IsAlias(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeName).IsAlias(reg.DirectCallArg[*q.TypeName](ctx, 0)))
 }
 
-func method_ptr_TypeName_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeName).String(ixgo.DirectCallArg[*q.TypeName](ctx, 0)))
+func method_ptr_TypeName_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeName).String(reg.DirectCallArg[*q.TypeName](ctx, 0)))
 }
 
-func method_ptr_TypeParam_Constraint(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParam).Constraint(ixgo.DirectCallArg[*q.TypeParam](ctx, 0)))
+func method_ptr_TypeParam_Constraint(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParam).Constraint(reg.DirectCallArg[*q.TypeParam](ctx, 0)))
 }
 
-func method_ptr_TypeParam_Index(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParam).Index(ixgo.DirectCallArg[*q.TypeParam](ctx, 0)))
+func method_ptr_TypeParam_Index(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParam).Index(reg.DirectCallArg[*q.TypeParam](ctx, 0)))
 }
 
-func method_ptr_TypeParam_Obj(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParam).Obj(ixgo.DirectCallArg[*q.TypeParam](ctx, 0)))
+func method_ptr_TypeParam_Obj(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParam).Obj(reg.DirectCallArg[*q.TypeParam](ctx, 0)))
 }
 
-func method_ptr_TypeParam_SetConstraint(ctx ixgo.DirectCallContext) {
-	(*q.TypeParam).SetConstraint(ixgo.DirectCallArg[*q.TypeParam](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1))
+func method_ptr_TypeParam_SetConstraint(ctx reg.DirectCallContext) {
+	(*q.TypeParam).SetConstraint(reg.DirectCallArg[*q.TypeParam](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1))
 }
 
-func method_ptr_TypeParam_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParam).String(ixgo.DirectCallArg[*q.TypeParam](ctx, 0)))
+func method_ptr_TypeParam_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParam).String(reg.DirectCallArg[*q.TypeParam](ctx, 0)))
 }
 
-func method_ptr_TypeParam_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParam).Underlying(ixgo.DirectCallArg[*q.TypeParam](ctx, 0)))
+func method_ptr_TypeParam_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParam).Underlying(reg.DirectCallArg[*q.TypeParam](ctx, 0)))
 }
 
-func method_ptr_TypeParamList_At(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParamList).At(ixgo.DirectCallArg[*q.TypeParamList](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_TypeParamList_At(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParamList).At(reg.DirectCallArg[*q.TypeParamList](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_TypeParamList_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParamList).Len(ixgo.DirectCallArg[*q.TypeParamList](ctx, 0)))
+func method_ptr_TypeParamList_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParamList).Len(reg.DirectCallArg[*q.TypeParamList](ctx, 0)))
 }
 
-func method_ptr_TypeParamList_TypeParams(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.TypeParamList).TypeParams(ixgo.DirectCallArg[*q.TypeParamList](ctx, 0)))
+func method_ptr_TypeParamList_TypeParams(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.TypeParamList).TypeParams(reg.DirectCallArg[*q.TypeParamList](ctx, 0)))
 }
 
-func func_TypeString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TypeString(ixgo.DirectCallArg[q.Type](ctx, 0), ixgo.DirectCallArg[q.Qualifier](ctx, 1)))
+func func_TypeString(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TypeString(reg.DirectCallArg[q.Type](ctx, 0), reg.DirectCallArg[q.Qualifier](ctx, 1)))
 }
 
-func func_Unalias(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Unalias(ixgo.DirectCallArg[q.Type](ctx, 0)))
+func func_Unalias(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Unalias(reg.DirectCallArg[q.Type](ctx, 0)))
 }
 
-func method_ptr_Union_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Union).Len(ixgo.DirectCallArg[*q.Union](ctx, 0)))
+func method_ptr_Union_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Union).Len(reg.DirectCallArg[*q.Union](ctx, 0)))
 }
 
-func method_ptr_Union_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Union).String(ixgo.DirectCallArg[*q.Union](ctx, 0)))
+func method_ptr_Union_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Union).String(reg.DirectCallArg[*q.Union](ctx, 0)))
 }
 
-func method_ptr_Union_Term(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Union).Term(ixgo.DirectCallArg[*q.Union](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func method_ptr_Union_Term(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Union).Term(reg.DirectCallArg[*q.Union](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Union_Terms(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Union).Terms(ixgo.DirectCallArg[*q.Union](ctx, 0)))
+func method_ptr_Union_Terms(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Union).Terms(reg.DirectCallArg[*q.Union](ctx, 0)))
 }
 
-func method_ptr_Union_Underlying(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Union).Underlying(ixgo.DirectCallArg[*q.Union](ctx, 0)))
+func method_ptr_Union_Underlying(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Union).Underlying(reg.DirectCallArg[*q.Union](ctx, 0)))
 }
 
-func method_ptr_Var_Anonymous(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Var).Anonymous(ixgo.DirectCallArg[*q.Var](ctx, 0)))
+func method_ptr_Var_Anonymous(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Var).Anonymous(reg.DirectCallArg[*q.Var](ctx, 0)))
 }
 
-func method_ptr_Var_Embedded(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Var).Embedded(ixgo.DirectCallArg[*q.Var](ctx, 0)))
+func method_ptr_Var_Embedded(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Var).Embedded(reg.DirectCallArg[*q.Var](ctx, 0)))
 }
 
-func method_ptr_Var_IsField(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Var).IsField(ixgo.DirectCallArg[*q.Var](ctx, 0)))
+func method_ptr_Var_IsField(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Var).IsField(reg.DirectCallArg[*q.Var](ctx, 0)))
 }
 
-func method_ptr_Var_Kind(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Var).Kind(ixgo.DirectCallArg[*q.Var](ctx, 0)))
+func method_ptr_Var_Kind(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Var).Kind(reg.DirectCallArg[*q.Var](ctx, 0)))
 }
 
-func method_ptr_Var_Origin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Var).Origin(ixgo.DirectCallArg[*q.Var](ctx, 0)))
+func method_ptr_Var_Origin(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Var).Origin(reg.DirectCallArg[*q.Var](ctx, 0)))
 }
 
-func method_ptr_Var_SetKind(ctx ixgo.DirectCallContext) {
-	(*q.Var).SetKind(ixgo.DirectCallArg[*q.Var](ctx, 0), ixgo.DirectCallArg[q.VarKind](ctx, 1))
+func method_ptr_Var_SetKind(ctx reg.DirectCallContext) {
+	(*q.Var).SetKind(reg.DirectCallArg[*q.Var](ctx, 0), reg.DirectCallArg[q.VarKind](ctx, 1))
 }
 
-func method_ptr_Var_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Var).String(ixgo.DirectCallArg[*q.Var](ctx, 0)))
+func method_ptr_Var_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Var).String(reg.DirectCallArg[*q.Var](ctx, 0)))
 }
 
-func method_VarKind_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.VarKind.String(ixgo.DirectCallArg[q.VarKind](ctx, 0)))
+func method_VarKind_String(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.VarKind.String(reg.DirectCallArg[q.VarKind](ctx, 0)))
 }
 
-func method_ptr_VarKind_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.VarKind).String(ixgo.DirectCallArg[*q.VarKind](ctx, 0)))
+func method_ptr_VarKind_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.VarKind).String(reg.DirectCallArg[*q.VarKind](ctx, 0)))
 }
 
-func func_WriteExpr(ctx ixgo.DirectCallContext) {
-	q.WriteExpr(ixgo.DirectCallArg[*bytes.Buffer](ctx, 0), ixgo.DirectCallArg[ast.Expr](ctx, 1))
+func func_WriteExpr(ctx reg.DirectCallContext) {
+	q.WriteExpr(reg.DirectCallArg[*bytes.Buffer](ctx, 0), reg.DirectCallArg[ast.Expr](ctx, 1))
 }
 
-func func_WriteSignature(ctx ixgo.DirectCallContext) {
-	q.WriteSignature(ixgo.DirectCallArg[*bytes.Buffer](ctx, 0), ixgo.DirectCallArg[*q.Signature](ctx, 1), ixgo.DirectCallArg[q.Qualifier](ctx, 2))
+func func_WriteSignature(ctx reg.DirectCallContext) {
+	q.WriteSignature(reg.DirectCallArg[*bytes.Buffer](ctx, 0), reg.DirectCallArg[*q.Signature](ctx, 1), reg.DirectCallArg[q.Qualifier](ctx, 2))
 }
 
-func func_WriteType(ctx ixgo.DirectCallContext) {
-	q.WriteType(ixgo.DirectCallArg[*bytes.Buffer](ctx, 0), ixgo.DirectCallArg[q.Type](ctx, 1), ixgo.DirectCallArg[q.Qualifier](ctx, 2))
+func func_WriteType(ctx reg.DirectCallContext) {
+	q.WriteType(reg.DirectCallArg[*bytes.Buffer](ctx, 0), reg.DirectCallArg[q.Type](ctx, 1), reg.DirectCallArg[q.Qualifier](ctx, 2))
 }

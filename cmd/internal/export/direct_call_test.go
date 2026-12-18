@@ -104,14 +104,14 @@ func TestGenerateDirectCalls(t *testing.T) {
 	got := strings.Join(append(testRegistryEntries(output), testAdapterDeclarations(output)...), "\n")
 	// go/types may render the unaliased predeclared any type as interface{}.
 	// Accept that equivalent spelling while checking the complete adapter text.
-	got = strings.ReplaceAll(got, "ixgo.DirectCallArg[interface{}](", "ixgo.DirectCallArg[any](")
+	got = strings.ReplaceAll(got, "reg.DirectCallArg[interface{}](", "reg.DirectCallArg[any](")
 	want := `"Add": func_Add
 "(*List).Append": method_ptr_List_Append
-func func_Add(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Add(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_Add(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Add(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
-func method_ptr_List_Append(ctx ixgo.DirectCallContext) {
-	(*q.List).Append(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[any](ctx, 1))
+func method_ptr_List_Append(ctx reg.DirectCallContext) {
+	(*q.List).Append(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[any](ctx, 1))
 }`
 	if got != want {
 		t.Fatalf("generated direct calls differ:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -130,14 +130,14 @@ func TestGenerateDirectCallValueMethodAndVariadicFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(testAdapterDeclarations(output), "\n")
-	want := `func func_Collect(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Collect(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[[]int](ctx, 1)...))
+	want := `func func_Collect(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Collect(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[[]int](ctx, 1)...))
 }
-func method_List_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.List.Len(ixgo.DirectCallArg[q.List](ctx, 0)))
+func method_List_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.List.Len(reg.DirectCallArg[q.List](ctx, 0)))
 }
-func method_ptr_List_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).Len(ixgo.DirectCallArg[*q.List](ctx, 0)))
+func method_ptr_List_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).Len(reg.DirectCallArg[*q.List](ctx, 0)))
 }`
 	if got != want {
 		t.Fatalf("generated adapters differ:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -379,5 +379,29 @@ func TestExportPkgsReturnsDirectCallError(t *testing.T) {
 	flagCustomPkg, flagExportCode = "", true
 	if err := ExportPkgs([]string{"github.com/goplus/ixgo/testdata/direct_call/pkg"}, nil); err == nil {
 		t.Fatal("directcalls combined with code did not fail the export")
+	}
+}
+
+func TestExportDirectCallRegistryImportAliases(t *testing.T) {
+	host := types.NewPackage("example.com/host", "reg")
+	first := addTestType(types.NewPackage("example.com/first", "reg"), "Value")
+	second := addTestType(types.NewPackage("example.com/second", "reg"), "Value")
+	addTestFunc(host, "Use", testSignature(nil, []types.Type{first, second, first}, nil, false))
+	output, err := generateDirectCalls(host, "Use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := exportPkg(&Package{Name: host.Name(), Path: host.Path(), directCalls: output}, "q", "", nil, "export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	for _, want := range []string{
+		`q "example.com/host"`, `reg2 "example.com/first"`, `reg3 "example.com/second"`,
+		`reg.RegisterDirectCalls(`, `reg.DirectCallArg[reg2.Value](ctx, 2)`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("missing %q in generated source:\n%s", want, src)
+		}
 	}
 }

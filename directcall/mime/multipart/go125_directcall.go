@@ -8,12 +8,12 @@ package multipart
 import (
 	q "mime/multipart"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("mime/multipart", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("mime/multipart", map[string]reg.DirectCallAdapter{
 		"(*Form).RemoveAll":             method_ptr_Form_RemoveAll,
 		"(*Part).Close":                 method_ptr_Part_Close,
 		"(*Part).FileName":              method_ptr_Part_FileName,
@@ -29,50 +29,50 @@ func init() {
 	})
 }
 
-func func_FileContentDisposition(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FileContentDisposition(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_FileContentDisposition(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FileContentDisposition(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Form_RemoveAll(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Form).RemoveAll(ixgo.DirectCallArg[*q.Form](ctx, 0)))
+func method_ptr_Form_RemoveAll(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Form).RemoveAll(reg.DirectCallArg[*q.Form](ctx, 0)))
 }
 
-func func_NewReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReader(ixgo.DirectCallArg[io.Reader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_NewReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReader(reg.DirectCallArg[io.Reader](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func method_ptr_Part_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Part).Close(ixgo.DirectCallArg[*q.Part](ctx, 0)))
+func method_ptr_Part_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Part).Close(reg.DirectCallArg[*q.Part](ctx, 0)))
 }
 
-func method_ptr_Part_FileName(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Part).FileName(ixgo.DirectCallArg[*q.Part](ctx, 0)))
+func method_ptr_Part_FileName(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Part).FileName(reg.DirectCallArg[*q.Part](ctx, 0)))
 }
 
-func method_ptr_Part_FormName(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Part).FormName(ixgo.DirectCallArg[*q.Part](ctx, 0)))
+func method_ptr_Part_FormName(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Part).FormName(reg.DirectCallArg[*q.Part](ctx, 0)))
 }
 
-func method_ptr_Writer_Boundary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Boundary(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Boundary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Boundary(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Close(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Close(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_FormDataContentType(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).FormDataContentType(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_FormDataContentType(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).FormDataContentType(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_SetBoundary(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).SetBoundary(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Writer_SetBoundary(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).SetBoundary(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Writer_WriteField(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).WriteField(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_ptr_Writer_WriteField(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).WriteField(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }

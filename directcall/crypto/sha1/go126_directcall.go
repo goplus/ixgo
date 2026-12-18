@@ -8,20 +8,20 @@ package sha1
 import (
 	q "crypto/sha1"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/sha1", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/sha1", map[string]reg.DirectCallAdapter{
 		"New": func_New,
 		"Sum": func_Sum,
 	})
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
+func func_New(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New())
 }
 
-func func_Sum(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sum(ixgo.DirectCallArg[[]byte](ctx, 0)))
+func func_Sum(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sum(reg.DirectCallArg[[]byte](ctx, 0)))
 }

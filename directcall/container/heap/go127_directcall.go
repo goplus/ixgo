@@ -8,11 +8,11 @@ package heap
 import (
 	q "container/heap"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("container/heap", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("container/heap", map[string]reg.DirectCallAdapter{
 		"Fix":    func_Fix,
 		"Init":   func_Init,
 		"Pop":    func_Pop,
@@ -21,22 +21,22 @@ func init() {
 	})
 }
 
-func func_Fix(ctx ixgo.DirectCallContext) {
-	q.Fix(ixgo.DirectCallArg[q.Interface](ctx, 0), ixgo.DirectCallArg[int](ctx, 1))
+func func_Fix(ctx reg.DirectCallContext) {
+	q.Fix(reg.DirectCallArg[q.Interface](ctx, 0), reg.DirectCallArg[int](ctx, 1))
 }
 
-func func_Init(ctx ixgo.DirectCallContext) {
-	q.Init(ixgo.DirectCallArg[q.Interface](ctx, 0))
+func func_Init(ctx reg.DirectCallContext) {
+	q.Init(reg.DirectCallArg[q.Interface](ctx, 0))
 }
 
-func func_Pop(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Pop(ixgo.DirectCallArg[q.Interface](ctx, 0)))
+func func_Pop(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Pop(reg.DirectCallArg[q.Interface](ctx, 0)))
 }
 
-func func_Push(ctx ixgo.DirectCallContext) {
-	q.Push(ixgo.DirectCallArg[q.Interface](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1))
+func func_Push(ctx reg.DirectCallContext) {
+	q.Push(reg.DirectCallArg[q.Interface](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1))
 }
 
-func func_Remove(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Remove(ixgo.DirectCallArg[q.Interface](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_Remove(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Remove(reg.DirectCallArg[q.Interface](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }

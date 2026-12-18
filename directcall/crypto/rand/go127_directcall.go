@@ -8,15 +8,15 @@ package rand
 import (
 	q "crypto/rand"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/rand", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/rand", map[string]reg.DirectCallAdapter{
 		"Text": func_Text,
 	})
 }
 
-func func_Text(ctx ixgo.DirectCallContext) {
+func func_Text(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.Text())
 }

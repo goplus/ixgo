@@ -8,11 +8,11 @@ package quick
 import (
 	q "testing/quick"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("testing/quick", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("testing/quick", map[string]reg.DirectCallAdapter{
 		"(*CheckEqualError).Error": method_ptr_CheckEqualError_Error,
 		"(*CheckError).Error":      method_ptr_CheckError_Error,
 		"(*SetupError).Error":      method_ptr_SetupError_Error,
@@ -22,26 +22,26 @@ func init() {
 	})
 }
 
-func func_Check(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Check(ixgo.DirectCallArg[any](ctx, 0), ixgo.DirectCallArg[*q.Config](ctx, 1)))
+func func_Check(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Check(reg.DirectCallArg[any](ctx, 0), reg.DirectCallArg[*q.Config](ctx, 1)))
 }
 
-func func_CheckEqual(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.CheckEqual(ixgo.DirectCallArg[any](ctx, 0), ixgo.DirectCallArg[any](ctx, 1), ixgo.DirectCallArg[*q.Config](ctx, 2)))
+func func_CheckEqual(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.CheckEqual(reg.DirectCallArg[any](ctx, 0), reg.DirectCallArg[any](ctx, 1), reg.DirectCallArg[*q.Config](ctx, 2)))
 }
 
-func method_ptr_CheckEqualError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CheckEqualError).Error(ixgo.DirectCallArg[*q.CheckEqualError](ctx, 0)))
+func method_ptr_CheckEqualError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CheckEqualError).Error(reg.DirectCallArg[*q.CheckEqualError](ctx, 0)))
 }
 
-func method_ptr_CheckError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.CheckError).Error(ixgo.DirectCallArg[*q.CheckError](ctx, 0)))
+func method_ptr_CheckError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.CheckError).Error(reg.DirectCallArg[*q.CheckError](ctx, 0)))
 }
 
-func method_SetupError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SetupError.Error(ixgo.DirectCallArg[q.SetupError](ctx, 0)))
+func method_SetupError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SetupError.Error(reg.DirectCallArg[q.SetupError](ctx, 0)))
 }
 
-func method_ptr_SetupError_Error(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.SetupError).Error(ixgo.DirectCallArg[*q.SetupError](ctx, 0)))
+func method_ptr_SetupError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.SetupError).Error(reg.DirectCallArg[*q.SetupError](ctx, 0)))
 }

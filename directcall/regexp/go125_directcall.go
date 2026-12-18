@@ -8,12 +8,12 @@ package regexp
 import (
 	q "regexp"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("regexp", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("regexp", map[string]reg.DirectCallAdapter{
 		"(*Regexp).Copy":                       method_ptr_Regexp_Copy,
 		"(*Regexp).Expand":                     method_ptr_Regexp_Expand,
 		"(*Regexp).ExpandString":               method_ptr_Regexp_ExpandString,
@@ -57,162 +57,162 @@ func init() {
 	})
 }
 
-func func_MustCompile(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MustCompile(ixgo.DirectCallArg[string](ctx, 0)))
+func func_MustCompile(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MustCompile(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_MustCompilePOSIX(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.MustCompilePOSIX(ixgo.DirectCallArg[string](ctx, 0)))
+func func_MustCompilePOSIX(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.MustCompilePOSIX(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_QuoteMeta(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.QuoteMeta(ixgo.DirectCallArg[string](ctx, 0)))
+func func_QuoteMeta(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.QuoteMeta(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func method_ptr_Regexp_Copy(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).Copy(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_Copy(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).Copy(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }
 
-func method_ptr_Regexp_Expand(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).Expand(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2), ixgo.DirectCallArg[[]byte](ctx, 3), ixgo.DirectCallArg[[]int](ctx, 4)))
+func method_ptr_Regexp_Expand(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).Expand(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2), reg.DirectCallArg[[]byte](ctx, 3), reg.DirectCallArg[[]int](ctx, 4)))
 }
 
-func method_ptr_Regexp_ExpandString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).ExpandString(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[string](ctx, 3), ixgo.DirectCallArg[[]int](ctx, 4)))
+func method_ptr_Regexp_ExpandString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).ExpandString(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[string](ctx, 3), reg.DirectCallArg[[]int](ctx, 4)))
 }
 
-func method_ptr_Regexp_Find(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).Find(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Regexp_Find(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).Find(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindAll(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAll(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAll(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAll(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindAllIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAllIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAllIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAllIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindAllString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAllString(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAllString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAllString(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindAllStringIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAllStringIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAllStringIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAllStringIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindAllStringSubmatch(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAllStringSubmatch(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAllStringSubmatch(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAllStringSubmatch(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindAllStringSubmatchIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAllStringSubmatchIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAllStringSubmatchIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAllStringSubmatchIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindAllSubmatch(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAllSubmatch(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAllSubmatch(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAllSubmatch(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindAllSubmatchIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindAllSubmatchIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_FindAllSubmatchIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindAllSubmatchIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_FindIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Regexp_FindIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindReaderIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindReaderIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[io.RuneReader](ctx, 1)))
+func method_ptr_Regexp_FindReaderIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindReaderIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[io.RuneReader](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindReaderSubmatchIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindReaderSubmatchIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[io.RuneReader](ctx, 1)))
+func method_ptr_Regexp_FindReaderSubmatchIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindReaderSubmatchIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[io.RuneReader](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindString(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Regexp_FindString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindString(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindStringIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindStringIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Regexp_FindStringIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindStringIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindStringSubmatch(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindStringSubmatch(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Regexp_FindStringSubmatch(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindStringSubmatch(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindStringSubmatchIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindStringSubmatchIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Regexp_FindStringSubmatchIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindStringSubmatchIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindSubmatch(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindSubmatch(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Regexp_FindSubmatch(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindSubmatch(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Regexp_FindSubmatchIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).FindSubmatchIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Regexp_FindSubmatchIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).FindSubmatchIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Regexp_Longest(ctx ixgo.DirectCallContext) {
-	(*q.Regexp).Longest(ixgo.DirectCallArg[*q.Regexp](ctx, 0))
+func method_ptr_Regexp_Longest(ctx reg.DirectCallContext) {
+	(*q.Regexp).Longest(reg.DirectCallArg[*q.Regexp](ctx, 0))
 }
 
-func method_ptr_Regexp_Match(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).Match(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Regexp_Match(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).Match(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func method_ptr_Regexp_MatchReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).MatchReader(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[io.RuneReader](ctx, 1)))
+func method_ptr_Regexp_MatchReader(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).MatchReader(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[io.RuneReader](ctx, 1)))
 }
 
-func method_ptr_Regexp_MatchString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).MatchString(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Regexp_MatchString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).MatchString(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Regexp_NumSubexp(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).NumSubexp(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_NumSubexp(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).NumSubexp(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }
 
-func method_ptr_Regexp_ReplaceAll(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).ReplaceAll(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2)))
+func method_ptr_Regexp_ReplaceAll(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).ReplaceAll(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2)))
 }
 
-func method_ptr_Regexp_ReplaceAllFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).ReplaceAllFunc(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[func([]byte) []byte](ctx, 2)))
+func method_ptr_Regexp_ReplaceAllFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).ReplaceAllFunc(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[func([]byte) []byte](ctx, 2)))
 }
 
-func method_ptr_Regexp_ReplaceAllLiteral(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).ReplaceAllLiteral(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2)))
+func method_ptr_Regexp_ReplaceAllLiteral(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).ReplaceAllLiteral(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2)))
 }
 
-func method_ptr_Regexp_ReplaceAllLiteralString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).ReplaceAllLiteralString(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_ptr_Regexp_ReplaceAllLiteralString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).ReplaceAllLiteralString(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_ptr_Regexp_ReplaceAllString(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).ReplaceAllString(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func method_ptr_Regexp_ReplaceAllString(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).ReplaceAllString(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_ptr_Regexp_ReplaceAllStringFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).ReplaceAllStringFunc(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[func(string) string](ctx, 2)))
+func method_ptr_Regexp_ReplaceAllStringFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).ReplaceAllStringFunc(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[func(string) string](ctx, 2)))
 }
 
-func method_ptr_Regexp_Split(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).Split(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func method_ptr_Regexp_Split(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).Split(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func method_ptr_Regexp_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).String(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).String(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }
 
-func method_ptr_Regexp_SubexpIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).SubexpIndex(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Regexp_SubexpIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).SubexpIndex(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func method_ptr_Regexp_SubexpNames(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).SubexpNames(ixgo.DirectCallArg[*q.Regexp](ctx, 0)))
+func method_ptr_Regexp_SubexpNames(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).SubexpNames(reg.DirectCallArg[*q.Regexp](ctx, 0)))
 }
 
-func method_ptr_Regexp_UnmarshalText(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Regexp).UnmarshalText(ixgo.DirectCallArg[*q.Regexp](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func method_ptr_Regexp_UnmarshalText(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Regexp).UnmarshalText(reg.DirectCallArg[*q.Regexp](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }

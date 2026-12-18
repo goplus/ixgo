@@ -9,12 +9,12 @@ import (
 	q "crypto/rsa"
 
 	crypto "crypto"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/rsa", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/rsa", map[string]reg.DirectCallAdapter{
 		"(*PSSOptions).HashFunc":    method_ptr_PSSOptions_HashFunc,
 		"(*PrivateKey).Equal":       method_ptr_PrivateKey_Equal,
 		"(*PrivateKey).Precompute":  method_ptr_PrivateKey_Precompute,
@@ -28,42 +28,42 @@ func init() {
 	})
 }
 
-func func_DecryptPKCS1v15SessionKey(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.DecryptPKCS1v15SessionKey(ixgo.DirectCallArg[io.Reader](ctx, 0), ixgo.DirectCallArg[*q.PrivateKey](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2), ixgo.DirectCallArg[[]byte](ctx, 3)))
+func func_DecryptPKCS1v15SessionKey(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.DecryptPKCS1v15SessionKey(reg.DirectCallArg[io.Reader](ctx, 0), reg.DirectCallArg[*q.PrivateKey](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2), reg.DirectCallArg[[]byte](ctx, 3)))
 }
 
-func method_ptr_PSSOptions_HashFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PSSOptions).HashFunc(ixgo.DirectCallArg[*q.PSSOptions](ctx, 0)))
+func method_ptr_PSSOptions_HashFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PSSOptions).HashFunc(reg.DirectCallArg[*q.PSSOptions](ctx, 0)))
 }
 
-func method_ptr_PrivateKey_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).Equal(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0), ixgo.DirectCallArg[crypto.PrivateKey](ctx, 1)))
+func method_ptr_PrivateKey_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).Equal(reg.DirectCallArg[*q.PrivateKey](ctx, 0), reg.DirectCallArg[crypto.PrivateKey](ctx, 1)))
 }
 
-func method_ptr_PrivateKey_Precompute(ctx ixgo.DirectCallContext) {
-	(*q.PrivateKey).Precompute(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0))
+func method_ptr_PrivateKey_Precompute(ctx reg.DirectCallContext) {
+	(*q.PrivateKey).Precompute(reg.DirectCallArg[*q.PrivateKey](ctx, 0))
 }
 
-func method_ptr_PrivateKey_Public(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).Public(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0)))
+func method_ptr_PrivateKey_Public(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).Public(reg.DirectCallArg[*q.PrivateKey](ctx, 0)))
 }
 
-func method_ptr_PrivateKey_Validate(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).Validate(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0)))
+func method_ptr_PrivateKey_Validate(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).Validate(reg.DirectCallArg[*q.PrivateKey](ctx, 0)))
 }
 
-func method_ptr_PublicKey_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PublicKey).Equal(ixgo.DirectCallArg[*q.PublicKey](ctx, 0), ixgo.DirectCallArg[crypto.PublicKey](ctx, 1)))
+func method_ptr_PublicKey_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PublicKey).Equal(reg.DirectCallArg[*q.PublicKey](ctx, 0), reg.DirectCallArg[crypto.PublicKey](ctx, 1)))
 }
 
-func method_ptr_PublicKey_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PublicKey).Size(ixgo.DirectCallArg[*q.PublicKey](ctx, 0)))
+func method_ptr_PublicKey_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PublicKey).Size(reg.DirectCallArg[*q.PublicKey](ctx, 0)))
 }
 
-func func_VerifyPKCS1v15(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.VerifyPKCS1v15(ixgo.DirectCallArg[*q.PublicKey](ctx, 0), ixgo.DirectCallArg[crypto.Hash](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2), ixgo.DirectCallArg[[]byte](ctx, 3)))
+func func_VerifyPKCS1v15(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.VerifyPKCS1v15(reg.DirectCallArg[*q.PublicKey](ctx, 0), reg.DirectCallArg[crypto.Hash](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2), reg.DirectCallArg[[]byte](ctx, 3)))
 }
 
-func func_VerifyPSS(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.VerifyPSS(ixgo.DirectCallArg[*q.PublicKey](ctx, 0), ixgo.DirectCallArg[crypto.Hash](ctx, 1), ixgo.DirectCallArg[[]byte](ctx, 2), ixgo.DirectCallArg[[]byte](ctx, 3), ixgo.DirectCallArg[*q.PSSOptions](ctx, 4)))
+func func_VerifyPSS(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.VerifyPSS(reg.DirectCallArg[*q.PublicKey](ctx, 0), reg.DirectCallArg[crypto.Hash](ctx, 1), reg.DirectCallArg[[]byte](ctx, 2), reg.DirectCallArg[[]byte](ctx, 3), reg.DirectCallArg[*q.PSSOptions](ctx, 4)))
 }

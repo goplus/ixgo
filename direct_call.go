@@ -25,32 +25,17 @@ import (
 	"github.com/goplus/reflectx"
 )
 
-// DirectCallContext gives a generated direct-call adapter access to the
-// current call's arguments and result register.
-type DirectCallContext struct {
-	frame  *frame
-	result register
-	args   []register
-}
+// DirectCallContext gives an adapter access to the call's arguments and result.
+type DirectCallContext = reg.DirectCallContext
 
 // DirectCallArg returns the argument at index using its generated static type.
 // A nil interface value is converted to the zero value of T.
 func DirectCallArg[T any](ctx DirectCallContext, index int) T {
-	v := ctx.frame.reg(ctx.args[index])
-	if v == nil {
-		var zero T
-		return zero
-	}
-	return v.(T)
-}
-
-// SetResult stores the result produced by a generated direct-call adapter.
-func (ctx DirectCallContext) SetResult(result any) {
-	ctx.frame.setReg(ctx.result, result)
+	return reg.DirectCallArg[T](ctx, index)
 }
 
 // DirectCallAdapter is a qexp-generated, reflection-free call adapter.
-type DirectCallAdapter func(DirectCallContext)
+type DirectCallAdapter = reg.DirectCallAdapter
 
 func bindDirectCall(interp *Interp, adapter DirectCallAdapter, result register, args []register) func(*frame) {
 	return func(fr *frame) {
@@ -60,38 +45,13 @@ func bindDirectCall(interp *Interp, adapter DirectCallAdapter, result register, 
 
 func (i *Interp) invokeDirectCall(fr *frame, adapter DirectCallAdapter, result register, args []register) {
 	i.trackDeferFrame(fr)
-	adapter(DirectCallContext{frame: fr, result: result, args: args})
+	adapter(reg.NewDirectCallContext(&fr.stack, result, args))
 }
 
 func (i *Interp) trackDeferFrame(fr *frame) {
 	if fr != nil && fr.deferid != 0 {
 		i.deferMap.Store(fr.deferid, fr)
 	}
-}
-
-// hostBindings is shared by source compilation, bytecode linking and runtime calls.
-var hostBindings hostBindingRegistry
-
-type hostBindingRegistry struct {
-	adapters  sync.Map // qualified symbol -> DirectCallAdapter
-	packages  sync.Map // package path -> struct{}
-	methods   sync.Map // receiver type -> *sync.Map (method -> DirectCallAdapter)
-	selectors sync.Map // package path -> *sync.Map (selector -> struct{})
-	indexed   sync.Map // package path -> package version
-	indexMu   sync.Mutex
-}
-
-func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
-	r.indexMu.Lock()
-	defer r.indexMu.Unlock()
-	r.packages.Store(pkgPath, struct{}{})
-	for selector, adapter := range bindings {
-		externalKey := directCallSymbol(pkgPath, selector)
-		r.adapters.Store(externalKey, adapter)
-		selectors, _ := r.selectors.LoadOrStore(pkgPath, new(sync.Map))
-		selectors.(*sync.Map).Store(selector, struct{}{})
-	}
-	r.indexed.Delete(pkgPath)
 }
 
 // RegisterExternal registers an external variable address or func for the
@@ -103,26 +63,6 @@ func RegisterExternal(key string, i interface{}) {
 	reg.RegisterExternal(key, i)
 }
 
-func hasDirectCalls(pkgPath string) bool {
-	_, ok := hostBindings.packages.Load(pkgPath)
-	return ok
-}
-
-func directCallSymbol(pkgPath, selector string) string {
-	if strings.HasPrefix(selector, "(*") {
-		return "(*" + pkgPath + "." + selector[2:]
-	}
-	if strings.HasPrefix(selector, "(") {
-		if end := strings.IndexByte(selector, ')'); end > 1 {
-			return "(" + pkgPath + "." + selector[1:end] + selector[end:]
-		}
-	}
-	if receiver, method, ok := strings.Cut(selector, "."); ok {
-		return "(" + pkgPath + "." + receiver + ")." + method
-	}
-	return pkgPath + "." + selector
-}
-
 func lookupDirectCallBinding(externals *sync.Map, key string) (DirectCallAdapter, bool) {
 	if externals != nil {
 		if _, overridden := externals.Load(key); overridden {
@@ -132,92 +72,11 @@ func lookupDirectCallBinding(externals *sync.Map, key string) (DirectCallAdapter
 	if _, overridden := reg.LookupExternal(key); overridden {
 		return nil, false
 	}
-	value, ok := hostBindings.adapters.Load(key)
-	if !ok {
-		return nil, false
-	}
-	binding := value.(DirectCallAdapter)
-	if binding == nil {
-		return nil, false
-	}
-	return binding, true
+	return reg.LookupDirectCall(key)
 }
 
 func resolveInvokeDirectCall(receiver reflect.Type, method string) (DirectCallAdapter, bool) {
-	value, ok := hostBindings.methods.Load(receiver)
-	if !ok {
-		return nil, false
-	}
-	value, ok = value.(*sync.Map).Load(method)
-	if !ok {
-		return nil, false
-	}
-	adapter := value.(DirectCallAdapter)
-	return adapter, adapter != nil
-}
-
-func (r *hostBindingRegistry) registerDirectCallMethods(pkgPath string, namedTypes map[string]reflect.Type) {
-	selectors, ok := r.selectors.Load(pkgPath)
-	if !ok {
-		return
-	}
-	version := reg.PackageVersion(pkgPath)
-	if indexed, ok := r.indexed.Load(pkgPath); ok && indexed == version {
-		return
-	}
-	r.indexMu.Lock()
-	defer r.indexMu.Unlock()
-	if indexed, ok := r.indexed.Load(pkgPath); ok && indexed == version {
-		return
-	}
-	selectors.(*sync.Map).Range(func(key, _ any) bool {
-		selector := key.(string)
-		receiver, method, ok := registeredDirectCallMethod(namedTypes, selector)
-		if !ok {
-			return true
-		}
-		adapter, ok := r.adapters.Load(directCallSymbol(pkgPath, selector))
-		if !ok {
-			return true
-		}
-		methods, _ := r.methods.LoadOrStore(receiver, new(sync.Map))
-		methods.(*sync.Map).Store(method, adapter.(DirectCallAdapter))
-		return true
-	})
-	r.indexed.Store(pkgPath, version)
-}
-
-func registeredDirectCallMethod(namedTypes map[string]reflect.Type, selector string) (reflect.Type, string, bool) {
-	var receiverName, method string
-	var pointer bool
-	switch {
-	case strings.HasPrefix(selector, "(*"):
-		end := strings.Index(selector, ").")
-		if end < 3 {
-			return nil, "", false
-		}
-		receiverName, method, pointer = selector[2:end], selector[end+2:], true
-	case strings.HasPrefix(selector, "("):
-		end := strings.Index(selector, ").")
-		if end < 2 {
-			return nil, "", false
-		}
-		receiverName, method = selector[1:end], selector[end+2:]
-	default:
-		var ok bool
-		receiverName, method, ok = strings.Cut(selector, ".")
-		if !ok {
-			return nil, "", false
-		}
-	}
-	receiver, ok := namedTypes[receiverName]
-	if !ok || method == "" {
-		return nil, "", false
-	}
-	if pointer {
-		receiver = reflect.PtrTo(receiver)
-	}
-	return receiver, method, true
+	return reg.LookupDirectCallMethod(receiver, method)
 }
 
 func lookupRegisteredExternal(name string) (reflect.Value, bool) {
@@ -226,13 +85,6 @@ func lookupRegisteredExternal(name string) (reflect.Value, bool) {
 
 func rangeRegisteredExternals(visit func(string, reflect.Value)) {
 	reg.RangeExternals(visit)
-}
-
-func rangeDirectCallBindings(visit func(string, DirectCallAdapter)) {
-	hostBindings.adapters.Range(func(k, v any) bool {
-		visit(k.(string), v.(DirectCallAdapter))
-		return true
-	})
 }
 
 func findExternValue(externals *sync.Map, name string) (reflect.Value, bool) {

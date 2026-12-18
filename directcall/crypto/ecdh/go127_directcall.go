@@ -9,11 +9,11 @@ import (
 	q "crypto/ecdh"
 
 	crypto "crypto"
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("crypto/ecdh", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("crypto/ecdh", map[string]reg.DirectCallAdapter{
 		"(*PrivateKey).Bytes":     method_ptr_PrivateKey_Bytes,
 		"(*PrivateKey).Curve":     method_ptr_PrivateKey_Curve,
 		"(*PrivateKey).Equal":     method_ptr_PrivateKey_Equal,
@@ -29,50 +29,50 @@ func init() {
 	})
 }
 
-func func_P256(ctx ixgo.DirectCallContext) {
+func func_P256(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.P256())
 }
 
-func func_P384(ctx ixgo.DirectCallContext) {
+func func_P384(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.P384())
 }
 
-func func_P521(ctx ixgo.DirectCallContext) {
+func func_P521(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.P521())
 }
 
-func method_ptr_PrivateKey_Bytes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).Bytes(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0)))
+func method_ptr_PrivateKey_Bytes(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).Bytes(reg.DirectCallArg[*q.PrivateKey](ctx, 0)))
 }
 
-func method_ptr_PrivateKey_Curve(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).Curve(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0)))
+func method_ptr_PrivateKey_Curve(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).Curve(reg.DirectCallArg[*q.PrivateKey](ctx, 0)))
 }
 
-func method_ptr_PrivateKey_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).Equal(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0), ixgo.DirectCallArg[crypto.PrivateKey](ctx, 1)))
+func method_ptr_PrivateKey_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).Equal(reg.DirectCallArg[*q.PrivateKey](ctx, 0), reg.DirectCallArg[crypto.PrivateKey](ctx, 1)))
 }
 
-func method_ptr_PrivateKey_Public(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).Public(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0)))
+func method_ptr_PrivateKey_Public(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).Public(reg.DirectCallArg[*q.PrivateKey](ctx, 0)))
 }
 
-func method_ptr_PrivateKey_PublicKey(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PrivateKey).PublicKey(ixgo.DirectCallArg[*q.PrivateKey](ctx, 0)))
+func method_ptr_PrivateKey_PublicKey(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PrivateKey).PublicKey(reg.DirectCallArg[*q.PrivateKey](ctx, 0)))
 }
 
-func method_ptr_PublicKey_Bytes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PublicKey).Bytes(ixgo.DirectCallArg[*q.PublicKey](ctx, 0)))
+func method_ptr_PublicKey_Bytes(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PublicKey).Bytes(reg.DirectCallArg[*q.PublicKey](ctx, 0)))
 }
 
-func method_ptr_PublicKey_Curve(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PublicKey).Curve(ixgo.DirectCallArg[*q.PublicKey](ctx, 0)))
+func method_ptr_PublicKey_Curve(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PublicKey).Curve(reg.DirectCallArg[*q.PublicKey](ctx, 0)))
 }
 
-func method_ptr_PublicKey_Equal(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.PublicKey).Equal(ixgo.DirectCallArg[*q.PublicKey](ctx, 0), ixgo.DirectCallArg[crypto.PublicKey](ctx, 1)))
+func method_ptr_PublicKey_Equal(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.PublicKey).Equal(reg.DirectCallArg[*q.PublicKey](ctx, 0), reg.DirectCallArg[crypto.PublicKey](ctx, 1)))
 }
 
-func func_X25519(ctx ixgo.DirectCallContext) {
+func func_X25519(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.X25519())
 }

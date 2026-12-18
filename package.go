@@ -22,28 +22,13 @@ import "github.com/goplus/ixgo/reg"
 func PackageList() []string { return reg.PackageList() }
 
 // LookupPackage loads a registered package and indexes its direct-call methods.
-func LookupPackage(path string) (*Package, bool) {
-	pkg, ok := reg.LookupPackage(path)
-	if ok {
-		hostBindings.registerDirectCallMethods(pkg.Path, pkg.NamedTypes)
-	}
-	return pkg, ok
-}
+func LookupPackage(path string) (*Package, bool) { return reg.LookupPackage(path) }
 
 // RegisterPackage registers a package.
-func RegisterPackage(pkg *Package) {
-	reg.RegisterPackage(pkg)
-	LookupPackage(pkg.Path)
-}
+func RegisterPackage(pkg *Package) { reg.RegisterPackage(pkg) }
 
 // RegisterPackageLazy registers a package with lazy initialization.
-func RegisterPackageLazy(path string, load func() *Package) {
-	registered := reg.HasPackage(path)
-	reg.RegisterPackageLazy(path, load)
-	if registered {
-		LookupPackage(path)
-	}
-}
+func RegisterPackageLazy(path string, load func() *Package) { reg.RegisterPackageLazy(path, load) }
 
 // RegisterPatch register pkg with "pkg@patch"
 func RegisterPatch(pkg string, src ...interface{}) {
@@ -58,8 +43,5 @@ type Package = reg.Package
 // Registration must finish before constructing an interpreter that uses the
 // package. Later registrations replace bindings with the same selector.
 func RegisterDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
-	hostBindings.registerDirectCalls(pkgPath, bindings)
-	if pkg, ok := reg.LookupEagerPackage(pkgPath); ok {
-		hostBindings.registerDirectCallMethods(pkgPath, pkg.NamedTypes)
-	}
+	reg.RegisterDirectCalls(pkgPath, bindings)
 }

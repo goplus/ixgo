@@ -8,11 +8,11 @@ package math
 import (
 	q "math"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("math", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("math", map[string]reg.DirectCallAdapter{
 		"Abs":             func_Abs,
 		"Acos":            func_Acos,
 		"Acosh":           func_Acosh,
@@ -79,254 +79,254 @@ func init() {
 	})
 }
 
-func func_Abs(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Abs(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Abs(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Abs(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Acos(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Acos(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Acos(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Acos(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Acosh(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Acosh(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Acosh(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Acosh(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Asin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Asin(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Asin(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Asin(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Asinh(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Asinh(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Asinh(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Asinh(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Atan(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Atan(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Atan(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Atan(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Atan2(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Atan2(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Atan2(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Atan2(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Atanh(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Atanh(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Atanh(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Atanh(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Cbrt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Cbrt(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Cbrt(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Cbrt(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Ceil(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Ceil(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Ceil(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Ceil(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Copysign(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Copysign(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Copysign(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Copysign(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Cos(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Cos(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Cos(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Cos(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Cosh(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Cosh(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Cosh(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Cosh(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Dim(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Dim(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Dim(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Dim(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Erf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Erf(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Erf(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Erf(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Erfc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Erfc(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Erfc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Erfc(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Erfcinv(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Erfcinv(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Erfcinv(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Erfcinv(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Erfinv(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Erfinv(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Erfinv(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Erfinv(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Exp(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Exp(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Exp(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Exp(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Exp2(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Exp2(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Exp2(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Exp2(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Expm1(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Expm1(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Expm1(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Expm1(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_FMA(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FMA(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1), ixgo.DirectCallArg[float64](ctx, 2)))
+func func_FMA(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FMA(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1), reg.DirectCallArg[float64](ctx, 2)))
 }
 
-func func_Float32bits(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float32bits(ixgo.DirectCallArg[float32](ctx, 0)))
+func func_Float32bits(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float32bits(reg.DirectCallArg[float32](ctx, 0)))
 }
 
-func func_Float32frombits(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float32frombits(ixgo.DirectCallArg[uint32](ctx, 0)))
+func func_Float32frombits(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float32frombits(reg.DirectCallArg[uint32](ctx, 0)))
 }
 
-func func_Float64bits(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float64bits(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Float64bits(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float64bits(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Float64frombits(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Float64frombits(ixgo.DirectCallArg[uint64](ctx, 0)))
+func func_Float64frombits(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Float64frombits(reg.DirectCallArg[uint64](ctx, 0)))
 }
 
-func func_Floor(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Floor(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Floor(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Floor(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Gamma(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Gamma(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Gamma(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Gamma(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Hypot(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Hypot(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Hypot(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Hypot(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Ilogb(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Ilogb(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Ilogb(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Ilogb(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Inf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Inf(ixgo.DirectCallArg[int](ctx, 0)))
+func func_Inf(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Inf(reg.DirectCallArg[int](ctx, 0)))
 }
 
-func func_IsInf(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsInf(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_IsInf(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsInf(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_IsNaN(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IsNaN(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_IsNaN(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IsNaN(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_J0(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.J0(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_J0(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.J0(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_J1(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.J1(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_J1(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.J1(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Jn(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Jn(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Jn(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Jn(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Ldexp(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Ldexp(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_Ldexp(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Ldexp(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_Log(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Log(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Log(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Log(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Log10(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Log10(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Log10(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Log10(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Log1p(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Log1p(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Log1p(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Log1p(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Log2(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Log2(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Log2(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Log2(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Logb(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Logb(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Logb(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Logb(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Max(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Max(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Max(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Max(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Min(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Min(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Min(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Min(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Mod(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Mod(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Mod(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Mod(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_NaN(ctx ixgo.DirectCallContext) {
+func func_NaN(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.NaN())
 }
 
-func func_Nextafter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Nextafter(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Nextafter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Nextafter(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Nextafter32(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Nextafter32(ixgo.DirectCallArg[float32](ctx, 0), ixgo.DirectCallArg[float32](ctx, 1)))
+func func_Nextafter32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Nextafter32(reg.DirectCallArg[float32](ctx, 0), reg.DirectCallArg[float32](ctx, 1)))
 }
 
-func func_Pow(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Pow(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Pow(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Pow(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Pow10(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Pow10(ixgo.DirectCallArg[int](ctx, 0)))
+func func_Pow10(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Pow10(reg.DirectCallArg[int](ctx, 0)))
 }
 
-func func_Remainder(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Remainder(ixgo.DirectCallArg[float64](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Remainder(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Remainder(reg.DirectCallArg[float64](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }
 
-func func_Round(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Round(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Round(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Round(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_RoundToEven(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.RoundToEven(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_RoundToEven(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.RoundToEven(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Signbit(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Signbit(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Signbit(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Signbit(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Sin(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sin(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Sin(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sin(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Sinh(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sinh(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Sinh(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sinh(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Sqrt(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Sqrt(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Sqrt(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Sqrt(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Tan(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Tan(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Tan(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Tan(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Tanh(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Tanh(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Tanh(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Tanh(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Trunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Trunc(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Trunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Trunc(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Y0(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Y0(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Y0(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Y0(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Y1(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Y1(ixgo.DirectCallArg[float64](ctx, 0)))
+func func_Y1(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Y1(reg.DirectCallArg[float64](ctx, 0)))
 }
 
-func func_Yn(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Yn(ixgo.DirectCallArg[int](ctx, 0), ixgo.DirectCallArg[float64](ctx, 1)))
+func func_Yn(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Yn(reg.DirectCallArg[int](ctx, 0), reg.DirectCallArg[float64](ctx, 1)))
 }

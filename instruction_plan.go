@@ -1024,7 +1024,7 @@ func (c *Compiler) captureBytecodeSnapshot(i *Interp) {
 		rememberBytecodeSymbol(h.funcs, name, v)
 	})
 	h.adapters = make(map[bytecodeFunctionKey]string)
-	rangeDirectCallBindings(func(name string, adapter DirectCallAdapter) {
+	reg.RangeDirectCalls(func(name string, adapter DirectCallAdapter) {
 		rememberBytecodeSymbol(h.adapters, name, reflect.ValueOf(adapter))
 	})
 	for name, value := range i.globals {

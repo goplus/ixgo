@@ -8,12 +8,12 @@ package strings
 import (
 	q "strings"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	unicode "unicode"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("strings", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("strings", map[string]reg.DirectCallAdapter{
 		"(*Builder).Cap":       method_ptr_Builder_Cap,
 		"(*Builder).Grow":      method_ptr_Builder_Grow,
 		"(*Builder).Len":       method_ptr_Builder_Len,
@@ -83,266 +83,266 @@ func init() {
 	})
 }
 
-func method_ptr_Builder_Cap(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Builder).Cap(ixgo.DirectCallArg[*q.Builder](ctx, 0)))
+func method_ptr_Builder_Cap(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Builder).Cap(reg.DirectCallArg[*q.Builder](ctx, 0)))
 }
 
-func method_ptr_Builder_Grow(ctx ixgo.DirectCallContext) {
-	(*q.Builder).Grow(ixgo.DirectCallArg[*q.Builder](ctx, 0), ixgo.DirectCallArg[int](ctx, 1))
+func method_ptr_Builder_Grow(ctx reg.DirectCallContext) {
+	(*q.Builder).Grow(reg.DirectCallArg[*q.Builder](ctx, 0), reg.DirectCallArg[int](ctx, 1))
 }
 
-func method_ptr_Builder_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Builder).Len(ixgo.DirectCallArg[*q.Builder](ctx, 0)))
+func method_ptr_Builder_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Builder).Len(reg.DirectCallArg[*q.Builder](ctx, 0)))
 }
 
-func method_ptr_Builder_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Builder).Reset(ixgo.DirectCallArg[*q.Builder](ctx, 0))
+func method_ptr_Builder_Reset(ctx reg.DirectCallContext) {
+	(*q.Builder).Reset(reg.DirectCallArg[*q.Builder](ctx, 0))
 }
 
-func method_ptr_Builder_String(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Builder).String(ixgo.DirectCallArg[*q.Builder](ctx, 0)))
+func method_ptr_Builder_String(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Builder).String(reg.DirectCallArg[*q.Builder](ctx, 0)))
 }
 
-func method_ptr_Builder_WriteByte(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Builder).WriteByte(ixgo.DirectCallArg[*q.Builder](ctx, 0), ixgo.DirectCallArg[byte](ctx, 1)))
+func method_ptr_Builder_WriteByte(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Builder).WriteByte(reg.DirectCallArg[*q.Builder](ctx, 0), reg.DirectCallArg[byte](ctx, 1)))
 }
 
-func func_Clone(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Clone(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Clone(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Clone(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Compare(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Compare(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Compare(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Compare(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Contains(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Contains(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Contains(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Contains(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_ContainsAny(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ContainsAny(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_ContainsAny(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ContainsAny(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_ContainsFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ContainsFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_ContainsFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ContainsFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_ContainsRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ContainsRune(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_ContainsRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ContainsRune(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_Count(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Count(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Count(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Count(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_EqualFold(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.EqualFold(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_EqualFold(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.EqualFold(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Fields(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Fields(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Fields(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Fields(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_FieldsFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FieldsFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_FieldsFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FieldsFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_FieldsFuncSeq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FieldsFuncSeq(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_FieldsFuncSeq(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FieldsFuncSeq(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_FieldsSeq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.FieldsSeq(ixgo.DirectCallArg[string](ctx, 0)))
+func func_FieldsSeq(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.FieldsSeq(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_HasPrefix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.HasPrefix(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_HasPrefix(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.HasPrefix(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_HasSuffix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.HasSuffix(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_HasSuffix(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.HasSuffix(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Index(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Index(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Index(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Index(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_IndexAny(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IndexAny(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_IndexAny(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IndexAny(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_IndexByte(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IndexByte(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[byte](ctx, 1)))
+func func_IndexByte(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IndexByte(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[byte](ctx, 1)))
 }
 
-func func_IndexFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IndexFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_IndexFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IndexFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_IndexRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.IndexRune(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[rune](ctx, 1)))
+func func_IndexRune(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.IndexRune(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[rune](ctx, 1)))
 }
 
-func func_Join(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Join(ixgo.DirectCallArg[[]string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Join(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Join(reg.DirectCallArg[[]string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_LastIndex(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LastIndex(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_LastIndex(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LastIndex(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_LastIndexAny(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LastIndexAny(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_LastIndexAny(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LastIndexAny(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_LastIndexByte(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LastIndexByte(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[byte](ctx, 1)))
+func func_LastIndexByte(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LastIndexByte(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[byte](ctx, 1)))
 }
 
-func func_LastIndexFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.LastIndexFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_LastIndexFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.LastIndexFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_Lines(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Lines(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Lines(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Lines(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_Map(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Map(ixgo.DirectCallArg[func(rune) rune](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Map(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Map(reg.DirectCallArg[func(rune) rune](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_NewReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReader(ixgo.DirectCallArg[string](ctx, 0)))
+func func_NewReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReader(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_NewReplacer(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReplacer(ixgo.DirectCallArg[[]string](ctx, 0)...))
+func func_NewReplacer(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReplacer(reg.DirectCallArg[[]string](ctx, 0)...))
 }
 
-func method_ptr_Reader_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).Len(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).Len(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Reader_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Reader).Reset(ixgo.DirectCallArg[*q.Reader](ctx, 0), ixgo.DirectCallArg[string](ctx, 1))
+func method_ptr_Reader_Reset(ctx reg.DirectCallContext) {
+	(*q.Reader).Reset(reg.DirectCallArg[*q.Reader](ctx, 0), reg.DirectCallArg[string](ctx, 1))
 }
 
-func method_ptr_Reader_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).Size(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).Size(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Reader_UnreadByte(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).UnreadByte(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_UnreadByte(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).UnreadByte(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Reader_UnreadRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).UnreadRune(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_UnreadRune(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).UnreadRune(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func func_Repeat(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Repeat(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_Repeat(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Repeat(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_Replace(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Replace(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2), ixgo.DirectCallArg[int](ctx, 3)))
+func func_Replace(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Replace(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2), reg.DirectCallArg[int](ctx, 3)))
 }
 
-func func_ReplaceAll(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ReplaceAll(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[string](ctx, 2)))
+func func_ReplaceAll(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ReplaceAll(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[string](ctx, 2)))
 }
 
-func method_ptr_Replacer_Replace(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Replacer).Replace(ixgo.DirectCallArg[*q.Replacer](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func method_ptr_Replacer_Replace(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Replacer).Replace(reg.DirectCallArg[*q.Replacer](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Split(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Split(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Split(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Split(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_SplitAfter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SplitAfter(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_SplitAfter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SplitAfter(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_SplitAfterN(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SplitAfterN(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func func_SplitAfterN(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SplitAfterN(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func func_SplitAfterSeq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SplitAfterSeq(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_SplitAfterSeq(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SplitAfterSeq(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_SplitN(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SplitN(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1), ixgo.DirectCallArg[int](ctx, 2)))
+func func_SplitN(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SplitN(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1), reg.DirectCallArg[int](ctx, 2)))
 }
 
-func func_SplitSeq(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.SplitSeq(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_SplitSeq(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.SplitSeq(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Title(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Title(ixgo.DirectCallArg[string](ctx, 0)))
+func func_Title(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Title(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_ToLower(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToLower(ixgo.DirectCallArg[string](ctx, 0)))
+func func_ToLower(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToLower(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_ToLowerSpecial(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToLowerSpecial(ixgo.DirectCallArg[unicode.SpecialCase](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_ToLowerSpecial(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToLowerSpecial(reg.DirectCallArg[unicode.SpecialCase](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_ToTitle(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToTitle(ixgo.DirectCallArg[string](ctx, 0)))
+func func_ToTitle(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToTitle(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_ToTitleSpecial(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToTitleSpecial(ixgo.DirectCallArg[unicode.SpecialCase](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_ToTitleSpecial(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToTitleSpecial(reg.DirectCallArg[unicode.SpecialCase](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_ToUpper(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToUpper(ixgo.DirectCallArg[string](ctx, 0)))
+func func_ToUpper(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToUpper(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_ToUpperSpecial(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToUpperSpecial(ixgo.DirectCallArg[unicode.SpecialCase](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_ToUpperSpecial(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToUpperSpecial(reg.DirectCallArg[unicode.SpecialCase](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_ToValidUTF8(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ToValidUTF8(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_ToValidUTF8(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ToValidUTF8(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_Trim(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.Trim(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_Trim(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.Trim(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_TrimFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_TrimFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_TrimLeft(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimLeft(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_TrimLeft(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimLeft(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_TrimLeftFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimLeftFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_TrimLeftFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimLeftFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_TrimPrefix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimPrefix(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_TrimPrefix(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimPrefix(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_TrimRight(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimRight(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_TrimRight(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimRight(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }
 
-func func_TrimRightFunc(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimRightFunc(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[func(rune) bool](ctx, 1)))
+func func_TrimRightFunc(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimRightFunc(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[func(rune) bool](ctx, 1)))
 }
 
-func func_TrimSpace(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimSpace(ixgo.DirectCallArg[string](ctx, 0)))
+func func_TrimSpace(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimSpace(reg.DirectCallArg[string](ctx, 0)))
 }
 
-func func_TrimSuffix(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TrimSuffix(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[string](ctx, 1)))
+func func_TrimSuffix(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TrimSuffix(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[string](ctx, 1)))
 }

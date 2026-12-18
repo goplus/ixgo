@@ -8,11 +8,11 @@ package list
 import (
 	q "container/list"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("container/list", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("container/list", map[string]reg.DirectCallAdapter{
 		"(*Element).Next":       method_ptr_Element_Next,
 		"(*Element).Prev":       method_ptr_Element_Prev,
 		"(*List).Back":          method_ptr_List_Back,
@@ -34,74 +34,74 @@ func init() {
 	})
 }
 
-func method_ptr_Element_Next(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Element).Next(ixgo.DirectCallArg[*q.Element](ctx, 0)))
+func method_ptr_Element_Next(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Element).Next(reg.DirectCallArg[*q.Element](ctx, 0)))
 }
 
-func method_ptr_Element_Prev(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Element).Prev(ixgo.DirectCallArg[*q.Element](ctx, 0)))
+func method_ptr_Element_Prev(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Element).Prev(reg.DirectCallArg[*q.Element](ctx, 0)))
 }
 
-func method_ptr_List_Back(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).Back(ixgo.DirectCallArg[*q.List](ctx, 0)))
+func method_ptr_List_Back(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).Back(reg.DirectCallArg[*q.List](ctx, 0)))
 }
 
-func method_ptr_List_Front(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).Front(ixgo.DirectCallArg[*q.List](ctx, 0)))
+func method_ptr_List_Front(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).Front(reg.DirectCallArg[*q.List](ctx, 0)))
 }
 
-func method_ptr_List_Init(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).Init(ixgo.DirectCallArg[*q.List](ctx, 0)))
+func method_ptr_List_Init(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).Init(reg.DirectCallArg[*q.List](ctx, 0)))
 }
 
-func method_ptr_List_InsertAfter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).InsertAfter(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[*q.Element](ctx, 2)))
+func method_ptr_List_InsertAfter(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).InsertAfter(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[*q.Element](ctx, 2)))
 }
 
-func method_ptr_List_InsertBefore(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).InsertBefore(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1), ixgo.DirectCallArg[*q.Element](ctx, 2)))
+func method_ptr_List_InsertBefore(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).InsertBefore(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1), reg.DirectCallArg[*q.Element](ctx, 2)))
 }
 
-func method_ptr_List_Len(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).Len(ixgo.DirectCallArg[*q.List](ctx, 0)))
+func method_ptr_List_Len(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).Len(reg.DirectCallArg[*q.List](ctx, 0)))
 }
 
-func method_ptr_List_MoveAfter(ctx ixgo.DirectCallContext) {
-	(*q.List).MoveAfter(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[*q.Element](ctx, 1), ixgo.DirectCallArg[*q.Element](ctx, 2))
+func method_ptr_List_MoveAfter(ctx reg.DirectCallContext) {
+	(*q.List).MoveAfter(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[*q.Element](ctx, 1), reg.DirectCallArg[*q.Element](ctx, 2))
 }
 
-func method_ptr_List_MoveBefore(ctx ixgo.DirectCallContext) {
-	(*q.List).MoveBefore(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[*q.Element](ctx, 1), ixgo.DirectCallArg[*q.Element](ctx, 2))
+func method_ptr_List_MoveBefore(ctx reg.DirectCallContext) {
+	(*q.List).MoveBefore(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[*q.Element](ctx, 1), reg.DirectCallArg[*q.Element](ctx, 2))
 }
 
-func method_ptr_List_MoveToBack(ctx ixgo.DirectCallContext) {
-	(*q.List).MoveToBack(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[*q.Element](ctx, 1))
+func method_ptr_List_MoveToBack(ctx reg.DirectCallContext) {
+	(*q.List).MoveToBack(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[*q.Element](ctx, 1))
 }
 
-func method_ptr_List_MoveToFront(ctx ixgo.DirectCallContext) {
-	(*q.List).MoveToFront(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[*q.Element](ctx, 1))
+func method_ptr_List_MoveToFront(ctx reg.DirectCallContext) {
+	(*q.List).MoveToFront(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[*q.Element](ctx, 1))
 }
 
-func method_ptr_List_PushBack(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).PushBack(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1)))
+func method_ptr_List_PushBack(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).PushBack(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1)))
 }
 
-func method_ptr_List_PushBackList(ctx ixgo.DirectCallContext) {
-	(*q.List).PushBackList(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[*q.List](ctx, 1))
+func method_ptr_List_PushBackList(ctx reg.DirectCallContext) {
+	(*q.List).PushBackList(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[*q.List](ctx, 1))
 }
 
-func method_ptr_List_PushFront(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).PushFront(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[interface{}](ctx, 1)))
+func method_ptr_List_PushFront(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).PushFront(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[interface{}](ctx, 1)))
 }
 
-func method_ptr_List_PushFrontList(ctx ixgo.DirectCallContext) {
-	(*q.List).PushFrontList(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[*q.List](ctx, 1))
+func method_ptr_List_PushFrontList(ctx reg.DirectCallContext) {
+	(*q.List).PushFrontList(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[*q.List](ctx, 1))
 }
 
-func method_ptr_List_Remove(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.List).Remove(ixgo.DirectCallArg[*q.List](ctx, 0), ixgo.DirectCallArg[*q.Element](ctx, 1)))
+func method_ptr_List_Remove(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.List).Remove(reg.DirectCallArg[*q.List](ctx, 0), reg.DirectCallArg[*q.Element](ctx, 1)))
 }
 
-func func_New(ctx ixgo.DirectCallContext) {
+func func_New(ctx reg.DirectCallContext) {
 	ctx.SetResult(q.New())
 }

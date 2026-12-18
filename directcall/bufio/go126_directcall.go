@@ -8,12 +8,12 @@ package bufio
 import (
 	q "bufio"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("bufio", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("bufio", map[string]reg.DirectCallAdapter{
 		"(*Reader).Buffered":        method_ptr_Reader_Buffered,
 		"(*Reader).Reset":           method_ptr_Reader_Reset,
 		"(*Reader).Size":            method_ptr_Reader_Size,
@@ -41,98 +41,98 @@ func init() {
 	})
 }
 
-func func_NewReadWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReadWriter(ixgo.DirectCallArg[*q.Reader](ctx, 0), ixgo.DirectCallArg[*q.Writer](ctx, 1)))
+func func_NewReadWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReadWriter(reg.DirectCallArg[*q.Reader](ctx, 0), reg.DirectCallArg[*q.Writer](ctx, 1)))
 }
 
-func func_NewReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReader(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NewReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReader(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewReaderSize(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReaderSize(ixgo.DirectCallArg[io.Reader](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_NewReaderSize(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReaderSize(reg.DirectCallArg[io.Reader](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func func_NewScanner(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewScanner(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_NewScanner(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewScanner(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func func_NewWriterSize(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriterSize(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[int](ctx, 1)))
+func func_NewWriterSize(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriterSize(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[int](ctx, 1)))
 }
 
-func method_ptr_Reader_Buffered(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).Buffered(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_Buffered(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).Buffered(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Reader_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Reader).Reset(ixgo.DirectCallArg[*q.Reader](ctx, 0), ixgo.DirectCallArg[io.Reader](ctx, 1))
+func method_ptr_Reader_Reset(ctx reg.DirectCallContext) {
+	(*q.Reader).Reset(reg.DirectCallArg[*q.Reader](ctx, 0), reg.DirectCallArg[io.Reader](ctx, 1))
 }
 
-func method_ptr_Reader_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).Size(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).Size(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Reader_UnreadByte(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).UnreadByte(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_UnreadByte(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).UnreadByte(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Reader_UnreadRune(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Reader).UnreadRune(ixgo.DirectCallArg[*q.Reader](ctx, 0)))
+func method_ptr_Reader_UnreadRune(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Reader).UnreadRune(reg.DirectCallArg[*q.Reader](ctx, 0)))
 }
 
-func method_ptr_Scanner_Buffer(ctx ixgo.DirectCallContext) {
-	(*q.Scanner).Buffer(ixgo.DirectCallArg[*q.Scanner](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1), ixgo.DirectCallArg[int](ctx, 2))
+func method_ptr_Scanner_Buffer(ctx reg.DirectCallContext) {
+	(*q.Scanner).Buffer(reg.DirectCallArg[*q.Scanner](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1), reg.DirectCallArg[int](ctx, 2))
 }
 
-func method_ptr_Scanner_Bytes(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Bytes(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Bytes(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Bytes(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Scanner_Err(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Err(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Err(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Err(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Scanner_Scan(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Scan(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Scan(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Scan(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Scanner_Split(ctx ixgo.DirectCallContext) {
-	(*q.Scanner).Split(ixgo.DirectCallArg[*q.Scanner](ctx, 0), ixgo.DirectCallArg[q.SplitFunc](ctx, 1))
+func method_ptr_Scanner_Split(ctx reg.DirectCallContext) {
+	(*q.Scanner).Split(reg.DirectCallArg[*q.Scanner](ctx, 0), reg.DirectCallArg[q.SplitFunc](ctx, 1))
 }
 
-func method_ptr_Scanner_Text(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Scanner).Text(ixgo.DirectCallArg[*q.Scanner](ctx, 0)))
+func method_ptr_Scanner_Text(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Scanner).Text(reg.DirectCallArg[*q.Scanner](ctx, 0)))
 }
 
-func method_ptr_Writer_Available(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Available(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Available(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Available(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_AvailableBuffer(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).AvailableBuffer(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_AvailableBuffer(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).AvailableBuffer(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Buffered(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Buffered(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Buffered(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Buffered(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Flush(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Flush(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Flush(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Flush(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Writer).Reset(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1))
+func method_ptr_Writer_Reset(ctx reg.DirectCallContext) {
+	(*q.Writer).Reset(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1))
 }
 
-func method_ptr_Writer_Size(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Size(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Size(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Size(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_WriteByte(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).WriteByte(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[byte](ctx, 1)))
+func method_ptr_Writer_WriteByte(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).WriteByte(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[byte](ctx, 1)))
 }

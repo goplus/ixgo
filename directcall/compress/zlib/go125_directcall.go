@@ -8,12 +8,12 @@ package zlib
 import (
 	q "compress/zlib"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("compress/zlib", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("compress/zlib", map[string]reg.DirectCallAdapter{
 		"(*Writer).Close": method_ptr_Writer_Close,
 		"(*Writer).Flush": method_ptr_Writer_Flush,
 		"(*Writer).Reset": method_ptr_Writer_Reset,
@@ -21,18 +21,18 @@ func init() {
 	})
 }
 
-func func_NewWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriter(ixgo.DirectCallArg[io.Writer](ctx, 0)))
+func func_NewWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriter(reg.DirectCallArg[io.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Close(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Close(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Close(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Close(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Flush(ctx ixgo.DirectCallContext) {
-	ctx.SetResult((*q.Writer).Flush(ixgo.DirectCallArg[*q.Writer](ctx, 0)))
+func method_ptr_Writer_Flush(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.Writer).Flush(reg.DirectCallArg[*q.Writer](ctx, 0)))
 }
 
-func method_ptr_Writer_Reset(ctx ixgo.DirectCallContext) {
-	(*q.Writer).Reset(ixgo.DirectCallArg[*q.Writer](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1))
+func method_ptr_Writer_Reset(ctx reg.DirectCallContext) {
+	(*q.Writer).Reset(reg.DirectCallArg[*q.Writer](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1))
 }

@@ -8,12 +8,12 @@ package iotest
 import (
 	q "testing/iotest"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/reg"
 	io "io"
 )
 
 func init() {
-	ixgo.RegisterDirectCalls("testing/iotest", map[string]ixgo.DirectCallAdapter{
+	reg.RegisterDirectCalls("testing/iotest", map[string]reg.DirectCallAdapter{
 		"DataErrReader":  func_DataErrReader,
 		"ErrReader":      func_ErrReader,
 		"HalfReader":     func_HalfReader,
@@ -26,38 +26,38 @@ func init() {
 	})
 }
 
-func func_DataErrReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.DataErrReader(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_DataErrReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.DataErrReader(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_ErrReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.ErrReader(ixgo.DirectCallArg[error](ctx, 0)))
+func func_ErrReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.ErrReader(reg.DirectCallArg[error](ctx, 0)))
 }
 
-func func_HalfReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.HalfReader(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_HalfReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.HalfReader(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_NewReadLogger(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewReadLogger(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[io.Reader](ctx, 1)))
+func func_NewReadLogger(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewReadLogger(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[io.Reader](ctx, 1)))
 }
 
-func func_NewWriteLogger(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.NewWriteLogger(ixgo.DirectCallArg[string](ctx, 0), ixgo.DirectCallArg[io.Writer](ctx, 1)))
+func func_NewWriteLogger(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.NewWriteLogger(reg.DirectCallArg[string](ctx, 0), reg.DirectCallArg[io.Writer](ctx, 1)))
 }
 
-func func_OneByteReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.OneByteReader(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_OneByteReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.OneByteReader(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_TestReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TestReader(ixgo.DirectCallArg[io.Reader](ctx, 0), ixgo.DirectCallArg[[]byte](ctx, 1)))
+func func_TestReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TestReader(reg.DirectCallArg[io.Reader](ctx, 0), reg.DirectCallArg[[]byte](ctx, 1)))
 }
 
-func func_TimeoutReader(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TimeoutReader(ixgo.DirectCallArg[io.Reader](ctx, 0)))
+func func_TimeoutReader(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TimeoutReader(reg.DirectCallArg[io.Reader](ctx, 0)))
 }
 
-func func_TruncateWriter(ctx ixgo.DirectCallContext) {
-	ctx.SetResult(q.TruncateWriter(ixgo.DirectCallArg[io.Writer](ctx, 0), ixgo.DirectCallArg[int64](ctx, 1)))
+func func_TruncateWriter(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.TruncateWriter(reg.DirectCallArg[io.Writer](ctx, 0), reg.DirectCallArg[int64](ctx, 1)))
 }
