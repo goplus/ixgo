@@ -21,17 +21,39 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goplus/ixgo/internal/directcall"
+	"github.com/goplus/ixgo/internal/obj"
 )
+
+// Register identifies a slot in the interpreter register stack.
+type Register = obj.Register
 
 // DirectCallContext gives a generated direct-call adapter access to the
 // current call's arguments and result register.
-type DirectCallContext = directcall.DirectCallContext
+type DirectCallContext struct {
+	stack  *[]any
+	result Register
+	args   []Register
+}
+
+// NewDirectCallContext binds an adapter to ixgo's interpreter register stack.
+func NewDirectCallContext(stack *[]any, result Register, args []Register) DirectCallContext {
+	return DirectCallContext{stack: stack, result: result, args: args}
+}
 
 // DirectCallArg returns the argument at index using its generated static type.
 // A nil interface value is converted to the zero value of T.
 func DirectCallArg[T any](ctx DirectCallContext, index int) T {
-	return directcall.DirectCallArg[T](ctx, index)
+	v := (*ctx.stack)[ctx.args[index]]
+	if v == nil {
+		var zero T
+		return zero
+	}
+	return v.(T)
+}
+
+// SetResult stores the result produced by a generated direct-call adapter.
+func (ctx DirectCallContext) SetResult(result any) {
+	(*ctx.stack)[ctx.result] = result
 }
 
 // DirectCallAdapter is a qexp-generated, reflection-free call adapter.

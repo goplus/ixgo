@@ -24,7 +24,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/goplus/ixgo/internal/directcall"
 	"github.com/goplus/ixgo/reg"
 	directcalltest "github.com/goplus/ixgo/testdata/direct_call/host"
 	"golang.org/x/tools/go/ssa"
@@ -105,7 +104,7 @@ func clearExternalCallOverride(t testing.TB, key string) {
 
 func TestDirectCallContext(t *testing.T) {
 	fr := &frame{stack: []value{nil, nil}}
-	ctx := directcall.NewContext(&fr.stack, 1, []register{0})
+	ctx := reg.NewDirectCallContext(&fr.stack, 1, []register{0})
 	if got := DirectCallArg[*int](ctx, 0); got != nil {
 		t.Fatalf("nil argument = %v; want nil", got)
 	}
