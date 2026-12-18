@@ -21,6 +21,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/visualfc/funcval"
 )
 
@@ -30,6 +31,14 @@ type exampleFunc struct {
 
 func (c exampleFunc) Int(n int) int {
 	return c.Call(n).(int)
+}
+
+type checkVoidFunc struct {
+	DirectFuncVal
+}
+
+func (c checkVoidFunc) call() {
+	c.CallDiscard()
 }
 
 func TestDirectFuncRegisterAndCall(t *testing.T) {
@@ -313,11 +322,11 @@ func TestRegisterDirectFuncValidation(t *testing.T) {
 			return resultFunc[int]{c}.get
 		})
 		typ := reflect.TypeFor[func() int]()
-		if _, ok := lookupDirectFunc(typ); !ok {
+		if _, ok := directfunc.Lookup(typ); !ok {
 			t.Fatal("expected registration")
 		}
 		RegisterDirectFunc(typ, nil)
-		if _, ok := lookupDirectFunc(typ); ok {
+		if _, ok := directfunc.Lookup(typ); ok {
 			t.Fatal("expected RegisterDirectFunc nil maker to unregister")
 		}
 	})
@@ -327,7 +336,7 @@ func TestRegisterDirectFuncValidation(t *testing.T) {
 			return resultFunc[int]{c}.get
 		})
 		RegisterDirectFuncFor[func() int](nil)
-		if _, ok := lookupDirectFunc(reflect.TypeFor[func() int]()); ok {
+		if _, ok := directfunc.Lookup(reflect.TypeFor[func() int]()); ok {
 			t.Fatal("expected RegisterDirectFuncFor nil bind to unregister")
 		}
 	})
@@ -337,7 +346,7 @@ func TestCheckDirectFuncType(t *testing.T) {
 	typ := reflect.TypeFor[func()]()
 	t.Run("ok", func(t *testing.T) {
 		checkDirectFuncType(typ, func(DirectFuncVal) reflect.Value {
-			return reflect.ValueOf(voidFunc{}.call)
+			return reflect.ValueOf(checkVoidFunc{}.call)
 		})
 	})
 	t.Run("invalid", func(t *testing.T) {
@@ -665,13 +674,7 @@ func checkReflectBridges(t *testing.T, fn interface{}, want int) {
 
 func isolateDirectFuncs(t testing.TB) {
 	t.Helper()
-	makers, pcs := directFuncMakers, directFuncPCs
-	directFuncMakers = map[reflect.Type]directFuncEntry{}
-	directFuncPCs = map[uintptr]struct{}{}
-	t.Cleanup(func() {
-		directFuncMakers = makers
-		directFuncPCs = pcs
-	})
+	t.Cleanup(directfunc.IsolateForTest())
 }
 
 func enableDirectFuncResults(t testing.TB) {
@@ -892,3 +895,7 @@ func Multi() (int, bool) { hook(); body(); return 42, true }
 
 func main() {}
 `
+
+func checkDirectFuncType(typ reflect.Type, maker DirectFuncMaker) {
+	directfunc.CheckType(typ, maker(DirectFuncVal{}))
+}
