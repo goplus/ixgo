@@ -44,6 +44,7 @@ type Interp struct {
 	chexit          chan int
 	hostCallers     sync.Map // goroutine ID -> *hostScope
 	makeFuncs       directfunc.Values
+	nextBase        int
 	hasHostWrappers atomic.Bool // source-signature wrappers may need an implicit caller
 	deferFrames     sync.Map
 	deferCount      atomic.Int32
@@ -63,14 +64,16 @@ type Config struct {
 }
 
 func New(config Config) *Interp {
-	i := &Interp{config: config, entries: make(map[string]*Function), chexit: make(chan int)}
+	i := &Interp{config: config, entries: make(map[string]*Function), chexit: make(chan int), nextBase: 100}
 	i.mainID.Store(gid.Get())
 	return i
 }
 
 // ReserveFunction creates a stable identity before its body is bound.
 func (i *Interp) ReserveFunction(results, args, env, numRegs int) *Function {
-	f := &Function{Interp: i, Code: Code{Results: results, Args: args, Env: env, Stack: make([]Value, numRegs), ChildFrame: -1}}
+	base := i.nextBase
+	i.nextBase = base + 2
+	f := &Function{Interp: i, Code: Code{Results: results, Args: args, Env: env, Base: base, Stack: make([]Value, numRegs), ChildFrame: -1}}
 	if i.config.ExecutionTracker != nil {
 		f.RunMode |= RunTracked
 	}

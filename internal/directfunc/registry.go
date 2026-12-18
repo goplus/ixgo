@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+	"sync/atomic"
 )
 
 // Maker creates a function value whose receiver embeds Val as its first field.
@@ -15,11 +16,33 @@ type entry struct {
 	pc    uintptr
 }
 
-var registry = struct {
-	sync.RWMutex
+type snapshot struct {
 	makers map[reflect.Type]entry
 	pcs    map[uintptr]int
-}{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)}
+}
+
+var registry struct {
+	sync.Mutex
+	current atomic.Pointer[snapshot]
+}
+
+func init() {
+	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
+}
+
+func loadSnapshot() *snapshot { return registry.current.Load() }
+
+func cloneSnapshot(s *snapshot) *snapshot {
+	makers := make(map[reflect.Type]entry, len(s.makers)+1)
+	for typ, e := range s.makers {
+		makers[typ] = e
+	}
+	pcs := make(map[uintptr]int, len(s.pcs)+1)
+	for pc, n := range s.pcs {
+		pcs[pc] = n
+	}
+	return &snapshot{makers: makers, pcs: pcs}
+}
 
 func CheckType(typ reflect.Type, v reflect.Value) {
 	if !v.IsValid() || v.Kind() != reflect.Func || v.Type() != typ {
@@ -43,48 +66,47 @@ func Register(typ reflect.Type, maker Maker) {
 	}
 	registry.Lock()
 	defer registry.Unlock()
-	if old := registry.makers[typ]; old.pc != 0 {
-		if n := registry.pcs[old.pc] - 1; n == 0 {
-			delete(registry.pcs, old.pc)
+	oldSnapshot := loadSnapshot()
+	nextSnapshot := cloneSnapshot(oldSnapshot)
+	if old := nextSnapshot.makers[typ]; old.pc != 0 {
+		if n := nextSnapshot.pcs[old.pc] - 1; n == 0 {
+			delete(nextSnapshot.pcs, old.pc)
 		} else {
-			registry.pcs[old.pc] = n
+			nextSnapshot.pcs[old.pc] = n
 		}
 	}
 	if maker == nil {
-		delete(registry.makers, typ)
+		delete(nextSnapshot.makers, typ)
+		registry.current.Store(nextSnapshot)
 		return
 	}
-	registry.makers[typ] = next
+	nextSnapshot.makers[typ] = next
 	if next.pc != 0 {
-		registry.pcs[next.pc]++
+		nextSnapshot.pcs[next.pc]++
 	}
+	registry.current.Store(nextSnapshot)
 }
 
 func lookup(typ reflect.Type) (Maker, bool) {
-	registry.RLock()
-	e, ok := registry.makers[typ]
-	registry.RUnlock()
+	e, ok := loadSnapshot().makers[typ]
 	return e.maker, ok
 }
 
 func Lookup(typ reflect.Type) (Maker, bool) { return lookup(typ) }
 
 func hasPC(pc uintptr) bool {
-	registry.RLock()
-	ok := registry.pcs[pc] != 0
-	registry.RUnlock()
-	return ok
+	return loadSnapshot().pcs[pc] != 0
 }
 
 // IsolateForTest replaces registrations until the returned cleanup runs.
 func IsolateForTest() func() {
 	registry.Lock()
-	makers, pcs := registry.makers, registry.pcs
-	registry.makers, registry.pcs = make(map[reflect.Type]entry), make(map[uintptr]int)
+	oldSnapshot := loadSnapshot()
+	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
 	registry.Unlock()
 	return func() {
 		registry.Lock()
-		registry.makers, registry.pcs = makers, pcs
+		registry.current.Store(oldSnapshot)
 		registry.Unlock()
 	}
 }

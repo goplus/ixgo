@@ -1,6 +1,6 @@
 # Optional memoization
 
-`github.com/goplus/ixgo/memo` enables memoization for the default stack and bytecode dispatch backends.
+`github.com/goplus/ixgo/memo` enables memoization for the default stack backend.
 Memo plugins run on the normal stack backend unless `DisableMemo` is set.
 The package is optional for applications embedding ixgo. The `ixgo` command imports
 it explicitly, so CLI runs enable memoization by default.
@@ -23,9 +23,7 @@ include the import.
 The plugin analyzes each function with SSA (Static Single Assignment) information
 before installing a cache. It supports these paths:
 
-- Pure scalar recursion with integer, `float32`, and `float64` values. Bytecode
-  dispatch requires at least two self-call sites to avoid cache overhead on
-  linear recursion; the default stack eligibility is unchanged.
+- Pure scalar recursion with integer, `float32`, and `float64` values.
 - Integer accumulator recursion with one isolated pointer output.
 - Recursive receiver call graphs with cached receiver fields, including helper
   methods that track field transforms. Methods outside these graphs use the
@@ -63,14 +61,11 @@ From the repository root:
 ```sh
 go test ./memo
 GOWORK=off go test -race ./memo
-go test -race -tags instruction . ./memo
+go test -race . ./memo
 ```
 
-The stack integration tests are in `interp_memo_test.go`. Dispatch integration
-is covered by `TestBytecodeMemoPlugin`, `TestBytecodeMemoEntryLeaf`,
-`TestBytecodeMemoLinearRecursion`, and `TestDispatchMemoExecution`; use the
-`instruction` build tag to exercise dispatch. The
-SSA eligibility tests are in this package because the analysis is package-private.
+The stack integration tests are in `interp_memo_test.go`.
+The SSA eligibility tests are in this package because the analysis is package-private.
 
 ## fibish performance comparison
 

@@ -26,6 +26,22 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
+// Program is a portable bytecode artifact.
+type Program = bc.Program
+
+// MarshalBytecode encodes a bytecode artifact with its file envelope.
+func MarshalBytecode(p *Program) ([]byte, error) { return bc.Marshal(p) }
+
+// WriteBytecode encodes a bytecode artifact to w.
+func WriteBytecode(w io.Writer, p *Program) error {
+	data, err := MarshalBytecode(p)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(data)
+	return err
+}
+
 // Compiler compiles or loads bytecode using a context's host packages.
 type Compiler struct {
 	ctx *ixgo.Context
@@ -45,7 +61,7 @@ func NewCompiler(ctx *ixgo.Context) *Compiler {
 }
 
 // ReadBytecode reads a bytecode artifact with structural validation.
-func ReadBytecode(r io.Reader, validate bool) (*bc.Program, error) {
+func ReadBytecode(r io.Reader, validate bool) (*Program, error) {
 	p, err := bc.Read(r, validate)
 	if err != nil {
 		return nil, err
@@ -54,7 +70,7 @@ func ReadBytecode(r io.Reader, validate bool) (*bc.Program, error) {
 }
 
 // ExportBytecode lowers a source package into a portable bytecode artifact.
-func ExportBytecode(c *Compiler, pkg *ssa.Package) (*bc.Program, error) {
+func ExportBytecode(c *Compiler, pkg *ssa.Package) (*Program, error) {
 	if c == nil {
 		return nil, fmt.Errorf("bytecode: nil compiler")
 	}
@@ -66,15 +82,11 @@ func ExportBytecode(c *Compiler, pkg *ssa.Package) (*bc.Program, error) {
 }
 
 // Load reads and links a trusted artifact. Call RunInit before running package code.
-func (c *Compiler) Load(r io.Reader, validate ...bool) (*interp.Interp, error) {
+func (c *Compiler) Load(r io.Reader, validate bool) (*interp.Interp, error) {
 	if c == nil || c.ctx == nil {
 		return nil, fmt.Errorf("bytecode: nil compiler")
 	}
-	check := true
-	if len(validate) != 0 {
-		check = validate[0]
-	}
-	p, err := bc.Read(r, check)
+	p, err := bc.Read(r, validate)
 	if err != nil {
 		return nil, err
 	}
@@ -83,13 +95,17 @@ func (c *Compiler) Load(r io.Reader, validate ...bool) (*interp.Interp, error) {
 
 // Link binds a decoded bytecode program to the compiler context.
 // Call RunInit before running package code.
-func (c *Compiler) Link(p *bc.Program) (*interp.Interp, error) {
+func (c *Compiler) Link(p *Program) (*interp.Interp, error) {
 	dec, err := bc.ValidateTypes(p)
 	if err != nil {
 		return nil, err
 	}
 	if p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != runtime.Compiler || !compatibleVersion(p.GoVersion, runtime.Version()) {
 		return nil, fmt.Errorf("bytecode: incompatible runtime %s/%s %s %s", p.GOOS, p.GOARCH, p.Compiler, p.GoVersion)
+	}
+	mode := ixgo.Mode(p.Mode)
+	if mode&ixgo.DisableRecover != c.ctx.Mode&ixgo.DisableRecover || p.GC != (c.ctx.Mode&ixgo.ExperimentalSupportGC != 0) {
+		return nil, fmt.Errorf("bytecode: incompatible structural mode")
 	}
 	loader := c.ctx.Loader
 	for _, pkg := range p.Packages {
@@ -208,7 +224,8 @@ func (c *Compiler) lower(pkg *ssa.Package) (_ *bc.Program, err error) {
 	}
 	s := &sourceCompiler{compiler: c, pkg: pkg, types: bc.NewTypeEncoder(), bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string)}
 	p := &s.program
-	*p = bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Main: pkg.Pkg.Path()}
+	mode := c.ctx.Mode & (ixgo.DisableRecover | ixgo.EnableCachedReg | ixgo.ExperimentalSupportGC)
+	*p = bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(mode), GC: mode&ixgo.ExperimentalSupportGC != 0, Main: pkg.Pkg.Path()}
 	pkgs := pkg.Prog.AllPackages()
 	slices.SortFunc(pkgs, func(a, b *ssa.Package) int {
 		aPath, bPath := a.Pkg.Path(), b.Pkg.Path()
@@ -317,11 +334,12 @@ func (s *sourceCompiler) global(g *ssa.Global) string {
 
 type functionCompiler struct {
 	*sourceCompiler
-	fn       *ssa.Function
-	code     bc.Function
-	regs     map[ssa.Value]obj.Register
-	extracts map[*ssa.Extract]bool
-	err      error
+	fn           *ssa.Function
+	code         bc.Function
+	regs         map[ssa.Value]obj.Register
+	extracts     map[*ssa.Extract]bool
+	sourceInstrs []ssa.Instruction
+	err          error
 }
 
 func (f *functionCompiler) typ(t types.Type) bc.TypeID {
@@ -390,12 +408,17 @@ func (f *functionCompiler) compile() error {
 			d.Result = d.RuntimeResult
 			d.Aux = bc.PackAux(a)
 			f.code.Code = append(f.code.Code, d)
+			f.sourceInstrs = append(f.sourceInstrs, in)
 			pos := in.Pos()
 			if _, ok := in.(*ssa.RunDefers); ok && fn.Syntax() != nil {
 				pos = fn.Syntax().End()
 			}
 			f.code.Positions = append(f.code.Positions, pos)
 		}
+	}
+	if f.sourceCompiler.compiler.ctx.Mode&ixgo.ExperimentalSupportGC != 0 {
+		f.code.HasGC = true
+		f.code.GCPlan = buildGCPlan(f.fn, f.sourceInstrs, f.regs)
 	}
 	f.numeric()
 	return nil

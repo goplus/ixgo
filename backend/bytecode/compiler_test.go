@@ -30,7 +30,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i, err := c.Load(bytes.NewReader(data))
+	i, err := c.Load(bytes.NewReader(data), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestLoad(t *testing.T) {
 		t.Fatalf("RunMain = %d, %v", code, err)
 	}
 	data[len(data)-1] ^= 1
-	if i, err := c.Load(bytes.NewReader(data)); i != nil || err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+	if i, err := c.Load(bytes.NewReader(data), true); i != nil || err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Fatalf("Load(corrupt) = %v, %v", i, err)
 	}
 
@@ -51,8 +51,27 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i, err := c.Load(bytes.NewReader(data)); i != nil || err == nil || !strings.Contains(err.Error(), "invalid node") {
+	if i, err := c.Load(bytes.NewReader(data), true); i != nil || err == nil || !strings.Contains(err.Error(), "invalid node") {
 		t.Fatalf("Load(invalid type graph) = %v, %v", i, err)
+	}
+}
+
+func TestBytecodePublicIO(t *testing.T) {
+	p := &bytecode.Program{Version: 1, Main: "main"}
+	data, err := bytecode.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := bytecode.ReadBytecode(bytes.NewReader(data), true)
+	if err != nil || got.Main != "main" {
+		t.Fatalf("ReadBytecode = %v, %v", got, err)
+	}
+	var out bytes.Buffer
+	if err := bytecode.WriteBytecode(&out, p); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, out.Bytes()) {
+		t.Fatal("WriteBytecode differs from MarshalBytecode")
 	}
 }
 
