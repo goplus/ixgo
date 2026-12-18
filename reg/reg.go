@@ -2,8 +2,7 @@
 package reg
 
 import (
-	"fmt"
-	"os"
+	"log"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -15,7 +14,7 @@ var patches = make(map[string][]interface{})
 
 // RegisterExternal registers a process-wide external variable address or function.
 // Passing nil removes the registration. Other values must be pointers or functions;
-// invalid values are reported to standard error and ignored.
+// invalid values are logged and ignored.
 func RegisterExternal(key string, value interface{}) {
 	if value == nil {
 		if _, ok := externals.LoadAndDelete(key); ok {
@@ -29,7 +28,7 @@ func RegisterExternal(key string, value interface{}) {
 		externals.Store(key, v)
 		externalVersion.Add(1)
 	default:
-		fmt.Fprintf(os.Stderr, "register external %q: expected a pointer or function, got %v\n", key, v.Kind())
+		log.Printf("register external %q: expected a pointer or function, got %v", key, v.Kind())
 	}
 }
 

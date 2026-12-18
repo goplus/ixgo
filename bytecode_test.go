@@ -3854,15 +3854,17 @@ func bytecodeCapturedDirectAdapter(n int) DirectCallAdapter {
 	return func(ctx DirectCallContext) { ctx.SetResult(n) }
 }
 
+var bytecodeHostRegistrationID atomic.Uint64
+
 func TestBytecodeHostBindingProvenance(t *testing.T) {
-	const path = "ixgo.test/bytecode.binding"
-	const source = `package main
-import "ixgo.test/bytecode.binding"
+	path := fmt.Sprintf("ixgo.test/bytecode.binding/%d", bytecodeHostRegistrationID.Add(1))
+	source := fmt.Sprintf(`package main
+import %q
 func viaValue(f func() int) int { return f() }
 func Run() int { return 10*binding.A() + viaValue(binding.B) + binding.B() }
 func Global() int { p := &binding.G; return binding.G + viaGlobal(p) }
 func viaGlobal(p *int) int { return *p }
-`
+`, path)
 	a, b := bytecodeCapturedHostFunc(1), bytecodeCapturedHostFunc(2)
 	if reflect.ValueOf(a).Pointer() != reflect.ValueOf(b).Pointer() {
 		t.Fatal("test requires a shared closure entry point")
@@ -3874,6 +3876,8 @@ func viaGlobal(p *int) int { return *p }
 	}
 	t.Cleanup(func() {
 		hostBindings.packages.Delete(path)
+		hostBindings.selectors.Delete(path)
+		hostBindings.indexed.Delete(path)
 		hostBindings.adapters.Delete(path + ".A")
 		hostBindings.adapters.Delete(path + ".B")
 	})
@@ -4013,18 +4017,18 @@ func (l *bytecodeHostBindingLoader) Packages() []*types.Package {
 }
 
 func TestBytecodeHostLinkname(t *testing.T) {
-	const path = "ixgo.test/linkhost"
-	const source = `package main
+	path := fmt.Sprintf("ixgo.test/linkhost/%d", bytecodeHostRegistrationID.Add(1))
+	source := fmt.Sprintf(`package main
 import (
  _ "unsafe"
- "ixgo.test/linkhost"
+ %[1]q
 )
-//go:linkname g ixgo.test/linkhost.G
+//go:linkname g %[1]s.G
 var g int
-//go:linkname a ixgo.test/linkhost.A
+//go:linkname a %[1]s.A
 func a() int
 func Run() (int, int, int, int) { return g, linkhost.G, a(), linkhost.A() }
-`
+`, path)
 	host, runnerHost := 10, 30
 	RegisterPackage(&Package{Path: path, Name: "linkhost", Funcs: map[string]reflect.Value{
 		"A": reflect.ValueOf(bytecodeCapturedHostFunc(1)),

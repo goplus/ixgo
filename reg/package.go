@@ -53,7 +53,7 @@ type Package struct {
 	Import        func(fset *token.FileSet, pkgs map[string]*types.Package) (*types.Package, error)
 }
 
-func (p *Package) Merge(same *Package) {
+func (p *Package) merge(same *Package) {
 	for k, v := range same.Interfaces {
 		p.Interfaces[k] = v
 	}
@@ -134,7 +134,7 @@ func LookupEagerPackage(path string) (*Package, bool) {
 // Register packages before constructing interpreters that use them.
 func RegisterPackage(pkg *Package) {
 	if old, ok := LookupPackage(pkg.Path); ok {
-		old.Merge(pkg)
+		old.merge(pkg)
 		entry := packages[pkg.Path]
 		entry.version++
 		packages[pkg.Path] = entry
@@ -147,7 +147,7 @@ func RegisterPackage(pkg *Package) {
 // If path is already registered, load runs immediately to merge its descriptor.
 func RegisterPackageLazy(path string, load func() *Package) {
 	if old, ok := LookupPackage(path); ok {
-		old.Merge(load())
+		old.merge(load())
 		entry := packages[path]
 		entry.version++
 		packages[path] = entry
