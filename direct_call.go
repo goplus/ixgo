@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/goplus/ixgo/internal/directcall"
 	"github.com/goplus/ixgo/reg"
 	"github.com/goplus/reflectx"
 )
@@ -45,7 +46,7 @@ func bindDirectCall(interp *Interp, adapter DirectCallAdapter, result register, 
 
 func (i *Interp) invokeDirectCall(fr *frame, adapter DirectCallAdapter, result register, args []register) {
 	i.trackDeferFrame(fr)
-	adapter(reg.NewDirectCallContext(&fr.stack, result, args))
+	adapter(directcall.NewContext(&fr.stack, result, args))
 }
 
 func (i *Interp) trackDeferFrame(fr *frame) {

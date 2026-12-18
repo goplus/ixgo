@@ -21,36 +21,17 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/directcall"
 )
 
 // DirectCallContext gives a generated direct-call adapter access to the
 // current call's arguments and result register.
-type DirectCallContext struct {
-	stack  *[]any
-	result obj.Register
-	args   []obj.Register
-}
-
-// NewDirectCallContext binds an adapter to the interpreter's register stack.
-func NewDirectCallContext(stack *[]any, result obj.Register, args []obj.Register) DirectCallContext {
-	return DirectCallContext{stack: stack, result: result, args: args}
-}
+type DirectCallContext = directcall.DirectCallContext
 
 // DirectCallArg returns the argument at index using its generated static type.
 // A nil interface value is converted to the zero value of T.
 func DirectCallArg[T any](ctx DirectCallContext, index int) T {
-	v := (*ctx.stack)[ctx.args[index]]
-	if v == nil {
-		var zero T
-		return zero
-	}
-	return v.(T)
-}
-
-// SetResult stores the result produced by a generated direct-call adapter.
-func (ctx DirectCallContext) SetResult(result any) {
-	(*ctx.stack)[ctx.result] = result
+	return directcall.DirectCallArg[T](ctx, index)
 }
 
 // DirectCallAdapter is a qexp-generated, reflection-free call adapter.
@@ -191,11 +172,13 @@ func RangeDirectCalls(visit func(string, DirectCallAdapter)) {
 	})
 }
 
-// RegisterDirectCalls adds or replaces adapters for pkgPath without loading a lazy package.
+// RegisterDirectCalls adds or replaces adapters and refreshes the method index
+// for a loaded package. It leaves unloaded packages lazy. A nil adapter disables
+// its binding without changing HasDirectCalls.
 // Complete registration before constructing interpreters that use the package.
 func RegisterDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
 	hostBindings.registerDirectCalls(pkgPath, bindings)
-	if pkg, ok := LookupEagerPackage(pkgPath); ok {
+	if pkg := packages[pkgPath].loaded(); pkg != nil {
 		hostBindings.registerDirectCallMethods(pkgPath, pkg.NamedTypes)
 	}
 }

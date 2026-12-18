@@ -66,7 +66,6 @@ func TestDirectCallLazyPackageRegistration(t *testing.T) {
 		t.Fatal("repeat lookup rebuilt the index")
 	}
 	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: func(DirectCallContext) { result = 43 }})
-	LookupPackage(path)
 	adapter, ok = LookupDirectCallMethod(receiver, "Value")
 	if !ok {
 		t.Fatal("replacement adapter was not indexed")
@@ -74,6 +73,19 @@ func TestDirectCallLazyPackageRegistration(t *testing.T) {
 	adapter(DirectCallContext{})
 	if result != 43 {
 		t.Fatalf("replacement adapter result = %d; want 43", result)
+	}
+	if loads != 1 {
+		t.Fatalf("loader ran %d times; want 1", loads)
+	}
+	if _, ok := LookupEagerPackage(path); ok {
+		t.Fatal("a loaded lazy package became eager")
+	}
+	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: nil})
+	if _, ok := LookupDirectCallMethod(receiver, "Value"); ok {
+		t.Fatal("disabled method adapter was still indexed")
+	}
+	if _, ok := LookupDirectCall(directCallSymbol(path, selector)); ok || !HasDirectCalls(path) {
+		t.Fatal("disabled adapter changed package registration semantics")
 	}
 	// A package merge can make another receiver available for indexing.
 	const extraSelector = "(*Extra).Value"

@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/goplus/ixgo/internal/directcall"
 	"github.com/goplus/ixgo/reg"
 	directcalltest "github.com/goplus/ixgo/testdata/direct_call/host"
 	"golang.org/x/tools/go/ssa"
@@ -81,6 +82,8 @@ func registerHostDirectCalls(bindings map[string]DirectCallAdapter) {
 		Interfaces: map[string]reflect.Type{},
 		NamedTypes: map[string]reflect.Type{
 			"Counter":         reflect.TypeOf(directcalltest.Counter(0)),
+			"Reader":          reflect.TypeFor[directcalltest.Reader](),
+			"ByteReader":      reflect.TypeFor[directcalltest.ByteReader](),
 			"FallbackCounter": reflect.TypeOf(directcalltest.FallbackCounter(0)),
 			"Recorder":        reflect.TypeOf(directcalltest.Recorder{}),
 			"ValueCounter":    reflect.TypeOf(directcalltest.ValueCounter(0)),
@@ -102,7 +105,7 @@ func clearExternalCallOverride(t testing.TB, key string) {
 
 func TestDirectCallContext(t *testing.T) {
 	fr := &frame{stack: []value{nil, nil}}
-	ctx := reg.NewDirectCallContext(&fr.stack, 1, []register{0})
+	ctx := directcall.NewContext(&fr.stack, 1, []register{0})
 	if got := DirectCallArg[*int](ctx, 0); got != nil {
 		t.Fatalf("nil argument = %v; want nil", got)
 	}
@@ -711,11 +714,9 @@ func TestOverrideBareInterp(t *testing.T) {
 	}
 }
 
-func registerTestMethodAdapter(t *testing.T, path string, receiver reflect.Type, method string, adapter DirectCallAdapter) {
+func registerTestMethodAdapter(t *testing.T, selector string, adapter DirectCallAdapter) {
 	t.Helper()
-	old, _ := resolveInvokeDirectCall(receiver, method)
-	selector := "(*Receiver)." + method
-	RegisterPackage(&Package{Path: path, Name: "adapter", NamedTypes: map[string]reflect.Type{"Receiver": receiver.Elem()}})
-	RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: adapter})
-	t.Cleanup(func() { RegisterDirectCalls(path, map[string]DirectCallAdapter{selector: old}) })
+
+	registerHostDirectCalls(map[string]DirectCallAdapter{selector: adapter})
+	t.Cleanup(func() { RegisterDirectCalls(testDirectCallHostPkgPath, map[string]DirectCallAdapter{selector: nil}) })
 }

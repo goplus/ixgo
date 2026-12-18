@@ -1,5 +1,10 @@
 package host
 
+import (
+	"bytes"
+	"strings"
+)
+
 // Counter is a host type used by direct-call interpreter tests.
 type Counter int
 
@@ -33,3 +38,9 @@ type Recorder struct {
 func (r *Recorder) Record(value int) {
 	r.Values <- value
 }
+
+// Reader supplies the Read method for multi-result adapter tests.
+type Reader struct{ *strings.Reader }
+
+// ByteReader supplies the ReadByte method for adapter destination tests.
+type ByteReader struct{ *bytes.Buffer }

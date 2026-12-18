@@ -20,6 +20,7 @@ import (
 	"time"
 	"unsafe"
 
+	directcalltest "github.com/goplus/ixgo/testdata/direct_call/host"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -5061,13 +5062,12 @@ func Run(p *record) *int { return &p.hidden }
 }
 
 func TestInstructionReviewedInvokeAdapterDestinations(t *testing.T) {
-	registerTestMethodAdapter(t, "ixgo.test/adapter-buffer", reflect.TypeFor[*bytes.Buffer](), "ReadByte", func(c DirectCallContext) {
+	registerTestMethodAdapter(t, "(*ByteReader).ReadByte", func(c DirectCallContext) {
 		c.SetResult(tuple{byte(42), nil})
 	})
 	const source = `package main
-import("bytes";"io")
-func Run() int {
- var r io.ByteReader=bytes.NewBufferString("abc")
+import "io"
+func Run(r io.ByteReader) int {
  total:=0
  for j:=0;j<3;j++ { b,err:=r.ReadByte();if err!=nil {panic(err)};total+=int(b) }
  return total
@@ -5077,7 +5077,7 @@ func Run() int {
 		t.Fatal(err)
 	}
 	defer i.UnsafeRelease()
-	got, err := i.RunFunc("Run")
+	got, err := i.RunFunc("Run", &directcalltest.ByteReader{Buffer: bytes.NewBufferString("abc")})
 	if err != nil || got != 126 {
 		t.Fatalf("got %v, %v; want 126", got, err)
 	}

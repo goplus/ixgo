@@ -36,6 +36,7 @@ import (
 	"testing"
 	"time"
 
+	directcalltest "github.com/goplus/ixgo/testdata/direct_call/host"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -2480,9 +2481,9 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
  import "fmt"
  func Read(r io.Reader)string{b:=make([]byte,2);n,e:=r.Read(b);if n!=2||e!=nil{panic(fmt.Sprintf("n=%d err=%v",n,e))};s:=string(b);n,e=r.Read(b);if n!=1||e!=nil{panic("second read")};s+=string(b[:n]);n,e=r.Read(b);if n!=0||e!=io.EOF{panic("EOF")};return s}`
 	calls := 0
-	registerTestMethodAdapter(t, "ixgo.test/adapter-reader", reflect.TypeFor[*strings.Reader](), "Read", func(c DirectCallContext) {
+	registerTestMethodAdapter(t, "(*Reader).Read", func(c DirectCallContext) {
 		calls++
-		n, e := DirectCallArg[*strings.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
+		n, e := DirectCallArg[*directcalltest.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
 		c.SetResult(tuple{n, e})
 	})
 	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
@@ -2492,7 +2493,7 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
 		}
 		before := calls
 		for j := 0; j < 3; j++ {
-			got, err := i.RunFunc("Read", strings.NewReader("abc"))
+			got, err := i.RunFunc("Read", &directcalltest.Reader{Reader: strings.NewReader("abc")})
 			if err != nil || got != "abc" {
 				t.Fatalf("mode=%v got=%v err=%v calls=%d", mode, got, err, calls-before)
 			}
