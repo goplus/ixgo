@@ -39,7 +39,7 @@ type Defer struct {
 type Panic struct {
 	Value     Value
 	Parent    *Panic
-	PCs       []uintptr
+	PCS       []uintptr
 	recovered bool
 }
 

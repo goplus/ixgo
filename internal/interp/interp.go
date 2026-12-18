@@ -42,6 +42,7 @@ type Interp struct {
 	goroutines      atomic.Int32 // active interpreted go calls
 	chexit          chan int
 	hostCallers     sync.Map    // goroutine ID -> *hostScope
+	makeFuncs       sync.Map    // function value pointer -> *functionValue
 	hasHostWrappers atomic.Bool // source-signature wrappers may need an implicit caller
 	deferFrames     sync.Map
 	deferCount      atomic.Int32
@@ -77,6 +78,34 @@ func (i *Interp) ReserveFunction(results, args, env, numRegs int) *Function {
 	return f
 }
 
+// FindFunctionByPC resolves a virtual PC to its function and relative PC.
+func (i *Interp) FindFunctionByPC(pc uintptr) (*Function, PC, bool) {
+	if pc == 0 {
+		return nil, 0, false
+	}
+	for _, f := range i.funcs {
+		base := uintptr(f.Base)
+		end := base + uintptr(len(f.Instructions))
+		if pc >= base && pc <= end {
+			return f, PC(pc - base), true
+		}
+	}
+	return nil, 0, false
+}
+
+// FindFunctionByEntry resolves a function's virtual entry PC.
+func (i *Interp) FindFunctionByEntry(entry uintptr) (*Function, bool) {
+	if entry == 0 {
+		return nil, false
+	}
+	for _, f := range i.funcs {
+		if uintptr(f.Base) == entry {
+			return f, true
+		}
+	}
+	return nil, false
+}
+
 func (i *Interp) BindEntry(name string, f *Function) {
 	if f == nil || f.Interp != i {
 		panic("ixgo: entry must belong to the interpreter")
@@ -100,6 +129,19 @@ func (i *Interp) BindMethod(t reflect.Type, name string, f *Function) bool {
 	}
 	m[name] = f
 	return true
+}
+
+// LookupFunctionValue resolves a reflected interpreted function to its function and environment.
+func (i *Interp) LookupFunctionValue(v any) (*Function, []Value, bool) {
+	rv := reflect.ValueOf(v)
+	if !rv.IsValid() || rv.Kind() != reflect.Func || rv.IsNil() {
+		return nil, nil, false
+	}
+	c := i.interpretedFunction(v, rv)
+	if c == nil {
+		return nil, nil, false
+	}
+	return c.Function, c.Env, true
 }
 
 // RunFunc calls an installed entry point.

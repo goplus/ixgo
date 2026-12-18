@@ -143,10 +143,8 @@ func (fr *Frame) Release() {
 	}
 }
 
-func (fr *Frame) pcValue() uintptr {
-	if fr == nil || fr.Function == nil {
-		return 0
-	}
+// RuntimePC returns the virtual program counter of the current instruction.
+func (fr *Frame) RuntimePC() uintptr {
 	return uintptr(fr.Function.Base + int(fr.PC))
 }
 
@@ -284,13 +282,13 @@ func (fr *Frame) unwind(arg Value) {
 				for link.Parent != nil {
 					link = link.Parent
 				}
-				link.PCs = append(link.PCs, callee.pcValue())
+				link.PCS = append(link.PCS, callee.RuntimePC())
 			} else {
-				fr.Panic.PCs = append([]uintptr{callee.pcValue()}, fr.Panic.PCs...)
+				fr.Panic.PCS = append([]uintptr{callee.RuntimePC()}, fr.Panic.PCS...)
 			}
-			fr.Panic.PCs = append(append([]uintptr(nil), p.PCs...), fr.Panic.PCs...)
+			fr.Panic.PCS = append(append([]uintptr(nil), p.PCS...), fr.Panic.PCS...)
 		} else {
-			fr.Panic.PCs = append([]uintptr{callee.pcValue()}, fr.Panic.PCs...)
+			fr.Panic.PCS = append([]uintptr{callee.RuntimePC()}, fr.Panic.PCS...)
 		}
 	}
 	RunDefers(fr)
@@ -310,7 +308,7 @@ func (fr *Frame) runDefer(d *Defer) {
 			fr.Panic = &Panic{Value: p, Parent: fr.Panic}
 			if d.Tail != nil {
 				for callee := fr.Callee; callee.Aborted(); callee = callee.Callee {
-					fr.Panic.PCs = append([]uintptr{callee.pcValue()}, fr.Panic.PCs...)
+					fr.Panic.PCS = append([]uintptr{callee.RuntimePC()}, fr.Panic.PCS...)
 				}
 			}
 		}

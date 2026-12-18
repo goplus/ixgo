@@ -21,7 +21,6 @@ import (
 	"log"
 
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -2247,11 +2246,6 @@ func Run() int {
 				t.Fatal(err)
 			}
 			defer i.UnsafeRelease()
-			for _, p := range i.funcs {
-				if len(p.Code) != 0 {
-					t.Fatal("stack test generated instruction descriptions")
-				}
-			}
 			for n := 0; n < 3; n++ {
 				if got, err := i.RunFunc("Run"); err != nil || got != 42 {
 					t.Fatalf("Run=%v,%v want 42", got, err)
@@ -2308,9 +2302,6 @@ func TestDebugInfoEmptyAccessors(t *testing.T) {
 
 func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
 	modes := []Mode{0}
-	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
-	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			ctx := NewContext(DisableMemo | mode)
@@ -2338,9 +2329,6 @@ func TestNilInterfaceInvokeDiagnostic(t *testing.T) {
 
 func TestTypeAssertionDifferentScopesDiagnostic(t *testing.T) {
 	modes := []Mode{0}
-	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
-	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			i, err := NewContext(DisableMemo|mode).LoadInterp("scoped_types.go", `package main
@@ -2363,22 +2351,12 @@ func Run(items []struct{}) {
 	_ = append(items, struct{}{})
 }`
 	modes := []Mode{0}
-	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
-	}
 	for _, mode := range modes {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			ctx := NewContext(DisableMemo | mode)
-			seen, seenBytecode := false, false
+			seen := false
 			ctx.SetPanic(func(info *PanicInfo) {
 				seen = true
-				if _, ok := info.funcInstr.(*obj.Source); ok {
-					seenBytecode = true
-					pos := info.Position()
-					if !info.Pos().IsValid() || pos.Filename != "append_overflow.go" || pos.Line != 3 {
-						t.Errorf("bytecode append position=%v, want append_overflow.go:3", pos)
-					}
-				}
 				if got := info.Error.Error(); got != RuntimeError(errAppendOutOfRange).Error() {
 					t.Errorf("diagnostic=%q", got)
 				}
@@ -2396,9 +2374,6 @@ func Run(items []struct{}) {
 			items := reflect.MakeSlice(reflect.TypeFor[[]struct{}](), maxInt, maxInt).Interface()
 			if _, err := i.RunFunc("Run", items); err == nil || !seen {
 				t.Fatalf("err=%v callback=%v", err, seen)
-			}
-			if mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0 && !seenBytecode {
-				t.Fatal("missing native bytecode panic callback")
 			}
 		})
 	}
@@ -2420,15 +2395,6 @@ func Recursive(n int)int{return rec(n)}`
 		name string
 		mode Mode
 	}{{"stack", 0}, {"stack_no_memo", DisableMemo}}
-	if instructionSupported {
-		modes = append(modes, struct {
-			name string
-			mode Mode
-		}{"closure", DisableMemo | EnableInstructionExecution}, struct {
-			name string
-			mode Mode
-		}{"dispatch", DisableMemo | EnableBytecodeDispatch})
-	}
 	for _, m := range modes {
 		for _, name := range []string{"Arithmetic", "Calls", "General", "Slice", "Interface", "Recursive"} {
 			b.Run(name+"/"+m.name, func(b *testing.B) {
@@ -2486,7 +2452,7 @@ func TestExternalInvokeAdapterMultiResults(t *testing.T) {
 		n, e := DirectCallArg[*directcalltest.Reader](c, 0).Read(DirectCallArg[[]byte](c, 1))
 		c.SetResult(tuple{n, e})
 	})
-	for _, mode := range []Mode{0, EnableInstructionExecution, EnableBytecodeDispatch} {
+	for _, mode := range []Mode{0} {
 		i, err := NewContext(DisableMemo|mode).LoadInterp("external_reader.go", src)
 		if err != nil {
 			t.Fatal(err)
@@ -2515,9 +2481,6 @@ func Recover()(r int){defer func(){if recover()!=nil{r=42}}();Computed(nil,2);re
 `
 	const message = "runtime error: invalid memory address or nil pointer dereference"
 	modes := []Mode{0}
-	if instructionSupported {
-		modes = append(modes, EnableInstructionExecution, EnableBytecodeDispatch)
-	}
 	for _, mode := range modes {
 		for _, hook := range []bool{false, true} {
 			ctx := NewContext(DisableMemo | mode)
@@ -2604,9 +2567,6 @@ func TestInterpConfigTracing(t *testing.T) {
 		mode Mode
 	}
 	backends := []backendCase{{"stack", 0}}
-	if instructionSupported {
-		backends = append(backends, backendCase{"instruction", EnableInstructionExecution}, backendCase{"dispatch", EnableBytecodeDispatch})
-	}
 	for _, backend := range backends {
 		t.Run(backend.name, func(t *testing.T) {
 			for _, tc := range []struct {
@@ -2631,9 +2591,6 @@ func Run(n int) int { return helper(n) }
 						t.Fatal(err)
 					}
 					defer i.UnsafeRelease()
-					if i.observable != tc.want {
-						t.Fatalf("observable = %t; want %t", i.observable, tc.want)
-					}
 					output.Reset()
 					if got, err := i.RunFunc("Run", 41); got != 42 || err != nil {
 						t.Fatalf("Run = %v, %v; want 42, nil", got, err)

@@ -17,6 +17,7 @@
 package interp
 
 import (
+	"go/token"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -152,6 +153,22 @@ func (f *Function) ResetFrame(fr *Frame) {
 		}
 	}
 	clearFrameState(fr)
+}
+
+// RuntimeName returns the name used for runtime stack reporting.
+func (f *Function) RuntimeName() string {
+	if f.Metadata.RuntimeName != "" {
+		return f.Metadata.RuntimeName
+	}
+	return f.Metadata.Name
+}
+
+// PositionForPC returns the source position for a function-relative PC.
+func (f *Function) PositionForPC(pc PC) token.Position {
+	if f.Metadata.FileSet == nil || pc < 0 || int(pc) >= len(f.Metadata.SourcePositions) {
+		return token.Position{}
+	}
+	return f.Metadata.FileSet.Position(f.Metadata.SourcePositions[pc])
 }
 
 // SetRecoverBlock publishes the recovery block of a compiled body, or clears it with -1.
@@ -359,20 +376,13 @@ func (v *functionValue) call(args []reflect.Value) []reflect.Value {
 
 var functionValuePC = reflect.ValueOf((*functionValue)(nil).call).Pointer()
 
-// FunctionValueHooks optionally provides source-runtime function wrappers.
-type FunctionValueHooks interface {
-	MakeFunctionValue(*Function, reflect.Type, []Value) reflect.Value
-	ResolveFunctionValue(Value) (*Function, []Value)
-}
-
 func (f *Function) MakeFunction(typ reflect.Type, env []Value) reflect.Value {
-	if hooks, ok := f.Interp.config.Hooks.(FunctionValueHooks); ok {
-		if v := hooks.MakeFunctionValue(f, typ, env); v.IsValid() {
-			return v
-		}
-	}
 	v := &functionValue{Closure{Function: f, Env: env}, typ}
-	return reflect.MakeFunc(typ, v.call)
+	fn := reflect.MakeFunc(typ, v.call)
+	if !funcval.IsSupport {
+		f.Interp.makeFuncs.Store(fn.Pointer(), v)
+	}
+	return fn
 }
 
 func (i *Interp) interpretedFunction(target Value, rv reflect.Value) *Closure {
@@ -382,25 +392,23 @@ func (i *Interp) interpretedFunction(target Value, rv reflect.Value) *Closure {
 	if _, ok := target.(reflect.Value); ok {
 		target = rv.Interface()
 	}
-	if hooks, ok := i.config.Hooks.(FunctionValueHooks); ok {
-		if f, env := hooks.ResolveFunctionValue(target); f != nil && f.Interp == i {
-			return &Closure{Function: f, Env: env}
+	if funcval.IsSupport {
+		fv, wrappers := funcval.Get(target)
+		if wrappers != 1 || fv.Fn != functionValuePC {
+			return nil
 		}
-	}
-	if !funcval.IsSupport {
+		// The gc ABI stores the pointer receiver immediately after the method PC.
+		v := (*struct {
+			funcval.FuncVal
+			receiver *functionValue
+		})(unsafe.Pointer(fv)).receiver
+		if v != nil && v.Function != nil && v.Function.Interp == i {
+			return &v.Closure
+		}
 		return nil
 	}
-	fv, wrappers := funcval.Get(target)
-	if wrappers != 1 || fv.Fn != functionValuePC {
-		return nil
-	}
-	// The gc ABI stores the pointer receiver immediately after the method PC.
-	v := (*struct {
-		funcval.FuncVal
-		receiver *functionValue
-	})(unsafe.Pointer(fv)).receiver
-	if v.Function.Interp == i {
-		return &v.Closure
+	if v, ok := i.makeFuncs.Load(rv.Pointer()); ok {
+		return &v.(*functionValue).Closure
 	}
 	return nil
 }
