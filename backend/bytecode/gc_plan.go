@@ -127,12 +127,16 @@ func buildGCPlan(fn *ssa.Function, emitted []ssa.Instruction, regs map[ssa.Value
 		}
 		plan.Blocks[i] = block
 	}
+	// Emitted instructions retain block order after elision.
+	cursors := make([]int, len(fn.Blocks))
 	for pc, in := range emitted {
 		point := bc.GCPoint{Block: -1}
 		if in != nil && in.Block() != nil {
 			b := in.Block()
-			for j, original := range b.Instrs {
-				if original == in {
+			for cursors[b.Index] < len(b.Instrs) {
+				j := cursors[b.Index]
+				cursors[b.Index]++
+				if b.Instrs[j] == in {
 					point = bc.GCPoint{Block: b.Index, Instr: j}
 					break
 				}
