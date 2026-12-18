@@ -71,15 +71,20 @@ func New(config Config) *Interp {
 
 // ReserveFunction creates a stable identity before its body is bound.
 func (i *Interp) ReserveFunction(results, args, env, numRegs int) *Function {
-	base := i.nextBase
-	i.nextBase = base + 2
-	f := &Function{Interp: i, Code: Code{Results: results, Args: args, Env: env, Base: base, Stack: make([]Value, numRegs), ChildFrame: -1}}
+	f := &Function{Interp: i, Code: Code{Results: results, Args: args, Env: env, Stack: make([]Value, numRegs), ChildFrame: -1}}
 	if i.config.ExecutionTracker != nil {
 		f.RunMode |= RunTracked
 	}
 	f.pool = &sync.Pool{New: func() any { return f.NewFrame() }}
 	i.funcs = append(i.funcs, f)
 	return f
+}
+
+// AssignPCs assigns a virtual PC range after the function body is bound.
+func (f *Function) AssignPCs(count int) {
+	f.Base = f.Interp.nextBase
+	f.pcCount = count
+	f.Interp.nextBase += count + 2
 }
 
 // FindFunctionByPC resolves a virtual PC to its function and relative PC.
@@ -89,8 +94,8 @@ func (i *Interp) FindFunctionByPC(pc uintptr) (*Function, PC, bool) {
 	}
 	for _, f := range i.funcs {
 		base := uintptr(f.Base)
-		end := base + uintptr(len(f.Instructions))
-		if pc >= base && pc <= end {
+		end := base + uintptr(f.pcCount)
+		if base != 0 && pc >= base && pc <= end {
 			return f, PC(pc - base), true
 		}
 	}

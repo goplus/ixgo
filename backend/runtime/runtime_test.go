@@ -13,8 +13,8 @@ import (
 func testFunction() (*interp.Interp, *interp.Function, *interp.Frame) {
 	i := interp.New(interp.Config{})
 	f := i.ReserveFunction(0, 0, 0, 0)
-	f.Base = 100
 	f.Instructions = []interp.Instruction{interp.RunReturn0, interp.RunReturn0}
+	f.AssignPCs(len(f.Instructions))
 	f.Metadata.RuntimeName = "main.test"
 	f.Metadata.Name = "main.test"
 	fileSet := token.NewFileSet()

@@ -9,10 +9,8 @@ import (
 func TestRuntimeQueries(t *testing.T) {
 	i := New(Config{})
 	f := i.ReserveFunction(0, 0, 0, 2)
-	if f.Base == 0 {
-		t.Fatal("ReserveFunction assigned zero base")
-	}
 	f.Instructions = []Instruction{func(*Frame) {}, RunReturn0}
+	f.AssignPCs(len(f.Instructions))
 	f.Metadata = Metadata{
 		Name:            "main.Run",
 		RuntimeName:     "main.Run",

@@ -36,6 +36,7 @@ type Function struct {
 	used, cached atomic.Int32
 	Metadata     Metadata
 	Recover      []Instruction
+	pcCount      int
 	recoverBlock int // block index plus one, zero for a manually bound handler
 }
 

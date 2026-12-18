@@ -155,6 +155,7 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 			target.Stack = append(target.Stack, nil)
 		}
 		target.Dispatch = code
+		target.AssignPCs(len(code))
 		if f.Package == p.Main && f.Member != "" {
 			if entries[f.Member] != nil {
 				return nil, fmt.Errorf("bytecodebind: duplicate entry %s", f.Member)

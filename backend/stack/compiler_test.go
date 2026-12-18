@@ -1,12 +1,15 @@
 package stack_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/backend/bytecode"
 	"github.com/goplus/ixgo/backend/stack"
+	"github.com/goplus/ixgo/internal/bytecodeexec"
+	"github.com/goplus/ixgo/internal/interp"
 	_ "github.com/goplus/ixgo/pkg/strconv"
 )
 
@@ -194,6 +197,89 @@ func BenchmarkRecursivePair(b *testing.B) {
 			for b.Loop() {
 				if _, err := i.RunFunc("Fib", 20); err != nil {
 					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestCompiledPCRanges(t *testing.T) {
+	for _, backend := range []string{"stack", "bytecode"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := ixgo.NewContext(0)
+			pkg, err := ctx.LoadFile("pc.go", `package main
+func probe()
+func First(n int) int {
+ n += 1
+ probe()
+ n *= 2
+ probe()
+ return Second(n) + 1
+}
+func Second(n int) int {
+ n += 3
+ probe()
+ return n * 2
+}
+`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frames := make(map[string]*interp.Function)
+			resolve := func(symbol string) (reflect.Value, bool) {
+				if symbol != "main.probe" {
+					return reflect.Value{}, false
+				}
+				return reflect.ValueOf(func(fr *interp.Frame) {
+					f := fr.Function
+					frames[f.Metadata.ShortName] = f
+					got, pc, ok := f.Interp.FindFunctionByPC(fr.RuntimePC())
+					if !ok || got != f || pc != fr.PC {
+						t.Errorf("%s: PC %d: got (%p, %d, %v), want (%p, %d, true)", f.RuntimeName(), fr.RuntimePC(), got, pc, ok, f, fr.PC)
+					}
+				}), true
+			}
+			var vm *interp.Interp
+			if backend == "stack" {
+				c := stack.NewCompiler(ctx)
+				c.ResolveHost = resolve
+				vm, err = c.Compile(pkg)
+			} else {
+				c := bytecode.NewCompiler(ctx)
+				c.ResolveHost = resolve
+				vm, err = c.Compile(pkg)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := vm.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := vm.RunFunc("First", 2); err != nil || got != 19 {
+				t.Fatalf("First = %v, %v", got, err)
+			}
+			for _, name := range []string{"First", "Second"} {
+				f := frames[name]
+				if f == nil {
+					t.Fatalf("missing frame for %s", name)
+				}
+				count := len(f.Instructions)
+				if code, ok := f.Dispatch.(bytecodeexec.Code); ok {
+					count = len(code)
+				}
+				if count <= 2 || f.Base < 100 {
+					t.Fatalf("%s: base %d, count %d", name, f.Base, count)
+				}
+				if got, ok := vm.FindFunctionByEntry(uintptr(f.Base)); !ok || got != f {
+					t.Fatalf("%s: wrong entry", name)
+				}
+				for pc := 0; pc <= count; pc++ {
+					if got, rel, ok := vm.FindFunctionByPC(uintptr(f.Base + pc)); !ok || got != f || int(rel) != pc {
+						t.Fatalf("%s: wrong mapping at relative PC %d", name, pc)
+					}
+				}
+				if _, _, ok := vm.FindFunctionByPC(uintptr(f.Base + count + 1)); ok {
+					t.Fatalf("%s: missing PC gap", name)
 				}
 			}
 		})

@@ -81,7 +81,7 @@ type Code struct {
 	Results          int                     // result count
 	Args             int                     // argument count
 	Env              int                     // captured environment count
-	Base             int                     // register base
+	Base             int                     // virtual PC base
 	ChildFrame       Register                // cached child-frame register
 	ReleaseOnChannel bool                    // releases dead roots before channel operations
 	FrameCacheSafe   bool                    // permits lightweight frame cleanup

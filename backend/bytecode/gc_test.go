@@ -2,12 +2,12 @@ package bytecode_test
 
 import (
 	"bytes"
+	"reflect"
 	"testing"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/backend/bytecode"
-	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/interp"
 )
 
 func TestGCArtifactRoundTrip(t *testing.T) {
@@ -59,8 +59,66 @@ func TestGCMismatchRejected(t *testing.T) {
 }
 
 func TestGCPlanBinding(t *testing.T) {
-	p := &bytecode.Program{Version: 1, GoVersion: "go1.27.1", Main: "main", Functions: []bc.Function{{Name: "main.Run", Package: "main", Member: "Run", Stack: []bc.Value{{Kind: bc.ValueNil}}, Blocks: []int{0}, Code: []bc.Instruction{{Op: 1}}, HasGC: true, GCPlan: &bc.GCPlan{Registers: []obj.Register{0}, Points: []bc.GCPoint{{Block: -1, Instr: 0}}, Blocks: []bc.GCBlock{{}}}}}}
-	if p.Functions[0].GCPlan == nil {
-		t.Fatal("missing GC plan")
+	ctx := ixgo.NewContext(ixgo.ExperimentalSupportGC)
+	pkg, err := ctx.LoadFile("gc.go", `package main
+func checkpoint()
+func Run(dead, a, b *int, left bool) int {
+ n := *dead
+ checkpoint()
+ p := a
+ if !left { p = b }
+ return n + *p
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	artifact, err := bytecode.ExportBytecode(c, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := bytecode.MarshalBytecode(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dead, a, b = 2, 40, 50
+	calls := 0
+	c.ResolveHost = func(name string) (reflect.Value, bool) {
+		if name != "main.checkpoint" {
+			return reflect.Value{}, false
+		}
+		return reflect.ValueOf(func(fr *interp.Frame) {
+			calls++
+			deadSlot := fr.Function.Results
+			if fr.Get(interp.Register(deadSlot)) != &dead {
+				t.Fatalf("dead slot before release = %v", fr.Get(interp.Register(deadSlot)))
+			}
+			fr.Release()
+			if got := fr.Get(interp.Register(deadSlot)); got != nil {
+				t.Errorf("dead slot after release = %v", got)
+			}
+			if fr.Get(interp.Register(deadSlot+1)) != &a || fr.Get(interp.Register(deadSlot+2)) != &b {
+				t.Error("release cleared a live phi input")
+			}
+		}), true
+	}
+	vm, err := c.Load(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vm.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		left bool
+		want int
+	}{{true, 42}, {false, 52}} {
+		if got, err := vm.RunFunc("Run", &dead, &a, &b, tc.left); err != nil || got != tc.want {
+			t.Fatalf("Run(left=%v) = %v, %v; want %d", tc.left, got, err, tc.want)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("checkpoint calls = %d; want 2", calls)
 	}
 }

@@ -123,6 +123,7 @@ func (b *compilation) bind(fn *ssa.Function) *interp.Function {
 	}); err != nil {
 		panic(err)
 	}
+	f.AssignPCs(len(f.Instructions))
 	return f
 }
 

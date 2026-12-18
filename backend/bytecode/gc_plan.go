@@ -2,6 +2,7 @@ package bytecode
 
 import (
 	"go/types"
+	"maps"
 	"slices"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
@@ -12,36 +13,26 @@ import (
 // buildGCPlan mirrors the source compiler's SSA liveness plan after lowering.
 // The plan contains only registers and SSA block positions, so it is portable.
 func buildGCPlan(fn *ssa.Function, emitted []ssa.Instruction, regs map[ssa.Value]obj.Register) *bc.GCPlan {
-	regFor := func(v ssa.Value) obj.Register {
-		if v == nil {
-			return -1
+	plan := &bc.GCPlan{Points: make([]bc.GCPoint, len(emitted))}
+	gcRegs := make(map[ssa.Value]obj.Register)
+	for v, r := range regs {
+		switch v.(type) {
+		case *ssa.Const, *ssa.Global, *ssa.Function, *ssa.Builtin:
+			continue
 		}
-		if r, ok := regs[v]; ok && hasReferences(v.Type()) {
+		if hasReferences(v.Type()) {
+			gcRegs[v] = r
+			plan.Registers = append(plan.Registers, r)
+		}
+	}
+	slices.Sort(plan.Registers)
+	regFor := func(v ssa.Value) obj.Register {
+		if r, ok := gcRegs[v]; ok {
 			return r
 		}
 		return -1
 	}
-	plan := &bc.GCPlan{Points: make([]bc.GCPoint, len(emitted))}
-	for _, r := range regs {
-		if r >= 0 {
-			// The type check is recovered through the value map below.
-			for v, vr := range regs {
-				if vr == r && regFor(v) >= 0 {
-					plan.Registers = append(plan.Registers, r)
-					break
-				}
-			}
-		}
-	}
-	slices.Sort(plan.Registers)
-	plan.Registers = slices.Compact(plan.Registers)
-
 	liveIn := make([]map[obj.Register]bool, len(fn.Blocks))
-	liveOut := make([]map[obj.Register]bool, len(fn.Blocks))
-	for i := range fn.Blocks {
-		liveIn[i] = make(map[obj.Register]bool)
-		liveOut[i] = make(map[obj.Register]bool)
-	}
 	add := func(dst, src map[obj.Register]bool) {
 		for r := range src {
 			dst[r] = true
@@ -94,15 +85,12 @@ func buildGCPlan(fn *ssa.Function, emitted []ssa.Instruction, regs map[ssa.Value
 		for i := len(fn.Blocks) - 1; i >= 0; i-- {
 			b := fn.Blocks[i]
 			next := blockOut(b)
-			liveOut[i] = next
 			for j := len(b.Instrs) - 1; j >= 0; j-- {
 				transfer(next, b.Instrs[j])
 			}
-			for r := range next {
-				if !liveIn[i][r] {
-					liveIn[i][r] = true
-					changed = true
-				}
+			if !maps.Equal(liveIn[i], next) {
+				liveIn[i] = next
+				changed = true
 			}
 		}
 	}
@@ -114,16 +102,12 @@ func buildGCPlan(fn *ssa.Function, emitted []ssa.Instruction, regs map[ssa.Value
 		slices.Sort(out)
 		return out
 	}
-	plan.Recover = regsFor(liveIn[func() int {
-		if fn.Recover == nil {
-			return 0
-		}
-		return fn.Recover.Index
-	}()])
+	if fn.Recover != nil {
+		plan.Recover = regsFor(liveIn[fn.Recover.Index])
+	}
 	plan.Blocks = make([]bc.GCBlock, len(fn.Blocks))
 	for i, b := range fn.Blocks {
-		block := bc.GCBlock{LiveOut: regsFor(liveOut[i]), IsRecover: b == fn.Recover, Transfers: make([]bc.GCTransfer, len(b.Instrs))}
-		uses := 0
+		block := bc.GCBlock{LiveOut: regsFor(blockOut(b)), IsRecover: b == fn.Recover, Transfers: make([]bc.GCTransfer, len(b.Instrs))}
 		for j, in := range b.Instrs {
 			tr := bc.GCTransfer{Def: -1, UseStart: len(plan.Uses)}
 			if v, ok := in.(ssa.Value); ok {
@@ -140,9 +124,7 @@ func buildGCPlan(fn *ssa.Function, emitted []ssa.Instruction, regs map[ssa.Value
 			}
 			tr.UseEnd = len(plan.Uses)
 			block.Transfers[j] = tr
-			uses++
 		}
-		_ = uses
 		plan.Blocks[i] = block
 	}
 	for pc, in := range emitted {
@@ -182,7 +164,7 @@ func hasReferences(t types.Type) bool {
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return false
+		return u.Kind() == types.String || u.Kind() == types.UnsafePointer
 	case *types.Pointer, *types.Map, *types.Slice, *types.Chan, *types.Signature, *types.Interface:
 		return true
 	case *types.Array:
