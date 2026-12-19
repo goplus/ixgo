@@ -19,13 +19,13 @@
 //	import _ "github.com/goplus/ixgo/directfunc"
 //
 // func() is built into ixgo. Signatures with parameters are not registered
-// here. Register those from the host with ixgo.RegisterDirectFuncFor.
+// here. Register those from the host with reg.RegisterDirectFuncFor.
 package directfunc
 
-import "github.com/goplus/ixgo"
+import "github.com/goplus/ixgo/reg"
 
 type result[T any] struct {
-	ixgo.DirectFuncVal
+	reg.DirectFuncVal
 }
 
 func (c result[T]) get() T {
@@ -33,7 +33,7 @@ func (c result[T]) get() T {
 }
 
 type resultError struct {
-	ixgo.DirectFuncVal
+	reg.DirectFuncVal
 }
 
 func (c resultError) get() error {
@@ -45,7 +45,7 @@ func (c resultError) get() error {
 }
 
 func registerResult[T any]() {
-	ixgo.RegisterDirectFuncFor(func(c ixgo.DirectFuncVal) func() T {
+	reg.RegisterDirectFuncFor(func(c reg.DirectFuncVal) func() T {
 		return result[T]{c}.get
 	})
 }
@@ -66,7 +66,7 @@ func init() {
 	registerResult[float32]()
 	registerResult[float64]()
 	registerResult[string]()
-	ixgo.RegisterDirectFuncFor(func(c ixgo.DirectFuncVal) func() error {
+	reg.RegisterDirectFuncFor(func(c reg.DirectFuncVal) func() error {
 		return resultError{c}.get
 	})
 }

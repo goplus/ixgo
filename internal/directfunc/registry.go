@@ -1,0 +1,112 @@
+// Package directfunc implements the shared function wrapper and maker registry.
+package directfunc
+
+import (
+	"fmt"
+	"reflect"
+	"sync"
+	"sync/atomic"
+)
+
+// Maker creates a function value whose receiver embeds Val as its first field.
+type Maker func(Val) reflect.Value
+
+type entry struct {
+	maker Maker
+	pc    uintptr
+}
+
+type snapshot struct {
+	makers map[reflect.Type]entry
+	pcs    map[uintptr]int
+}
+
+var registry struct {
+	sync.Mutex
+	current atomic.Pointer[snapshot]
+}
+
+func init() {
+	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
+}
+
+func loadSnapshot() *snapshot { return registry.current.Load() }
+
+func cloneSnapshot(s *snapshot) *snapshot {
+	makers := make(map[reflect.Type]entry, len(s.makers)+1)
+	for typ, e := range s.makers {
+		makers[typ] = e
+	}
+	pcs := make(map[uintptr]int, len(s.pcs)+1)
+	for pc, n := range s.pcs {
+		pcs[pc] = n
+	}
+	return &snapshot{makers: makers, pcs: pcs}
+}
+
+func CheckType(typ reflect.Type, v reflect.Value) {
+	if !v.IsValid() || v.Kind() != reflect.Func || v.Type() != typ {
+		panic(fmt.Sprintf("ixgo: DirectFunc maker returned %v, want %v", v, typ))
+	}
+	if v.IsNil() {
+		panic("ixgo: DirectFunc maker returned a nil function")
+	}
+}
+
+func Register(typ reflect.Type, maker Maker) {
+	if typ == nil || typ.Kind() != reflect.Func {
+		panic("ixgo: DirectFunc type must be a function")
+	}
+	var next entry
+	if maker != nil {
+		sentinel := new(int)
+		v := maker(New(sentinel, nil))
+		CheckType(typ, v)
+		next = entry{maker, validate(v, sentinel)}
+	}
+	registry.Lock()
+	defer registry.Unlock()
+	oldSnapshot := loadSnapshot()
+	nextSnapshot := cloneSnapshot(oldSnapshot)
+	if old := nextSnapshot.makers[typ]; old.pc != 0 {
+		if n := nextSnapshot.pcs[old.pc] - 1; n == 0 {
+			delete(nextSnapshot.pcs, old.pc)
+		} else {
+			nextSnapshot.pcs[old.pc] = n
+		}
+	}
+	if maker == nil {
+		delete(nextSnapshot.makers, typ)
+		registry.current.Store(nextSnapshot)
+		return
+	}
+	nextSnapshot.makers[typ] = next
+	if next.pc != 0 {
+		nextSnapshot.pcs[next.pc]++
+	}
+	registry.current.Store(nextSnapshot)
+}
+
+func lookup(typ reflect.Type) (Maker, bool) {
+	e, ok := loadSnapshot().makers[typ]
+	return e.maker, ok
+}
+
+func Lookup(typ reflect.Type) (Maker, bool) { return lookup(typ) }
+
+func hasPC(pc uintptr) bool {
+	return loadSnapshot().pcs[pc] != 0
+}
+
+// IsolateForTest replaces registrations until the returned cleanup runs.
+func IsolateForTest() func() {
+	registry.Lock()
+	oldSnapshot := loadSnapshot()
+	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
+	registry.Unlock()
+	return func() {
+		registry.Lock()
+		registry.current.Store(oldSnapshot)
+		registry.Unlock()
+	}
+}

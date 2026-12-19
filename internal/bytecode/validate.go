@@ -121,7 +121,7 @@ func validateBytecodeWireFunction(p *Program, fi int) error {
 		return err
 	}
 	for _, r := range f.CacheRegs {
-		if !validReg(r, len(f.Stack)) {
+		if r < 0 || r >= obj.Register(len(f.Stack)) {
 			return fmt.Errorf("%sinvalid cache Register", prefix)
 		}
 	}

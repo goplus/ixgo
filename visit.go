@@ -159,7 +159,7 @@ func (visit *visitor) program() {
 
 func (visit *visitor) finishGCLiveness() {
 	// Finish after lowering reflected methods, which may enable GC.
-	if visit.intp.gcEnabled || visit.intp.config.Mode&EnableBytecodeDispatch != 0 {
+	if visit.intp.gcEnabled {
 		for _, pfn := range visit.compiler.funcs {
 			if pfn != nil && pfn.index != nil {
 				pfn.initGCLiveness(visit.intp.gcEnabled)
@@ -319,10 +319,6 @@ func (visit *visitor) function(fn *ssa.Function) {
 	}
 	f.reserveTrackingSlot()
 
-	instructionExecution := instructionSupported && visit.intp.config.Mode&(EnableInstructionExecution|EnableBytecodeDispatch) != 0
-	if instructionExecution {
-		planInstructionLayout(pfn, visit)
-	}
 	var buf [32]*ssa.Value // avoid alloc in common case
 	var instructionBuffer [32]func(*frame)
 	for _, b := range fn.Blocks {
@@ -334,10 +330,6 @@ func (visit *visitor) function(fn *ssa.Function) {
 		sourceStart := len(pfn.ssaInstrs)
 		pfn.ssaInstrs = slices.Grow(pfn.ssaInstrs, len(b.Instrs))
 		ssaInstrs := pfn.ssaInstrs[sourceStart : sourceStart+len(b.Instrs)]
-		var descriptions []typedInstruction
-		if instructionSupported && visit.intp.config.Mode&(EnableInstructionDescriptions|EnableInstructionExecution|EnableBytecodeDispatch) != 0 {
-			descriptions = make([]typedInstruction, len(b.Instrs))
-		}
 		var index int
 		n := len(b.Instrs)
 		for i := 0; i < n; i++ {
@@ -380,22 +372,9 @@ func (visit *visitor) function(fn *ssa.Function) {
 					visit.intp.loadType(v.Type())
 				}
 			}
-			var ifn func(*frame)
-			if instructionExecution {
-				descriptions[index], ifn = compileInstruction(pfn, instr)
-			} else {
-				ifn = lowerStackInstr(visit.intp, pfn, instr)
-			}
+			ifn := lowerStackInstr(visit.intp, pfn, instr)
 			if ifn == nil {
 				continue
-			}
-			if !instructionExecution && instructionSupported && visit.intp.config.Mode&EnableInstructionDescriptions != 0 {
-				var dests []register
-				if call, ok := instr.(ssa.Value); ok {
-					dests = describeCallResults(pfn, call)
-				}
-				descriptions[index] = describeInstruction(pfn, instr, instr.Operands(buf[:0]), dests)
-				bindRuntimeRegisters(&descriptions[index])
 			}
 			if evalCall := visit.compiler.ctx.evalCallFn; evalCall != nil {
 				if call, ok := instr.(*ssa.Call); ok {
@@ -420,9 +399,6 @@ func (visit *visitor) function(fn *ssa.Function) {
 		}
 		pfn.ssaInstrs = pfn.ssaInstrs[:sourceStart+index]
 		offset := f.appendBlock(Instrs[:index])
-		if instructionSupported && descriptions != nil {
-			f.appendDescriptions(descriptions[:index])
-		}
 		if b == fn.Recover && visit.intp.config.Mode&DisableRecover == 0 {
 			f.installRecover(offset)
 		}
@@ -430,7 +406,7 @@ func (visit *visitor) function(fn *ssa.Function) {
 	if leave != nil {
 		pfn.needInject = true
 	}
-	namedResults, injectReturns := injectMissingRunDefers(pfn)
+	injectMissingRunDefers(pfn)
 	// Wrap after return injection: the first instruction can itself be Return.
 	fset := visit.compiler.ctx.FileSet
 	if entry != nil {
@@ -443,13 +419,11 @@ func (visit *visitor) function(fn *ssa.Function) {
 			return &FuncInfo{Function: fn, Frame: fr, fset: fset}
 		})
 	}
-	if (!instructionExecution || visit.intp.config.Mode&EnableBytecodeDispatch != 0) && visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.config.ExecutionTracker == nil &&
+	if visit.intp.config.Mode&DisableMemo == 0 && entry == nil && leave == nil && visit.intp.config.ExecutionTracker == nil &&
 		visit.intp.config.Mode&EnableTracing == 0 && visit.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 &&
 		visit.compiler.ctx.evalCallFn == nil && visit.compiler.ctx.debugFunc == nil {
 		applyMemoPlugin(pfn)
 	}
-	captureBytecodeExport(pfn, namedResults, injectReturns)
-	finishDispatch(pfn)
 	visit.base = f.assignPCs(visit.base, len(pfn.ssaInstrs))
 	pfn.planCleanup()
 	f.finishFrameLayout(pfn.elidedTuples)

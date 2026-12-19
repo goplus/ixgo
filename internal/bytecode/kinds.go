@@ -205,6 +205,8 @@ const (
 	DebugObjectNone DebugObjectKind = iota
 	DebugObjectVar
 	DebugObjectConst
+	DebugObjectFunc
+	DebugObjectBuiltin
 )
 
 func (k DebugObjectKind) String() string {
@@ -215,6 +217,10 @@ func (k DebugObjectKind) String() string {
 		return "var"
 	case DebugObjectConst:
 		return "const"
+	case DebugObjectFunc:
+		return "func"
+	case DebugObjectBuiltin:
+		return "builtin"
 	default:
 		return "unknown"
 	}

@@ -1,0 +1,206 @@
+package bytecodeexec
+
+import (
+	"fmt"
+	"math"
+	"reflect"
+	"unicode/utf8"
+
+	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
+)
+
+// Collection flags describe bound instructions, independently of the wire format.
+const (
+	CollectionCommaOK uint16 = 1 << iota
+	CollectionStringIter
+	CollectionBlocking
+)
+
+const collectionSliceLimit = min(1<<59, math.MaxInt)
+
+type collectionStringIter struct {
+	text string
+	pos  int
+}
+
+type collectionMapIter struct{ iter *reflect.MapIter }
+
+func (d *Instruction) runCollection(fr *interp.Frame) {
+	s := fr.Stack
+	switch d.Op {
+	case obj.OpMakeChan:
+		n, ok := collectionSize(s[d.Args[0]])
+		if !ok {
+			fr.RaiseRuntimeError(d.Source, "makechan: size out of range")
+		}
+		t := d.Type
+		if t.ChanDir() != reflect.BothDir {
+			t = reflect.ChanOf(reflect.BothDir, t.Elem())
+		}
+		v := reflect.MakeChan(t, n)
+		if t != d.Type {
+			v = v.Convert(d.Type)
+		}
+		s[d.Result] = v.Interface()
+	case obj.OpMakeMap:
+		n := 0
+		if len(d.Args) != 0 {
+			// A negative or unrepresentable map hint is equivalent to no hint.
+			n, _ = collectionSize(s[d.Args[0]])
+		}
+		s[d.Result] = reflect.MakeMapWithSize(d.Type, n).Interface()
+	case obj.OpMakeSlice:
+		n, ok := collectionSize(s[d.Args[0]])
+		if !ok || n >= collectionSliceLimit {
+			fr.RaiseRuntimeError(d.Source, "makeslice: len out of range")
+		}
+		c, ok := collectionSize(s[d.Args[1]])
+		if !ok || c >= collectionSliceLimit || c < n {
+			fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
+		}
+		s[d.Result] = reflect.MakeSlice(d.Type, n, c).Interface()
+	case obj.OpLookup:
+		container := collectionValue(s[d.Args[0]], d.Type)
+		key := s[d.Args[1]]
+		if d.Type.Kind() == reflect.String {
+			str := container.String()
+			i, ok := collectionSize(key)
+			if !ok || i >= len(str) {
+				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("index out of range [%v] with length %d", key, len(str)))
+			}
+			s[d.Result] = str[i]
+			return
+		}
+		v := container.MapIndex(collectionValue(key, d.Type.Key()))
+		ok := v.IsValid()
+		if !ok {
+			v = reflect.Zero(d.Type.Elem())
+		}
+		s[d.Result] = d.collectionResult(v, ok)
+	case obj.OpRange:
+		x := collectionValue(s[d.Args[0]], d.Type)
+		if d.Type.Kind() == reflect.String {
+			s[d.Result] = &collectionStringIter{text: x.String()}
+		} else {
+			s[d.Result] = &collectionMapIter{iter: x.MapRange()}
+		}
+	case obj.OpNext:
+		result := interp.Tuple{false, nil, nil}
+		if d.Flags&CollectionStringIter != 0 {
+			it := s[d.Args[0]].(*collectionStringIter)
+			if it.pos < len(it.text) {
+				r, width := utf8.DecodeRuneInString(it.text[it.pos:])
+				result[0], result[1], result[2] = true, it.pos, r
+				it.pos += width
+			}
+		} else {
+			it := s[d.Args[0]].(*collectionMapIter)
+			if it.iter != nil {
+				if it.iter.Next() {
+					result[0], result[1], result[2] = true, it.iter.Key().Interface(), it.iter.Value().Interface()
+				} else {
+					it.iter = nil
+				}
+			}
+		}
+		s[d.Result] = result
+	case obj.OpSelect:
+		d.runCollectionSelect(fr)
+	case obj.OpSend:
+		ch := collectionValue(s[d.Args[0]], d.Type)
+		value := collectionValue(s[d.Args[1]], d.Type.Elem())
+		if d.GC {
+			fr.Release()
+		}
+		ch.Send(value)
+	case obj.OpMapUpdate:
+		m := collectionValue(s[d.Args[0]], d.Type)
+		key := collectionValue(s[d.Args[1]], d.Type.Key())
+		// An invalid reflect.Value would delete the entry instead of storing nil.
+		m.SetMapIndex(key, collectionValue(s[d.Args[2]], d.Type.Elem()))
+	case obj.OpUnOp:
+		ch := collectionValue(s[d.Args[0]], d.Type)
+		if d.GC {
+			fr.Release()
+		}
+		v, ok := ch.Recv()
+		s[d.Result] = d.collectionResult(v, ok)
+	default:
+		panic("bytecodeexec: unbound collection opcode")
+	}
+}
+
+func (d *Instruction) collectionResult(v reflect.Value, ok bool) interp.Value {
+	if d.Flags&CollectionCommaOK != 0 {
+		return interp.Tuple{v.Interface(), ok}
+	}
+	return v.Interface()
+}
+
+func (d *Instruction) runCollectionSelect(fr *interp.Frame) {
+	s := fr.Stack
+	n := len(d.SelectDirs)
+	cases := make([]reflect.SelectCase, n, n+1)
+	for i, dir := range d.SelectDirs {
+		ch := reflect.ValueOf(s[d.Args[2*i]])
+		c := reflect.SelectCase{Dir: dir, Chan: ch}
+		if dir == reflect.SelectSend {
+			c.Send = collectionValue(s[d.Args[2*i+1]], ch.Type().Elem())
+		}
+		cases[i] = c
+	}
+	if d.Flags&CollectionBlocking == 0 {
+		cases = append(cases, reflect.SelectCase{Dir: reflect.SelectDefault})
+	}
+	if d.GC {
+		fr.Release()
+	}
+	chosen, recv, ok := reflect.Select(cases)
+	if chosen == n {
+		chosen = -1
+	}
+	result := make(interp.Tuple, 2, 2+d.Index)
+	result[0], result[1] = chosen, ok
+	for i, c := range cases[:n] {
+		if c.Dir == reflect.SelectRecv {
+			v := recv
+			if i != chosen || !ok {
+				v = reflect.Zero(c.Chan.Type().Elem())
+			}
+			result = append(result, v.Interface())
+		}
+	}
+	s[d.Result] = result
+}
+
+func collectionValue(x interp.Value, t reflect.Type) reflect.Value {
+	if x == nil {
+		return reflect.Zero(t)
+	}
+	return reflect.ValueOf(x)
+}
+
+// collectionSize accepts any non-negative integer representable as an int.
+func collectionSize(x interp.Value) (int, bool) {
+	if n, ok := x.(int); ok {
+		if n < 0 {
+			return 0, false
+		}
+		return n, true
+	}
+	v := reflect.ValueOf(x)
+	var n uint64
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n = uint64(v.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		n = v.Uint()
+	default:
+		return 0, false
+	}
+	if n > math.MaxInt {
+		return 0, false
+	}
+	return int(n), true
+}

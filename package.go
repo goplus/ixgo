@@ -19,29 +19,52 @@ package ixgo
 import "github.com/goplus/ixgo/reg"
 
 // PackageList returns the paths of registered packages.
+//
+// Deprecated: use reg.PackageList instead.
 func PackageList() []string { return reg.PackageList() }
 
 // LookupPackage loads a registered package and indexes its direct-call methods.
+//
+// Deprecated: use reg.LookupPackage instead.
 func LookupPackage(path string) (*Package, bool) { return reg.LookupPackage(path) }
 
 // RegisterPackage registers a package.
+//
+// Deprecated: use reg.RegisterPackage instead.
 func RegisterPackage(pkg *Package) { reg.RegisterPackage(pkg) }
 
 // RegisterPackageLazy registers a package with lazy initialization.
+//
+// Deprecated: use reg.RegisterPackageLazy instead.
 func RegisterPackageLazy(path string, load func() *Package) { reg.RegisterPackageLazy(path, load) }
 
-// RegisterPatch register pkg with "pkg@patch"
+// RegisterPatch register pkg with "pkg@patch".
+//
+// Deprecated: use reg.RegisterPatch instead.
 func RegisterPatch(pkg string, src ...interface{}) {
 	reg.RegisterPatch(pkg, src...)
 }
 
+// TypedConst describes a typed registered constant.
+//
+// Deprecated: use reg.TypedConst instead.
 type TypedConst = reg.TypedConst
+
+// UntypedConst describes an untyped registered constant.
+//
+// Deprecated: use reg.UntypedConst instead.
 type UntypedConst = reg.UntypedConst
+
+// Package describes a registered package.
+//
+// Deprecated: use reg.Package instead.
 type Package = reg.Package
 
 // RegisterDirectCalls registers generated direct-call bindings for pkgPath.
 // Registration must finish before constructing an interpreter that uses the
 // package. Later registrations replace bindings with the same selector.
+//
+// Deprecated: use reg.RegisterDirectCalls instead.
 func RegisterDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
 	reg.RegisterDirectCalls(pkgPath, bindings)
 }

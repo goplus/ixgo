@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"sync"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/goplus/ixgo/x/abi"
 )
 
@@ -95,58 +95,32 @@ func dynamicFunCall(interp *Interp, iv register, ir register, ia []register, des
 	}
 }
 
-type interpExt struct {
-	makeFuncs sync.Map
-}
+type interpExt struct{ makeFuncs directfunc.Values }
 
 // llgoClosure is the FFI-backed data block used by LLGo's reflect.MakeFunc.
-type llgoClosure struct {
-	fn  unsafe.Pointer
-	env unsafe.Pointer
+type llgoClosure struct{ fn, env unsafe.Pointer }
+
+func (i *interpExt) getMakeFuncValue(v reflect.Value) *functionValue {
+	c, _ := i.makeFuncs.Load(v).(*functionValue)
+	return c
 }
 
-func (i *interpExt) getMakeFuncValue(v reflect.Value) *DirectFuncVal {
-	pv := (*reflectValue)(unsafe.Pointer(&v))
-	return i.loadMakeFunc(pv.ptr)
-}
-
-func (i *interpExt) getMakeFuncVal(v interface{}) *DirectFuncVal {
-	e := (*emptyInterface)(unsafe.Pointer(&v))
-	return i.loadMakeFunc(e.word)
-}
-
-func (i *interpExt) loadMakeFunc(ptr unsafe.Pointer) *DirectFuncVal {
-	if ptr == nil {
+func (i *interpExt) getMakeFuncVal(v interface{}) *functionValue {
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Func || rv.IsNil() {
 		return nil
 	}
-	if r, ok := i.makeFuncs.Load(ptr); ok {
-		return r.(*DirectFuncVal)
-	}
-	r, ok := i.makeFuncs.Load((*llgoClosure)(ptr).fn)
-	if !ok {
-		return nil
-	}
-	return r.(*DirectFuncVal)
+	return i.getMakeFuncValue(rv)
 }
 
 func (pfn *function) makeFunction(typ reflect.Type, env []value) reflect.Value {
-	interp := pfn.Interp
-	c := &DirectFuncVal{interp: interp, pfn: pfn, typ: typ, env: env}
-	if v, ok := makeDirectFunction(*c, typ); ok {
-		interp.makeFuncs.Store((*reflectValue)(unsafe.Pointer(&v)).ptr, c)
-		return v
+	c := &functionValue{interp: pfn.Interp, pfn: pfn, typ: typ, env: env}
+	v, ok := directfunc.Make(typ, directfunc.New(c, callDirectFunc))
+	if !ok {
+		v = reflect.MakeFunc(typ, c.callReflect)
 	}
-	v := reflect.MakeFunc(typ, func(args []reflect.Value) []reflect.Value {
-		return interp.callFunctionByReflect(interp.tryDeferFrame(), pfn, typ, args, env)
-	})
-	fn := (*reflectValue)(unsafe.Pointer(&v)).ptr
-	interp.makeFuncs.Store((*llgoClosure)(fn).fn, c)
+	pfn.Interp.makeFuncs.Store(v, c, ok)
 	return v
-}
-
-func validateDirectFunc(typ reflect.Type, maker DirectFuncMaker) uintptr {
-	checkDirectFuncType(typ, maker)
-	return 0
 }
 
 func llgoClosureIdentity(word unsafe.Pointer, size uintptr) (pointer, env unsafe.Pointer, ok bool) {

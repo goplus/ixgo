@@ -130,11 +130,6 @@ type functionCode struct {
 	memoFlags        uint8
 	metadata         functionMetadata
 
-	// Keep optional descriptions after the closure backend fields so enabling
-	// instruction metadata does not shift the hot execution layout.
-	bytecodeExecution
-	export          bytecodeExportInfo
-	Code            []typedInstruction
 	memoDescription *memoDescription
 }
 
@@ -189,10 +184,7 @@ func (p *function) UnsafeRelease() {
 	p.gcPlan = nil
 	p.gcRegs = nil
 	p.gcReady = nil
-	p.Code = nil
 	p.memoDescription = nil
-	p.clearBytecodeExecution()
-	p.clearBytecodeExport()
 	p.Instrs = nil
 	p.Recover = nil
 	p.Blocks = nil
@@ -395,12 +387,10 @@ func (p *function) appendBlock(body []func(*frame)) int {
 	return pc
 }
 
-func (p *function) appendDescriptions(code []typedInstruction)  { p.Code = append(p.Code, code...) }
 func (p *function) replaceInstruction(pc int, run func(*frame)) { p.Instrs[pc] = run }
 
 func (p *function) installRecover(pc int) {
 	p.Recover = p.Instrs[pc:]
-	p.setBytecodeRecover(int32(pc))
 }
 
 func (p *function) assignPCs(base, count int) int {
@@ -472,11 +462,8 @@ func (p *function) installGCLiveness(plan *gcLivenessPlan, eager bool) {
 	p.gcPlan = nil
 }
 
-func (i *Interp) beginSourceBuild(observable bool) Mode {
-	i.bytecodeBindings = bytecodeBindings{}
-	mode := i.config.Mode
-	i.observable = observable || mode&EnableTracing != 0
-	return mode
+func (i *Interp) beginSourceBuild() Mode {
+	return i.config.Mode
 }
 
 func (i *Interp) bindSourceTypes(fset *token.FileSet, methods *typeutil.MethodSetCache, lookup TypeLookup, finder FindMethod, nested map[*types.Named]int, checkXGo bool) *TypesRecord {

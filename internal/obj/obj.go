@@ -3,6 +3,12 @@ package obj
 
 import "go/token"
 
+// PC is an instruction index within a function. Zero is the entry index.
+type PC int32
+
+// InvalidPC indicates that the frame has finished executing.
+const InvalidPC PC = -1
+
 type Register int
 type OperandKind uint8
 type CallKind uint8

@@ -79,6 +79,34 @@ func main() {
 `)
 }
 
+func TestModeFlags(t *testing.T) {
+	ixgoModes := ixgo.LastMode | (ixgo.LastMode - 1)
+	if overlap := (StaticLoad | NormalizeExport) & ixgoModes; overlap != 0 {
+		t.Fatalf("xgobuild mode flags overlap ixgo flags: %#x", overlap)
+	}
+	if StaticLoad&NormalizeExport != 0 {
+		t.Fatal("xgobuild mode flags overlap")
+	}
+	for _, tc := range []struct {
+		name string
+		mode ixgo.Mode
+	}{
+		{"dynamic", ixgo.DisableMemo | ixgo.EnableGCExecutionPlan},
+		{"static", StaticLoad | NormalizeExport},
+		{"combined", StaticLoad | NormalizeExport | ixgo.DisableMemo | ixgo.EnableGCExecutionPlan},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := NewContext(ixgo.NewContext(tc.mode))
+			if got, want := ctx.Importer == nil, tc.mode&StaticLoad != 0; got != want {
+				t.Fatalf("static loader = %v; want %v", got, want)
+			}
+			if got, want := ctx.Context.Mode, tc.mode|ixgo.CheckGopOverloadFunc; got != want {
+				t.Fatalf("mode = %#x; want %#x", got, want)
+			}
+		})
+	}
+}
+
 func TestCustomAutoLambdas(t *testing.T) {
 	const pkgPath = "example.com/tspx"
 	ctx := ixgo.NewContext(StaticLoad)
