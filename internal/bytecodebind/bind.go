@@ -32,11 +32,14 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/ixgo/reg"
+	"github.com/goplus/reflectx"
 )
 
 // Options resolves process-local values and host symbols. ResolveValue can
 // supply values that depend on the runtime type table or global storage.
 type Options struct {
+	MethodChecker func(reflect.Type, reflectx.Method) bool
+
 	BoundGlobals   func(map[string]interp.Value)
 	ReuseNamedType func(*types.Named) reflect.Type
 	BoundNamedType func(*types.Named, reflect.Type)
@@ -98,6 +101,14 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 		return nil, err
 	}
 	rt, record := runtimeTypes(decoder, hostTypes{resolve: opts.ResolveType, resolveHost: opts.ResolveHost, methods: methods})
+	bound := false
+	defer func() {
+		if !bound {
+			record.ResetContext()
+		}
+	}()
+	record.SetMethodChecker(opts.MethodChecker)
+
 	sourceType = record.LookupLocalTypes
 	if opts.ReuseNamedType != nil {
 		for id := range p.Types.Types {
@@ -270,6 +281,11 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 			}
 		}
 	}
+	// A REPL revision may share runtime types with other revisions.
+	if opts.ReuseNamedType == nil && opts.BoundNamedType == nil {
+		i.SetIcallContext(record)
+	}
+	bound = true
 	return i, nil
 }
 

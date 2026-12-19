@@ -229,7 +229,11 @@ func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Link(p)
+	return c.linkWithOptions(p, func(opts *bytecodebind.Options) {
+		if check := c.ctx.MethodChecker; check != nil {
+			opts.MethodChecker = check(c.ctx, pkg.Prog)
+		}
+	})
 }
 
 type sourceCompiler struct {
@@ -366,6 +370,12 @@ func (s *sourceCompiler) methods(t types.Type) {
 	set := s.pkg.Prog.MethodSets.MethodSet(t)
 	for n := 0; n < set.Len(); n++ {
 		sel := set.At(n)
+		if obj := sel.Obj().(*types.Func); !obj.Exported() && len(sel.Index()) > 1 {
+			// Installed packages export no binding for private implementation methods.
+			if _, native := s.compiler.ctx.Loader.LookupReflect(obj.Signature().Recv().Type()); native {
+				continue
+			}
+		}
 		fn := s.pkg.Prog.MethodValue(sel)
 		if fn == nil || len(fn.Blocks) == 0 {
 			continue

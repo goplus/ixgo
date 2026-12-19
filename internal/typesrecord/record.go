@@ -819,3 +819,17 @@ func (r *TypesRecord) ResetContext() {
 	r.Context.Reset()
 	rctxMethodMu.Unlock()
 }
+
+// IcallAlloc reports the slots owned by the record's reflection context.
+func (r *TypesRecord) IcallAlloc() int {
+	rctxMethodMu.Lock()
+	defer rctxMethodMu.Unlock()
+	return r.Context.IcallAlloc()
+}
+
+// SetMethodChecker configures interface slot allocation before binding types.
+func (r *TypesRecord) SetMethodChecker(check func(reflect.Type, reflectx.Method) bool) {
+	if check != nil {
+		r.Context.SetHasImethod(func(t reflect.Type, m reflectx.Method) bool { return m.FuncId != -1 && check(t, m) })
+	}
+}

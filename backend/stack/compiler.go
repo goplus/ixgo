@@ -88,6 +88,18 @@ func (c *Compiler) compileState(pkg *ssa.Package, session *replRunState) (out *c
 	}
 	b.runtime = interp.New(config)
 	b.record = typesrecord.New(reflectx.NewContext(), &pkg.Prog.MethodSets, c.ctx.Loader, b, c.ctx.NestedMap(), c.ctx.Mode&ixgo.CheckGopOverloadFunc != 0)
+	defer func() {
+		if out == nil {
+			b.record.ResetContext()
+		}
+	}()
+	if check := c.ctx.MethodChecker; check != nil {
+		b.record.SetMethodChecker(check(c.ctx, pkg.Prog))
+	}
+	if session == nil {
+		b.runtime.SetIcallContext(b.record)
+	}
+
 	for _, name := range slices.Sorted(maps.Keys(pkg.Members)) {
 		m := pkg.Members[name]
 		if fn, ok := m.(*ssa.Function); ok && (len(fn.Blocks) > 0 || func() bool {

@@ -39,7 +39,6 @@ func (i *Interp) SetSymbol(name string, v Value) {
 	}
 	i.symbols[name] = v
 }
-func (i *Interp) UnsafeRelease() {}
 func (i *Interp) runProgram(ctx context.Context, input string, args []string) (int, error) {
 	return i.Interp.RunProgram(ctx, func() func() {
 		return installCommandState(input, args, false).restore

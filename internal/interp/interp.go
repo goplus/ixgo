@@ -32,6 +32,7 @@ import (
 // Interp owns the executable functions and entry points of a stack program.
 // The compiler supplies their frame layouts and already-bound instructions.
 type Interp struct {
+	icall           IcallContext
 	config          Config
 	entries         map[string]*Function
 	symbols         map[string]Value
