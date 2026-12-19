@@ -8,6 +8,7 @@ import (
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/backend/bytecode"
 	"github.com/goplus/ixgo/backend/stack"
+	"github.com/goplus/ixgo/internal/interp"
 )
 
 type backendCompareCase struct {
@@ -115,6 +116,44 @@ func compileBackendCase(tb testing.TB, backend string, c backendCompareCase) bac
 	default:
 		tb.Fatalf("unknown backend %q", backend)
 		return nil
+	}
+}
+
+func TestBackendFrameCallCacheSlots(t *testing.T) {
+	// A multi-result call reserves a child frame slot for the caller.
+	const source = `package main
+func add(n int) int { return n + 1 }
+func pair(n int) (int, int) { return n, n + 1 }
+func singleLoop(n int) int {
+ s := 0
+ for i := 0; i < n; i++ { s += add(i) }
+ a, b := pair(s)
+ return a + b - s - 1
+}
+func singleLoopNoCache(n int) int {
+ s := 0
+ for i := 0; i < n; i++ { s += add(i) }
+ return s
+}
+`
+	for _, backend := range []string{"stack", "bytecode"} {
+		t.Run(backend, func(t *testing.T) {
+			i := compileBackendCase(t, backend, backendCompareCase{name: "frame_cache_slots", src: source}).(*interp.Interp)
+			t.Cleanup(i.UnsafeRelease)
+			for name, want := range map[string]bool{"singleLoop": true, "singleLoopNoCache": false} {
+				v, ok := i.GetSymbol(name)
+				if !ok {
+					t.Fatalf("missing function %s", name)
+				}
+				fn, _, ok := i.LookupFunctionValue(v)
+				if !ok {
+					t.Fatalf("missing compiled function %s", name)
+				}
+				if slot := fn.ChildFrame; (slot >= 0) != want {
+					t.Errorf("%s: child frame slot = %d, want cache = %t", name, slot, want)
+				}
+			}
+		})
 	}
 }
 
