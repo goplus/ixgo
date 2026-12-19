@@ -85,6 +85,38 @@ func main() {
 	}
 }
 
+func TestFieldAddrCacheReleasesReceiver(t *testing.T) {
+	if ixgo.IsLLGo {
+		t.Skip("skip llgo")
+	}
+	const source = `package main
+
+import "runtime"
+
+type record struct { value [8]int64 }
+
+var finalized = make(chan struct{}, 1)
+var sink *[8]int64
+
+func main() {
+	receiver := new(record)
+	runtime.SetFinalizer(receiver, func(*record) { finalized <- struct{}{} })
+	sink = &receiver.value
+	sink = nil
+	for i := 0; i < 5; i++ { runtime.GC() }
+	select {
+	case <-finalized:
+	default:
+		panic("cached receiver kept object alive")
+	}
+}
+`
+	mode := ixgo.ExperimentalSupportGC | ixgo.EnableCachedReg
+	if _, err := ixgo.NewContext(mode).RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNamedPointerFieldAddr(t *testing.T) {
 	const source = `package main
 
