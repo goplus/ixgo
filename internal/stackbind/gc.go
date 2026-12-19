@@ -29,13 +29,14 @@ func (c *compiler) gcExtraUses(in ssa.Instruction) []ssa.Value {
 	if !ok {
 		return nil
 	}
+	roots := uintptrCallRoots(call.Common())
 	closure, ok := call.Common().Value.(*ssa.MakeClosure)
 	if !ok {
-		return nil
+		return roots
 	}
 	if _, sync := in.(*ssa.Call); sync && (c.options.Observe != nil || c.options.EvalCall != nil || c.options.Debug != nil) {
-		return nil
+		return roots
 	}
 	// Lowered closure calls read the binding registers directly.
-	return closure.Bindings
+	return append(roots, closure.Bindings...)
 }

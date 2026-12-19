@@ -19,7 +19,7 @@ func init() {
 	reg.RegisterExternal("runtime.Goexit", goexit)
 	reg.RegisterExternal("runtime.Caller", caller)
 	reg.RegisterExternal("runtime.FuncForPC", funcForPC)
-	reg.RegisterExternal("runtime.Callers", callers)
+	reg.RegisterExternal("runtime.Callers", runtimeCallers)
 	reg.RegisterExternal("(*runtime.Frames).Next", framesNext)
 	reg.RegisterExternal("(*runtime.Func).FileLine", funcFileLine)
 	reg.RegisterExternal("runtime.Stack", stack)
@@ -44,8 +44,19 @@ func caller(fr *interp.Frame, skip int) (pc uintptr, file string, line int, ok b
 	return
 }
 
-// callers follows runtime.Callers' skip convention: 0 is runtime.Callers,
-// 1 is the caller frame, and 2 is its caller.
+// runtimeCallers includes the runtime.Callers frame before interpreted callers.
+func runtimeCallers(fr *interp.Frame, skip int, pcs []uintptr) int {
+	if len(pcs) == 0 {
+		return 0
+	}
+	if skip > 0 {
+		return callers(fr, skip-1, pcs)
+	}
+	pcs[0] = reflect.ValueOf(runtime.Callers).Pointer()
+	return 1 + callers(fr, 0, pcs[1:])
+}
+
+// callers collects interpreted frames, starting at the frame invoking the runtime.
 func callers(fr *interp.Frame, skip int, pcs []uintptr) int {
 	if len(pcs) == 0 {
 		return 0
@@ -147,7 +158,7 @@ func stack(fr *interp.Frame, buf []byte, all bool) int {
 		out.WriteString("goroutine 1 [running]:\n")
 	}
 	pcs := make([]uintptr, 64)
-	n := callers(fr, 1, pcs)
+	n := callers(fr, 0, pcs)
 	frames := runtime.CallersFrames(pcs[:n])
 	for {
 		f, more := framesNext(fr, frames)

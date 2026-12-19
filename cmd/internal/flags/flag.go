@@ -52,6 +52,7 @@ const (
 
 // AddBuildFlags adds the flags common to the build, run, and test commands.
 func AddBuildFlags(cmd *base.Command, mask BuildFlagMask) {
+	AddBackendFlag(&cmd.Flag)
 	cmd.Flag.BoolVar(&BuildX, "x", false, "print the commands.")
 	if mask&OmitVFlag != 0 {
 		cmd.Flag.BoolVar(&BuildV, "v", false, "print the names of packages as they are compiled.")

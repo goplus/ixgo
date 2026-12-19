@@ -22,6 +22,7 @@ import (
 	"github.com/goplus/ixgo/cmd/internal/base"
 	"github.com/goplus/ixgo/cmd/internal/build"
 	"github.com/goplus/ixgo/cmd/internal/export"
+	"github.com/goplus/ixgo/cmd/internal/flags"
 	"github.com/goplus/ixgo/cmd/internal/help"
 	"github.com/goplus/ixgo/cmd/internal/repl"
 	"github.com/goplus/ixgo/cmd/internal/run"
@@ -41,6 +42,7 @@ func mainUsage() {
 
 func init() {
 	base.Usage = mainUsage
+	flags.AddBackendFlag(flag.CommandLine)
 	base.Ixgo.Commands = []*base.Command{
 		run.Cmd,
 		build.Cmd,

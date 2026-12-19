@@ -64,6 +64,7 @@ func buildCmd(cmd *base.Command, args []string) {
 		mode |= ixgo.EnableDumpImports
 	}
 	ctx := ixgo.NewContext(mode)
+	ctx.Backend = flags.Backend
 	ctx.BuildContext = flags.BuildContext
 	path, _ = filepath.Abs(path)
 	isDir, err := load.IsDir(path)

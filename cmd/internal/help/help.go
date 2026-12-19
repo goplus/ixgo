@@ -53,7 +53,7 @@ var usageTemplate = `{{.Short | trim}}
 
 Usage:
 
-	{{.UsageLine}} <command> [arguments]
+	{{.UsageLine}} [global flags] <command> [arguments]
 
 The commands are:
 {{range .Commands}}{{if or (.Runnable) .Commands}}

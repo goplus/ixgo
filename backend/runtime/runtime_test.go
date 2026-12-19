@@ -64,6 +64,25 @@ func TestRuntimeCallersAndFrames(t *testing.T) {
 	}
 }
 
+func TestRuntimeCallersSkip(t *testing.T) {
+	_, f, fr := testFunction()
+	fr.Caller = f.NewFrame()
+	pcs := make([]uintptr, 3)
+	if n := runtimeCallers(fr, 0, pcs); n != 3 {
+		t.Fatalf("Callers(0) = %d frames, want 3", n)
+	}
+	first, _ := framesNext(fr, runtime.CallersFrames(pcs))
+	if first.Function != "runtime.Callers" {
+		t.Fatalf("Callers(0) starts at %q", first.Function)
+	}
+	if n := runtimeCallers(fr, 1, pcs); n != 2 || pcs[0] != fr.RuntimePC() || pcs[1] != fr.Caller.RuntimePC() {
+		t.Fatalf("Callers(1) = %d frames, PCs %v", n, pcs)
+	}
+	if n := runtimeCallers(fr, 2, pcs); n != 1 || pcs[0] != fr.Caller.RuntimePC() {
+		t.Fatalf("Callers(2) = %d frames, PCs %v", n, pcs)
+	}
+}
+
 func TestRuntimeStack(t *testing.T) {
 	_, _, fr := testFunction()
 	buf := make([]byte, 4096)
@@ -72,7 +91,7 @@ func TestRuntimeStack(t *testing.T) {
 		t.Fatal("runtime.Stack returned no data")
 	}
 	text := string(buf[:n])
-	if !strings.Contains(text, "goroutine") {
+	if !strings.Contains(text, "goroutine") || !strings.Contains(text, "main.test(") {
 		t.Fatalf("stack = %q", text)
 	}
 	if len(debugStack(fr)) == 0 {

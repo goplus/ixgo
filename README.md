@@ -79,9 +79,22 @@ ixgo version     # print version
 ixgo export      # export Go package to ixgo builtin package
 ```
 
+The default interpreter is Stack. Use `-backend=bytecode` to select Bytecode
+for `run`, `build`, `test`, or `repl`. The flag can also precede the command:
+
+```shell
+ixgo run -backend=bytecode main.go arg1
+ixgo -backend=bytecode repl
+```
+
+Build with `go build -tags ixgo_legacy_stack ./cmd/ixgo` to use the legacy
+Stack interpreter. That build supports `-backend=stack`.
+
 ### ixgo run mode
 ```
 Usage: ixgo run [build flags] [package] [arguments...]
+  -backend value
+        interpreter backend: stack, bytecode (default stack)
   -exp-gc
     	experimental support runtime.GC
   -mod value

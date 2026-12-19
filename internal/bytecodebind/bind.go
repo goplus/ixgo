@@ -29,6 +29,7 @@ import (
 	"github.com/goplus/ixgo/internal/bytecodeexec"
 	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/memo"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/ixgo/reg"
@@ -39,6 +40,8 @@ import (
 // supply values that depend on the runtime type table or global storage.
 type Options struct {
 	MethodChecker func(reflect.Type, reflectx.Method) bool
+	// SourceMemo analyzes the original SSA body at a function index. It is not used when loading artifacts.
+	SourceMemo func(int, memo.MemoInstaller)
 
 	BoundGlobals   func(map[string]interp.Value)
 	ReuseNamedType func(*types.Named) reflect.Type
@@ -264,6 +267,9 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 	}
 	if !p.GC && opts.Config.ExecutionTracker == nil && opts.BoundCode == nil {
 		bindNumeric(p, funcs, decoder)
+	}
+	if opts.SourceMemo != nil && opts.Config.ExecutionTracker == nil && opts.Config.Hooks == nil && opts.BoundCode == nil {
+		bindMemo(funcs, opts.SourceMemo)
 	}
 	if err := bindMainSymbols(p, i, funcs, decoder, rt, opts); err != nil {
 		return nil, err

@@ -147,9 +147,11 @@ func (c *Compiler) compileState(pkg *ssa.Package, session *replRunState) (out *c
 		set := pkg.Prog.MethodSets.MethodSet(typ)
 		for j := 0; j < set.Len(); j++ {
 			sel := set.At(j)
-			// Promoted methods are resolved by the embedded receiver's binding.
-			if len(sel.Index()) != 1 {
-				continue
+			if len(sel.Index()) > 1 {
+				recv := sel.Obj().(*types.Func).Signature().Recv().Type()
+				if _, native := c.ctx.Loader.LookupReflect(recv); native {
+					continue // Host methods use the embedded receiver's native binding.
+				}
 			}
 			if fn := pkg.Prog.MethodValue(sel); fn != nil && len(fn.Blocks) != 0 && !uninstantiated(fn) {
 				b.reserve(fn)
@@ -245,6 +247,7 @@ func (b *compilation) bind(fn *ssa.Function) *interp.Function {
 		GC:   b.compiler.ctx.Mode&ixgo.ExperimentalSupportGC != 0,
 		Type: b.runtimeType, Global: b.global, Tracker: b.compiler.Config.ExecutionTracker,
 		CacheFieldAddr: b.compiler.ctx.Mode&ixgo.EnableCachedReg != 0,
+		AssertionError: b.assertionError,
 		Layout:         layout, EvalCall: eval, Memo: b.memo, MethodVersion: b.compiler.ctx.ExternalVersion,
 		Direct:         b.directCall,
 		ResolveMethod:  b.resolveMethod,

@@ -20,6 +20,7 @@ import (
 	"github.com/goplus/ixgo/internal/bytecodegen"
 	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/memo"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/internal/ssarules"
 	"github.com/goplus/ixgo/load"
@@ -222,14 +223,27 @@ func splitSymbol(symbol string) (string, string, bool) {
 }
 
 // Compile lowers SSA into bytecode and links it with the current host bindings.
+// A registered memo optimizer applies only to source compilation, not artifacts.
 // Call RunInit before running package code. Compilation requires exclusive
 // access to the source context and SSA program.
 func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
-	p, err := c.lower(pkg)
+	var source []*ssa.Function
+	var collect func(*ssa.Function)
+	var optimize ixgo.MemoPlugin
+	if c.Config.ExecutionTracker == nil && c.Config.Hooks == nil {
+		optimize = c.ctx.MemoOptimizer()
+	}
+	if optimize != nil {
+		collect = func(fn *ssa.Function) { source = append(source, fn) }
+	}
+	p, err := c.lowerSource(pkg, nil, collect)
 	if err != nil {
 		return nil, err
 	}
 	return c.linkWithOptions(p, func(opts *bytecodebind.Options) {
+		if optimize != nil {
+			opts.SourceMemo = func(index int, installer memo.MemoInstaller) { optimize(installer, source[index]) }
+		}
 		if check := c.ctx.MethodChecker; check != nil {
 			opts.MethodChecker = check(c.ctx, pkg.Prog)
 		}
@@ -252,7 +266,11 @@ type sourceCompiler struct {
 
 func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
 
-func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionCompiler)) (_ *bc.Program, err error) {
+func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionCompiler)) (*bc.Program, error) {
+	return c.lowerSource(pkg, layout, nil)
+}
+
+func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompiler), collect func(*ssa.Function)) (_ *bc.Program, err error) {
 	if pkg == nil || pkg.Prog == nil || pkg.Pkg == nil {
 		return nil, fmt.Errorf("bytecode: missing SSA package")
 	}
@@ -304,6 +322,9 @@ func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionC
 			layout(i, &f)
 		}
 		p.Functions = append(p.Functions, f.code)
+		if collect != nil {
+			collect(fn)
+		}
 	}
 	if s.linkErr != nil {
 		return nil, s.linkErr

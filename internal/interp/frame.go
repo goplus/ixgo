@@ -213,6 +213,11 @@ func (fr *Frame) Goexit() {
 
 // Go invokes the evaluated target and arguments in a new goroutine.
 func (fr *Frame) Go(target Value, args []Value) {
+	fr.GoWithRoots(target, args, nil)
+}
+
+// GoWithRoots keeps pointer operands of uintptr arguments alive through the call.
+func (fr *Frame) GoWithRoots(target Value, args, roots []Value) {
 	fn := fr.Function
 	i := fn.Interp
 	var handle func(*Frame, any, bool)
@@ -226,6 +231,7 @@ func (fr *Frame) Go(target Value, args []Value) {
 	i.goroutines.Add(1)
 	go func() {
 		defer i.goroutines.Add(-1)
+		defer runtime.KeepAlive(roots)
 		if handle != nil {
 			defer func() {
 				switch v := recover().(type) {
@@ -307,6 +313,7 @@ func (fr *Frame) unwind(arg Value) {
 }
 
 func (fr *Frame) runDefer(d *Defer) {
+	defer runtime.KeepAlive(d.Roots)
 	ok := false
 	defer func() {
 		if !ok {

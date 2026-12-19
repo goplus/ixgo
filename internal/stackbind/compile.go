@@ -696,12 +696,14 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		if err != nil {
 			return nil, err
 		}
+		call.Roots = c.uintptrRootRegs(&instr.Call)
 		return call.bind(c.reg(instr.DeferStack)), nil
 	case *ssa.Go:
 		call, err := c.captureCall(&instr.Call, c.sourceOf(instr))
 		if err != nil {
 			return nil, err
 		}
+		call.Roots = c.uintptrRootRegs(&instr.Call)
 		return call.bindGo(), nil
 	default:
 		return nil, fmt.Errorf("unsupported SSA instruction %T", instr)
@@ -729,6 +731,18 @@ func onlyStaticClosureCalls(closure *ssa.MakeClosure) bool {
 }
 
 func (c *compiler) call(instr *ssa.Call) (interp.Instruction, error) {
+	roots := c.uintptrRootRegs(&instr.Call)
+	run, err := c.lowerCall(instr, roots)
+	if err == nil && len(roots) != 0 {
+		return func(fr *frame) {
+			defer runtime.KeepAlive(captureRoots(fr, roots))
+			run(fr)
+		}, nil
+	}
+	return run, err
+}
+
+func (c *compiler) lowerCall(instr *ssa.Call, roots []register) (interp.Instruction, error) {
 	call := &instr.Call
 	result := c.reg(instr)
 	if builtin, ok := call.Value.(*ssa.Builtin); ok {
@@ -785,7 +799,7 @@ func (c *compiler) call(instr *ssa.Call) (interp.Instruction, error) {
 		switch target := target.(type) {
 		case *interp.Function:
 			c.childCache = c.childCache || target.Results > 1
-			if target.ShortLeaf && target.Results == 1 && target.Args == 1 && target.Env == 0 && len(args) == 1 && result >= 0 && dests == nil && c.options.Observe == nil && c.options.EvalCall == nil {
+			if target.ShortLeaf && roots == nil && target.Results == 1 && target.Args == 1 && target.Env == 0 && len(args) == 1 && result >= 0 && dests == nil && c.options.Observe == nil && c.options.EvalCall == nil {
 				// A later call can still reserve the caller's spare frame register.
 				c.shortCalls = append(c.shortCalls, shortCallSite{len(c.Instructions), target, args[0], result})
 				return interp.RunReturn0, nil // replaced before publishing the body

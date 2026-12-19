@@ -55,6 +55,10 @@ func (b *compilation) linkedGlobal(g *ssa.Global, link *load.LinkSym) reflect.Va
 		}
 	}
 	want := b.runtimeType(g.Type())
+	if !v.IsValid() && name.PkgPath == g.Pkg.Pkg.Path() && name.Name == ".inittask" {
+		// The interpreter executes SSA init directly and has no native init task.
+		return reflect.New(want.Elem())
+	}
 	if !v.IsValid() || !hostbind.SameLinkLayout(v.Type(), want) {
 		panic(fmt.Errorf("unresolved or incompatible //go:linkname %s", link))
 	}

@@ -73,6 +73,7 @@ type capturedCall struct {
 	Method        string
 	ResolveMethod methodResolver
 	Args          []register
+	Roots         []register
 	Source        interp.Source
 }
 
@@ -110,13 +111,13 @@ func (c capturedCall) bind(owner register) interp.Instruction {
 	if owner < 0 {
 		return func(fr *frame) {
 			target, args := c.capture(fr)
-			fr.PushDefer(&interp.Defer{Fn: target, Args: args})
+			fr.PushDefer(&interp.Defer{Fn: target, Args: args, Roots: captureRoots(fr, c.Roots)})
 		}
 	}
 	return func(fr *frame) {
 		token := fr.Get(owner)
 		target, args := c.capture(fr)
-		interp.PushOuterDefer(token, &interp.Defer{Fn: target, Args: args})
+		interp.PushOuterDefer(token, &interp.Defer{Fn: target, Args: args, Roots: captureRoots(fr, c.Roots)})
 	}
 }
 
@@ -149,5 +150,11 @@ func bindDeferStackPointer(dst register, typ reflect.Type) interp.Instruction {
 }
 
 func (c capturedCall) bindGo() interp.Instruction {
-	return func(fr *frame) { fr.Go(c.capture(fr)) }
+	if len(c.Roots) == 0 {
+		return func(fr *frame) { fr.Go(c.capture(fr)) }
+	}
+	return func(fr *frame) {
+		target, args := c.capture(fr)
+		fr.GoWithRoots(target, args, captureRoots(fr, c.Roots))
+	}
 }

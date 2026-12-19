@@ -65,6 +65,23 @@ func closure() int { n := 41; f := func() int { return n + 1 }; return f() }
 		fn: "closure", want: 42,
 	},
 	{
+		name: "embedded_methods",
+		src: `package main
+
+type leaf struct{ value int }
+func (p *leaf) valueOf() int { return p.value }
+type middle struct{ *leaf }
+type outer struct{ middle }
+type value interface{ valueOf() int }
+func embedded() int {
+	p := &outer{middle: middle{leaf: &leaf{value: 42}}}
+	var v value = p
+	return p.valueOf() + v.valueOf()
+}
+`,
+		fn: "embedded", want: 84,
+	},
+	{
 		name: "deferred",
 		src: `package main
 func deferred() (n int) { defer func() { n++ }(); return 41 }
