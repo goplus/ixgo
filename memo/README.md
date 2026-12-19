@@ -10,7 +10,10 @@ it explicitly, so CLI runs enable memoization by default.
 Add a blank import to the program that creates or runs the interpreter:
 
 ```go
-import _ "github.com/goplus/ixgo/memo"
+import (
+    _ "github.com/goplus/ixgo/backend/stack" // register the default compiler
+    _ "github.com/goplus/ixgo/memo"          // enable its optional optimizer
+)
 ```
 
 The package registers the memo plugin during `init`. Without this import, ixgo keeps

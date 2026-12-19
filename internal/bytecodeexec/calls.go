@@ -12,11 +12,12 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 )
 
-// CallPlan holds immutable operands not shared by all call forms.
+// CallPlan holds operands and per-site dispatch state for special calls.
 type CallPlan struct {
 	Closure *interp.Function
 	Method  string
 	Builtin *BuiltinCall
+	invoke  *invokePlan
 }
 
 func (d *Instruction) runSpecialCall(fr *interp.Frame) {
@@ -35,12 +36,7 @@ func (d *Instruction) runSpecialCall(fr *interp.Frame) {
 				fr.Set(d.Result, v)
 			}
 		default:
-			switch target := fr.LookupMethod(fr.Get(d.Target), p.Method, d.Source).(type) {
-			case *interp.Function:
-				target.Call(fr, d.Result, d.Args, d.Dests, nil)
-			case reflect.Value:
-				fr.CallDynamic(target, d.Result, d.Args, d.Dests)
-			}
+			d.runInvoke(fr)
 		}
 		return
 	}
@@ -133,9 +129,11 @@ func BindBuiltinCall(name string, source obj.Source, argc int, async bool, inter
 // RunDeferred runs a builtin using captured values. A directly deferred recover
 // cannot recover the panic of the function that deferred it.
 func (b *BuiltinCall) RunDeferred(fr *interp.Frame, args []interp.Value) {
-	if b.name != "recover" {
-		b.run(fr, args, nil)
+	if b.name == "recover" {
+		fr.RecoverDeferred()
+		return
 	}
+	b.run(fr, args, nil)
 }
 
 func builtinArg(args []interp.Value, regs []obj.Register, j int) interp.Value {

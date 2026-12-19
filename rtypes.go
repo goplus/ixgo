@@ -220,8 +220,8 @@ func (r *TypesLoader) Import(path string) (*types.Package, error) {
 		r.Import(dep)
 	}
 	if len(pkg.Source) > 0 {
-		tp, ok := r.ctx.pkgs[pkg.Path]
-		if !ok {
+		tp := r.ctx.SourcePackage(pkg.Path)
+		if tp == nil {
 			var err error
 			tp, err = r.ctx.addImportFile(pkg.Path, pkg.Name+".go", pkg.Source)
 			if err != nil {

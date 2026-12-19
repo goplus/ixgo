@@ -8,7 +8,6 @@ import (
 	"go/types"
 	"go/version"
 	"io"
-	"maps"
 	"math"
 	"reflect"
 	"runtime"
@@ -19,9 +18,12 @@ import (
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/bytecodebind"
 	"github.com/goplus/ixgo/internal/bytecodegen"
+	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
-	"github.com/goplus/reflectx"
+	"github.com/goplus/ixgo/internal/ssarules"
+	"github.com/goplus/ixgo/load"
+	"github.com/goplus/ixgo/reg"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -95,7 +97,9 @@ func (c *Compiler) Load(r io.Reader, validate bool) (*interp.Interp, error) {
 
 // Link binds a decoded bytecode program to the compiler context.
 // Call RunInit before running package code.
-func (c *Compiler) Link(p *Program) (*interp.Interp, error) {
+func (c *Compiler) Link(p *Program) (*interp.Interp, error) { return c.linkWithOptions(p, nil) }
+
+func (c *Compiler) linkWithOptions(p *Program, configure func(*bytecodebind.Options)) (*interp.Interp, error) {
 	dec, err := bc.ValidateTypes(p)
 	if err != nil {
 		return nil, err
@@ -115,6 +119,19 @@ func (c *Compiler) Link(p *Program) (*interp.Interp, error) {
 			}
 		}
 	}
+	external := func(name string) (reflect.Value, bool) {
+		if c.ResolveHost != nil {
+			if v, ok := c.ResolveHost(name); ok {
+				return v, true
+			}
+		}
+		return c.ctx.LookupExternal(name)
+	}
+	resolver := hostbind.Resolver{External: external, Installed: loader.Installed, ReflectType: loader.LookupReflect}
+	source := make(map[string]bool)
+	for _, pkg := range p.Packages {
+		source[pkg.Path] = !pkg.Host
+	}
 	externals := make(map[string]bc.External, len(p.Externals))
 	for _, e := range p.Externals {
 		externals[e.Symbol] = e
@@ -126,58 +143,67 @@ func (c *Compiler) Link(p *Program) (*interp.Interp, error) {
 		}
 		pkgPath, name, ok := splitSymbol(g.Name)
 		if ok {
-			if pkg, ok := loader.Installed(pkgPath); ok {
-				globals[g.Name] = pkg.Vars[name]
-			}
+			globals[g.Name] = resolver.InstalledGlobal(pkgPath, name)
 		}
 	}
-	return bytecodebind.BindValidated(p, dec, bytecodebind.Options{
+	ctx := c.ctx
+	opts := bytecodebind.Options{
 		Config: c.Config, ResolveType: loader.LookupReflect,
+		ExternalMethod: c.ctx.LookupExternalMethod, DirectMethod: reg.LookupDirectCallMethod,
+		MethodVersion: func() uint64 { return ctx.ExternalVersion() + reg.DirectCallMethodVersion() },
+		LinkHost:      resolver.LinkFunction,
+		ResolveDirect: func(symbol string, sig *types.Signature) (reg.DirectCallAdapter, bool) {
+			if _, ok := external(symbol); ok || externals[symbol].Link {
+				return nil, false
+			}
+			a, ok := reg.LookupDirectCall(symbol)
+			return a, ok && hostbind.DirectCallTypesCompatible(func(path string) bool { return source[path] }, sig)
+		},
 		ResolveValue: func(v bc.Value) (interp.Value, error) {
 			if v.Kind == bc.ValueGlobal {
 				if addr := globals[v.Text]; addr.IsValid() {
 					return addr.Interface(), nil
 				}
+				if addr, ok := c.ctx.LookupExternal(v.Text); ok {
+					return addr.Interface(), nil
+				}
 			}
 			return nil, fmt.Errorf("bytecode: unresolved %s %q", v.Kind, v.Text)
 		},
-		ResolveHost: func(symbol string) (reflect.Value, bool) {
-			if resolve := c.ResolveHost; resolve != nil {
-				if v, ok := resolve(symbol); ok {
-					return v, true
-				}
+		ResolveGlobal: func(name string) (reflect.Value, bool) {
+			if v, ok := external(name); ok {
+				return v, true
 			}
-			e, ok := externals[symbol]
-			if !ok {
-				return reflect.Value{}, false
-			}
-			if e.Receiver != 0 {
-				if t, err := dec.Type(e.Receiver); err == nil {
-					if rt, ok := loader.LookupReflect(t); ok {
-						if m, ok := reflectx.MethodByName(rt, e.Name); ok {
-							return m.Func, true
-						}
-					}
-				}
-				return reflect.Value{}, false
-			}
-			switch e.Package + "." + e.Name {
-			case "runtime.Goexit":
-				return reflect.ValueOf((*interp.Frame).Goexit), true
-			case "os.Exit":
-				return reflect.ValueOf(func(fr *interp.Frame, code int) { fr.Function.Interp.Exit(code) }), true
-			}
-			if pkg, ok := loader.Installed(e.Package); ok {
-				if v, ok := pkg.Funcs[e.Name]; ok {
-					return v, true
-				}
-				if e.Name == "init" {
-					return reflect.ValueOf(func() {}), true
-				}
+			if path, key, ok := splitSymbol(name); ok {
+				v := resolver.InstalledGlobal(path, key)
+				return v, v.IsValid()
 			}
 			return reflect.Value{}, false
 		},
-	})
+		ResolveOverride: external,
+		ResolveHost: func(symbol string) (reflect.Value, bool) {
+			if v, ok := external(symbol); ok {
+				return v, true
+			}
+			e, ok := externals[symbol]
+			if !ok || e.Link {
+				return reflect.Value{}, false
+			}
+			var recv types.Type
+			if e.Receiver != 0 {
+				var err error
+				recv, err = dec.Type(e.Receiver)
+				if err != nil {
+					return reflect.Value{}, false
+				}
+			}
+			return resolver.InstalledFunction(e.Package, e.Name, recv)
+		},
+	}
+	if configure != nil {
+		configure(&opts)
+	}
+	return bytecodebind.BindValidated(p, dec, opts)
 }
 
 func compatibleVersion(a, b string) bool {
@@ -207,6 +233,8 @@ func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
 }
 
 type sourceCompiler struct {
+	links       hostbind.Links
+	linkErr     error
 	compiler    *Compiler
 	pkg         *ssa.Package
 	program     bc.Program
@@ -218,11 +246,22 @@ type sourceCompiler struct {
 	methodTypes typeutil.Map
 }
 
-func (c *Compiler) lower(pkg *ssa.Package) (_ *bc.Program, err error) {
+func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
+
+func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionCompiler)) (_ *bc.Program, err error) {
 	if pkg == nil || pkg.Prog == nil || pkg.Pkg == nil {
 		return nil, fmt.Errorf("bytecode: missing SSA package")
 	}
 	s := &sourceCompiler{compiler: c, pkg: pkg, types: bc.NewTypeEncoder(), bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string)}
+	s.links, err = hostbind.IndexLinks(pkg.Prog, func(p *ssa.Package) []*load.LinkSym {
+		if src := c.ctx.SourcePackage(p.Pkg.Path()); src != nil && src.Package == p.Pkg {
+			return src.Links
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	p := &s.program
 	mode := c.ctx.Mode & (ixgo.DisableRecover | ixgo.EnableCachedReg | ixgo.ExperimentalSupportGC)
 	*p = bc.Program{Version: bc.Version, GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler, Mode: bc.Mode(mode), GC: mode&ixgo.ExperimentalSupportGC != 0, Main: pkg.Pkg.Path()}
@@ -245,21 +284,25 @@ func (c *Compiler) lower(pkg *ssa.Package) (_ *bc.Program, err error) {
 		_, installed := c.ctx.Loader.Installed(dep.Pkg.Path())
 		p.Packages = append(p.Packages, bc.Package{Path: dep.Pkg.Path(), Name: dep.Pkg.Name(), Host: installed && (init == nil || len(init.Blocks) == 0)})
 	}
-	for _, name := range slices.Sorted(maps.Keys(pkg.Members)) {
-		if fn, ok := pkg.Members[name].(*ssa.Function); ok && len(fn.Blocks) != 0 && (fn.TypeParams().Len() == 0 || len(fn.TypeArgs()) != 0) {
-			s.body(fn)
-		}
-	}
+	s.lowerMainMembers()
+	s.lowerSymbolMethods()
 	for _, t := range pkg.Prog.RuntimeTypes() {
 		s.methods(t)
 	}
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]
-		f := functionCompiler{sourceCompiler: s, fn: fn, regs: make(map[ssa.Value]obj.Register)}
+		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
+		f := functionCompiler{sourceCompiler: s, fn: fn, regs: make(map[ssa.Value]obj.Register), replMain: layout != nil && fn == pkg.Func("main"), collectSource: collectSource}
 		if err := f.compile(); err != nil {
 			return nil, fmt.Errorf("bytecode: %s: %w", fn, err)
 		}
+		if layout != nil {
+			layout(i, &f)
+		}
 		p.Functions = append(p.Functions, f.code)
+	}
+	if s.linkErr != nil {
+		return nil, s.linkErr
 	}
 	if err := s.types.Err(); err != nil {
 		return nil, err
@@ -295,6 +338,19 @@ func (s *sourceCompiler) external(fn *ssa.Function) string {
 		e.Receiver = s.types.Add(recv.Type())
 	}
 	s.externals[fn] = sym
+	if link := s.links.Function(fn); link != nil {
+		e.Link, e.Package, e.Name = true, link.Linkname.PkgPath, link.Linkname.Name
+		if target := s.links.SourceFunction(link.Linkname); target != nil {
+			if len(target.Blocks) != 0 {
+				id := s.body(target)
+				if recv := target.Signature.Recv(); recv != nil {
+					s.addMethod(recv.Type(), target.Name(), id)
+				}
+			} else if s.links.Function(target) != nil {
+				s.external(target)
+			}
+		}
+	}
 	s.program.Externals = append(s.program.Externals, e)
 	return sym
 }
@@ -314,7 +370,7 @@ func (s *sourceCompiler) methods(t types.Type) {
 		if fn == nil || len(fn.Blocks) == 0 {
 			continue
 		}
-		s.program.Methods = append(s.program.Methods, bc.Method{Type: s.types.Add(t), Name: sel.Obj().Name(), Function: s.body(fn)})
+		s.addMethod(t, sel.Obj().Name(), s.body(fn))
 	}
 }
 
@@ -328,18 +384,32 @@ func (s *sourceCompiler) global(g *ssa.Global) string {
 	init := g.Pkg.Func("init")
 	host = host && (init == nil || len(init.Blocks) == 0)
 	s.globals[g] = sym
-	s.program.Globals = append(s.program.Globals, bc.Global{Name: sym, Type: s.types.Add(g.Type().Underlying().(*types.Pointer).Elem()), External: host, Host: host})
+	out := bc.Global{Name: sym, Type: s.types.Add(g.Type().Underlying().(*types.Pointer).Elem()), External: host, Host: host}
+	if link := s.links.Global(g); link != nil {
+		t := link.Linkname
+		if target := s.links.SourceGlobal(t); target != nil {
+			if hostbind.GlobalInitialized(g) && hostbind.GlobalInitialized(target) {
+				s.linkErr = fmt.Errorf("duplicated definition of symbol %s.%s, from %s and %s", t.PkgPath, t.Name, link.PkgPath, t.PkgPath)
+			}
+			out.External, out.Host, out.Alias = false, false, s.global(target)
+		} else {
+			out.External, out.Host, out.Binding = true, false, t.PkgPath+"."+t.Name
+		}
+	}
+	s.program.Globals = append(s.program.Globals, out)
 	return sym
 }
 
 type functionCompiler struct {
+	replMain bool
 	*sourceCompiler
-	fn           *ssa.Function
-	code         bc.Function
-	regs         map[ssa.Value]obj.Register
-	extracts     map[*ssa.Extract]bool
-	sourceInstrs []ssa.Instruction
-	err          error
+	fn            *ssa.Function
+	code          bc.Function
+	regs          map[ssa.Value]obj.Register
+	extracts      map[*ssa.Extract]bool
+	sourceInstrs  []ssa.Instruction
+	collectSource bool
+	err           error
 }
 
 func (f *functionCompiler) typ(t types.Type) bc.TypeID {
@@ -349,7 +419,15 @@ func (f *functionCompiler) typ(t types.Type) bc.TypeID {
 func (f *functionCompiler) compile() error {
 	fn := f.fn
 	name := fn.String()
-	f.code = bc.Function{Name: name, NameMetadata: name, Signature: f.typ(fn.Signature), Args: len(fn.Params), Env: len(fn.FreeVars), Results: fn.Signature.Results().Len(), ChildFrame: -1, EntryPos: fn.Pos()}
+	runtimeName, autogenerated := interp.FormatRuntimeName(name, fn.Signature.Recv() == nil && fn.Signature.Params().Len() > 0 && types.IsInterface(fn.Signature.Params().At(0).Type()))
+	entry := interp.DeclarationPos(nil, fn.Name(), fn.Pos())
+	if autogenerated || strings.Contains(runtimeName, "struct{") {
+		entry = token.NoPos
+	}
+	if syntax := fn.Syntax(); fn.Synthetic == "" && syntax != nil {
+		entry = syntax.Pos()
+	}
+	f.code = bc.Function{Name: name, NameMetadata: runtimeName, Signature: f.typ(fn.Signature), Args: len(fn.Params), Env: len(fn.FreeVars), Results: fn.Signature.Results().Len(), ChildFrame: -1, EntryPos: entry}
 	if fn.Pkg != nil {
 		f.code.Package = fn.Pkg.Pkg.Path()
 		if fn.Pkg.Members[fn.Name()] == fn {
@@ -388,6 +466,10 @@ func (f *functionCompiler) compile() error {
 				if f.extracts[in] {
 					continue
 				}
+			case *ssa.UnOp:
+				if ssarules.SkipArrayRangeDeref(in) {
+					continue
+				}
 			case *ssa.DebugRef:
 				continue
 			case *ssa.Phi:
@@ -408,7 +490,9 @@ func (f *functionCompiler) compile() error {
 			d.Result = d.RuntimeResult
 			d.Aux = bc.PackAux(a)
 			f.code.Code = append(f.code.Code, d)
-			f.sourceInstrs = append(f.sourceInstrs, in)
+			if f.collectSource {
+				f.sourceInstrs = append(f.sourceInstrs, in)
+			}
 			pos := in.Pos()
 			if _, ok := in.(*ssa.RunDefers); ok && fn.Syntax() != nil {
 				pos = fn.Syntax().End()
@@ -486,7 +570,17 @@ func (f *functionCompiler) lowerControl(in ssa.Instruction, d *bc.Instruction, a
 		a.Kind, a.Index = bc.AuxExtract, in.Index
 		d.RuntimeArgs = []obj.Register{f.reg(in.Tuple)}
 	case *ssa.BinOp:
-		a.Kind, a.Op, a.Type, a.RightType = bc.AuxBinaryOp, in.Op, f.typ(in.X.Type()), f.typ(in.Y.Type())
+		left, right := in.X.Type(), in.Y.Type()
+		if left == types.Typ[types.UntypedNil] {
+			left = right
+		}
+		if right == types.Typ[types.UntypedNil] {
+			right = left
+		}
+		if left == types.Typ[types.UntypedNil] {
+			left, right = types.NewInterfaceType(nil, nil).Complete(), types.NewInterfaceType(nil, nil).Complete()
+		}
+		a.Kind, a.Op, a.Type, a.RightType = bc.AuxBinaryOp, in.Op, f.typ(left), f.typ(right)
 		d.RuntimeArgs = []obj.Register{f.reg(in.X), f.reg(in.Y)}
 	case *ssa.UnOp:
 		if in.Op == token.ARROW {
@@ -655,7 +749,7 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 func (f *functionCompiler) callDests(call *ssa.Call) []obj.Register {
 	n := call.Call.Signature().Results().Len()
 	refs := *call.Referrers()
-	if n < 2 || len(refs) == 0 {
+	if f.replMain || n < 2 || len(refs) == 0 {
 		return nil
 	}
 	dests := make([]obj.Register, n)
@@ -857,4 +951,11 @@ func (f *functionCompiler) lowerField(x ssa.Value, result types.Type, index int,
 	a.RuntimeSource = f.reg(x)
 	d.RuntimeArgs = []obj.Register{a.RuntimeSource}
 	return true
+}
+
+func (s *sourceCompiler) addMethod(t types.Type, name string, id uint32) {
+	m := bc.Method{Type: s.types.Add(t), Name: name, Function: id}
+	if !slices.Contains(s.program.Methods, m) {
+		s.program.Methods = append(s.program.Methods, m)
+	}
 }

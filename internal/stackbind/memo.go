@@ -19,24 +19,10 @@ import (
 
 const memoCacheLimit = 4096
 
-// MemoInstaller binds a plugin's analyzed plan to the compiled stack body.
-type MemoInstaller interface {
-	InstallScalarMemo()
-	InstallAccumulatorMemo(output int, state bool)
-	InstallReceiverMemo(*MemoReceiverPlan)
-}
-
-type MemoReceiverPlan struct {
-	Receiver  *MemoReceiverState
-	Functions map[*ssa.Function]bool
-	Updates   map[*ssa.Store]MemoReceiverUpdate
-}
-
-type MemoReceiverUpdate struct {
-	Field   int
-	Op      token.Token
-	Operand ssa.Value
-}
+type MemoInstaller = memo.MemoInstaller
+type MemoReceiverPlan = memo.MemoReceiverPlan
+type MemoReceiverUpdate = memo.MemoReceiverUpdate
+type MemoReceiverState = memo.MemoReceiverState
 
 type memoInstaller struct {
 	compiler *compiler
@@ -534,12 +520,4 @@ func compatibleReceiverPlan(p, q *memoReceiverPlan) bool {
 		}
 	}
 	return true
-}
-
-// MemoReceiverState describes the cached numerical leaves of a receiver.
-type MemoReceiverState struct {
-	Fields   [][]int
-	Additive []bool
-	Affine   []bool
-	Bitwise  []bool
 }

@@ -1,5 +1,5 @@
-//go:build llgo
-// +build llgo
+//go:build ixgo_legacy_stack && llgo
+// +build ixgo_legacy_stack,llgo
 
 package ixgo
 
@@ -12,8 +12,6 @@ import (
 	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/goplus/ixgo/x/abi"
 )
-
-const IsLLGo = true
 
 func init() {
 	RegisterExternal("(reflect.Value).Pointer", func(fr *frame, v reflect.Value) uintptr {

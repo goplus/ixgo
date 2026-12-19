@@ -30,14 +30,14 @@ func init() {
 
 func osExit(fr *interp.Frame, code int) { fr.Function.Interp.Exit(code) }
 
-func goexit(fr *interp.Frame) { runtime.Goexit() }
+func goexit(fr *interp.Frame) { fr.Goexit() }
 
 func caller(fr *interp.Frame, skip int) (pc uintptr, file string, line int, ok bool) {
 	if skip < 0 {
 		return runtime.Caller(skip)
 	}
 	pcs := make([]uintptr, 1)
-	if n := callers(fr, skip+1, pcs); n != 0 {
+	if n := callers(fr, skip, pcs); n != 0 {
 		f, _ := framesNext(fr, runtime.CallersFrames(pcs))
 		return f.PC, f.File, f.Line, f.PC != 0
 	}
@@ -50,9 +50,7 @@ func callers(fr *interp.Frame, skip int, pcs []uintptr) int {
 	if len(pcs) == 0 {
 		return 0
 	}
-	stackPC := make([]uintptr, 1)
-	runtime.Callers(0, stackPC)
-	stackPC[0]--
+	stackPC := make([]uintptr, 0, 1)
 	for current := fr; current != nil && current.Valid(); current = current.Caller {
 		for p := current.Panic; p != nil; p = p.Parent {
 			stackPC = append(stackPC, panicPC())
@@ -62,7 +60,10 @@ func callers(fr *interp.Frame, skip int, pcs []uintptr) int {
 	}
 	filtered := stackPC[:0]
 	for _, pc := range stackPC {
-		if f, _, ok := fr.Function.Interp.FindFunctionByPC(pc); ok && isWrapper(f.RuntimeName()) {
+		if f, _, ok := fr.Function.Interp.FindFunctionByPC(pc); ok && isWrapper(f.Metadata.Name) {
+			continue
+		}
+		if f, _, ok := fr.Function.Interp.FindFunctionByPC(pc); ok && f.Metadata.RuntimeName != f.Metadata.Name && f.Metadata.InterfaceThunk {
 			continue
 		}
 		filtered = append(filtered, pc)
@@ -71,8 +72,6 @@ func callers(fr *interp.Frame, skip int, pcs []uintptr) int {
 		skip = 0
 	} else if skip >= len(filtered) {
 		return 0
-	} else {
-		skip++
 	}
 	return copy(pcs, filtered[skip:])
 }

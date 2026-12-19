@@ -275,7 +275,10 @@ func bindReceive(dst, ch register, elem reflect.Type, commaOK bool) interp.Instr
 		if fr.Function.ReleaseOnChannel {
 			fr.Release()
 		}
-		v, ok := channel.Recv()
+		v, ok := fr.ChanRecv(channel)
+		if !v.IsValid() {
+			return
+		}
 		if !ok {
 			v = reflect.Zero(elem)
 		}

@@ -30,6 +30,8 @@ import (
 
 // Function is the executable identity and frame layout used by the stack core.
 type Function struct {
+	HostBound bool // Body is a linked host replacement.
+
 	Interp *Interp
 	Code
 	pool         *sync.Pool
@@ -53,6 +55,7 @@ func (f *Function) AllocFrame(caller *Frame) *Frame {
 		fr = f.NewFrame()
 	}
 	fr.Caller = caller
+	fr.cancel = f.Interp.frameCancellation(caller)
 	if caller != nil {
 		fr.DeferID = caller.DeferID
 		caller.Callee = fr
@@ -84,6 +87,7 @@ func (f *Function) AllocFrameFromCaller(caller *Frame) *Frame {
 			caller.Stack[reg] = nil
 			spare.PC, spare.Block, spare.Pred = 0, 0, 0
 			spare.Caller, spare.DeferID = caller, caller.DeferID
+			spare.cancel = caller.cancel
 			caller.Callee = spare
 			return spare
 		}
@@ -125,6 +129,7 @@ func clearFrameState(fr *Frame) {
 	fr.Caller, fr.Callee = nil, nil
 	fr.Defers, fr.Panic = nil, nil
 	fr.DeferID = 0
+	fr.cancel = nil
 }
 
 // clearFrameLocals clears reference slots and zeroes reusable local objects.
@@ -163,6 +168,14 @@ func (f *Function) RuntimeName() string {
 		return f.Metadata.RuntimeName
 	}
 	return f.Metadata.Name
+}
+
+// EntryPosition returns the declaration position used by runtime.Func.Entry.
+func (f *Function) EntryPosition() token.Position {
+	if f.Metadata.FileSet == nil {
+		return token.Position{}
+	}
+	return f.Metadata.FileSet.Position(f.Metadata.Entry)
 }
 
 // PositionForPC returns the source position for a function-relative PC.
@@ -360,7 +373,8 @@ func (f *Function) runWithRecovery(fr *Frame) {
 
 func (f *Function) runInstructions(fr *Frame) {
 	instructions, exited := f.Instructions, &f.Interp.exited
-	for fr.PC != obj.InvalidPC && !exited.Load() {
+	cancel := fr.Cancellation()
+	for fr.PC != obj.InvalidPC && !exited.Load() && !cancel.Canceled() {
 		instruction := instructions[fr.PC]
 		fr.PC++
 		instruction(fr)

@@ -36,6 +36,27 @@ A fast Go interpreter that supports all Go language features, including generics
 - Supports generic type aliases
 - Supports generic methods (Go 1.27)
 
+### Interpreter backends
+
+Import a backend to register it for `ixgo.Context`. When only one backend is
+registered, the context selects it automatically. When importing both, set
+`Context.Backend` before compiling or starting a REPL:
+
+```go
+import (
+    "github.com/goplus/ixgo"
+    _ "github.com/goplus/ixgo/backend/bytecode"
+    _ "github.com/goplus/ixgo/backend/stack"
+)
+
+ctx := ixgo.NewContext(0)
+ctx.Backend = "bytecode" // Use "stack" for the stack backend.
+```
+
+Both backends support incremental REPL. A session keeps the backend selected
+for its first executable revision. Bytecode also supports loading serialized
+bytecode artifacts. Backend packages register with `ixgo.RegisterBackend`.
+
 ### install ixgo command line
 
 ```shell

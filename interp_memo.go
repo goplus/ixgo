@@ -1,3 +1,5 @@
+//go:build ixgo_legacy_stack
+
 /*
  * Copyright (c) 2026 The GoPlus Authors (goplus.org). All rights reserved.
  * Licensed under the Apache License, Version 2.0.
@@ -494,12 +496,4 @@ func compatibleReceiverPlan(p, q *memoReceiverPlan) bool {
 		}
 	}
 	return true
-}
-
-// MemoReceiverState describes the cached numerical leaves of a receiver.
-type MemoReceiverState struct {
-	Fields   [][]int
-	Additive []bool
-	Affine   []bool
-	Bitwise  []bool
 }

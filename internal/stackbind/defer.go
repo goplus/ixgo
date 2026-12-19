@@ -34,8 +34,9 @@ func bindPanicAt(arg register, source interp.Source) interp.Instruction {
 	return func(fr *frame) { fr.RaisePanic(source, fr.Get(arg)) }
 }
 
-// A directly deferred recover has no deferred function frame of its own.
-func deferredRecover(*frame, []value) {}
+// A directly deferred recover cannot catch the owner's own panic, but can
+// recover an outer panic if the owner is itself the deferred function.
+func deferredRecover(fr *frame, _ []value) { fr.RecoverDeferred() }
 
 // bindCapturedBuiltin resolves a builtin that executes after its arguments have been captured.
 func bindCapturedBuiltin(source interp.Source, name string, interfaceArgs []bool) interp.DeferredBuiltin {

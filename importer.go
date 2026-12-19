@@ -49,7 +49,7 @@ func (i *Importer) Import(path string) (ret *types.Package, err error) {
 	defer func() {
 		if err == nil {
 			// check patch
-			if sp, ok := i.ctx.pkgs[path+"@patch"]; ok {
+			if sp := i.ctx.SourcePackage(path + "@patch"); sp != nil {
 				if err = sp.Load(); err == nil {
 					scope := sp.Package.Scope()
 					rscope := ret.Scope()
@@ -66,7 +66,7 @@ func (i *Importer) Import(path string) (ret *types.Package, err error) {
 		i.pkgs[path] = pkg
 		return pkg, nil
 	}
-	if pkg, ok := i.ctx.pkgs[path]; ok {
+	if pkg := i.ctx.SourcePackage(path); pkg != nil {
 		if !pkg.Package.Complete() {
 			if err := pkg.Load(); err != nil {
 				return nil, err

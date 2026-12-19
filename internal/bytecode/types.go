@@ -55,6 +55,9 @@ func (e *TypeEncoder) method(m *types.Func) TypeMethod {
 }
 
 func (e *TypeEncoder) Add(t types.Type) TypeID {
+	if n, ok := t.(*types.Named); ok && n.Obj().Name() == "deferStack" && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "$ssa" {
+		t = n.Underlying()
+	}
 	if t == nil || e.err != nil {
 		return 0
 	}
@@ -255,6 +258,17 @@ func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 		p.MarkComplete()
 	}
 	return d, nil
+}
+
+// ReceiverType returns the encoded receiver of a signature.
+func (d *TypeDecoder) ReceiverType(id TypeID) TypeID {
+	if id == 0 || uint64(id) > uint64(len(d.table.Types)) {
+		return 0
+	}
+	if v := d.table.Types[id-1].Receiver; v != nil {
+		return v.Type
+	}
+	return 0
 }
 
 func (d *TypeDecoder) Type(id TypeID) (types.Type, error) {

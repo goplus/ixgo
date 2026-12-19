@@ -5,7 +5,6 @@ package ixgo
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"reflect"
 	"strings"
@@ -503,36 +502,6 @@ func (p *compileFunction) regInstr(v ssa.Value) uint32 {
 	i := uint32(int(f.appendFrameSlot(vs)) | int(vk<<30) | int(kind<<24))
 	p.index[v] = i
 	return i
-}
-
-// MemoInstaller exposes the memoization installers available to an optional optimizer.
-type MemoInstaller interface {
-	InstallScalarMemo()
-	InstallReceiverMemo(*MemoReceiverPlan)
-	InstallAccumulatorMemo(output int, state bool)
-}
-
-// MemoPlugin is called for each eligible function when an optional memo package is registered.
-type MemoPlugin func(MemoInstaller, *ssa.Function)
-
-var memoPlugin MemoPlugin
-
-// RegisterMemoPlugin enables an optional optimizer package.
-// The plugin API is experimental and may change without notice.
-func RegisterMemoPlugin(plugin MemoPlugin) { memoPlugin = plugin }
-
-// MemoReceiverPlan describes the receiver state needed by the interpreter.
-type MemoReceiverPlan struct {
-	Receiver  *MemoReceiverState
-	Functions map[*ssa.Function]bool
-	Updates   map[*ssa.Store]MemoReceiverUpdate
-}
-
-// MemoReceiverUpdate records an isolated store that updates one cached leaf.
-type MemoReceiverUpdate struct {
-	Field   int
-	Op      token.Token
-	Operand ssa.Value
 }
 
 func memoReturnPCs(p *compileFunction) []int {

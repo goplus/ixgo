@@ -27,18 +27,36 @@ import (
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/bytecodeexec"
+	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/load"
+	"github.com/goplus/ixgo/reg"
 )
 
 // Options resolves process-local values and host symbols. ResolveValue can
 // supply values that depend on the runtime type table or global storage.
 type Options struct {
-	Config       interp.Config
-	ResolveValue func(bc.Value) (interp.Value, error)
-	ResolveHost  func(string) (reflect.Value, bool)
-	ResolveType  func(types.Type) (reflect.Type, bool)
-	Debug        func(bytecodeexec.DebugRef)
+	BoundGlobals   func(map[string]interp.Value)
+	ReuseNamedType func(*types.Named) reflect.Type
+	BoundNamedType func(*types.Named, reflect.Type)
+	// BoundCode may attach revision-local hooks before code is published.
+	BoundCode func(int, *interp.Function, bytecodeexec.Code, func(bc.TypeID) (reflect.Type, error)) error
+
+	LinkHost       func(load.Linkname) reflect.Value
+	ResolveDirect  func(string, *types.Signature) (reg.DirectCallAdapter, bool)
+	ExternalMethod func(reflect.Type, string) (reflect.Value, bool)
+	DirectMethod   func(reflect.Type, string) (reg.DirectCallAdapter, bool)
+	// MethodVersion tracks changes to external method and adapter lookups.
+	MethodVersion func() uint64
+
+	Config          interp.Config
+	ResolveValue    func(bc.Value) (interp.Value, error)
+	ResolveOverride func(string) (reflect.Value, bool)
+	ResolveHost     func(string) (reflect.Value, bool)
+	ResolveGlobal   func(string) (reflect.Value, bool)
+	ResolveType     func(types.Type) (reflect.Type, bool)
+	Debug           func(bytecodeexec.DebugRef)
 }
 
 // Bind validates and links a program before publishing its main-package entries.
@@ -64,6 +82,12 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 			return nil, err
 		}
 	}
+	var sourceType func(reflect.Type) (types.Type, bool)
+	if lookup := opts.ExternalMethod; lookup != nil {
+		opts.Config.LookupExternalMethod = func(t reflect.Type, name string) (reflect.Value, bool) {
+			return hostbind.LookupMethod(t, name, lookup, sourceType)
+		}
+	}
 	i := interp.New(opts.Config)
 	funcs := make([]*interp.Function, len(p.Functions))
 	for j, f := range p.Functions {
@@ -73,7 +97,21 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 	if err != nil {
 		return nil, err
 	}
-	rt := runtimeTypes(decoder, hostTypes{resolve: opts.ResolveType, resolveHost: opts.ResolveHost, methods: methods})
+	rt, record := runtimeTypes(decoder, hostTypes{resolve: opts.ResolveType, resolveHost: opts.ResolveHost, methods: methods})
+	sourceType = record.LookupLocalTypes
+	if opts.ReuseNamedType != nil {
+		for id := range p.Types.Types {
+			t, err := decoder.Type(bc.TypeID(id + 1))
+			if err != nil {
+				return nil, err
+			}
+			if n, ok := t.(*types.Named); ok {
+				if rt := opts.ReuseNamedType(n); rt != nil {
+					record.BindType(n, rt)
+				}
+			}
+		}
+	}
 	for _, m := range p.Methods {
 		t, err := rt(m.Type)
 		if err != nil {
@@ -83,17 +121,49 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 			return nil, fmt.Errorf("bytecodebind: duplicate method %v.%s", t, m.Name)
 		}
 	}
+	if opts.ResolveOverride != nil && opts.ResolveHost != nil {
+		original := opts.ResolveHost
+		externals := make(map[string]bc.External, len(p.Externals))
+		for _, e := range p.Externals {
+			externals[e.Symbol] = e
+		}
+		adapted := make(map[string]reflect.Value)
+		resolveOverride := opts.ResolveOverride
+		opts.ResolveHost = func(name string) (reflect.Value, bool) {
+			if v, ok := adapted[name]; ok {
+				return v, true
+			}
+			if e, ok := externals[name]; ok && !e.Link {
+				if host, ok := resolveOverride(name); ok && host.Kind() == reflect.Func && !host.IsNil() {
+					if typ, err := rt(e.Signature); err == nil {
+						if e.Receiver != 0 {
+							recv, err := rt(e.Receiver)
+							if err != nil {
+								return original(name)
+							}
+							typ = hostbind.WithReceiver(typ, recv)
+						}
+						if v, err := hostbind.AdaptExternalCall(host, typ, name); err == nil {
+							adapted[name] = v
+							return v, true
+						}
+					}
+				}
+			}
+			return original(name)
+		}
+	}
 	resolveValue := opts.ResolveValue
-	globals := make(map[string]interp.Value)
-	for _, g := range p.Globals {
-		if g.External || g.Alias != "" {
-			continue
-		}
-		typ, err := rt(g.Type)
-		if err != nil {
-			return nil, fmt.Errorf("bytecodebind: global %s: %w", g.Name, err)
-		}
-		globals[g.Name] = reflect.New(typ).Interface()
+	opts, err = bindLinks(p, funcs, decoder, rt, opts)
+	if err != nil {
+		return nil, err
+	}
+	globals, err := bindGlobals(p, rt, opts)
+	if err != nil {
+		return nil, err
+	}
+	if opts.BoundGlobals != nil {
+		opts.BoundGlobals(globals)
 	}
 	opts.ResolveValue = func(v bc.Value) (interp.Value, error) {
 		if v.Kind == bc.ValueGlobal && globals[v.Text] != nil {
@@ -104,15 +174,34 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 		}
 		return nil, fmt.Errorf("unsupported value %s (type %d)", v.Kind, v.Type)
 	}
-	entries := make(map[string]*interp.Function)
 	for j, f := range p.Functions {
 		if len(f.Code) > math.MaxInt32 || f.Memo != nil || len(f.InjectReturns) != 0 {
 			return nil, fmt.Errorf("bytecodebind: unsupported function layout for %s", f.Name)
 		}
 		target := funcs[j]
-		target.Metadata = interp.Metadata{Signature: target.Metadata.Signature, InterfaceThunk: f.InterfaceThunk, Name: f.NameMetadata, FileSet: fset, ShortName: f.Member, Entry: f.EntryPos, SourcePositions: slices.Clone(f.Positions)}
+		target.Metadata = interp.Metadata{Signature: target.Metadata.Signature, InterfaceThunk: f.InterfaceThunk, Name: f.Name, RuntimeName: f.NameMetadata, FileSet: fset, ShortName: f.Member, Entry: f.EntryPos, SourcePositions: slices.Clone(f.Positions)}
 		if target.Metadata.Name == "" {
 			target.Metadata.Name = f.Name
+		}
+
+		if opts.ResolveOverride != nil && f.Env == 0 {
+			if host, ok := opts.ResolveOverride(f.Name); ok {
+				typ, err := rt(f.Signature)
+				if err != nil {
+					return nil, err
+				}
+				if sig := target.Metadata.Signature; sig != nil && sig.Recv() != nil {
+					recv, err := runtimeReceiver(decoder, rt, f.Signature)
+					if err != nil {
+						return nil, err
+					}
+					typ = hostbind.WithReceiver(typ, recv)
+				}
+				if err := bindHostEntry(target, typ, host); err != nil {
+					return nil, err
+				}
+				continue
+			}
 		}
 
 		for r, v := range f.Stack {
@@ -154,20 +243,32 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 			target.CacheRegs = append(target.CacheRegs, target.ChildFrame)
 			target.Stack = append(target.Stack, nil)
 		}
+		if opts.BoundCode != nil {
+			if err := opts.BoundCode(j, target, code, rt); err != nil {
+				return nil, err
+			}
+		}
 		target.Dispatch = code
 		target.AssignPCs(len(code))
-		if f.Package == p.Main && f.Member != "" {
-			if entries[f.Member] != nil {
-				return nil, fmt.Errorf("bytecodebind: duplicate entry %s", f.Member)
-			}
-			entries[f.Member] = target
-		}
 	}
-	if !p.GC && opts.Config.ExecutionTracker == nil {
+	if !p.GC && opts.Config.ExecutionTracker == nil && opts.BoundCode == nil {
 		bindNumeric(p, funcs, decoder)
 	}
-	for name, f := range entries {
-		i.BindEntry(name, f)
+	if err := bindMainSymbols(p, i, funcs, decoder, rt, opts); err != nil {
+		return nil, err
+	}
+	if opts.BoundNamedType != nil {
+		for id := range p.Types.Types {
+			t, err := decoder.Type(bc.TypeID(id + 1))
+			if err != nil {
+				return nil, err
+			}
+			if n, ok := t.(*types.Named); ok {
+				if rt, ok, _ := record.LookupCache(n); ok {
+					opts.BoundNamedType(n, rt)
+				}
+			}
+		}
 	}
 	return i, nil
 }
@@ -407,6 +508,13 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 	case obj.OpCall, obj.OpDefer, obj.OpGo:
 		if a.Kind == bc.AuxClosureCall || a.Kind == bc.AuxInvokeCall || a.Kind == bc.AuxBuiltinCall {
 			err := bindSpecialCall(&d, a, f, funcs, rt, valid)
+			if err == nil && a.Kind == bc.AuxInvokeCall && d.Op == obj.OpCall {
+				version := opts.MethodVersion
+				if opts.Config.Hooks != nil {
+					version = nil // Hook method lookups have no invalidation contract.
+				}
+				d.Call.BindInvoke(opts.DirectMethod, version)
+			}
 			return d, err
 		}
 		d.Target, d.DeferStack = -1, -1
@@ -416,10 +524,10 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 		switch a.Kind {
 		case bc.AuxBodyCall:
 			d.Body = funcs[a.Body-1]
-			args, results = d.Body.Args, d.Body.Results
 			if d.Body.Env != 0 {
 				return invalid()
 			}
+			args, results = d.Body.Args, d.Body.Results
 		case bc.AuxDynamicCall:
 			d.Target = a.Call.Runtime.Target
 			if !valid(d.Target) {
@@ -427,6 +535,21 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 			}
 			args, results = len(d.Args), len(d.Dests)
 		case bc.AuxExternalCall, bc.AuxDirectCall:
+			if d.Op == obj.OpCall && opts.ResolveDirect != nil && a.Call.Signature != 0 {
+				if t, err := dec.Type(a.Call.Signature); err == nil {
+					if sig, ok := t.(*types.Signature); ok {
+						if adapter, ok := opts.ResolveDirect(a.Symbol, sig); ok {
+							d.Direct = adapter
+							args = sig.Params().Len()
+							if sig.Recv() != nil {
+								args++
+							}
+							results = sig.Results().Len()
+							break
+						}
+					}
+				}
+			}
 			var err error
 			d.Host, err = resolveHost(opts, a.Symbol)
 			if err != nil {

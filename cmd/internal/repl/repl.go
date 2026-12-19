@@ -133,7 +133,12 @@ func runCmd(cmd *base.Command, args []string) {
 	}
 	var r *repl.REPL
 	ixgo.RegisterCustomBuiltin("exit", func() {
-		r.Interp().Exit(0)
+		i := r.Interp()
+		if i == nil {
+			// The first revision has no published interpreter yet.
+			i = new(ixgo.Interp)
+		}
+		i.Exit(0)
 	})
 	ixgo.RegisterCustomBuiltin("help", func() {
 		fmt.Println(help)

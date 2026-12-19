@@ -58,6 +58,7 @@ type Options struct {
 	Debug          func(DebugRef)
 	SkipArrayDeref func(*ssa.UnOp) bool
 	CacheFieldAddr bool
+	GC             bool // release dead references at runtime.GC and channel operations
 	// PreserveDiagnosticSource keeps original SSA identities for panic callbacks.
 	PreserveDiagnosticSource bool
 	Memo                     func(MemoInstaller, *ssa.Function)
@@ -138,7 +139,8 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	var instructions []ssa.Instruction
 	var returns []int
 	var memoPCs map[ssa.Instruction]int
-	if options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil {
+	// Memo wrappers can read argument registers after their last SSA use.
+	if !options.GC && options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil {
 		memoPCs = make(map[ssa.Instruction]int)
 	}
 	outerDefers, hasRunDefers := false, false
@@ -192,7 +194,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 					pos = fn.Syntax().End()
 				}
 				positions = append(positions, pos)
-				if options.Layout != nil {
+				if options.Layout != nil || options.GC {
 					instructions = append(instructions, instr)
 				}
 			}
@@ -202,8 +204,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	if len(c.Instructions) > math.MaxInt32 {
 		return fmt.Errorf("stackbind: %s: instruction count exceeds PC range", fn)
 	}
+	var named []register
 	if outerDefers && !hasRunDefers {
-		named := c.namedResults(fn)
+		named = c.namedResults(fn)
 		for _, pc := range returns {
 			c.Instructions[pc] = bindDeferredReturn(c.Instructions[pc], named)
 		}
@@ -228,6 +231,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 		c.CleanupMode = interp.CleanupSkipLocals
 	} else if len(c.ClearRegs) != 0 || len(c.LocalRefs) != 0 {
 		c.CleanupMode = interp.CleanupLocals
+	}
+	if options.GC {
+		c.bindGC(fn, instructions, named)
 	}
 	target.Code = c.Code
 	target.SetRecoverBlock(-1)
@@ -373,6 +379,11 @@ func (c *compiler) operands(v ssa.Value) (register, kind, value) {
 	return r, interp.KindInvalid, nil
 }
 
+func isUntypedNil(typ types.Type) bool {
+	basic, ok := typ.(*types.Basic)
+	return ok && basic.Kind() == types.UntypedNil
+}
+
 func (c *compiler) sourceOf(instr ssa.Instruction) interp.Source {
 	if c.options.PreserveDiagnosticSource {
 		return instr
@@ -417,6 +428,24 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		ir := c.reg(instr)
 		ix, kx, vx := c.operands(instr.X)
 		iy, ky, vy := c.operands(instr.Y)
+		if instr.Op == token.EQL || instr.Op == token.NEQ {
+			target, typ := ix, instr.X.Type()
+			switch {
+			case isUntypedNil(typ):
+				target, typ = iy, instr.Y.Type()
+			case !isUntypedNil(instr.Y.Type()):
+				target = -1
+			}
+			if target >= 0 {
+				equal := instr.Op == token.EQL
+				isInterface := types.IsInterface(typ)
+				return func(fr *frame) {
+					v := fr.Get(target)
+					nilValue := v == nil || (!isInterface && reflect.ValueOf(v).IsNil())
+					fr.Set(ir, nilValue == equal)
+				}, nil
+			}
+		}
 		switch instr.Op {
 		case token.ADD:
 			return bindBinOpADD(ir, ix, iy, kx, ky, vx, vy, c.options.Type(instr.Type())), nil

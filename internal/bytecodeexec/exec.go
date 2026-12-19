@@ -22,12 +22,16 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/reg"
 )
 
 // Instruction contains only operands resolved by bytecodebind.
 type Instruction struct {
+	Skip               bool
+	AfterCall          func(*interp.Frame)
 	Op                 obj.Opcode
 	Source             obj.Source
 	Result             obj.Register
@@ -49,6 +53,7 @@ type Instruction struct {
 	ScalarResult       reflect.Type
 	Body               *interp.Function
 	Host               reflect.Value
+	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
 }
 
@@ -56,9 +61,13 @@ type Instruction struct {
 type Code []Instruction
 
 func (code Code) Run(fr *interp.Frame) {
-	for fr.PC != obj.InvalidPC && !fr.Function.Interp.Exited() {
+	cancel := fr.Cancellation()
+	for fr.PC != obj.InvalidPC && !fr.Function.Interp.Exited() && !cancel.Canceled() {
 		d := &code[fr.PC]
 		fr.PC++
+		if d.Skip {
+			continue
+		}
 		s := fr.Stack
 		switch d.Op {
 		case obj.OpJump:
@@ -153,15 +162,19 @@ func (code Code) Run(fr *interp.Frame) {
 		case obj.OpExtract:
 			s[d.Result] = s[d.Args[0]].(interp.Tuple)[d.Index]
 		case obj.OpCall:
-			if d.Call != nil {
+			switch {
+			case d.Direct != nil:
+				hostbind.InvokeDirect(fr, d.Direct, d.Result, d.Args, d.Dests)
+			case d.Call != nil:
 				d.runSpecialCall(fr)
-				break
-			}
-			if d.Body != nil {
+			case d.Body != nil:
 				d.Body.Call(fr, d.Result, d.Args, d.Dests, nil)
-				break
+			default:
+				fr.CallDynamic(d.callTarget(s), d.Result, d.Args, d.Dests)
 			}
-			fr.CallDynamic(d.callTarget(s), d.Result, d.Args, d.Dests)
+			if d.AfterCall != nil {
+				d.AfterCall(fr)
+			}
 		case obj.OpDefer, obj.OpGo:
 			if d.Call != nil {
 				d.runSpecialCall(fr)

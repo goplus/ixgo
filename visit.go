@@ -171,7 +171,7 @@ func (visit *visitor) finishGCLiveness() {
 }
 
 func (visit *visitor) findLinkSym(fn *ssa.Function) (*load.LinkSym, bool) {
-	if sp, ok := visit.compiler.ctx.pkgs[fn.Pkg.Pkg.Path()]; ok {
+	if sp := visit.compiler.ctx.SourcePackage(fn.Pkg.Pkg.Path()); sp != nil {
 		for _, link := range sp.Links {
 			if link.Name == fn.Name() {
 				return link, true

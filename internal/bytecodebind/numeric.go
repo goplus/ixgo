@@ -119,10 +119,13 @@ func numericType(t types.Type) reflect.Type {
 }
 
 func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder) *numberLayout {
-	if f.Numeric == nil || f.Recover || f.Env != 0 || len(f.Numeric.Results) != f.Results {
+	if fn.HostBound || f.Numeric == nil || f.Recover || f.Env != 0 || len(f.Numeric.Results) != f.Results {
 		return nil
 	}
-	code := fn.Dispatch.(ex.Code)
+	code, ok := fn.Dispatch.(ex.Code)
+	if !ok || len(code) != len(f.Code) {
+		return nil
+	}
 	plan := &ex.NumericCode{Fallback: code, Code: make([]ex.NumberInstruction, len(code))}
 	kinds := make([]reflect.Type, len(fn.Stack))
 	for r, id := range f.Numeric.Types {

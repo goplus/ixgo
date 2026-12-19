@@ -124,7 +124,7 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 			regs[r] = NumericBits(v)[0]
 		}
 	}
-	ret := p.run(fr.Function.Interp, fr, regs, scratch, wide, wideScratch)
+	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, regs, scratch, wide, wideScratch)
 	if ret == nil {
 		return
 	}
@@ -140,10 +140,10 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 
 // run starts a fresh activation. Only the outer activation has an interpreter
 // frame; nested activations can only execute non-panicking numeric operations.
-func (p *NumericCode) run(i *interp.Interp, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128) *NumberInstruction {
+func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128) *NumberInstruction {
 	var pc obj.PC
 	var block, pred int32
-	for !i.Exited() {
+	for !i.Exited() && !cancel.Canceled() {
 		d := &p.Code[pc]
 		pc++
 		switch d.Op {
@@ -197,7 +197,7 @@ func (p *NumericCode) run(i *interp.Interp, fr *interp.Frame, regs, scratch []ui
 		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch)
 		case NumberCall:
-			if !runNumericCall(i, d, regs, wide) {
+			if !runNumericCall(i, cancel, d, regs, wide) {
 				if fr != nil {
 					fr.PC, fr.Block, fr.Pred = pc, block, pred
 				}
@@ -216,7 +216,7 @@ func (p *NumericCode) run(i *interp.Interp, fr *interp.Frame, regs, scratch []ui
 	return nil
 }
 
-func runNumericCall(i *interp.Interp, call *NumberInstruction, caller []uint64, callerWide []complex128) bool {
+func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberInstruction, caller []uint64, callerWide []complex128) bool {
 	p := call.Callee
 	var local [64]uint64
 	size := len(p.Initial) + p.Scratch
@@ -244,7 +244,7 @@ func runNumericCall(i *interp.Interp, call *NumberInstruction, caller []uint64, 
 	for _, m := range call.CallArgs.Complex {
 		wide[m.Dst] = callerWide[m.Src]
 	}
-	ret := p.run(i, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):])
+	ret := p.run(i, cancel, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):])
 	if ret == nil {
 		return false
 	}

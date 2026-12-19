@@ -83,6 +83,7 @@ type backendReleasable interface{ UnsafeRelease() }
 func compileBackendCase(tb testing.TB, backend string, c backendCompareCase) backendRunnable {
 	tb.Helper()
 	ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
+	ctx.Backend = "stack"
 	ctx.SetLeastCallForEnablePool(0)
 	pkg, err := ctx.LoadFile(c.name+".go", c.src)
 	if err != nil {
@@ -140,6 +141,7 @@ func BenchmarkBackendComparison(b *testing.B) {
 					b.ReportAllocs()
 					for b.Loop() {
 						ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
+						ctx.Backend = "stack"
 						if _, err := ctx.LoadFile(c.name+".go", c.src); err != nil {
 							b.Fatal(err)
 						}
@@ -147,6 +149,7 @@ func BenchmarkBackendComparison(b *testing.B) {
 				})
 				b.Run(backend+"/compile", func(b *testing.B) {
 					ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
+					ctx.Backend = "stack"
 					ctx.SetLeastCallForEnablePool(0)
 					pkg, err := ctx.LoadFile(c.name+".go", c.src)
 					if err != nil {

@@ -113,7 +113,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if d.GC {
 			fr.Release()
 		}
-		ch.Send(value)
+		fr.ChanSend(ch, value)
 	case obj.OpMapUpdate:
 		m := collectionValue(s[d.Args[0]], d.Type)
 		key := collectionValue(s[d.Args[1]], d.Type.Key())
@@ -124,8 +124,9 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if d.GC {
 			fr.Release()
 		}
-		v, ok := ch.Recv()
-		s[d.Result] = d.collectionResult(v, ok)
+		if v, ok := fr.ChanRecv(ch); v.IsValid() {
+			s[d.Result] = d.collectionResult(v, ok)
+		}
 	default:
 		panic("bytecodeexec: unbound collection opcode")
 	}
@@ -156,7 +157,10 @@ func (d *Instruction) runCollectionSelect(fr *interp.Frame) {
 	if d.GC {
 		fr.Release()
 	}
-	chosen, recv, ok := reflect.Select(cases)
+	chosen, recv, ok := fr.ChanSelect(cases, d.Flags&CollectionBlocking != 0)
+	if chosen < 0 {
+		return
+	}
 	if chosen == n {
 		chosen = -1
 	}

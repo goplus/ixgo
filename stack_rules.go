@@ -32,10 +32,6 @@ func skipMissingInit(interp *Interp, fn *ssa.Function, source *Context) bool {
 	return !ok
 }
 
-func skipArrayRangeDeref(load *ssa.UnOp) bool {
-	return skipUnusedArrayDeref(load) && !arrayPointerOperandHasEffectAfter(load.X, load.Pos(), nil)
-}
-
 func skipNonleadingPhi(phi *ssa.Phi) bool {
 	return phi.Block().Instrs[0] != phi
 }

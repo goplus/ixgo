@@ -1,6 +1,4 @@
-//go:build ixgo_legacy_stack
-
-package ixgo
+package ssarules
 
 import (
 	"go/token"
@@ -9,6 +7,11 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 )
+
+// SkipArrayRangeDeref identifies an unused SSA dereference in a range operand.
+func SkipArrayRangeDeref(load *ssa.UnOp) bool {
+	return skipUnusedArrayDeref(load) && !arrayPointerOperandHasEffectAfter(load.X, load.Pos(), nil)
+}
 
 // skipUnusedArrayDeref reports whether v is the unused *array load that
 // x/tools SSA emits as the range operand immediately before a rangeindex

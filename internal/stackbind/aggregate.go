@@ -216,7 +216,10 @@ func bindSelect(ir register, blocking bool, states []selectOperands) func(*frame
 		if fr.Function.ReleaseOnChannel {
 			fr.Release()
 		}
-		chosen, recv, recvOk := reflect.Select(cases)
+		chosen, recv, recvOk := fr.ChanSelect(cases, blocking)
+		if chosen < 0 {
+			return
+		}
 		if !blocking {
 			// default case should have index -1.
 			chosen--
@@ -566,7 +569,7 @@ func bindSend(ch, src register) interp.Instruction {
 		if fr.Function.ReleaseOnChannel {
 			fr.Release()
 		}
-		c.Send(v)
+		fr.ChanSend(c, v)
 	}
 }
 

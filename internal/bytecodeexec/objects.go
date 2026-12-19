@@ -67,6 +67,9 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		if !ok {
 			if !d.CommaOK {
 				if t == nil {
+					if d.OperandType == d.Type {
+						fr.RaisePlainError(d.Source, fmt.Sprintf("interface conversion: interface is nil, not %v", d.Type))
+					}
 					fr.RaisePlainError(d.Source, fmt.Sprintf("interface conversion: %v is nil, not %v", d.OperandType, d.Type))
 				}
 				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("interface conversion: %v is %v, not %v", d.OperandType, t, d.Type))

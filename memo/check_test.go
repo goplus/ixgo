@@ -489,3 +489,42 @@ func TestReceiverDebugTransformAnalysis(t *testing.T) {
 		}
 	}
 }
+
+// The optimizer must not hide calls from instrumentation or the interactive evaluator.
+func TestMemoCompilationModes(t *testing.T) {
+	var calls int
+	ixgo.RegisterMemoPlugin(func(p ixgo.MemoInstaller, fn *ssa.Function) {
+		if fn.Name() == "fib" {
+			calls++
+			install(p, fn)
+		}
+	})
+	t.Cleanup(func() { ixgo.RegisterMemoPlugin(install) })
+	for _, tc := range []struct {
+		name  string
+		mode  ixgo.Mode
+		setup func(*ixgo.Context)
+		want  int
+	}{
+		{"normal", 0, nil, 1}, {"disabled", ixgo.DisableMemo, nil, 0}, {"tracing", ixgo.EnableTracing, nil, 0},
+		{"debug", 0, func(c *ixgo.Context) { c.SetDebug(func(*ixgo.DebugInfo) {}) }, 0},
+		{"hook", 0, func(c *ixgo.Context) { c.SetFuncHook(func(*ixgo.FuncInfo) {}, nil) }, 0},
+		{"tracked", 0, func(c *ixgo.Context) {
+			tr := ixgo.NewExecutionTracker(nil)
+			t.Cleanup(tr.Close)
+			c.SetExecutionTracker(tr)
+		}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls = 0
+			c := ixgo.NewContext(tc.mode)
+			if tc.setup != nil {
+				tc.setup(c)
+			}
+			_, err := c.LoadInterp("modes.go", `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)}`)
+			if err != nil || calls != tc.want {
+				t.Fatalf("optimizer calls=%d, want %d; compile error: %v", calls, tc.want, err)
+			}
+		})
+	}
+}
