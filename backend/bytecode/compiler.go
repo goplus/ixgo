@@ -787,11 +787,48 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 		a.InterfaceArgs = builtinInterfaceArgs(b.Name(), call.Args)
 		if len(call.Args) > 0 {
 			switch b.Name() {
-			case "Sizeof", "Alignof":
-				if c, ok := call.Args[0].(*ssa.Const); ok && c.Value != nil {
-					if n, ok := constant.Uint64Val(c.Value); ok {
-						a.BuiltinConstant = uintptr(n)
+			case "Offsetof":
+				if len(call.Args) > 1 {
+					typ := call.Args[0].Type()
+					if p, ok := typ.(*types.Pointer); ok {
+						typ = p.Elem()
 					}
+					offset := int64(0)
+					sizes := types.SizesFor("gc", runtime.GOARCH)
+					for _, arg := range call.Args[1:] {
+						c, ok := arg.(*ssa.Const)
+						if !ok || c.Value == nil {
+							break
+						}
+						index, ok := constant.Int64Val(c.Value)
+						if !ok {
+							break
+						}
+						st, ok := typ.Underlying().(*types.Struct)
+						if !ok || index < 0 || index >= int64(st.NumFields()) {
+							break
+						}
+						fields := make([]*types.Var, st.NumFields())
+						for i := range fields {
+							fields[i] = st.Field(i)
+						}
+						offset += sizes.Offsetsof(fields)[index]
+						typ = st.Field(int(index)).Type()
+					}
+					a.BuiltinConstant = uintptr(offset)
+				}
+			case "Sizeof", "Alignof":
+				var typ types.Type = call.Args[0].Type()
+				if len(call.Args) > 1 {
+					if p, ok := typ.(*types.Pointer); ok {
+						typ = p.Elem()
+					}
+				}
+				sizes := types.SizesFor("gc", runtime.GOARCH)
+				if b.Name() == "Sizeof" {
+					a.BuiltinConstant = uintptr(sizes.Sizeof(typ))
+				} else {
+					a.BuiltinConstant = uintptr(sizes.Alignof(typ))
 				}
 			}
 		}
