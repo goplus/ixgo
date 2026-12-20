@@ -151,6 +151,24 @@ func (code Code) Run(fr *interp.Frame) {
 				case token.MUL:
 					s[d.Result] = x * y
 					continue
+				case token.AND:
+					s[d.Result] = x & y
+					continue
+				case token.OR:
+					s[d.Result] = x | y
+					continue
+				case token.XOR:
+					s[d.Result] = x ^ y
+					continue
+				case token.AND_NOT:
+					s[d.Result] = x &^ y
+					continue
+				case token.SHL:
+					s[d.Result] = x << y
+					continue
+				case token.SHR:
+					s[d.Result] = x >> y
+					continue
 				case token.LSS:
 					s[d.Result] = x < y
 					continue
