@@ -24,6 +24,12 @@ jobs:
     - name: Test ixgo
       run: go test -race -v "-coverpkg=.,./memo,./internal/bytecode,./internal/obj,./internal/typesrecord" -coverprofile="coverage.txt" -covermode=atomic . ./memo ./internal/bytecode ./internal/obj ./internal/typesrecord
 
+    - name: Test interpreter backends
+      run: go test -race ./backend/stack ./backend/bytecode ./internal/stackbind ./internal/bytecodebind ./internal/bytecodeexec
+
+    - name: Test backend runtime
+      run: go test ./backend/runtime
+
     - name: Test xgobuild
       run: go test -race -v -coverprofile="coverage.xgobuild.txt" -covermode=atomic ./xgobuild
 
@@ -41,6 +47,9 @@ jobs:
 
     - name: Test $GOROOT/test
       run: go run ./cmd/ixgotest
+
+    - name: Test $GOROOT/test with Bytecode
+      run: go run ./cmd/ixgotest -backend=bytecode
 
     - name: Test iter
       run: ixgo test -v ./cmd/ixgotest/_data/iter

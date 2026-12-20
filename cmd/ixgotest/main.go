@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
 	"go/build"
 	"io/ioutil"
@@ -134,7 +135,7 @@ var (
 	cmdIxgo string
 )
 
-func init() {
+func findCommands() {
 	var err error
 	cmdIxgo, err = exec.LookPath("ixgo")
 	if err != nil {
@@ -146,10 +147,14 @@ func init() {
 	}
 }
 
-func runCommand(input string, chkout bool) bool {
+func runCommand(backend, input string, chkout bool) bool {
 	fmt.Println("Input:", input)
 	start := time.Now()
-	cmd := exec.Command(cmdIxgo, "run", "-exp-gc", input)
+	args := []string{"run", "-exp-gc"}
+	if backend != "" {
+		args = append(args, "-backend="+backend)
+	}
+	cmd := exec.Command(cmdIxgo, append(args, input)...)
 	data, err := cmd.CombinedOutput()
 	if len(data) > 0 {
 		fmt.Println(string(data))
@@ -247,6 +252,13 @@ func execRunoutput(input string) (string, error) {
 }
 
 func main() {
+	backend := flag.String("backend", "", "interpreter backend: stack or bytecode (default: ixgo CLI default)")
+	flag.Parse()
+	if flag.NArg() != 0 || (*backend != "" && *backend != "stack" && *backend != "bytecode") {
+		flag.Usage()
+		os.Exit(2)
+	}
+	findCommands()
 	dir, runs, runoutput := getGorootTestRuns()
 	var failures []string
 	start := time.Now()
@@ -256,7 +268,7 @@ func main() {
 			fmt.Println("Skip:", input.filePath, info)
 			continue
 		}
-		if !runCommand(input.filePath, input.checkOut) {
+		if !runCommand(*backend, input.filePath, input.checkOut) {
 			failures = append(failures, input.filePath)
 		}
 	}
@@ -272,7 +284,7 @@ func main() {
 			fmt.Printf("go run %v error, %v\n", input, err)
 			continue
 		}
-		if !runCommand(file, false) {
+		if !runCommand(*backend, file, false) {
 			failures = append(failures, input)
 		}
 	}
