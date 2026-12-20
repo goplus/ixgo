@@ -505,6 +505,19 @@ func (f *functionCompiler) compile() error {
 	for _, v := range fn.FreeVars {
 		f.reg(v)
 	}
+	outerDefers, hasRunDefers := false, false
+	for _, b := range fn.Blocks {
+		for _, in := range b.Instrs {
+			switch x := in.(type) {
+			case *ssa.Call:
+				if builtin, ok := x.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "ssa:deferstack" {
+					outerDefers = true
+				}
+			case *ssa.RunDefers:
+				hasRunDefers = true
+			}
+		}
+	}
 	for _, b := range fn.Blocks {
 		f.code.Blocks = append(f.code.Blocks, len(f.code.Code))
 		if b == fn.Recover {
@@ -539,6 +552,11 @@ func (f *functionCompiler) compile() error {
 				return f.err
 			}
 			d.Result = d.RuntimeResult
+			if outerDefers && !hasRunDefers {
+				if _, ok := in.(*ssa.Return); ok && in.Block() != fn.Recover {
+					f.code.Code = append(f.code.Code, bc.Instruction{Op: obj.OpRunDefers, Result: -1, RuntimeResult: -1, RuntimeBound: true, Source: d.Source})
+				}
+			}
 			d.Aux = bc.PackAux(a)
 			f.code.Code = append(f.code.Code, d)
 			if f.collectSource {
@@ -552,8 +570,10 @@ func (f *functionCompiler) compile() error {
 		}
 	}
 	if f.sourceCompiler.compiler.ctx.Mode&ixgo.ExperimentalSupportGC != 0 {
-		f.code.HasGC = true
-		f.code.GCPlan = buildGCPlan(f.fn, f.sourceInstrs, f.regs)
+		if len(f.code.Code) == len(f.sourceInstrs) {
+			f.code.HasGC = true
+			f.code.GCPlan = buildGCPlan(f.fn, f.sourceInstrs, f.regs)
+		}
 	}
 	f.numeric()
 	return nil
