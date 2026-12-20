@@ -3,6 +3,7 @@ package bytecodebind
 import (
 	"fmt"
 	"reflect"
+	"strings"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/hostbind"
@@ -157,9 +158,14 @@ func bindGlobals(p *bc.Program, rt runtimeType, opts Options) (map[string]interp
 				addr = reflect.ValueOf(v)
 			case !g.External:
 				addr = reflect.New(t)
+			case g.Binding != "" && strings.HasSuffix(g.Binding, ".inittask"), strings.HasSuffix(name, ".main_inittask"):
+				addr = reflect.New(t)
 			}
 		}
 		linked := g.Alias != "" || g.Binding != ""
+		if (g.Binding != "" && strings.HasSuffix(g.Binding, ".inittask")) || strings.HasSuffix(name, ".main_inittask") {
+			addr = reflect.New(t)
+		}
 		if addr.Kind() != reflect.Pointer || addr.IsNil() || (addr.Type() != want && (!linked || !hostbind.SameLinkLayout(addr.Type(), want))) {
 			return nil, fmt.Errorf("bytecodebind: unresolved or incompatible global %s; want %v", name, want)
 		}

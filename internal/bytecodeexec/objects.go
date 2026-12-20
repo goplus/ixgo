@@ -82,6 +82,13 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		s[d.Result] = x
 	case obj.OpChangeType, obj.OpConvert, obj.OpSliceToArrayPointer:
 		v := reflect.ValueOf(s[d.Args[0]])
+		if v.IsValid() && (v.Kind() == reflect.Chan || d.Type.Kind() == reflect.Chan) && v.Type().ConvertibleTo(d.Type) {
+			s[d.Result] = v.Convert(d.Type).Interface()
+			break
+		}
+		if d.Op == obj.OpSliceToArrayPointer && v.IsValid() && v.Kind() == reflect.Slice && v.Len() < d.Type.Elem().Len() {
+			fr.RaiseRuntimeError(d.Source, fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), d.Type.Elem().Len()))
+		}
 		if !v.IsValid() {
 			v = reflect.Zero(d.OperandType)
 		}
@@ -90,7 +97,14 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 			break
 		}
 		if !v.CanConvert(d.Type) {
+			if d.Op == obj.OpSliceToArrayPointer && v.IsValid() && v.Kind() == reflect.Slice && d.Type.Kind() == reflect.Pointer && d.Type.Elem().Kind() == reflect.Array {
+				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("runtime error: cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), d.Type.Elem().Len()))
+			}
 			n := d.Type
+			if d.Op == obj.OpSliceToArrayPointer && v.Kind() == reflect.Slice && d.Type.Kind() == reflect.Pointer && d.Type.Elem().Kind() == reflect.Array {
+				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("runtime error: cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), d.Type.Elem().Len()))
+			}
+
 			if n.Kind() == reflect.Pointer {
 				n = n.Elem()
 			}

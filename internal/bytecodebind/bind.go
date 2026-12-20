@@ -24,6 +24,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/bytecodeexec"
@@ -358,6 +359,9 @@ func bindValue(v bc.Value, rt runtimeType, opts Options, funcs []*interp.Functio
 					return reflect.Zero(t), nil
 				}
 				r := reflect.ValueOf(x)
+				if t.Kind() == reflect.UnsafePointer && r.IsValid() && r.Kind() == reflect.Uintptr {
+					return reflect.ValueOf(unsafe.Pointer(uintptr(r.Uint()))).Interface(), nil
+				}
 				if r.Type() == t {
 					return r, nil
 				}
@@ -490,7 +494,9 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 		if !unary {
 			rhs = d.ScalarTypes[1].Kind()
 			if a.Op != token.SHL && a.Op != token.SHR && d.ScalarTypes[0] != d.ScalarTypes[1] && d.ScalarTypes[0].Kind() != reflect.Interface && d.ScalarTypes[1].Kind() != reflect.Interface {
-				return invalid()
+				if !(d.ScalarTypes[0].Comparable() && d.ScalarTypes[1].Comparable() && (a.Op == token.EQL || a.Op == token.NEQ)) {
+					return invalid()
+				}
 			}
 		}
 		d.Token = a.Op
@@ -640,6 +646,9 @@ func scalarValue(v bc.Value, t reflect.Type) (any, bool) {
 			return nil, false
 		}
 	case bc.ValueUint:
+		if k == reflect.UnsafePointer {
+			return reflect.ValueOf(unsafe.Pointer(uintptr(v.Bits))).Interface(), true
+		}
 		if k < reflect.Uint || k > reflect.Uintptr || reflect.Zero(t).OverflowUint(v.Bits) {
 			return nil, false
 		}

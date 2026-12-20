@@ -59,7 +59,14 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if !ok || c >= collectionSliceLimit || c < n {
 			fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
 		}
-		s[d.Result] = reflect.MakeSlice(d.Type, n, c).Interface()
+		v, panicked := makeSlice(d.Type, n, c)
+		if panicked != nil {
+			if c < n {
+				fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
+			}
+			fr.RaiseRuntimeError(d.Source, "makeslice: len out of range")
+		}
+		s[d.Result] = v.Interface()
 	case obj.OpLookup:
 		container := collectionValue(s[d.Args[0]], d.Type)
 		key := s[d.Args[1]]
@@ -176,6 +183,11 @@ func (d *Instruction) runCollectionSelect(fr *interp.Frame) {
 		}
 	}
 	s[d.Result] = result
+}
+
+func makeSlice(t reflect.Type, n, c int) (v reflect.Value, err any) {
+	defer func() { err = recover() }()
+	return reflect.MakeSlice(t, n, c), nil
 }
 
 func collectionValue(x interp.Value, t reflect.Type) reflect.Value {
