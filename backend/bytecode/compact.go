@@ -1,104 +1,102 @@
 package bytecode
 
 import (
+	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"fmt"
+	"io"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/interp"
+	"golang.org/x/tools/go/ssa"
 )
 
-const compactMagic = "IXBC"
+const (
+	compactMagic   = "IXBC"
+	compactVersion = 1
+	compactHeader  = 12
+)
 
-// CompactImage stores the function instruction streams contiguously. It is an
-// opt-in transport format and deliberately leaves the normal artifact format
-// unchanged while the new layout is evaluated.
+// CompactImage is the compressed transport form of a complete bytecode
+// artifact. The artifact remains the single schema owner; this format adds a
+// small header and compresses the complete image, so every instruction, Aux
+// record, type, symbol, and debug record survives the round trip.
 type CompactImage struct{ Program bc.Program }
 
+// MarshalCompact encodes a complete artifact and compresses it as one stream.
+// It is intentionally separate from MarshalBytecode while its size and load
+// characteristics are being evaluated.
 func MarshalCompact(p *Program) ([]byte, error) {
 	if p == nil {
 		return nil, fmt.Errorf("bytecode: nil compact program")
 	}
-	var out []byte
-	out = append(out, compactMagic...)
-	var b [4]byte
-	put := func(v uint32) { binary.LittleEndian.PutUint32(b[:], v); out = append(out, b[:]...) }
-	put(uint32(len(p.Functions)))
-	for _, f := range p.Functions {
-		if len(f.Name) > 65535 {
-			return nil, fmt.Errorf("bytecode: compact function name too long")
-		}
-		var h [2]byte
-		binary.LittleEndian.PutUint16(h[:], uint16(len(f.Name)))
-		out = append(out, h[:]...)
-		out = append(out, f.Name...)
-		put(uint32(len(f.Code)))
+	raw, err := bc.Marshal(p)
+	if err != nil {
+		return nil, err
 	}
-	for _, f := range p.Functions {
-		for _, in := range f.Code {
-			put(uint32(in.Op))
-			put(uint32(int32(in.Result)))
-			put(uint32(int32(in.RuntimeResult)))
-		}
+	var compressed bytes.Buffer
+	zw := zlib.NewWriter(&compressed)
+	if _, err = zw.Write(raw); err != nil {
+		return nil, err
 	}
-	return out, nil
+	if err = zw.Close(); err != nil {
+		return nil, err
+	}
+	out := make([]byte, compactHeader, compactHeader+compressed.Len())
+	copy(out, compactMagic)
+	binary.LittleEndian.PutUint16(out[4:6], compactVersion)
+	binary.LittleEndian.PutUint32(out[6:10], uint32(len(raw)))
+	binary.LittleEndian.PutUint16(out[10:12], 0)
+	return append(out, compressed.Bytes()...), nil
 }
 
+// UnmarshalCompact restores the complete artifact and validates its envelope.
 func UnmarshalCompact(data []byte, p *Program) error {
-	if p == nil || len(data) < 8 || string(data[:4]) != compactMagic {
+	if p == nil || len(data) < compactHeader || string(data[:4]) != compactMagic {
 		return fmt.Errorf("bytecode: invalid compact image")
 	}
-	pos := 4
-	read := func(n int) ([]byte, error) {
-		if n < 0 || pos+n > len(data) {
-			return nil, fmt.Errorf("bytecode: truncated compact image")
-		}
-		v := data[pos : pos+n]
-		pos += n
-		return v, nil
+	if binary.LittleEndian.Uint16(data[4:6]) != compactVersion {
+		return fmt.Errorf("bytecode: unsupported compact image version")
 	}
-	u32 := func() (uint32, error) {
-		v, e := read(4)
-		if e != nil {
-			return 0, e
-		}
-		return binary.LittleEndian.Uint32(v), nil
+	want := binary.LittleEndian.Uint32(data[6:10])
+	zr, err := zlib.NewReader(bytes.NewReader(data[compactHeader:]))
+	if err != nil {
+		return fmt.Errorf("bytecode: invalid compact stream: %w", err)
 	}
-	n, e := u32()
-	if e != nil {
-		return e
+	raw, err := io.ReadAll(io.LimitReader(zr, int64(want)+1))
+	closeErr := zr.Close()
+	if err != nil {
+		return err
 	}
-	p.Functions = make([]bc.Function, n)
-	lens := make([]uint32, n)
-	for i := range p.Functions {
-		v, e := read(2)
-		if e != nil {
-			return e
-		}
-		name, e := read(int(binary.LittleEndian.Uint16(v)))
-		if e != nil {
-			return e
-		}
-		p.Functions[i].Name = string(name)
-		lens[i], e = u32()
-		if e != nil {
-			return e
-		}
+	if closeErr != nil {
+		return closeErr
 	}
-	for i, n := range lens {
-		p.Functions[i].Code = make([]bc.Instruction, n)
-		for j := range p.Functions[i].Code {
-			v, e := read(12)
-			if e != nil {
-				return e
-			}
-			p.Functions[i].Code[j].Op = obj.Opcode(binary.LittleEndian.Uint32(v))
-			p.Functions[i].Code[j].Result = obj.Register(int32(binary.LittleEndian.Uint32(v[4:])))
-			p.Functions[i].Code[j].RuntimeResult = obj.Register(int32(binary.LittleEndian.Uint32(v[8:])))
-		}
+	if uint64(len(raw)) != uint64(want) {
+		return fmt.Errorf("bytecode: compact size mismatch")
 	}
-	if pos != len(data) {
-		return fmt.Errorf("bytecode: trailing compact image")
+	decoded, err := bc.Read(bytes.NewReader(raw), true)
+	if err != nil {
+		return err
 	}
+	*p = decoded
 	return nil
+}
+
+// LoadCompact restores and links a compact artifact with the current host.
+func (c *Compiler) LoadCompact(data []byte) (*interp.Interp, error) {
+	var p Program
+	if err := UnmarshalCompact(data, &p); err != nil {
+		return nil, err
+	}
+	return c.Link(&p)
+}
+
+// ExportCompact lowers source and returns its compact transport image.
+func ExportCompact(c *Compiler, pkg *ssa.Package) ([]byte, error) {
+	p, err := ExportBytecode(c, pkg)
+	if err != nil {
+		return nil, err
+	}
+	return MarshalCompact(p)
 }
