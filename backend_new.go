@@ -84,7 +84,9 @@ func (r *backendRegistry) selectBackend(name string) (string, Backend, error) {
 	}
 	switch len(r.backends) {
 	case 0:
-		return "", nil, fmt.Errorf("ixgo: no compiler backend registered; import github.com/goplus/ixgo/backend/stack or github.com/goplus/ixgo/backend/bytecode")
+		return "", nil, fmt.Errorf(`ixgo: no compiler backend registered; add one of these imports:
+  import _ "github.com/goplus/ixgo/backend/stack"
+  import _ "github.com/goplus/ixgo/backend/bytecode"`)
 	case 1:
 		for name, b := range r.backends {
 			return name, b, nil

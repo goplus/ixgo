@@ -23,7 +23,8 @@ func TestBackendRegistrySelection(t *testing.T) {
 			t.Fatalf("selectBackend(%q) = %v, %v; want error containing %q", name, b, err, want)
 		}
 	}
-	checkError("", "no compiler backend registered")
+	checkError("", `import _ "github.com/goplus/ixgo/backend/stack"`)
+	checkError("", `import _ "github.com/goplus/ixgo/backend/bytecode"`)
 	b := &registryTestBackend{}
 	r.register("stack", b)
 	for _, name := range []string{"", "stack"} {
