@@ -72,6 +72,17 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 					}
 					fr.RaisePlainError(d.Source, fmt.Sprintf("interface conversion: %v is nil, not %v", d.OperandType, d.Type))
 				}
+				if d.Type.Kind() == reflect.Interface {
+					for i := 0; i < d.Type.NumMethod(); i++ {
+						m := d.Type.Method(i)
+						if _, found := t.MethodByName(m.Name); !found {
+							fr.RaiseRuntimeError(d.Source, fmt.Sprintf("interface conversion: %v is %v, not %v: missing method %s", d.OperandType, t, d.Type, m.Name))
+						}
+					}
+				}
+				if t != nil && t.Name() == d.Type.Name() && t.PkgPath() == d.Type.PkgPath() {
+					fr.RaiseRuntimeError(d.Source, fmt.Sprintf("interface conversion: %v is %v, not %v (types from different scopes)", d.OperandType, t, d.Type))
+				}
 				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("interface conversion: %v is %v, not %v", d.OperandType, t, d.Type))
 			}
 			x = reflect.Zero(d.Type).Interface()
