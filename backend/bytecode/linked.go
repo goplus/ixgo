@@ -45,6 +45,7 @@ func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 		if check := c.ctx.MethodChecker; check != nil {
 			opts.MethodChecker = check(c.ctx, pkg.Prog)
 		}
+		opts.SourceFileSet = pkg.Prog.Fset
 		if configure != nil {
 			configure(opts)
 		}

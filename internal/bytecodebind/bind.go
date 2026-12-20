@@ -64,6 +64,9 @@ type Options struct {
 	ResolveGlobal   func(string) (reflect.Value, bool)
 	ResolveType     func(types.Type) (reflect.Type, bool)
 	Debug           func(bytecodeexec.DebugRef)
+	// SourceFileSet is used for in-process source compilation. Artifacts keep
+	// using the encoded FileSet below.
+	SourceFileSet *token.FileSet
 }
 
 // Bind validates and links a program before publishing its main-package entries.
@@ -82,8 +85,8 @@ func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*inter
 	if p.GC {
 		opts = gcHost(opts)
 	}
-	var fset *token.FileSet
-	if len(p.FileSet) != 0 {
+	fset := opts.SourceFileSet
+	if fset == nil && len(p.FileSet) != 0 {
 		fset, err = bc.DecodeFileSet(p.FileSet)
 		if err != nil {
 			return nil, err
