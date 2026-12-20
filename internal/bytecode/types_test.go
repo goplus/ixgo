@@ -379,3 +379,34 @@ func TestBytecodeAdditionalMalformedTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceTypeIndex(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire
+ type Node struct { Next *Node }
+ func (*Node) Visit() {}
+ type Box[T any] struct { Value T }
+ var Boxed Box[int]`)
+	e := NewTypeEncoder()
+	node := p.Scope().Lookup("Node").Type().(*types.Named)
+	sig := node.Method(0).Signature()
+	id := e.Add(sig)
+	index := e.SourceIndex()
+	if index == nil {
+		t.Fatal("missing source index")
+	}
+	for id, want := range map[TypeID]types.Type{id: sig, index.ReceiverType(id): sig.Recv().Type(), 0: nil} {
+		if got, err := index.Type(id); got != want || err != nil {
+			t.Fatalf("Type(%d) = %v, %v; want source object %v", id, got, err, want)
+		}
+	}
+	if _, err := index.Type(^TypeID(0)); err == nil {
+		t.Fatal("accepted invalid ID")
+	}
+	e.Add(p.Scope().Lookup("Boxed").Type())
+	if err := e.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if e.SourceIndex() != nil {
+		t.Fatal("expected reconstructed graph for instantiated name")
+	}
+}

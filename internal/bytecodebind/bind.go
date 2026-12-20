@@ -75,12 +75,12 @@ func Bind(p *bc.Program, opts Options) (*interp.Interp, error) {
 	if err != nil {
 		return nil, err
 	}
-	return BindValidated(p, decoder, opts)
+	return BindValidated(p, &decoder.TypeIndex, opts)
 }
 
-// BindValidated links a program using the decoder returned by ValidateTypes for p.
+// BindValidated links a structurally validated program with its matching type index.
 // The program and its type table must remain unchanged after validation.
-func BindValidated(p *bc.Program, decoder *bc.TypeDecoder, opts Options) (*interp.Interp, error) {
+func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.Interp, error) {
 	var err error
 	if p.GC {
 		opts = gcHost(opts)
@@ -399,7 +399,7 @@ func bindValue(v bc.Value, rt runtimeType, opts Options, funcs []*interp.Functio
 	return nil, fmt.Errorf("unsupported value %s (type %d)", v.Kind, v.Type)
 }
 
-func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function, dec *bc.TypeDecoder, rt runtimeType, opts Options, target *interp.Function) (bytecodeexec.Instruction, error) {
+func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function, dec *bc.TypeIndex, rt runtimeType, opts Options, target *interp.Function) (bytecodeexec.Instruction, error) {
 	a := raw.Aux.Expand()
 	d := bytecodeexec.Instruction{Op: raw.Op, Source: raw.Source, Result: raw.RuntimeResult, Args: slices.Clone(raw.RuntimeArgs)}
 	valid := func(r obj.Register) bool { return r >= 0 && int(r) < len(f.Stack) }

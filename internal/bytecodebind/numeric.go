@@ -35,7 +35,7 @@ type numberLayout struct {
 	leaf, canCall bool
 }
 
-func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeDecoder) {
+func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex) {
 	// Resolve register layouts before instructions so recursive edges can use
 	// their targets' layouts regardless of compilation order.
 	layouts := make(map[*interp.Function]*numberLayout)
@@ -118,7 +118,7 @@ func numericType(t types.Type) reflect.Type {
 	return nil
 }
 
-func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder) *numberLayout {
+func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numberLayout {
 	if fn.HostBound || f.Numeric == nil || f.Recover || f.Env != 0 || len(f.Numeric.Results) != f.Results {
 		return nil
 	}

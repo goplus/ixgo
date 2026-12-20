@@ -104,6 +104,10 @@ func (c *Compiler) linkWithOptions(p *Program, configure func(*bytecodebind.Opti
 	if err != nil {
 		return nil, err
 	}
+	return c.linkTypes(p, &dec.TypeIndex, configure)
+}
+
+func (c *Compiler) linkTypes(p *Program, dec *bc.TypeIndex, configure func(*bytecodebind.Options)) (*interp.Interp, error) {
 	if p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != runtime.Compiler || !compatibleVersion(p.GoVersion, runtime.Version()) {
 		return nil, fmt.Errorf("bytecode: incompatible runtime %s/%s %s %s", p.GOOS, p.GOARCH, p.Compiler, p.GoVersion)
 	}
@@ -251,14 +255,14 @@ type sourceCompiler struct {
 func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
 
 func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionCompiler)) (*bc.Program, error) {
-	return c.lowerSource(pkg, layout, nil)
+	return c.lowerSource(pkg, bc.NewTypeEncoder(), layout, nil)
 }
 
-func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompiler), collect func(*ssa.Function)) (_ *bc.Program, err error) {
+func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout func(int, *functionCompiler), collect func(*ssa.Function)) (_ *bc.Program, err error) {
 	if pkg == nil || pkg.Prog == nil || pkg.Pkg == nil {
 		return nil, fmt.Errorf("bytecode: missing SSA package")
 	}
-	s := &sourceCompiler{compiler: c, pkg: pkg, types: bc.NewTypeEncoder(), bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string)}
+	s := &sourceCompiler{compiler: c, pkg: pkg, types: enc, bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string)}
 	names := newScopedNames(c.ctx.NestedMap())
 	s.types.ScopedName = func(id bc.TypeID, t *types.Named) {
 		name := names.name(t)

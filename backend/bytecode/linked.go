@@ -32,11 +32,12 @@ func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 	if optimize != nil {
 		collect = func(fn *ssa.Function) { source = append(source, fn) }
 	}
-	p, err := c.lowerSource(pkg, nil, collect)
+	enc := bc.NewTypeEncoder()
+	p, err := c.lowerSource(pkg, enc, nil, collect)
 	if err != nil {
 		return nil, err
 	}
-	i, err := c.linkWithOptions(p, func(opts *bytecodebind.Options) {
+	configureSource := func(opts *bytecodebind.Options) {
 		if optimize != nil {
 			opts.SourceMemo = func(index int, installer memo.MemoInstaller) {
 				optimize(installer, source[index])
@@ -49,7 +50,16 @@ func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 		if configure != nil {
 			configure(opts)
 		}
-	})
+	}
+	var i *interp.Interp
+	if index := enc.SourceIndex(); index != nil && len(p.RuntimeTypeNames) == 0 {
+		if err := bc.Validate(p); err != nil {
+			return nil, err
+		}
+		i, err = c.linkTypes(p, index, configureSource)
+	} else {
+		i, err = c.linkWithOptions(p, configureSource)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 )
 
-func bindMainSymbols(p *bc.Program, i *interp.Interp, funcs []*interp.Function, dec *bc.TypeDecoder, rt runtimeType, opts Options) error {
+func bindMainSymbols(p *bc.Program, i *interp.Interp, funcs []*interp.Function, dec *bc.TypeIndex, rt runtimeType, opts Options) error {
 	seen := make(map[string]bool)
 	for j, f := range p.Functions {
 		if f.Package != p.Main || f.Member == "" {
@@ -149,7 +149,7 @@ func bindHostEntry(fn *interp.Function, typ reflect.Type, host reflect.Value) er
 	return nil
 }
 
-func memberConstant(m bc.Member, dec *bc.TypeDecoder) (constant.Value, error) {
+func memberConstant(m bc.Member, dec *bc.TypeIndex) (constant.Value, error) {
 	var info types.BasicInfo
 	if m.Type != 0 {
 		t, err := dec.Type(m.Type)

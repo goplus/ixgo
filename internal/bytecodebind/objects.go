@@ -12,7 +12,7 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 )
 
-func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.TypeDecoder, funcs []*interp.Function, opts Options, target *interp.Function, valid func(obj.Register) bool) error {
+func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.TypeIndex, funcs []*interp.Function, opts Options, target *interp.Function, valid func(obj.Register) bool) error {
 	invalid := func() error { return fmt.Errorf("invalid operands") }
 	if d.Op == obj.OpDebugRef {
 		if opts.Config.ExecutionTracker == nil && opts.Debug == nil {

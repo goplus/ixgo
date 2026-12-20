@@ -10,7 +10,7 @@ import (
 	"github.com/goplus/ixgo/internal/interp"
 )
 
-func bindLinks(p *bc.Program, funcs []*interp.Function, dec *bc.TypeDecoder, rt runtimeType, opts Options) (Options, error) {
+func bindLinks(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex, rt runtimeType, opts Options) (Options, error) {
 	links := make(map[string]bc.External)
 	for _, e := range p.Externals {
 		if e.Link {
@@ -181,7 +181,7 @@ func bindGlobals(p *bc.Program, rt runtimeType, opts Options) (map[string]interp
 	return values, nil
 }
 
-func runtimeReceiver(dec *bc.TypeDecoder, rt runtimeType, id bc.TypeID) (reflect.Type, error) {
+func runtimeReceiver(dec *bc.TypeIndex, rt runtimeType, id bc.TypeID) (reflect.Type, error) {
 	recv := dec.ReceiverType(id)
 	if recv == 0 {
 		return nil, fmt.Errorf("missing receiver type")
