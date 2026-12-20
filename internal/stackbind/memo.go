@@ -101,6 +101,7 @@ type interpreterAccumulatorState struct {
 	memo   *interpreterAccumulatorMemo
 	key    interpreterAccumulatorKey
 	start  uint64
+	output reflect.Value // The GC plan can clear the argument slot before the return wrapper.
 	active bool
 }
 
@@ -180,7 +181,8 @@ func (m *memoInstaller) InstallAccumulatorMemo(output int, state bool) {
 					fr.Stack[reg] = nil
 					return
 				}
-				accumulator.key, accumulator.start, accumulator.active = key, memo.ValueBits(out.Elem()), true
+				accumulator.output = out.Elem()
+				accumulator.key, accumulator.start, accumulator.active = key, memo.ValueBits(accumulator.output), true
 			}
 		}
 		first(fr)
@@ -191,7 +193,7 @@ func (m *memoInstaller) InstallAccumulatorMemo(output int, state bool) {
 			ret(fr)
 			if accumulator, ok := fr.Stack[reg].(*interpreterAccumulatorState); fr.PC == obj.InvalidPC && ok && accumulator.memo != nil {
 				if accumulator.active && !accumulator.memo.disabled {
-					end := memo.ValueBits(reflect.ValueOf(fr.Stack[output]).Elem())
+					end := memo.ValueBits(accumulator.output)
 					if len(accumulator.memo.values) < memoCacheLimit {
 						if state {
 							accumulator.memo.values[accumulator.key] = end

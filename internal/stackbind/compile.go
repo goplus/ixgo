@@ -139,8 +139,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	var instructions []ssa.Instruction
 	var returns []int
 	var memoPCs map[ssa.Instruction]int
-	// Memo wrappers can read argument registers after their last SSA use.
-	if !options.GC && options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil {
+	if options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil {
 		memoPCs = make(map[ssa.Instruction]int)
 	}
 	outerDefers, hasRunDefers := false, false
