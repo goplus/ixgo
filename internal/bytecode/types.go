@@ -4,19 +4,21 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
 
 type TypeEncoder struct {
-	ids       map[types.Type]TypeID
-	instances typeutil.Map
-	reverse   map[TypeID]types.Type
-	data      TypeTable
-	packages  map[string]string
-	err       error
-	depth     int
+	ScopedName func(TypeID, *types.Named)
+	ids        map[types.Type]TypeID
+	instances  typeutil.Map
+	reverse    map[TypeID]types.Type
+	data       TypeTable
+	packages   map[string]string
+	err        error
+	depth      int
 }
 
 func NewTypeEncoder() *TypeEncoder {
@@ -190,6 +192,9 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 		}
 	}
 	e.data.Types[int(id)-1] = n
+	if n.Scope != 0 && e.ScopedName != nil {
+		e.ScopedName(id, t.(*types.Named))
+	}
 	return id
 }
 
@@ -550,7 +555,14 @@ func ValidateTypes(p *Program) (*TypeDecoder, error) {
 	if err := Validate(p); err != nil {
 		return nil, err
 	}
-	return NewTypeDecoder(p.Types)
+	table := p.Types
+	if len(p.RuntimeTypeNames) != 0 {
+		table.Types = slices.Clone(table.Types)
+		for _, n := range p.RuntimeTypeNames {
+			table.Types[n.Type-1].Name = n.Name
+		}
+	}
+	return NewTypeDecoder(table)
 }
 
 // ValidateProgram checks the description and complete type graph.

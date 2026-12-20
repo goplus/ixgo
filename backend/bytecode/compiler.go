@@ -275,6 +275,14 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompi
 		return nil, fmt.Errorf("bytecode: missing SSA package")
 	}
 	s := &sourceCompiler{compiler: c, pkg: pkg, types: bc.NewTypeEncoder(), bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string)}
+	names := newScopedNames(c.ctx.NestedMap())
+	s.types.ScopedName = func(id bc.TypeID, t *types.Named) {
+		name := names.name(t)
+		if name != t.Obj().Name() {
+			p := t.Obj().Pkg()
+			s.program.RuntimeTypeNames = append(s.program.RuntimeTypeNames, bc.RuntimeName{Type: id, Package: p.Path(), Name: name})
+		}
+	}
 	s.links, err = hostbind.IndexLinks(pkg.Prog, func(p *ssa.Package) []*load.LinkSym {
 		if src := c.ctx.SourcePackage(p.Pkg.Path()); src != nil && src.Package == p.Pkg {
 			return src.Links
@@ -315,6 +323,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompi
 		fn := s.pending[i]
 		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
 		f := functionCompiler{sourceCompiler: s, fn: fn, regs: make(map[ssa.Value]obj.Register), replMain: layout != nil && fn == pkg.Func("main"), collectSource: collectSource}
+		names.fn = fn
 		if err := f.compile(); err != nil {
 			return nil, fmt.Errorf("bytecode: %s: %w", fn, err)
 		}
