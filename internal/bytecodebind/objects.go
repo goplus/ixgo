@@ -113,6 +113,7 @@ func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.T
 			return invalid()
 		}
 		d.Index = a.Index
+		d.ZeroField = a.BasicBool()
 		return nil
 	}
 	d.Type, err = rt(a.Target)

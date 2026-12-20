@@ -1056,6 +1056,7 @@ func (f *functionCompiler) lowerField(x ssa.Value, result types.Type, index int,
 	}
 	field := str.Field(index)
 	a.Kind, a.Source, a.Field, a.Target, a.Index = bc.AuxField, f.typ(t), f.typ(field.Type()), f.typ(result), index
+	a.SetBasicBool(field.Name() == "_")
 	a.RuntimeSource = f.reg(x)
 	d.RuntimeArgs = []obj.Register{a.RuntimeSource}
 	return true

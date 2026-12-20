@@ -123,7 +123,13 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		switch d.Op {
 		case obj.OpField, obj.OpFieldAddr:
 			v = reflectx.FieldX(v, d.Index)
-			if d.Op == obj.OpFieldAddr {
+			if d.ZeroField {
+				if d.Op == obj.OpFieldAddr {
+					v = reflect.New(v.Type())
+				} else {
+					v = reflect.Zero(v.Type())
+				}
+			} else if d.Op == obj.OpFieldAddr {
 				v = v.Addr()
 			}
 		case obj.OpIndex, obj.OpIndexAddr:
