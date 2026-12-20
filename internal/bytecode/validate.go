@@ -210,6 +210,19 @@ func (f *Function) ValidateGC(gc bool) error {
 	invalid := func(part string) error {
 		return fmt.Errorf("ixgo bytecode: function %q: invalid GC %s", f.Name, part)
 	}
+	for pc, rs := range f.CallRoots {
+		if !enabled || pc < 0 || pc >= len(f.Code) {
+			return invalid("call roots PC")
+		}
+		switch f.Code[pc].Op {
+		case obj.OpCall, obj.OpDefer, obj.OpGo:
+		default:
+			return invalid("call roots opcode")
+		}
+		if len(rs) == 0 || !validList(rs) {
+			return invalid("call roots registers")
+		}
+	}
 	p := f.GCPlan
 	if p == nil {
 		if enabled && len(f.GCRegs) != len(f.Code) {

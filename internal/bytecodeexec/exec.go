@@ -22,7 +22,6 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/reg"
@@ -211,36 +210,16 @@ func (code Code) Run(fr *interp.Frame) {
 		case obj.OpExtract:
 			s[d.Result] = s[d.Args[0]].(interp.Tuple)[d.Index]
 		case obj.OpCall:
-			switch {
-			case d.Body != nil:
-				d.Body.Call(fr, d.Result, d.Args, d.Dests, nil)
-			case d.Direct != nil:
-				hostbind.InvokeDirect(fr, d.Direct, d.Result, d.Args, d.Dests)
-			case d.Call != nil:
-				d.runSpecialCall(fr)
-			default:
-				fr.CallDynamic(d.callTarget(s), d.Result, d.Args, d.Dests)
+			if d.Call != nil && len(d.Call.Roots) != 0 {
+				d.runRootedCall(fr)
+			} else {
+				d.runCall(fr)
 			}
 			if d.AfterCall != nil {
 				d.AfterCall(fr)
 			}
 		case obj.OpDefer, obj.OpGo:
-			if d.Call != nil {
-				d.runSpecialCall(fr)
-				break
-			}
-			target := d.callTarget(s)
-			args := captureCallArgs(fr, d.Args)
-			if d.Op == obj.OpGo {
-				fr.Go(target, args)
-				break
-			}
-			call := &interp.Defer{Fn: target, Args: args}
-			if d.DeferStack >= 0 {
-				interp.PushOuterDefer(s[d.DeferStack], call)
-			} else {
-				fr.PushDefer(call)
-			}
+			d.runAsyncCall(fr)
 		case obj.OpMakeChan, obj.OpMakeMap, obj.OpMakeSlice, obj.OpLookup, obj.OpRange,
 			obj.OpNext, obj.OpSelect, obj.OpSend, obj.OpMapUpdate:
 			d.runCollection(fr)

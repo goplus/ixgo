@@ -565,6 +565,10 @@ func (f *functionCompiler) compile() error {
 			if outerDefers && !hasRunDefers {
 				if _, ok := in.(*ssa.Return); ok && in.Block() != fn.Recover {
 					f.code.Code = append(f.code.Code, bc.Instruction{Op: obj.OpRunDefers, Result: -1, RuntimeResult: -1, RuntimeBound: true, Source: d.Source})
+					f.code.Positions = append(f.code.Positions, in.Pos())
+					if f.collectSource {
+						f.sourceInstrs = append(f.sourceInstrs, nil)
+					}
 				}
 			}
 			f.code.Code = append(f.code.Code, d)
@@ -579,10 +583,8 @@ func (f *functionCompiler) compile() error {
 		}
 	}
 	if f.sourceCompiler.compiler.ctx.Mode&ixgo.ExperimentalSupportGC != 0 {
-		if len(f.code.Code) == len(f.sourceInstrs) {
-			f.code.HasGC = true
-			f.code.GCPlan = buildGCPlan(f.fn, f.sourceInstrs, f.regs)
-		}
+		f.code.HasGC = true
+		f.code.GCPlan, f.code.CallRoots = f.buildGCPlan()
 	}
 	f.numeric()
 	return nil

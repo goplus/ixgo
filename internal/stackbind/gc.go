@@ -29,7 +29,7 @@ func (c *compiler) gcExtraUses(in ssa.Instruction) []ssa.Value {
 	if !ok {
 		return nil
 	}
-	roots := uintptrCallRoots(call.Common())
+	roots := gcliveness.UintptrCallRoots(call.Common())
 	closure, ok := call.Common().Value.(*ssa.MakeClosure)
 	if !ok {
 		return roots

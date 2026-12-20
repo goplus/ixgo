@@ -4,60 +4,89 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 )
 
 // CallPlan holds operands and per-site dispatch state for special calls.
 type CallPlan struct {
+	Roots   []obj.Register
 	Closure *interp.Function
 	Method  string
 	Builtin *BuiltinCall
 	invoke  *invokePlan
 }
 
+func (d *Instruction) runRootedCall(fr *interp.Frame) {
+	// A callee safepoint can clear the caller's registers before it returns.
+	defer runtime.KeepAlive(captureCallArgs(fr, d.Call.Roots))
+	d.runCall(fr)
+}
+
+func (d *Instruction) runCall(fr *interp.Frame) {
+	switch {
+	case d.Body != nil:
+		d.Body.Call(fr, d.Result, d.Args, d.Dests, nil)
+	case d.Direct != nil:
+		hostbind.InvokeDirect(fr, d.Direct, d.Result, d.Args, d.Dests)
+	case d.Call != nil:
+		d.runSpecialCall(fr)
+	default:
+		fr.CallDynamic(d.callTarget(fr.Stack), d.Result, d.Args, d.Dests)
+	}
+}
+
 func (d *Instruction) runSpecialCall(fr *interp.Frame) {
 	p := d.Call
-	if d.Op == obj.OpCall {
-		switch {
-		case p.Closure != nil:
-			p.Closure.Call(fr, d.Result, d.Args, d.Dests, nil)
-		case p.Builtin != nil:
-			v := p.Builtin.run(fr, fr.Stack, d.Args)
-			if d.Dests != nil {
-				if len(d.Dests) == 1 && d.Dests[0] >= 0 {
-					fr.Set(d.Dests[0], v)
-				}
-			} else if d.Result >= 0 && p.Builtin.hasResult {
-				fr.Set(d.Result, v)
-			}
-		default:
-			d.runInvoke(fr)
-		}
-		return
-	}
-
-	var target interp.Value
-	args := d.Args
 	switch {
 	case p.Closure != nil:
+		p.Closure.Call(fr, d.Result, d.Args, d.Dests, nil)
+	case p.Builtin != nil:
+		v := p.Builtin.run(fr, fr.Stack, d.Args)
+		if d.Dests != nil {
+			if len(d.Dests) == 1 && d.Dests[0] >= 0 {
+				fr.Set(d.Dests[0], v)
+			}
+		} else if d.Result >= 0 && p.Builtin.hasResult {
+			fr.Set(d.Result, v)
+		}
+	case p.Method != "":
+		d.runInvoke(fr)
+	default:
+		fr.CallDynamic(d.callTarget(fr.Stack), d.Result, d.Args, d.Dests)
+	}
+}
+
+func (d *Instruction) runAsyncCall(fr *interp.Frame) {
+	var roots []interp.Value
+	if d.Call != nil {
+		roots = captureCallArgs(fr, d.Call.Roots)
+	}
+	args := d.Args
+	var target interp.Value
+	switch p := d.Call; {
+	case p != nil && p.Closure != nil:
 		args = d.Args[:p.Closure.Args]
 		target = &interp.Closure{Function: p.Closure, Env: captureCallArgs(fr, d.Args[p.Closure.Args:])}
-	case p.Builtin != nil:
+	case p != nil && p.Builtin != nil:
 		target = p.Builtin
-	default:
+	case p != nil && p.Method != "":
 		target = fr.LookupMethod(fr.Get(d.Target), p.Method, d.Source)
+	default:
+		target = d.callTarget(fr.Stack)
 	}
 	values := captureCallArgs(fr, args)
 	if d.Op == obj.OpGo {
-		fr.Go(target, values)
+		fr.GoWithRoots(target, values, roots)
 		return
 	}
-	call := &interp.Defer{Fn: target, Args: values}
+	call := &interp.Defer{Fn: target, Args: values, Roots: roots}
 	if d.DeferStack >= 0 {
 		interp.PushOuterDefer(fr.Get(d.DeferStack), call)
 	} else {

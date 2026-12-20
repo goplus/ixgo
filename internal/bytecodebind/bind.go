@@ -249,6 +249,12 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 				return nil, fmt.Errorf("bytecodebind: %s falls off the instruction stream", f.Name)
 			}
 			childCache = childCache || (d.Op == obj.OpCall && d.Body != nil && d.Body.Results > 1)
+			if roots := f.CallRoots[pc]; len(roots) != 0 {
+				if d.Call == nil {
+					d.Call = new(bytecodeexec.CallPlan)
+				}
+				d.Call.Roots = slices.Clone(roots)
+			}
 			d.GC = p.GC
 			code[pc] = d
 		}
