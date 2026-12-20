@@ -19,6 +19,7 @@ package bytecodeexec
 import (
 	"reflect"
 
+	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 )
@@ -47,6 +48,7 @@ const (
 	NumberReturn
 	NumberCall
 	NumberCallLeaf
+	NumberHost
 )
 
 type NumberMove struct {
@@ -75,9 +77,20 @@ type NumberInstruction struct {
 // NumberMoves transfers values between caller and callee storage.
 type NumberMoves struct{ Narrow, Complex []NumberMove }
 
+type NumericHostArg struct {
+	Type         reflect.Type
+	Offset, Slot obj.Register
+}
+
+type NumericHostSite struct {
+	Args   []NumericHostArg
+	Result reflect.Type
+}
+
 // NumericCode contains unboxed scalar operations and resolved numeric calls.
 // Its immutable plan is shared; each activation owns its numeric storage.
 type NumericCode struct {
+	Hosts                   []NumericHostSite
 	Fallback                Code
 	Initial                 []uint64
 	InitialComplex          []complex128
@@ -199,6 +212,19 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 				}
 				break
 			}
+		case NumberHost:
+			site := &p.Hosts[d.X]
+			call := &p.Fallback[pc-1]
+			fr.PC, fr.Block, fr.Pred = pc, block, pred
+			for _, arg := range site.Args {
+				fr.Stack[arg.Slot] = NumericValue(arg.Type, regs[arg.Offset:])
+			}
+			hostbind.InvokeDirect(fr, call.Direct, call.Result, call.Args, nil)
+			v := fr.Stack[call.Result]
+			if reflect.TypeOf(v) != site.Result {
+				panic("bytecodeexec: invalid numeric host result")
+			}
+			regs[d.Dst] = NumericBits(v)[0]
 		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch)
 		case NumberCall:
