@@ -311,7 +311,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]
 		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
-		f := functionCompiler{sourceCompiler: s, fn: fn, regs: make(map[ssa.Value]obj.Register), replMain: layout != nil && fn == pkg.Func("main"), collectSource: collectSource}
+		f := functionCompiler{sourceCompiler: s, fn: fn, replMain: layout != nil && fn == pkg.Func("main"), collectSource: collectSource}
 		names.fn = fn
 		if err := f.compile(); err != nil {
 			return nil, fmt.Errorf("bytecode: %s: %w", fn, err)
@@ -480,26 +480,14 @@ func (f *functionCompiler) compile() error {
 	if fn.Signature.Recv() == nil && fn.Synthetic == "thunk" && len(fn.Params) != 0 && types.IsInterface(fn.Params[0].Type()) {
 		f.code.InterfaceThunk = true
 	}
-	var instructions int
-	for _, b := range fn.Blocks {
-		instructions += len(b.Instrs)
-	}
-	f.code.Code = make([]bc.Instruction, 0, instructions)
-	f.code.Positions = make([]token.Pos, 0, instructions)
-	f.code.Blocks = make([]int, 0, len(fn.Blocks))
-	f.code.Stack = make([]bc.Value, f.code.Results, f.code.Results+f.code.Args+f.code.Env)
-	for j := range f.code.Stack {
-		f.code.Stack[j].Kind = bc.ValueNil
-	}
-	for _, p := range fn.Params {
-		f.reg(p)
-	}
-	for _, v := range fn.FreeVars {
-		f.reg(v)
-	}
+	var instructions, values int
 	outerDefers, hasRunDefers := false, false
 	for _, b := range fn.Blocks {
+		instructions += len(b.Instrs)
 		for _, in := range b.Instrs {
+			if _, ok := in.(ssa.Value); ok {
+				values++
+			}
 			switch x := in.(type) {
 			case *ssa.Call:
 				if builtin, ok := x.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "ssa:deferstack" {
@@ -509,6 +497,23 @@ func (f *functionCompiler) compile() error {
 				hasRunDefers = true
 			}
 		}
+	}
+	f.code.Code = make([]bc.Instruction, 0, instructions)
+	f.code.Positions = make([]token.Pos, 0, instructions)
+	f.code.Blocks = make([]int, 0, len(fn.Blocks))
+	// SSA results, parameters and captures each need a register. Constants
+	// and globals discovered during lowering can grow both tables.
+	values += f.code.Args + f.code.Env
+	f.regs = make(map[ssa.Value]obj.Register, values)
+	f.code.Stack = make([]bc.Value, f.code.Results, f.code.Results+values)
+	for j := range f.code.Stack {
+		f.code.Stack[j].Kind = bc.ValueNil
+	}
+	for _, p := range fn.Params {
+		f.reg(p)
+	}
+	for _, v := range fn.FreeVars {
+		f.reg(v)
 	}
 	for _, b := range fn.Blocks {
 		f.code.Blocks = append(f.code.Blocks, len(f.code.Code))
