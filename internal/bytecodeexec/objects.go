@@ -6,8 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
-	"runtime"
-	"strings"
 	"unsafe"
 
 	"github.com/goplus/ixgo/internal/interp"
@@ -35,18 +33,6 @@ type DebugInstruction struct {
 }
 
 func (d *Instruction) runObject(fr *interp.Frame) {
-	defer func() {
-		if r := recover(); r != nil {
-			if e, ok := r.(runtime.Error); ok {
-				msg := e.Error()
-				if strings.Contains(msg, "slice bounds out of range") {
-					msg = "slice bounds out of range"
-				}
-				fr.RaiseRuntimeError(d.Source, msg)
-			}
-			panic(r)
-		}
-	}()
 	s := fr.Stack
 	switch d.Op {
 	case obj.OpAlloc:
@@ -100,9 +86,6 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 			s[d.Result] = v.Convert(d.Type).Interface()
 			break
 		}
-		if d.Op == obj.OpSliceToArrayPointer && v.IsValid() && v.Kind() == reflect.Slice && v.Len() < d.Type.Elem().Len() {
-			fr.RaiseRuntimeError(d.Source, fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), d.Type.Elem().Len()))
-		}
 		if !v.IsValid() {
 			v = reflect.Zero(d.OperandType)
 		}
@@ -110,19 +93,12 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 			s[d.Result] = convertPointer(v, d.Type)
 			break
 		}
-		if !v.CanConvert(d.Type) {
-			if d.Op == obj.OpSliceToArrayPointer && v.IsValid() && v.Kind() == reflect.Slice && d.Type.Kind() == reflect.Pointer && d.Type.Elem().Kind() == reflect.Array {
-				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("runtime error: cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), d.Type.Elem().Len()))
-			}
-			n := d.Type
-			if d.Op == obj.OpSliceToArrayPointer && v.Kind() == reflect.Slice && d.Type.Kind() == reflect.Pointer && d.Type.Elem().Kind() == reflect.Array {
-				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("runtime error: cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), d.Type.Elem().Len()))
-			}
-
-			if n.Kind() == reflect.Pointer {
-				n = n.Elem()
-			}
-			fr.RaiseRuntimeError(d.Source, fmt.Sprintf("cannot convert slice with length %d to %v with length %d", v.Len(), d.Type, n.Len()))
+		array := d.Type
+		if array.Kind() == reflect.Pointer {
+			array = array.Elem()
+		}
+		if v.Kind() == reflect.Slice && array.Kind() == reflect.Array && v.Len() < array.Len() {
+			fr.RaiseRuntimeError(d.Source, fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), array.Len()))
 		}
 		s[d.Result] = v.Convert(d.Type).Interface()
 	case obj.OpField, obj.OpFieldAddr, obj.OpIndex, obj.OpIndexAddr, obj.OpSlice:
