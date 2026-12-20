@@ -119,14 +119,8 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			n.Kind, n.Params = TypeTuple, e.tuple(t)
 		case *types.Signature:
 			if t.TypeParams().Len() != 0 {
-				// Generic method bodies are lowered as instantiated SSA functions;
-				// their generic signature itself is not a runtime value. Encode the
-				// receiver-free shape when a type table entry still exposes it.
-				if t.Recv() == nil {
-					e.err = fmt.Errorf("bytecode types: unsupported generic signature %v", t)
-					break
-				}
-				t = types.NewSignatureType(t.Recv(), nil, nil, t.Params(), t.Results(), t.Variadic())
+				e.err = fmt.Errorf("bytecode types: unsupported generic signature %v", t)
+				break
 			}
 			params := t.Params()
 			if t.Variadic() && params.Len() != 0 {
@@ -172,7 +166,11 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			}
 			n.Underlying = e.Add(t.Underlying())
 			for i := 0; i < t.NumMethods(); i++ {
-				n.Methods = append(n.Methods, e.method(t.Method(i)))
+				m := t.Method(i)
+				// A generic method is instantiated at its use site and has no runtime method entry.
+				if m.Signature().TypeParams().Len() == 0 {
+					n.Methods = append(n.Methods, e.method(m))
+				}
 			}
 		case *types.Interface:
 			t.Complete()

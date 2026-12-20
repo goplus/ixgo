@@ -398,7 +398,11 @@ func (s *sourceCompiler) methods(t types.Type) {
 	set := s.pkg.Prog.MethodSets.MethodSet(t)
 	for n := 0; n < set.Len(); n++ {
 		sel := set.At(n)
-		if obj := sel.Obj().(*types.Func); !obj.Exported() && len(sel.Index()) > 1 {
+		obj := sel.Obj().(*types.Func)
+		if obj.Signature().TypeParams().Len() != 0 {
+			continue
+		}
+		if !obj.Exported() && len(sel.Index()) > 1 {
 			// Installed packages export no binding for private implementation methods.
 			if _, native := s.compiler.ctx.Loader.LookupReflect(obj.Signature().Recv().Type()); native {
 				continue
