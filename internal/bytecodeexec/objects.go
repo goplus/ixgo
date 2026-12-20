@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"runtime"
+	"strings"
 	"unsafe"
 
 	"github.com/goplus/ixgo/internal/interp"
@@ -33,6 +35,18 @@ type DebugInstruction struct {
 }
 
 func (d *Instruction) runObject(fr *interp.Frame) {
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(runtime.Error); ok {
+				msg := e.Error()
+				if strings.Contains(msg, "slice bounds out of range") {
+					msg = "slice bounds out of range"
+				}
+				fr.RaiseRuntimeError(d.Source, msg)
+			}
+			panic(r)
+		}
+	}()
 	s := fr.Stack
 	switch d.Op {
 	case obj.OpAlloc:
@@ -127,7 +141,7 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 			}
 		case obj.OpIndex, obj.OpIndexAddr:
 			i := objectBound(fr, d.Source, s[d.Args[1]])
-			if i >= v.Len() {
+			if i < 0 || i >= v.Len() {
 				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("index out of range [%d] with length %d", i, v.Len()))
 			}
 			v = v.Index(i)
