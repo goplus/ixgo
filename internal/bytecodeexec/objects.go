@@ -11,6 +11,7 @@ import (
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/reflectx"
+	"github.com/visualfc/xtype"
 )
 
 // DebugRef is a cached source event with an optional observed variable value.
@@ -100,6 +101,14 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		if !v.IsValid() {
 			v = reflect.Zero(d.OperandType)
 		}
+		if StringSliceConversion(v.Type(), d.Type) {
+			s[d.Result] = convertStringSlice(v, d.Type)
+			break
+		}
+		if n, ok := convertFloatToInt(v, d.Type); ok {
+			s[d.Result] = n
+			break
+		}
 		if PointerConversion(v.Kind(), d.Type.Kind()) {
 			s[d.Result] = convertPointer(v, d.Type)
 			break
@@ -139,7 +148,7 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 				v = v.Addr()
 			}
 		case obj.OpSlice:
-			v = interp.CheckedSlice(fr, d.Source, v, objectBound(fr, d.Args[1]), objectBound(fr, d.Args[2]), objectBound(fr, d.Args[3]), d.MakeSliceCheck)
+			v = d.slice(fr, v)
 			if v.Type() != d.Type {
 				v = v.Convert(d.Type)
 			}
@@ -148,11 +157,98 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 	}
 }
 
+// slice handles in-range int bounds without boxing diagnostic metadata.
+// Other integer types and errors use the common Go bounds checks.
+func (d *Instruction) slice(fr *interp.Frame, v reflect.Value) reflect.Value {
+	lo, okLo := intSliceBound(fr, d.Args[1], 0)
+	hi, okHi := intSliceBound(fr, d.Args[2], v.Len())
+	isString := v.Kind() == reflect.String
+	capacity := v.Len()
+	if !isString {
+		capacity = v.Cap()
+	}
+	max, okMax := intSliceBound(fr, d.Args[3], capacity)
+	if okLo && okHi && okMax && 0 <= lo && lo <= hi && hi <= max && max <= capacity {
+		if isString {
+			if lo == hi {
+				return v.Slice(0, 0)
+			}
+			return v.Slice(lo, hi)
+		}
+		return v.Slice3(lo, hi, max)
+	}
+	return interp.CheckedSlice(fr, d.Source, v, objectBound(fr, d.Args[1]), objectBound(fr, d.Args[2]), objectBound(fr, d.Args[3]), d.MakeSliceCheck)
+}
+
+func intSliceBound(fr *interp.Frame, r obj.Register, omitted int) (int, bool) {
+	if r < 0 {
+		return omitted, true
+	}
+	n, ok := fr.Stack[r].(int)
+	return n, ok
+}
+
 func objectBound(fr *interp.Frame, r obj.Register) interp.Value {
 	if r < 0 {
 		return nil
 	}
 	return fr.Stack[r]
+}
+
+// StringSliceConversion includes defined byte and rune element types, which
+// older versions of reflect do not accept in string conversions.
+func StringSliceConversion(from, to reflect.Type) bool {
+	if from.Kind() == reflect.String {
+		from, to = to, from
+	}
+	if from.Kind() != reflect.Slice || to.Kind() != reflect.String {
+		return false
+	}
+	k := from.Elem().Kind()
+	return k == reflect.Uint8 || k == reflect.Int32
+}
+
+func convertFloatToInt(v reflect.Value, target reflect.Type) (any, bool) {
+	if (v.Kind() != reflect.Float32 && v.Kind() != reflect.Float64) || target.Kind() < reflect.Int || target.Kind() > reflect.Uintptr {
+		return nil, false
+	}
+	x := v.Float()
+	if target.Kind() >= reflect.Int && target.Kind() <= reflect.Int64 {
+		bits := target.Bits()
+		limit := uint64(1) << (bits - 1)
+		if x < -float64(limit) {
+			x = -float64(limit)
+		} else if x >= float64(limit) {
+			x = float64(limit - 1)
+		}
+		out := reflect.New(target).Elem()
+		out.SetInt(int64(x))
+		return out.Interface(), true
+	}
+	bits := target.Bits()
+	limit := uint64(1) << bits
+	if x < 0 {
+		x = float64(limit - 1)
+	} else if x >= float64(limit) {
+		x = float64(limit - 1)
+	}
+	out := reflect.New(target).Elem()
+	out.SetUint(uint64(x))
+	return out.Interface(), true
+}
+
+func convertStringSlice(v reflect.Value, target reflect.Type) any {
+	t := xtype.TypeOfType(target)
+	if target.Kind() == reflect.String {
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return xtype.Make(t, string(v.Bytes()))
+		}
+		return xtype.Make(t, string(xtype.Runes(v.Interface())))
+	}
+	if target.Elem().Kind() == reflect.Uint8 {
+		return xtype.Make(t, []byte(v.String()))
+	}
+	return xtype.Make(t, []rune(v.String()))
 }
 
 // PointerConversion identifies conversions allowed by Go's unsafe package.

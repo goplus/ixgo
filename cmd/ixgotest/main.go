@@ -239,6 +239,7 @@ func getGorootTestRuns() (dir string, run []runfile, runoutput []string) {
 
 func execRunoutput(input string) (string, error) {
 	cmd := exec.Command(cmdGo, "run", input)
+	cmd.Dir = filepath.Dir(filepath.Dir(input))
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", err

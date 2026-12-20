@@ -594,6 +594,12 @@ func (f *functionCompiler) numeric() {
 	if f.fn.Signature.Recv() != nil || f.fn.Signature.Results() == nil || f.code.Env != 0 || f.code.Recover {
 		return
 	}
+	// The numeric dispatcher needs a numeric slot for every argument.
+	for _, p := range f.fn.Params {
+		if !isNumericType(p.Type()) {
+			return
+		}
+	}
 	n := &bc.NumericInput{Types: make(map[obj.Register]bc.TypeID), Results: make([]bc.TypeID, f.code.Results)}
 	for v, r := range f.regs {
 		if isNumericType(v.Type()) {
@@ -784,7 +790,19 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 		return false
 	}
 	d.Op = op
-	ca := bc.CallAux{DeferStack: -1, Target: -1, Signature: f.typ(call.Signature())}
+	ca := bc.CallAux{DeferStack: -1, Target: -1}
+	if b, ok := call.Value.(*ssa.Builtin); ok && len(call.Args) > 0 {
+		// Layout operands describe types and field paths. Only the computed
+		// constant is needed by the linked builtin, not registers or a signature.
+		switch b.Name() {
+		case "Offsetof", "Sizeof", "Alignof":
+			ca.Kind, ca.Name = obj.CallKind(2), b.Name()
+			a.Kind, a.Call = bc.AuxBuiltinCall, ca
+			a.BuiltinConstant = layoutConstant(ca.Name, call.Args)
+			return true
+		}
+	}
+	ca.Signature = f.typ(call.Signature())
 	ca.Arguments = make([]obj.Register, 0, len(call.Args))
 	for _, arg := range call.Args {
 		ca.Arguments = append(ca.Arguments, f.reg(arg))
@@ -805,53 +823,6 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 		ca.Name = b.Name()
 		a.Kind, a.Call = bc.AuxBuiltinCall, ca
 		a.InterfaceArgs = builtinInterfaceArgs(b.Name(), call.Args)
-		if len(call.Args) > 0 {
-			switch b.Name() {
-			case "Offsetof":
-				if len(call.Args) > 1 {
-					typ := call.Args[0].Type()
-					if p, ok := typ.(*types.Pointer); ok {
-						typ = p.Elem()
-					}
-					offset := int64(0)
-					sizes := types.SizesFor("gc", runtime.GOARCH)
-					for _, arg := range call.Args[1:] {
-						c, ok := arg.(*ssa.Const)
-						if !ok || c.Value == nil {
-							break
-						}
-						index, ok := constant.Int64Val(c.Value)
-						if !ok {
-							break
-						}
-						st, ok := typ.Underlying().(*types.Struct)
-						if !ok || index < 0 || index >= int64(st.NumFields()) {
-							break
-						}
-						fields := make([]*types.Var, st.NumFields())
-						for i := range fields {
-							fields[i] = st.Field(i)
-						}
-						offset += sizes.Offsetsof(fields)[index]
-						typ = st.Field(int(index)).Type()
-					}
-					a.BuiltinConstant = uintptr(offset)
-				}
-			case "Sizeof", "Alignof":
-				var typ types.Type = call.Args[0].Type()
-				if len(call.Args) > 1 {
-					if p, ok := typ.(*types.Pointer); ok {
-						typ = p.Elem()
-					}
-				}
-				sizes := types.SizesFor("gc", runtime.GOARCH)
-				if b.Name() == "Sizeof" {
-					a.BuiltinConstant = uintptr(sizes.Sizeof(typ))
-				} else {
-					a.BuiltinConstant = uintptr(sizes.Alignof(typ))
-				}
-			}
-		}
 		return true
 	}
 	fn, ok := call.Value.(*ssa.Function)
@@ -870,6 +841,43 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 		a.Kind, a.Call, a.Symbol = bc.AuxExternalCall, ca, f.external(fn)
 	}
 	return true
+}
+
+// layoutConstant uses the instantiated SSA operand type. Rewritten calls
+// carry a pointer to the operand type followed by a marker or a field path.
+func layoutConstant(name string, args []ssa.Value) uintptr {
+	t := args[0].Type()
+	if len(args) > 1 {
+		if p, ok := t.(*types.Pointer); ok {
+			t = p.Elem()
+		}
+	}
+	sizes := types.SizesFor("gc", runtime.GOARCH)
+	switch name {
+	case "Sizeof":
+		return uintptr(sizes.Sizeof(t))
+	case "Alignof":
+		return uintptr(sizes.Alignof(t))
+	}
+	var offset int64
+	for _, arg := range args[1:] {
+		c, ok := arg.(*ssa.Const)
+		if !ok || c.Value == nil {
+			break
+		}
+		index, ok := constant.Int64Val(c.Value)
+		st, isStruct := t.Underlying().(*types.Struct)
+		if !ok || !isStruct || index < 0 || index >= int64(st.NumFields()) {
+			break
+		}
+		fields := make([]*types.Var, index+1)
+		for i := range fields {
+			fields[i] = st.Field(i)
+		}
+		offset += sizes.Offsetsof(fields)[index]
+		t = st.Field(int(index)).Type()
+	}
+	return uintptr(offset)
 }
 
 // A call can write results directly when every use is a distinct extraction

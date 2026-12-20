@@ -101,6 +101,50 @@ func Result() int { return result }
 	}
 }
 
+func TestGenericLayoutImage(t *testing.T) {
+	ctx := ixgo.NewContext(ixgo.DisableMemo)
+	pkg, err := ctx.LoadFile("layout.go", `package main
+import "unsafe"
+type Inner[T any] struct { A byte; B T }
+type Outer[T any] struct { C byte; Inner[T] }
+func layout[T any](p *Outer[T]) [3]uintptr {
+	return [3]uintptr{unsafe.Offsetof(p.B), unsafe.Sizeof(*p), unsafe.Alignof(*p)}
+}
+func Check() bool {
+	var a Outer[byte]
+	var b Outer[int64]
+	return layout[byte](nil) == [3]uintptr{unsafe.Offsetof(a.B), unsafe.Sizeof(a), unsafe.Alignof(a)} &&
+		layout[int64](nil) == [3]uintptr{unsafe.Offsetof(b.B), unsafe.Sizeof(b), unsafe.Alignof(b)}
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, err := bytecode.NewCompiler(ctx).CompileLinked(pkg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer linked.Interp.UnsafeRelease()
+	data, err := bytecode.MarshalBytecode(linked.Artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Load(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer image.UnsafeRelease()
+	for name, i := range map[string]*interp.Interp{"source": linked.Interp, "image": image} {
+		t.Run(name, func(t *testing.T) {
+			if err := i.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := i.RunFunc("Check"); got != true || err != nil {
+				t.Fatalf("Check = %v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestExternalFunctionValueInGenericField(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	pkg, err := ctx.LoadFile("main.go", `package main

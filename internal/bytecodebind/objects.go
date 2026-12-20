@@ -144,7 +144,7 @@ func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.T
 			return invalid()
 		}
 	case obj.OpConvert, obj.OpChangeType:
-		if !src.ConvertibleTo(d.Type) && !bytecodeexec.PointerConversion(src.Kind(), d.Type.Kind()) {
+		if !src.ConvertibleTo(d.Type) && !bytecodeexec.PointerConversion(src.Kind(), d.Type.Kind()) && !bytecodeexec.StringSliceConversion(src, d.Type) {
 			return fmt.Errorf("cannot convert %v to %v", src, d.Type)
 		}
 	case obj.OpTypeAssert:
