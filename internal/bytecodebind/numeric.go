@@ -278,10 +278,11 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				seen[dst] = true
 			}
 			n.Op = ex.NumberPhi
-			for j, pred := range d.Preds {
+			for j, pred := range d.Phi.Preds {
 				e := ex.NumberEdge{Pred: pred}
+				row := d.Phi.Row(j, len(d.Dests))
 				for k, dst := range d.Dests {
-					src := d.Edges[k][j]
+					src := row[k]
 					if kinds[dst] == nil || kinds[dst] != kinds[src] {
 						return false
 					}

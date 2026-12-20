@@ -461,14 +461,17 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 			return invalid()
 		}
 		for _, edge := range edges {
-			if !check(edge) {
+			if len(edge) != len(a.Preds) || !check(edge) {
 				return invalid()
 			}
 		}
 		d.Dests = slices.Clone(dests)
-		d.Preds = slices.Clone(a.Preds)
-		for _, edge := range edges {
-			d.Edges = append(d.Edges, slices.Clone(edge))
+		d.Phi = &bytecodeexec.PhiInputs{Preds: slices.Clone(a.Preds), Sources: make([]obj.Register, len(a.Preds)*len(dests))}
+		for i := range a.Preds {
+			row := d.Phi.Row(i, len(dests))
+			for j := range dests {
+				row[j] = edges[j][i]
+			}
 		}
 	case obj.OpReturn:
 		if a.RuntimeResults != nil {

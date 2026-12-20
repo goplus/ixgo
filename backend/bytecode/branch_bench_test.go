@@ -74,3 +74,33 @@ func Run(n int, m map[int]int) int {
 		}
 	})
 }
+
+func TestPhiParallelAssignment(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("rotate.go", `package main
+var ticks int
+func again() bool { ticks--; return ticks>=0 }
+func Swap(n int) string { ticks=n; a,b:="a","b"; for again(){a,b=b,a}; return a+b }
+func Rotate(n int) string { ticks=n; a,b,c:="a","b","c"; for again(){a,b,c=b,c,a}; return a+b+c }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := bytecode.NewCompiler(ctx).Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{{"Swap", []string{"ab", "ba", "ab"}}, {"Rotate", []string{"abc", "bca", "cab"}}} {
+		for n, want := range tc.want {
+			if got, err := i.RunFunc(tc.name, n); got != want || err != nil {
+				t.Errorf("%s(%d) = %v, %v; want %q", tc.name, n, got, err, want)
+			}
+		}
+	}
+}

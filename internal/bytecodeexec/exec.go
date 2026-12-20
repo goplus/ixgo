@@ -38,8 +38,7 @@ type Instruction struct {
 	Target, DeferStack obj.Register
 	Args, Dests        []obj.Register
 	Targets            [2]int32
-	Preds              []int32
-	Edges              [][]obj.Register
+	Phi                *PhiInputs
 	Index              int
 	Type, OperandType  reflect.Type
 	Flags              uint16
@@ -57,6 +56,16 @@ type Instruction struct {
 	Host               reflect.Value
 	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
+}
+
+// PhiInputs stores one contiguous row of source registers per predecessor.
+type PhiInputs struct {
+	Preds   []int32
+	Sources []obj.Register
+}
+
+func (p *PhiInputs) Row(edge, width int) []obj.Register {
+	return p.Sources[edge*width : (edge+1)*width]
 }
 
 // Code is immutable after binding.
@@ -86,18 +95,27 @@ func (code Code) Run(fr *interp.Frame) {
 			}
 			fr.Jump(d.Targets[branch])
 		case obj.OpPhi:
-			for edge, pred := range d.Preds {
+			for edge, pred := range d.Phi.Preds {
 				if pred != fr.Pred {
 					continue
 				}
-				fr.Phi = slices.Grow(fr.Phi[:0], len(d.Dests))[:len(d.Dests)]
-				for j := range d.Dests {
-					fr.Phi[j] = s[d.Edges[j][edge]]
+				src := d.Phi.Row(edge, len(d.Dests))
+				// Parallel assignment reads all inputs before overwriting any of them.
+				switch len(src) {
+				case 1:
+					s[d.Dests[0]] = s[src[0]]
+				case 2:
+					s[d.Dests[0]], s[d.Dests[1]] = s[src[0]], s[src[1]]
+				default:
+					fr.Phi = slices.Grow(fr.Phi[:0], len(d.Dests))[:len(d.Dests)]
+					for j, r := range src {
+						fr.Phi[j] = s[r]
+					}
+					for j, dst := range d.Dests {
+						s[dst] = fr.Phi[j]
+					}
+					clear(fr.Phi)
 				}
-				for j, dst := range d.Dests {
-					s[dst] = fr.Phi[j]
-				}
-				clear(fr.Phi)
 				break
 			}
 		case obj.OpReturn:
