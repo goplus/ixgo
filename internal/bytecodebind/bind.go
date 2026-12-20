@@ -400,7 +400,6 @@ func bindValue(v bc.Value, rt runtimeType, opts Options, funcs []*interp.Functio
 }
 
 func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function, dec *bc.TypeIndex, rt runtimeType, opts Options, target *interp.Function) (bytecodeexec.Instruction, error) {
-	a := raw.Aux.Expand()
 	d := bytecodeexec.Instruction{Op: raw.Op, Source: raw.Source, Result: raw.RuntimeResult, Args: slices.Clone(raw.RuntimeArgs)}
 	valid := func(r obj.Register) bool { return r >= 0 && int(r) < len(f.Stack) }
 	check := func(rs []obj.Register) bool {
@@ -414,19 +413,45 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 	invalid := func() (bytecodeexec.Instruction, error) { return d, fmt.Errorf("invalid operands") }
 	switch d.Op {
 	case obj.OpJump:
-		d.Targets[0] = a.JumpTarget
-	case obj.OpIf:
-		d.Targets = a.Targets
-		if a.Constant()[0] {
-			d.Op = obj.OpJump
-			if !a.Condition() {
-				d.Targets[0] = a.Targets[1]
-			}
-			break
+		if v, ok := raw.Aux.Data.(*bc.PackedJump); ok {
+			d.Targets[0] = v.JumpTarget
+		} else {
+			d.Targets[0] = raw.Aux.Expand().JumpTarget
 		}
-		if len(d.Args) != 1 || !check(d.Args) {
+		return d, nil
+	case obj.OpIf:
+		var branch bc.PackedIf
+		if v, ok := raw.Aux.Data.(*bc.PackedIf); ok {
+			branch = *v
+		} else {
+			a := raw.Aux.Expand()
+			branch = bc.PackedIf{Targets: a.Targets, Constant: a.Constant(), Condition: a.Condition()}
+		}
+		d.Targets = branch.Targets
+		if branch.Constant[0] {
+			d.Op = obj.OpJump
+			if !branch.Condition {
+				d.Targets[0] = branch.Targets[1]
+			}
+		} else if len(d.Args) != 1 || !check(d.Args) {
 			return invalid()
 		}
+		return d, nil
+	case obj.OpExtract:
+		var index int
+		if v, ok := raw.Aux.Data.(*bc.PackedExtract); ok {
+			index = v.Index
+		} else {
+			index = raw.Aux.Expand().Index
+		}
+		if len(d.Args) != 1 || !check(d.Args) || index < 0 || !valid(d.Result) {
+			return invalid()
+		}
+		d.Index = index
+		return d, nil
+	}
+	a := raw.Aux.Expand()
+	switch d.Op {
 	case obj.OpPhi:
 		dests, edges := a.RuntimeResults, a.RuntimeEdges
 		if dests == nil {
@@ -526,11 +551,6 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 		if len(d.Args) != 1 || !check(d.Args) || !valid(d.Result) {
 			return invalid()
 		}
-	case obj.OpExtract:
-		if len(d.Args) != 1 || !check(d.Args) || a.Index < 0 || !valid(d.Result) {
-			return invalid()
-		}
-		d.Index = a.Index
 	case obj.OpMakeChan, obj.OpMakeMap, obj.OpMakeSlice, obj.OpLookup, obj.OpRange,
 		obj.OpNext, obj.OpSelect, obj.OpSend, obj.OpMapUpdate:
 		err := bindCollection(&d, a, rt, valid)

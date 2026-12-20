@@ -260,6 +260,45 @@ func (f *Function) ValidateGC(gc bool) error {
 }
 
 func validateBytecodeInstruction(p *Program, f *Function, d Instruction, pc int) error {
+	// Packed control operands contain no auxiliary type or register references.
+	// Full Aux payloads (including extension fields) still need all checks below.
+	if d.Op == obj.OpJump || d.Op == obj.OpIf || d.Op == obj.OpExtract {
+		bad := func() error {
+			return fmt.Errorf("ixgo bytecode: function %q: instruction %d has invalid control operands", f.Name, pc)
+		}
+		switch v := d.Aux.Data.(type) {
+		case *PackedJump:
+			if d.Op != obj.OpJump || d.Aux.Kind != AuxJump || v == nil {
+				return bad()
+			}
+			if v.JumpTarget < 0 || int(v.JumpTarget) >= len(f.Blocks) {
+				return fmt.Errorf("ixgo bytecode: invalid jump")
+			}
+			return nil
+		case *PackedIf:
+			if d.Op != obj.OpIf || d.Aux.Kind != AuxIf || v == nil {
+				return bad()
+			}
+			for _, target := range v.Targets {
+				if target < 0 || int(target) >= len(f.Blocks) {
+					return fmt.Errorf("ixgo bytecode: invalid branch")
+				}
+			}
+			return nil
+		case *PackedExtract:
+			if d.Op != obj.OpExtract || d.Aux.Kind != AuxExtract || v == nil || v.Index < 0 {
+				return bad()
+			}
+			return nil
+		case *Aux:
+			if v == nil || v.Kind != d.Aux.Kind {
+				return bad()
+			}
+		case nil: // Omitted payload denotes zero operands.
+		default:
+			return bad()
+		}
+	}
 	a := d.Aux.Expand()
 	k := a.Kind
 	if a.Call.Kind > 3 {

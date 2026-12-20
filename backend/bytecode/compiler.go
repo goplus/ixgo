@@ -536,9 +536,22 @@ func (f *functionCompiler) compile() error {
 			desc := bytecodegen.DescribeInstruction(in, nil, name, f.reg)
 			d := bc.Instruction{Op: desc.Op, Source: desc.Source, Result: -1, RuntimeResult: -1, RuntimeBound: true}
 			d.RuntimeResult = desc.Result
-			a := bc.Aux{}
-			if !f.lowerControl(in, &d, &a) && !f.lowerCall(in, &d, &a) && !f.lowerObject(in, &d, &a) {
-				return fmt.Errorf("unsupported instruction %T (%s)", in, in)
+			switch v := in.(type) {
+			case *ssa.Jump:
+				d.Aux = bc.PackedAux{Kind: bc.AuxJump, Data: &bc.PackedJump{JumpTarget: int32(v.Block().Succs[0].Index)}}
+			case *ssa.If:
+				targets, _, _, _ := bytecodegen.Branch(v)
+				d.Aux = bc.PackedAux{Kind: bc.AuxIf, Data: &bc.PackedIf{Targets: targets}}
+				d.RuntimeArgs = []obj.Register{f.reg(v.Cond)}
+			case *ssa.Extract:
+				d.Aux = bc.PackedAux{Kind: bc.AuxExtract, Data: &bc.PackedExtract{Index: v.Index}}
+				d.RuntimeArgs = []obj.Register{f.reg(v.Tuple)}
+			default:
+				var a bc.Aux
+				if !f.lowerControl(in, &d, &a) && !f.lowerCall(in, &d, &a) && !f.lowerObject(in, &d, &a) {
+					return fmt.Errorf("unsupported instruction %T (%s)", in, in)
+				}
+				d.Aux = bc.PackAux(a)
 			}
 			if f.err != nil {
 				return f.err
@@ -549,7 +562,6 @@ func (f *functionCompiler) compile() error {
 					f.code.Code = append(f.code.Code, bc.Instruction{Op: obj.OpRunDefers, Result: -1, RuntimeResult: -1, RuntimeBound: true, Source: d.Source})
 				}
 			}
-			d.Aux = bc.PackAux(a)
 			f.code.Code = append(f.code.Code, d)
 			if f.collectSource {
 				f.sourceInstrs = append(f.sourceInstrs, in)
@@ -612,12 +624,6 @@ func isNumericType(t types.Type) bool {
 
 func (f *functionCompiler) lowerControl(in ssa.Instruction, d *bc.Instruction, a *bc.Aux) bool {
 	switch in := in.(type) {
-	case *ssa.Jump:
-		a.Kind, a.JumpTarget = bc.AuxJump, int32(in.Block().Succs[0].Index)
-	case *ssa.If:
-		a.Kind = bc.AuxIf
-		a.Targets, _, _, _ = bytecodegen.Branch(in)
-		d.RuntimeArgs = []obj.Register{f.reg(in.Cond)}
 	case *ssa.Phi:
 		a.Kind = bc.AuxPhi
 		a.Preds, a.RuntimeResults, a.RuntimeEdges = bytecodegen.Phi(in, f.reg)
@@ -629,9 +635,6 @@ func (f *functionCompiler) lowerControl(in ssa.Instruction, d *bc.Instruction, a
 	case *ssa.Panic:
 		a.Kind, a.RuntimeValue = bc.AuxPanic, f.reg(in.X)
 	case *ssa.RunDefers:
-	case *ssa.Extract:
-		a.Kind, a.Index = bc.AuxExtract, in.Index
-		d.RuntimeArgs = []obj.Register{f.reg(in.Tuple)}
 	case *ssa.BinOp:
 		left, right := in.X.Type(), in.Y.Type()
 		if left == types.Typ[types.UntypedNil] {
