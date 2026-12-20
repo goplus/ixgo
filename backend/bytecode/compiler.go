@@ -298,10 +298,8 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompi
 		p.Packages = append(p.Packages, bc.Package{Path: dep.Pkg.Path(), Name: dep.Pkg.Name(), Host: installed && (init == nil || len(init.Blocks) == 0)})
 	}
 	s.lowerMainMembers()
+	// Exported source symbols are runtime-visible and must retain their methods.
 	s.lowerSymbolMethods()
-	for _, t := range pkg.Prog.RuntimeTypes() {
-		s.methods(t)
-	}
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]
 		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
@@ -310,9 +308,6 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompi
 		if err := f.compile(); err != nil {
 			return nil, fmt.Errorf("bytecode: %s: %w", fn, err)
 		}
-		// Lowering a function can discover instantiated named types that are
-		// absent from RuntimeTypes. Publish their methods before linking.
-		s.lowerSymbolMethods()
 		if layout != nil {
 			layout(i, &f)
 		}
@@ -447,7 +442,18 @@ type functionCompiler struct {
 }
 
 func (f *functionCompiler) typ(t types.Type) bc.TypeID {
-	return f.types.Add(types.Default(t))
+	t = types.Default(t)
+	id := f.types.Add(t)
+	if n, ok := t.(*types.Named); ok {
+		f.methods(n)
+		f.methods(types.NewPointer(n))
+	} else if p, ok := t.(*types.Pointer); ok {
+		if n, ok := p.Elem().(*types.Named); ok {
+			f.methods(n)
+			f.methods(t)
+		}
+	}
+	return id
 }
 
 func (f *functionCompiler) compile() error {
