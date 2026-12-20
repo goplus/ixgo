@@ -153,7 +153,7 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 					}
 				}
 			}
-			if low > high || high > max || max > limit {
+			if low < 0 || high < 0 || max < 0 || low > high || high > max || max > limit {
 				fr.RaiseRuntimeError(d.Source, "slice bounds out of range")
 			}
 			if d.Args[3] >= 0 {
@@ -172,15 +172,17 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 func objectBound(fr *interp.Frame, source obj.Source, x interp.Value) int {
 	v := reflect.ValueOf(x)
 	var n uint64
+	negative := false
 	switch v.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		n = uint64(v.Int())
+		negative = v.Int() < 0
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		n = v.Uint()
 	default:
 		fr.RaiseRuntimeError(source, "invalid index type")
 	}
-	if int(n) < 0 || uint64(int(n)) != n {
+	if negative || int(n) < 0 || uint64(int(n)) != n {
 		fr.RaiseRuntimeError(source, fmt.Sprintf("index out of range [%v]", x))
 	}
 	return int(n)

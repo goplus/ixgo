@@ -696,6 +696,15 @@ func (f *functionCompiler) encodeConst(v *ssa.Const) bc.Value {
 		out.Kind, out.Bits, out.Imag = bc.ValueComplex128, math.Float64bits(r), math.Float64bits(i)
 	case types.String:
 		out.Kind, out.Text = bc.ValueString, constant.StringVal(v.Value)
+	case types.UnsafePointer:
+		n, ok := constant.Uint64Val(constant.ToInt(v.Value))
+		if !ok {
+			f.err = fmt.Errorf("unsupported constant %s", v)
+			return out
+		}
+		out.Kind = bc.ValueReflect
+		out.Type = f.typ(t)
+		out.Env = []bc.Value{{Kind: bc.ValueUint, Type: f.typ(types.Typ[types.Uintptr]), Bits: n}}
 	default:
 		f.err = fmt.Errorf("unsupported constant %s", v)
 	}
@@ -992,6 +1001,9 @@ func (f *functionCompiler) lowerField(x ssa.Value, result types.Type, index int,
 }
 
 func (s *sourceCompiler) addMethod(t types.Type, name string, id uint32) {
+	if id == 0 || s.types.Err() != nil {
+		return
+	}
 	m := bc.Method{Type: s.types.Add(t), Name: name, Function: id}
 	if !slices.Contains(s.program.Methods, m) {
 		s.program.Methods = append(s.program.Methods, m)

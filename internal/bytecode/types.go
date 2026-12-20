@@ -119,14 +119,34 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			n.Kind, n.Params = TypeTuple, e.tuple(t)
 		case *types.Signature:
 			if t.TypeParams().Len() != 0 {
-				e.err = fmt.Errorf("bytecode types: unsupported generic signature %v", t)
-				break
+				// Generic method bodies are lowered as instantiated SSA functions;
+				// their generic signature itself is not a runtime value. Encode the
+				// receiver-free shape when a type table entry still exposes it.
+				if t.Recv() == nil {
+					e.err = fmt.Errorf("bytecode types: unsupported generic signature %v", t)
+					break
+				}
+				t = types.NewSignatureType(t.Recv(), nil, nil, t.Params(), t.Results(), t.Variadic())
 			}
-			n.Kind, n.Params, n.Results, n.Variadic = TypeSignature, e.tuple(t.Params()), e.tuple(t.Results()), t.Variadic()
+			params := t.Params()
+			if t.Variadic() && params.Len() != 0 {
+				last := params.At(params.Len() - 1)
+				if _, ok := last.Type().(*types.Slice); !ok {
+					vars := make([]*types.Var, params.Len())
+					for i := range vars {
+						vars[i] = params.At(i)
+					}
+					vars[len(vars)-1] = types.NewVar(last.Pos(), last.Pkg(), last.Name(), types.NewSlice(last.Type()))
+					params = types.NewTuple(vars...)
+				}
+			}
+			n.Kind, n.Params, n.Results, n.Variadic = TypeSignature, e.tuple(params), e.tuple(t.Results()), t.Variadic()
 			if t.Recv() != nil {
 				v := e.variable(t.Recv())
 				n.Receiver = &v
 			}
+		case *types.TypeParam:
+			e.err = fmt.Errorf("bytecode types: unsupported type %v", t)
 		case *types.Named:
 			if t.TypeParams().Len() != 0 && t.TypeArgs().Len() == 0 {
 				e.err = fmt.Errorf("bytecode types: unsupported generic named type %v", t)

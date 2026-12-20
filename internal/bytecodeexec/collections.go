@@ -56,7 +56,10 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 			fr.RaiseRuntimeError(d.Source, "makeslice: len out of range")
 		}
 		c, ok := collectionSize(s[d.Args[1]])
-		if !ok || c >= collectionSliceLimit || c < n {
+		if !ok || c >= collectionSliceLimit {
+			fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
+		}
+		if c < n {
 			fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
 		}
 		v, panicked := makeSlice(d.Type, n, c)
