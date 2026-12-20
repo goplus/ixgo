@@ -116,41 +116,13 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 				v = v.Addr()
 			}
 		case obj.OpIndex, obj.OpIndexAddr:
-			i := objectBound(fr, d.Source, s[d.Args[1]])
-			if i < 0 || i >= v.Len() {
-				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("index out of range [%d] with length %d", i, v.Len()))
-			}
+			i := interp.CheckedIndex(fr, d.Source, s[d.Args[1]], v.Len())
 			v = v.Index(i)
 			if d.Op == obj.OpIndexAddr {
 				v = v.Addr()
 			}
 		case obj.OpSlice:
-			low, high, max := 0, v.Len(), v.Len()
-			if v.Kind() != reflect.String {
-				max = v.Cap()
-			}
-			limit := max
-			for j, r := range d.Args[1:] {
-				if r >= 0 {
-					n := objectBound(fr, d.Source, s[r])
-					switch j {
-					case 0:
-						low = n
-					case 1:
-						high = n
-					case 2:
-						max = n
-					}
-				}
-			}
-			if low < 0 || high < 0 || max < 0 || low > high || high > max || max > limit {
-				fr.RaiseRuntimeError(d.Source, "slice bounds out of range")
-			}
-			if d.Args[3] >= 0 {
-				v = v.Slice3(low, high, max)
-			} else {
-				v = v.Slice(low, high)
-			}
+			v = interp.CheckedSlice(fr, d.Source, v, objectBound(fr, d.Args[1]), objectBound(fr, d.Args[2]), objectBound(fr, d.Args[3]), d.MakeSliceCheck)
 			if v.Type() != d.Type {
 				v = v.Convert(d.Type)
 			}
@@ -159,23 +131,11 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 	}
 }
 
-func objectBound(fr *interp.Frame, source obj.Source, x interp.Value) int {
-	v := reflect.ValueOf(x)
-	var n uint64
-	negative := false
-	switch v.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n = uint64(v.Int())
-		negative = v.Int() < 0
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		n = v.Uint()
-	default:
-		fr.RaiseRuntimeError(source, "invalid index type")
+func objectBound(fr *interp.Frame, r obj.Register) interp.Value {
+	if r < 0 {
+		return nil
 	}
-	if negative || int(n) < 0 || uint64(int(n)) != n {
-		fr.RaiseRuntimeError(source, fmt.Sprintf("index out of range [%v]", x))
-	}
-	return int(n)
+	return fr.Stack[r]
 }
 
 // PointerConversion identifies conversions allowed by Go's unsafe package.

@@ -957,7 +957,9 @@ func (f *functionCompiler) lowerObject(in ssa.Instruction, d *bc.Instruction, a 
 	case *ssa.Slice:
 		a.Kind, a.Source, a.Target = bc.AuxSlice, typ(v.X.Type()), typ(v.Type())
 		a.RuntimeSource = reg(v.X)
-		a.Flags = bc.AuxFlag(v.Low == nil && v.High == nil && v.Max == nil, bc.AuxMakeSliceCheck)
+		// SSA lowers make([]T, n, constCap) to a slice of a fresh array.
+		alloc, ok := v.X.(*ssa.Alloc)
+		a.SetMakeSliceCheck(ok && alloc.Comment == "makeslice" && v.Low == nil && v.High != nil && v.Max == nil)
 		if v.Low != nil {
 			a.RuntimeLow = reg(v.Low)
 			d.RuntimeArgs = append(d.RuntimeArgs, a.RuntimeLow)

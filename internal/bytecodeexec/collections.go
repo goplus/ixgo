@@ -1,7 +1,6 @@
 package bytecodeexec
 
 import (
-	"fmt"
 	"math"
 	"reflect"
 	"unicode/utf8"
@@ -75,10 +74,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		key := s[d.Args[1]]
 		if d.Type.Kind() == reflect.String {
 			str := container.String()
-			i, ok := collectionSize(key)
-			if !ok || i >= len(str) {
-				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("index out of range [%v] with length %d", key, len(str)))
-			}
+			i := interp.CheckedIndex(fr, d.Source, key, len(str))
 			s[d.Result] = str[i]
 			return
 		}

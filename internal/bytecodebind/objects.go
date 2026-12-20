@@ -128,6 +128,7 @@ func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.T
 		}
 		d.Args = append(d.Args, a.RuntimeIndex)
 	case obj.OpSlice:
+		d.MakeSliceCheck = a.MakeSliceCheck() && arrayPtr && a.RuntimeLow == -1 && a.RuntimeHigh >= 0 && a.RuntimeMax == -1
 		if !(arrayPtr || kind == reflect.Slice || kind == reflect.String) || (kind == reflect.String && a.RuntimeMax != -1) {
 			return invalid()
 		}

@@ -46,6 +46,7 @@ type Instruction struct {
 	GC                 bool
 	SelectDirs         []reflect.SelectDir
 	CommaOK            bool
+	MakeSliceCheck     bool
 	Debug              *DebugInstruction
 	Token              token.Token
 	Scalar             ScalarOp
