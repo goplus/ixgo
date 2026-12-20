@@ -188,3 +188,36 @@ func TestBytecodeInvokeCacheUpdates(t *testing.T) {
 	ctx.RegisterExternal(key, nil)
 	checkReader(15)
 }
+
+func TestUnnamedReceiverPromotedMethod(t *testing.T) {
+	const src = `package main
+ type N int
+ func(n N) value() int { return int(n) }
+ type V interface { value() int }
+ func call(v V) int {return v.value()}
+ func Run() int { v:=struct{N}{21}; return call(v)+call(&v) }`
+	ctx, _, data := compactProgram(t, src)
+	pkg, err := ctx.LoadFile("methods.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"source", "compact"} {
+		t.Run(format, func(t *testing.T) {
+			c := bytecode.NewCompiler(ixgo.NewContext(0))
+			var i *ixgo.BackendRuntime
+			var err error
+			if format == "source" {
+				i, err = bytecode.NewCompiler(ctx).Compile(pkg)
+			} else {
+				i, err = c.LoadCompact(data)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if got, err := i.RunFunc("Run"); err != nil || got != 42 {
+				t.Fatalf("Run = %v, %v", got, err)
+			}
+		})
+	}
+}

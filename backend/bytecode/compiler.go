@@ -935,6 +935,8 @@ func (f *functionCompiler) lowerObject(in ssa.Instruction, d *bc.Instruction, a 
 		a.RuntimeSource = reg(v.X)
 		d.RuntimeResult = reg(v)
 	case *ssa.MakeInterface:
+		// The dynamic receiver may be an unnamed struct with promoted methods.
+		f.methods(v.X.Type())
 		a.Kind, a.Source, a.Target = bc.AuxConversion, typ(v.X.Type()), typ(v.Type())
 		a.RuntimeSource = reg(v.X)
 		d.RuntimeResult = reg(v)
