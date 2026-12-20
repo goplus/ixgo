@@ -54,7 +54,6 @@ type Instruction struct {
 	ScalarTypes        [2]reflect.Type
 	ScalarResult       reflect.Type
 	Body               *interp.Function
-	Static             *CallSite
 	Host               reflect.Value
 	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
@@ -166,14 +165,12 @@ func (code Code) Run(fr *interp.Frame) {
 			s[d.Result] = s[d.Args[0]].(interp.Tuple)[d.Index]
 		case obj.OpCall:
 			switch {
-			case d.Static != nil:
-				d.Static.Run(fr)
+			case d.Body != nil:
+				d.Body.Call(fr, d.Result, d.Args, d.Dests, nil)
 			case d.Direct != nil:
 				hostbind.InvokeDirect(fr, d.Direct, d.Result, d.Args, d.Dests)
 			case d.Call != nil:
 				d.runSpecialCall(fr)
-			case d.Body != nil:
-				d.Body.Call(fr, d.Result, d.Args, d.Dests, nil)
 			default:
 				fr.CallDynamic(d.callTarget(s), d.Result, d.Args, d.Dests)
 			}

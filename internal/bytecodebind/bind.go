@@ -556,9 +556,6 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 		switch a.Kind {
 		case bc.AuxBodyCall:
 			d.Body = funcs[a.Body-1]
-			if d.Op == obj.OpCall {
-				d.Static = &bytecodeexec.CallSite{Body: d.Body, Args: d.Args, Dests: d.Dests, Result: d.Result}
-			}
 			if d.Body.Env != 0 {
 				return invalid()
 			}
