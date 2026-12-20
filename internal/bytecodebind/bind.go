@@ -337,7 +337,11 @@ func bindValue(v bc.Value, rt runtimeType, opts Options, funcs []*interp.Functio
 		}
 		return fn.MakeFunction(t, env).Interface(), nil
 	case bc.ValueExternal:
-		return resolveHost(opts, v.Text)
+		host, err := resolveHost(opts, v.Text)
+		if err != nil {
+			return nil, err
+		}
+		return host.Interface(), nil
 	case bc.ValueNil:
 		return nil, nil
 	case bc.ValueInvalidReflect:

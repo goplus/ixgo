@@ -101,6 +101,29 @@ func Result() int { return result }
 	}
 }
 
+func TestExternalFunctionValueInGenericField(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+import "strconv"
+type formatter[T any] struct { format func(T) string }
+func newFormatter[T any](f func(T) string) *formatter[T] { return &formatter[T]{f} }
+func Result() string { return newFormatter[int](strconv.Itoa).format(42) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := bytecode.NewCompiler(ctx).Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := i.RunFunc("Result"); err != nil || got != "42" {
+		t.Fatalf("Result = %v, %v; want 42", got, err)
+	}
+}
+
 func TestCompileSSA(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	pkg, err := ctx.LoadFile("main.go", `package main
