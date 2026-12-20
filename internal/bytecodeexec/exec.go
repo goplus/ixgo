@@ -126,10 +126,12 @@ func (code Code) Run(fr *interp.Frame) {
 				s[0] = s[d.Args[0]]
 			case 2:
 				s[0], s[1] = s[d.Args[0]], s[d.Args[1]]
+			case 3:
+				s[0], s[1], s[2] = s[d.Args[0]], s[d.Args[1]], s[d.Args[2]]
 			default:
-				fr.Phi = slices.Grow(fr.Phi[:0], len(d.Args))[:len(d.Args)]
-				for j, r := range d.Args {
-					fr.Phi[j] = s[r]
+				fr.Phi = fr.Phi[:0]
+				for _, r := range d.Args {
+					fr.Phi = append(fr.Phi, s[r])
 				}
 				copy(s, fr.Phi)
 				clear(fr.Phi)

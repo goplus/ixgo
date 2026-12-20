@@ -20,9 +20,13 @@ func TestReturnRegisters(t *testing.T) {
 		{"swap", []obj.Register{1, 0}, []interp.Value{nil, "a", "c"}},
 		{"duplicate", []obj.Register{2, 2}, []interp.Value{"c", "c", "c"}},
 		{"rotate", []obj.Register{1, 2, 0}, []interp.Value{nil, "c", "a"}},
+		{"four", []obj.Register{3, 0, 1, 2}, []interp.Value{"d", "a", nil, "c"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fr := interp.Frame{Function: fn, Stack: []interp.Value{"a", nil, "c"}}
+			if len(tc.src) == 4 {
+				fr.Stack = append(fr.Stack, "d")
+			}
 			code := Code{{Op: obj.OpReturn, Args: tc.src}}
 			code.Run(&fr)
 			if fr.PC != obj.InvalidPC || !slices.Equal(fr.Stack, tc.want) {
