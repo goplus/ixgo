@@ -234,17 +234,18 @@ func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
 }
 
 type sourceCompiler struct {
-	links       hostbind.Links
-	linkErr     error
-	compiler    *Compiler
-	pkg         *ssa.Package
-	program     bc.Program
-	types       *bc.TypeEncoder
-	pending     []*ssa.Function
-	bodies      map[*ssa.Function]uint32
-	globals     map[*ssa.Global]string
-	externals   map[*ssa.Function]string
-	methodTypes typeutil.Map
+	links          hostbind.Links
+	linkErr        error
+	compiler       *Compiler
+	pkg            *ssa.Package
+	program        bc.Program
+	types          *bc.TypeEncoder
+	pending        []*ssa.Function
+	bodies         map[*ssa.Function]uint32
+	globals        map[*ssa.Global]string
+	externals      map[*ssa.Function]string
+	methodTypes    typeutil.Map
+	lastMethodType bc.TypeID
 }
 
 func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
@@ -298,8 +299,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompi
 		p.Packages = append(p.Packages, bc.Package{Path: dep.Pkg.Path(), Name: dep.Pkg.Name(), Host: installed && (init == nil || len(init.Blocks) == 0)})
 	}
 	s.lowerMainMembers()
-	// Exported source symbols are runtime-visible and must retain their methods.
-	s.lowerSymbolMethods()
+	s.lowerNewTypeMethods()
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]
 		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
@@ -311,6 +311,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompi
 		if layout != nil {
 			layout(i, &f)
 		}
+		s.lowerNewTypeMethods()
 		p.Functions = append(p.Functions, f.code)
 		if collect != nil {
 			collect(fn)
@@ -442,18 +443,7 @@ type functionCompiler struct {
 }
 
 func (f *functionCompiler) typ(t types.Type) bc.TypeID {
-	t = types.Default(t)
-	id := f.types.Add(t)
-	if n, ok := t.(*types.Named); ok {
-		f.methods(n)
-		f.methods(types.NewPointer(n))
-	} else if p, ok := t.(*types.Pointer); ok {
-		if n, ok := p.Elem().(*types.Named); ok {
-			f.methods(n)
-			f.methods(t)
-		}
-	}
-	return id
+	return f.types.Add(types.Default(t))
 }
 
 func (f *functionCompiler) compile() error {

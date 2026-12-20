@@ -58,15 +58,15 @@ func (s *sourceCompiler) lowerMainMembers() {
 	}
 }
 
-// Published signatures, types, and globals can expose methods even when SSA has
-// no corresponding interface conversion. The encoder already visits their
-// component types, including embedded fields and method signatures.
-func (s *sourceCompiler) lowerSymbolMethods() {
-	for id := bc.TypeID(1); ; id++ {
-		t := s.types.Type(id)
-		if t == nil || s.types.Err() != nil {
-			break
+// Method bodies can introduce more types, including component types reached
+// only through reflection. Visit each new type ID once as bodies are lowered.
+func (s *sourceCompiler) lowerNewTypeMethods() {
+	for s.types.Err() == nil {
+		t := s.types.Type(s.lastMethodType + 1)
+		if t == nil {
+			return
 		}
+		s.lastMethodType++
 		if n, ok := t.(*types.Named); ok {
 			s.methods(n)
 			s.methods(types.NewPointer(n))

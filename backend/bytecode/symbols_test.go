@@ -123,3 +123,56 @@ func missingBody() int
 		})
 	}
 }
+
+func TestIndirectMethodReachability(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("reach.go", `package main
+import "reflect"
+type N[T any] int
+func (N[T]) Value() int64 {
+	v := reflect.ValueOf(make([]M[T], 1)).Index(0)
+	return v.Addr().MethodByName("Answer").Call(nil)[0].Int()
+}
+type M[T any] int
+func (*M[T]) Answer() int { return 42 }
+func Run() int64 {
+	v := reflect.ValueOf(make([]N[string], 1)).Index(0)
+	return v.MethodByName("Value").Call(nil)[0].Int()
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	for _, path := range []string{"source", "artifact"} {
+		t.Run(path, func(t *testing.T) {
+			var i *interp.Interp
+			if path == "source" {
+				var err error
+				i, err = c.Compile(pkg)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				p, err := bytecode.ExportBytecode(c, pkg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := bytecode.MarshalBytecode(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				i, err = bytecode.NewCompiler(ixgo.NewContext(0)).Load(bytes.NewReader(data), true)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			defer i.UnsafeRelease()
+			if err := i.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := i.RunFunc("Run"); err != nil || got != int64(42) {
+				t.Fatalf("Run = %v, %v; want 42", got, err)
+			}
+		})
+	}
+}
