@@ -38,24 +38,49 @@ A fast Go interpreter that supports all Go language features, including generics
 
 ### Interpreter backends
 
-Import a backend to register it for `ixgo.Context`. When only one backend is
-registered, the context selects it automatically. When importing both, set
-`Context.Backend` before compiling or starting a REPL:
+| Backend | Use it for | CLI example |
+| --- | --- | --- |
+| Stack | Run Go or XGo source with the default CLI interpreter. | `ixgo run main.go` |
+| Bytecode | Run source with the bytecode interpreter, or use its Go API to export and load bytecode artifacts. | `ixgo run -backend=bytecode main.go` |
+
+**Embedding one backend.** Register it with a blank import in the Go program
+that uses `ixgo`. Choose one of these imports:
 
 ```go
+import _ "github.com/goplus/ixgo/backend/stack"
+```
+
+```go
+import _ "github.com/goplus/ixgo/backend/bytecode"
+```
+
+With one registered backend, `ixgo.RunFile` and `ixgo.NewContext` select it
+automatically. The Go and XGo `RunFile` examples below use Stack; change the
+backend import to use Bytecode.
+
+**Embedding both backends.** Select one on the context before running code:
+
+```go
+package main
+
 import (
     "github.com/goplus/ixgo"
     _ "github.com/goplus/ixgo/backend/bytecode"
     _ "github.com/goplus/ixgo/backend/stack"
 )
 
-ctx := ixgo.NewContext(0)
-ctx.Backend = "bytecode" // Use "stack" for the stack backend.
+func main() {
+    ctx := ixgo.NewContext(0)
+    ctx.Backend = "bytecode" // or "stack"
+    _, err := ctx.RunFile("main.go", `package main; func main() { println(42) }`, nil)
+    if err != nil {
+        panic(err)
+    }
+}
 ```
 
-Both backends support incremental REPL. A session keeps the backend selected
-for its first executable revision. Bytecode also supports loading serialized
-bytecode artifacts. Backend packages register with `ixgo.RegisterBackend`.
+Both backends support incremental REPL sessions. Select the backend before
+the first executable revision; the session keeps that backend.
 
 ### install ixgo command line
 
