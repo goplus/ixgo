@@ -318,6 +318,9 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, layout func(int, *functionCompi
 		if err := f.compile(); err != nil {
 			return nil, fmt.Errorf("bytecode: %s: %w", fn, err)
 		}
+		// Lowering a function can discover instantiated named types that are
+		// absent from RuntimeTypes. Publish their methods before linking.
+		s.lowerSymbolMethods()
 		if layout != nil {
 			layout(i, &f)
 		}
@@ -380,6 +383,10 @@ func (s *sourceCompiler) external(fn *ssa.Function) string {
 	return sym
 }
 
+func uninstantiated(fn *ssa.Function) bool {
+	return fn.TypeParams().Len() != 0 && len(fn.TypeArgs()) == 0
+}
+
 func (s *sourceCompiler) methods(t types.Type) {
 	if types.IsInterface(t) || s.methodTypes.At(t) != nil {
 		return
@@ -398,7 +405,7 @@ func (s *sourceCompiler) methods(t types.Type) {
 			}
 		}
 		fn := s.pkg.Prog.MethodValue(sel)
-		if fn == nil || len(fn.Blocks) == 0 {
+		if fn == nil || len(fn.Blocks) == 0 || uninstantiated(fn) {
 			continue
 		}
 		s.addMethod(t, sel.Obj().Name(), s.body(fn))
