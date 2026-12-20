@@ -119,14 +119,23 @@ func (code Code) Run(fr *interp.Frame) {
 				break
 			}
 		case obj.OpReturn:
-			// Return operands can alias result registers.
-			fr.Phi = fr.Phi[:0]
-			for _, r := range d.Args {
-				fr.Phi = append(fr.Phi, s[r])
+			// Read all operands before writing potentially overlapping result slots.
+			switch len(d.Args) {
+			case 0:
+			case 1:
+				s[0] = s[d.Args[0]]
+			case 2:
+				s[0], s[1] = s[d.Args[0]], s[d.Args[1]]
+			default:
+				fr.Phi = slices.Grow(fr.Phi[:0], len(d.Args))[:len(d.Args)]
+				for j, r := range d.Args {
+					fr.Phi[j] = s[r]
+				}
+				copy(s, fr.Phi)
+				clear(fr.Phi)
 			}
-			copy(s, fr.Phi)
-			clear(fr.Phi)
 			interp.RunReturn0(fr)
+			return
 		case obj.OpBinOp:
 			if d.ScalarTypes[0] == reflect.TypeFor[int]() && d.ScalarTypes[1] == d.ScalarTypes[0] {
 				x, y := s[d.Args[0]].(int), s[d.Args[1]].(int)
