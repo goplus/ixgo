@@ -2,10 +2,14 @@ package bytecode_test
 
 import (
 	"bytes"
+	"encoding/binary"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/backend/bytecode"
+	bc "github.com/goplus/ixgo/internal/bytecode"
 )
 
 const compactSource = `package main
@@ -13,10 +17,10 @@ func add(a, b int) int { return a+b }
 func Run() int { return add(20, 22) }
 func main() { _ = Run() }`
 
-func compactProgram(t testing.TB) (*ixgo.Context, *bytecode.Program, []byte) {
+func compactProgram(t testing.TB, source string) (*ixgo.Context, *bytecode.Program, []byte) {
 	t.Helper()
 	ctx := ixgo.NewContext(0)
-	pkg, err := ctx.LoadFile("compact.go", compactSource)
+	pkg, err := ctx.LoadFile("compact.go", source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +36,7 @@ func compactProgram(t testing.TB) (*ixgo.Context, *bytecode.Program, []byte) {
 }
 
 func TestCompactRoundTrip(t *testing.T) {
-	_, p, data := compactProgram(t)
+	_, p, data := compactProgram(t, compactSource)
 	var got bytecode.Program
 	if err := bytecode.UnmarshalCompact(data, &got); err != nil {
 		t.Fatal(err)
@@ -48,7 +52,7 @@ func TestCompactRoundTrip(t *testing.T) {
 }
 
 func TestCompactLoadAndRun(t *testing.T) {
-	ctx, _, data := compactProgram(t)
+	ctx, _, data := compactProgram(t, compactSource)
 	i, err := bytecode.NewCompiler(ctx).LoadCompact(data)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +64,7 @@ func TestCompactLoadAndRun(t *testing.T) {
 }
 
 func TestCompactMatchesRegularImage(t *testing.T) {
-	_, p, compact := compactProgram(t)
+	_, p, compact := compactProgram(t, compactSource)
 	regular, err := bytecode.MarshalBytecode(p)
 	if err != nil {
 		t.Fatal(err)
@@ -81,38 +85,70 @@ func TestCompactMatchesRegularImage(t *testing.T) {
 	}
 }
 
-func BenchmarkCompactLoad(b *testing.B) {
-	ctx, _, compact := compactProgram(b)
-	regularProgram := func() *bytecode.Program {
-		_, p, _ := compactProgram(b)
-		return p
-	}()
-	regular, err := bytecode.MarshalBytecode(regularProgram)
-	if err != nil {
-		b.Fatal(err)
+func TestCompactDeclaredSize(t *testing.T) {
+	_, _, image := compactProgram(t, compactSource)
+	size := binary.LittleEndian.Uint32(image[6:10])
+	for _, tc := range []struct {
+		size    uint32
+		message string
+	}{
+		{bc.HeaderSize - 1, "invalid compact uncompressed size"},
+		{bc.HeaderSize + bc.MaxSize + 1, "invalid compact uncompressed size"},
+		{bc.HeaderSize + bc.MaxSize, "compact size mismatch"},
+		{size - 1, "compact size mismatch"},
+		{size + 1, "compact size mismatch"},
+	} {
+		binary.LittleEndian.PutUint32(image[6:10], tc.size)
+		var p bytecode.Program
+		if err := bytecode.UnmarshalCompact(image, &p); err == nil || !strings.Contains(err.Error(), tc.message) {
+			t.Errorf("size %d: got %v, want %q", tc.size, err, tc.message)
+		}
 	}
-	b.Run("compact", func(b *testing.B) {
-		b.ReportMetric(float64(len(compact)), "bytes/image")
-		b.ReportAllocs()
-		for b.Loop() {
-			i, err := bytecode.NewCompiler(ctx).LoadCompact(compact)
-			if err != nil {
-				b.Fatal(err)
-			}
-			i.UnsafeRelease()
-		}
-	})
-	b.Run("regular", func(b *testing.B) {
-		b.ReportMetric(float64(len(regular)), "bytes/image")
-		b.ReportAllocs()
-		for b.Loop() {
-			i, err := bytecode.NewCompiler(ctx).Load(bytes.NewReader(regular), true)
-			if err != nil {
-				b.Fatal(err)
-			}
-			i.UnsafeRelease()
-		}
-	})
+}
+
+func mediumCompactSource() string {
+	var s strings.Builder
+	s.WriteString(`package main
+ type counter struct { value int }
+ func (c counter) Add(x int) int { return c.value+x }
+ `)
+	for j := 0; j < 64; j++ {
+		fmt.Fprintf(&s, "func step%d(c counter) int {\n return c.Add(%d)\n}\n", j, j)
+	}
+	s.WriteString("func main() {}")
+	return s.String()
+}
+
+func BenchmarkCompactLoad(b *testing.B) {
+	for _, tc := range []struct{ name, source string }{{"small", compactSource}, {"medium", mediumCompactSource()}} {
+		b.Run(tc.name, func(b *testing.B) {
+			ctx, p, compact := compactProgram(b, tc.source)
+			regular := mustMarshal(b, p)
+			c := bytecode.NewCompiler(ctx)
+			b.Run("compact", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					i, err := c.LoadCompact(compact)
+					if err != nil {
+						b.Fatal(err)
+					}
+					i.UnsafeRelease()
+				}
+				b.ReportMetric(float64(len(compact)), "bytes/image")
+			})
+			b.Run("regular", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					i, err := c.Load(bytes.NewReader(regular), true)
+					if err != nil {
+						b.Fatal(err)
+					}
+					i.UnsafeRelease()
+				}
+				b.ReportMetric(float64(len(regular)), "bytes/image")
+			})
+		})
+	}
 }
 
 func BenchmarkCompactMarshal(b *testing.B) {
@@ -125,7 +161,7 @@ func BenchmarkCompactMarshal(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.ReportMetric(float64(len(mustMarshal(b, p))), "regular-bytes")
+	regularSize := len(mustMarshal(b, p))
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
@@ -133,6 +169,7 @@ func BenchmarkCompactMarshal(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+	b.ReportMetric(float64(regularSize), "regular-bytes")
 }
 
 func mustMarshal(b *testing.B, p *bytecode.Program) []byte {

@@ -60,6 +60,10 @@ func UnmarshalCompact(data []byte, p *Program) error {
 		return fmt.Errorf("bytecode: unsupported compact image version")
 	}
 	want := binary.LittleEndian.Uint32(data[6:10])
+	// The compressed stream contains the entire framed artifact.
+	if want < bc.HeaderSize || want > bc.HeaderSize+bc.MaxSize {
+		return fmt.Errorf("bytecode: invalid compact uncompressed size %d", want)
+	}
 	zr, err := zlib.NewReader(bytes.NewReader(data[compactHeader:]))
 	if err != nil {
 		return fmt.Errorf("bytecode: invalid compact stream: %w", err)

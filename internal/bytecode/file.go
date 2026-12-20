@@ -11,7 +11,12 @@ import (
 const Version = 1
 const MaxSize = 64 << 20
 
-var Magic = [8]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, Version}
+const magicSize = 8
+
+var Magic = [magicSize]byte{'I', 'X', 'G', 'O', 'B', 'C', 0, Version}
+
+// HeaderSize includes the magic, payload length and checksum.
+const HeaderSize = magicSize + 4 + sha256.Size
 
 func Marshal(p *Program) ([]byte, error) {
 	if p == nil {
@@ -25,18 +30,18 @@ func Marshal(p *Program) ([]byte, error) {
 		return nil, fmt.Errorf("ixgo bytecode: program exceeds %d bytes", MaxSize)
 	}
 	sum := sha256.Sum256(payload)
-	out := make([]byte, 44+len(payload))
+	out := make([]byte, HeaderSize+len(payload))
 	copy(out, Magic[:])
 	binary.LittleEndian.PutUint32(out[8:], uint32(len(payload)))
 	copy(out[12:], sum[:])
-	copy(out[44:], payload)
+	copy(out[HeaderSize:], payload)
 	return out, nil
 }
 
 // Read decodes a framed program. validate enables checksum verification.
 // Framing, format version and decoding resource limits are always enforced.
 func Read(r io.Reader, validate bool) (Program, error) {
-	var header [44]byte
+	var header [HeaderSize]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return Program{}, fmt.Errorf("ixgo bytecode: header: %w", err)
 	}
