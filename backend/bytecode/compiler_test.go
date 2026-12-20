@@ -292,3 +292,58 @@ func CallDivide(n int) int { return Divide(n) }
 		t.Fatalf("CallDivide(0) error = %v; want integer divide by zero", err)
 	}
 }
+
+func TestLinkedSourcePositions(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("input.go", `package main
+//line mapped.go:70
+func Run(x int) int {
+ return x+1
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	check := func(i *interp.Interp) {
+		t.Helper()
+		defer i.UnsafeRelease()
+		sym, ok := i.GetSymbol("Run")
+		if !ok {
+			t.Fatal("missing Run")
+		}
+		fn, _, ok := i.LookupFunctionValue(sym)
+		if !ok {
+			t.Fatal("missing function metadata")
+		}
+		p := fn.EntryPosition()
+		if !strings.HasSuffix(p.Filename, "mapped.go") || p.Line != 70 {
+			t.Fatalf("entry = %v", p)
+		}
+		for pc := range fn.Metadata.SourcePositions {
+			p := fn.PositionForPC(interp.PC(pc))
+			if p.Filename == fn.EntryPosition().Filename && p.Line == 71 {
+				return
+			}
+		}
+		t.Fatal("missing mapped body position")
+	}
+	i, err := c.Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(i)
+	linked, err := c.CompileLinked(pkg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(linked.Interp)
+	data, err := bytecode.MarshalBytecode(linked.Artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = bytecode.NewCompiler(ixgo.NewContext(0)).Load(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(i)
+}

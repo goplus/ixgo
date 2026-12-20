@@ -230,7 +230,7 @@ func splitSymbol(symbol string) (string, string, bool) {
 // Call RunInit before running package code. Compilation requires exclusive
 // access to the source context and SSA program.
 func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
-	linked, err := c.CompileLinked(pkg, nil)
+	linked, err := c.compileLinked(pkg, nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +255,11 @@ type sourceCompiler struct {
 func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
 
 func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionCompiler)) (*bc.Program, error) {
-	return c.lowerSource(pkg, bc.NewTypeEncoder(), layout, nil)
+	p, err := c.lowerSource(pkg, bc.NewTypeEncoder(), layout, nil)
+	if err != nil {
+		return nil, err
+	}
+	return withFileSet(p, pkg.Prog.Fset)
 }
 
 func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout func(int, *functionCompiler), collect func(*ssa.Function)) (_ *bc.Program, err error) {
@@ -328,10 +332,15 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 		return nil, err
 	}
 	p.Types = s.types.Table()
-	p.FileSet, err = bc.EncodeFileSet(pkg.Prog.Fset)
+	return p, nil
+}
+
+func withFileSet(p *bc.Program, fs *token.FileSet) (*bc.Program, error) {
+	data, err := bc.EncodeFileSet(fs)
 	if err != nil {
 		return nil, err
 	}
+	p.FileSet = data
 	return p, nil
 }
 

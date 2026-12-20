@@ -20,6 +20,10 @@ type LinkedProgram struct {
 }
 
 func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.Options)) (*LinkedProgram, error) {
+	return c.compileLinked(pkg, configure, true)
+}
+
+func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.Options), portable bool) (*LinkedProgram, error) {
 	if c == nil || c.ctx == nil {
 		return nil, fmt.Errorf("bytecode: nil compiler")
 	}
@@ -36,6 +40,11 @@ func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 	p, err := c.lowerSource(pkg, enc, nil, collect)
 	if err != nil {
 		return nil, err
+	}
+	if portable {
+		if _, err := withFileSet(p, pkg.Prog.Fset); err != nil {
+			return nil, err
+		}
 	}
 	configureSource := func(opts *bytecodebind.Options) {
 		if optimize != nil {
