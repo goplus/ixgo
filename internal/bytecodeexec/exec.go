@@ -129,7 +129,7 @@ func (code Code) Run(fr *interp.Frame) {
 				}
 			}
 			if d.Scalar == nil {
-				d.runBoxedBinary(s)
+				d.runBoxedBinary(fr, s)
 			} else {
 				s[d.Result] = d.runScalar(s)
 			}

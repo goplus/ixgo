@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 // SupportsBoxedBinary covers non-numeric operators whose operands already have
@@ -24,7 +25,7 @@ func SupportsBoxedBinary(op token.Token, left, right reflect.Type) bool {
 		(left.Comparable() && right.Comparable() || left.Kind() == reflect.Slice || left.Kind() == reflect.Map || left.Kind() == reflect.Func)
 }
 
-func (d *Instruction) runBoxedBinary(s []interp.Value) {
+func (d *Instruction) runBoxedBinary(fr *interp.Frame, s []interp.Value) {
 	x, y := s[d.Args[0]], s[d.Args[1]]
 	var result any
 	if d.ScalarTypes[0].Kind() == reflect.String && d.ScalarTypes[1].Kind() == reflect.String {
@@ -60,7 +61,7 @@ func (d *Instruction) runBoxedBinary(s []interp.Value) {
 		} else if left == reflect.Func || left == reflect.Map || left == reflect.Slice {
 			same = reflect.ValueOf(x).IsNil() && reflect.ValueOf(y).IsNil()
 		} else if left == reflect.Interface || right == reflect.Interface {
-			same = interfaceEqual(x, y)
+			same = interfaceEqual(fr, d.Source, x, y)
 		} else {
 			vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
 			if vx.IsValid() && vy.IsValid() && vx.Type() != vy.Type() {
@@ -77,7 +78,7 @@ func (d *Instruction) runBoxedBinary(s []interp.Value) {
 	s[d.Result] = result
 }
 
-func interfaceEqual(x, y any) bool {
+func interfaceEqual(fr *interp.Frame, source obj.Source, x, y any) bool {
 	vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
 	if !vx.IsValid() || !vy.IsValid() {
 		return !vx.IsValid() && !vy.IsValid()
@@ -86,7 +87,7 @@ func interfaceEqual(x, y any) bool {
 		return false
 	}
 	if !vx.Type().Comparable() {
-		panic("comparing uncomparable type " + vx.Type().String())
+		fr.RaiseRuntimeError(source, "comparing uncomparable type "+vx.Type().String())
 	}
 	return vx.Interface() == vy.Interface()
 }

@@ -37,6 +37,41 @@ func (r Resolver) InstalledFunction(path, name string, recv types.Type) (reflect
 				return m.Func, true
 			}
 		}
+		if p, ok := r.Installed(path); ok {
+			recvName := types.TypeString(recv, func(*types.Package) string { return path })
+			if _, ok := p.Vars[name]; ok {
+				v := p.Vars[name]
+				if v.IsValid() {
+					if m, ok := reflectx.MethodByName(v.Type(), name); ok {
+						return m.Func, true
+					}
+				}
+			}
+			if n, ok := types.Unalias(recv).(*types.Named); ok {
+				recvName = n.Obj().Name()
+			}
+			wantPtr := false
+			if _, ok := types.Unalias(recv).(*types.Pointer); ok {
+				wantPtr = true
+			}
+			for _, v := range p.Vars {
+				if !v.IsValid() {
+					continue
+				}
+				typ := v.Type()
+				if typ.Kind() == reflect.Pointer {
+					typ = typ.Elem()
+				}
+				if typ.PkgPath() == path && (typ.Name() == recvName || typ.String() == recvName) {
+					if wantPtr {
+						typ = reflect.PointerTo(typ)
+					}
+					if m, ok := reflectx.MethodByName(typ, name); ok {
+						return m.Func, true
+					}
+				}
+			}
+		}
 		return reflect.Value{}, false
 	}
 	switch path + "." + name {

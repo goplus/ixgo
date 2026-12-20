@@ -156,6 +156,18 @@ func lookupReflectByNamed(p *Package, name string) (reflect.Type, bool) {
 	if rt, ok := p.Interfaces[name]; ok {
 		return rt, true
 	}
+	for _, v := range p.Vars {
+		if !v.IsValid() {
+			continue
+		}
+		t := v.Type()
+		if t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		if t.Name() == name {
+			return t, true
+		}
+	}
 	return nil, false
 }
 

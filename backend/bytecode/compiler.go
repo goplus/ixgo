@@ -675,24 +675,48 @@ func (f *functionCompiler) encodeConst(v *ssa.Const) bc.Value {
 			out.Bits = 1
 		}
 	case types.Int, types.Int8, types.Int16, types.Int32, types.Int64:
-		n, _ := constant.Int64Val(v.Value)
+		n, ok := constant.Int64Val(constant.ToInt(v.Value))
+		if !ok {
+			f.err = fmt.Errorf("unsupported constant %s", v)
+			return out
+		}
 		out.Kind, out.Bits = bc.ValueInt, uint64(n)
 	case types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Uintptr:
-		out.Kind = bc.ValueUint
-		out.Bits, _ = constant.Uint64Val(v.Value)
+		n, ok := constant.Uint64Val(constant.ToInt(v.Value))
+		if !ok {
+			f.err = fmt.Errorf("unsupported constant %s", v)
+			return out
+		}
+		out.Kind, out.Bits = bc.ValueUint, n
 	case types.Float32:
-		n, _ := constant.Float32Val(v.Value)
+		n, ok := constant.Float32Val(constant.ToFloat(v.Value))
+		if !ok {
+			f.err = fmt.Errorf("unsupported constant %s", v)
+			return out
+		}
 		out.Kind, out.Bits = bc.ValueFloat32, uint64(math.Float32bits(n))
 	case types.Float64:
-		n, _ := constant.Float64Val(v.Value)
+		n, ok := constant.Float64Val(constant.ToFloat(v.Value))
+		if !ok {
+			f.err = fmt.Errorf("unsupported constant %s", v)
+			return out
+		}
 		out.Kind, out.Bits = bc.ValueFloat64, math.Float64bits(n)
 	case types.Complex64:
-		r, _ := constant.Float32Val(constant.Real(v.Value))
-		i, _ := constant.Float32Val(constant.Imag(v.Value))
+		r, rok := constant.Float32Val(constant.ToFloat(constant.Real(v.Value)))
+		i, iok := constant.Float32Val(constant.ToFloat(constant.Imag(v.Value)))
+		if !rok || !iok {
+			f.err = fmt.Errorf("unsupported constant %s", v)
+			return out
+		}
 		out.Kind, out.Bits, out.Imag = bc.ValueComplex64, uint64(math.Float32bits(r)), uint64(math.Float32bits(i))
 	case types.Complex128:
-		r, _ := constant.Float64Val(constant.Real(v.Value))
-		i, _ := constant.Float64Val(constant.Imag(v.Value))
+		r, rok := constant.Float64Val(constant.ToFloat(constant.Real(v.Value)))
+		i, iok := constant.Float64Val(constant.ToFloat(constant.Imag(v.Value)))
+		if !rok || !iok {
+			f.err = fmt.Errorf("unsupported constant %s", v)
+			return out
+		}
 		out.Kind, out.Bits, out.Imag = bc.ValueComplex128, math.Float64bits(r), math.Float64bits(i)
 	case types.String:
 		out.Kind, out.Text = bc.ValueString, constant.StringVal(v.Value)
