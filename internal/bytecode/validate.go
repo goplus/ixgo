@@ -2,9 +2,10 @@ package bytecode
 
 import (
 	"fmt"
-	"github.com/goplus/ixgo/internal/obj"
 	"reflect"
 	"strings"
+
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 // bytecodeInstructionTags describes the wire auxiliary shape required by each opcode.
@@ -54,6 +55,17 @@ func Validate(p *Program) error {
 	}
 	if !packages[p.Main] {
 		return fmt.Errorf("ixgo bytecode: missing main package")
+	}
+	for _, e := range p.Externals {
+		if e.Symbol == "" || e.Package == "" || e.Name == "" {
+			return fmt.Errorf("ixgo bytecode: invalid external %q", e.Symbol)
+		}
+		if err := validTypeID(p.Types, e.Signature); err != nil {
+			return err
+		}
+		if err := validTypeID(p.Types, e.Receiver); err != nil {
+			return err
+		}
 	}
 	globals := make(map[string]bool, len(p.Globals))
 	for _, g := range p.Globals {

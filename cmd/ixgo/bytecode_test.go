@@ -49,6 +49,24 @@ func TestBytecodeCLI(t *testing.T) {
 	if flags.SupportsBytecodeRun {
 		bins = append(bins, ixgo)
 	}
+	checkStreams := func(wantCode int, name string, args ...string) (string, string) {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		var exit *exec.ExitError
+		code := 0
+		if errors.As(err, &exit) {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if code != wantCode {
+			t.Fatalf("%s %v: exit %d, want %d\nstdout=%q\nstderr=%q", name, args, code, wantCode, stdout.String(), stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
 	for _, source := range []struct {
 		name, code string
 		output     string
@@ -94,9 +112,9 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 			if strings.Contains(metadata, "[host package=") {
 				t.Fatalf("ixbc metadata contains redundant host labels:\n%s", metadata)
 			}
-			wantEntries := []string{"Main package: main", "Packages:", "\n  main <bytecode>\n", "Types:", "Functions:", "main.main:", "Globals:", "main.init$guard:", "Externals:"}
+			wantEntries := []string{"Main package: \"main\"", "Packages:", "\n  \"main\" <bytecode>\n", "Types:", "Functions:", "\"main.main\":", "Globals:", "\"main.init$guard\":", "Externals:"}
 			if source.minimal {
-				wantEntries = append(wantEntries, "\n  fmt\n", "\n  errors\n", "\nImports: 1\n  \"github.com/goplus/ixgo/pkg/fmt\"\n\nTypes:", "fmt.Println:")
+				wantEntries = append(wantEntries, "\n  \"fmt\"\n", "\n  \"errors\"\n", "\nImports: 1\n  \"github.com/goplus/ixgo/pkg/fmt\"\n\nTypes:", "\"fmt.Println\":")
 			}
 			for _, entry := range wantEntries {
 				if !strings.Contains(metadata, entry) {
@@ -117,6 +135,12 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 			for _, bin := range runners {
 				if got := check(source.exit, bin, "run", path, "-argument"); got != source.output {
 					t.Fatalf("%s run %s: output %q, want %q", bin, source.name, got, source.output)
+				}
+			}
+			if source.minimal {
+				stdout, stderr := checkStreams(0, ixbc, "run", path, "-argument")
+				if strings.TrimSpace(stdout) != source.output || stderr != "" {
+					t.Fatalf("ixbc stream routing: stdout=%q stderr=%q", stdout, stderr)
 				}
 			}
 		}

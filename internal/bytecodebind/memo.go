@@ -24,7 +24,7 @@ func (m *memoInstaller) InstallAccumulatorMemo(output int, state bool) {
 	}
 }
 
-// Bytecode does not bind receiver field transforms.
+// MemoInstaller receives memoization plans discovered by the bytecode analyzer.
 type MemoInstaller interface {
 	InstallScalarMemo()
 	InstallAccumulatorMemo(output int, state bool)

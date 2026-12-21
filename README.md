@@ -99,6 +99,7 @@ go install github.com/goplus/ixgo/cmd/qexp@latest
 ixgo             # ixgo repl mode
 ixgo run         # run a Go/XGo package
 ixgo build       # compile a Go/XGo package
+ixgo info        # inspect a .ixbc file
 ixgo test        # test a package
 ixgo version     # print version
 ixgo export      # export Go package to ixgo builtin package
@@ -166,7 +167,7 @@ return err
 
 ### ixgo run mode
 ```
-Usage: ixgo run [build flags] [package] [arguments...]
+Usage: ixgo run [build flags] [package or .ixbc file] [arguments...]
   -backend value
         interpreter backend: stack, bytecode (default stack)
   -exp-gc

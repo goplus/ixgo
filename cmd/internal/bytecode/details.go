@@ -11,8 +11,14 @@ import (
 	bc "github.com/goplus/ixgo/internal/bytecode"
 )
 
-func printInfo(out io.Writer, p *bc.Program) error {
-	decoder, err := bc.ValidateTypes(p)
+func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
+	var dec *bc.TypeDecoder
+	var err error
+	if len(decoder) != 0 {
+		dec = decoder[0]
+	} else {
+		dec, err = bc.ValidateTypes(p)
+	}
 	if err != nil {
 		return err
 	}
@@ -20,7 +26,7 @@ func printInfo(out io.Writer, p *bc.Program) error {
 		if id == 0 {
 			return "-"
 		}
-		t, _ := decoder.Type(id) // Type IDs have been validated.
+		t, _ := dec.Type(id) // Type IDs have been validated.
 		return types.TypeString(t, (*types.Package).Path)
 	}
 	typeRef := func(id bc.TypeID) string {
@@ -31,7 +37,7 @@ func printInfo(out io.Writer, p *bc.Program) error {
 	}
 
 	w := bufio.NewWriter(out)
-	fmt.Fprintf(w, "Bytecode version: %d\nMain package: %s\nTarget: %s/%s\nToolchain: %s (%s)\n",
+	fmt.Fprintf(w, "Bytecode version: %d\nMain package: %q\nTarget: %q/%q\nToolchain: %q (%q)\n",
 		p.Version, p.Main, p.GOOS, p.GOARCH, p.GoVersion, p.Compiler)
 	fmt.Fprintf(w, "\nPackages: %d\n", len(p.Packages))
 	for _, pkg := range p.Packages {
@@ -39,7 +45,7 @@ func printInfo(out io.Writer, p *bc.Program) error {
 		if !pkg.Host && pkg.Path != "unsafe" {
 			suffix = " <bytecode>"
 		}
-		fmt.Fprintf(w, "  %s%s\n", pkg.Path, suffix)
+		fmt.Fprintf(w, "  %q%s\n", pkg.Path, suffix)
 	}
 	references := hostSymbolPackages(p)
 	var imports []string
@@ -65,24 +71,24 @@ func printInfo(out io.Writer, p *bc.Program) error {
 	}
 	fmt.Fprintf(w, "\nFunctions: %d\n", len(p.Functions))
 	for i, f := range p.Functions {
-		fmt.Fprintf(w, "  #%d %s: %s\n", i+1, f.Name, typeRef(f.Signature))
+		fmt.Fprintf(w, "  #%d %q: %s\n", i+1, f.Name, typeRef(f.Signature))
 	}
 	fmt.Fprintf(w, "\nGlobals: %d\n", len(p.Globals))
 	for _, g := range p.Globals {
-		fmt.Fprintf(w, "  %s: %s", g.Name, typeRef(g.Type))
+		fmt.Fprintf(w, "  %q: %s", g.Name, typeRef(g.Type))
 		switch {
 		case g.Alias != "":
-			fmt.Fprintf(w, " [alias -> %s]", g.Alias)
+			fmt.Fprintf(w, " [alias -> %q]", g.Alias)
 		case g.Binding != "":
-			fmt.Fprintf(w, " [linkname -> %s]", g.Binding)
+			fmt.Fprintf(w, " [linkname -> %q]", g.Binding)
 		}
 		fmt.Fprintln(w)
 	}
 	fmt.Fprintf(w, "\nExternals: %d\n", len(p.Externals))
 	for _, e := range p.Externals {
-		fmt.Fprintf(w, "  %s: %s", e.Symbol, typeRef(e.Signature))
+		fmt.Fprintf(w, "  %q: %s", e.Symbol, typeRef(e.Signature))
 		if e.Link {
-			fmt.Fprintf(w, " [linkname package=%s name=%s]", e.Package, e.Name)
+			fmt.Fprintf(w, " [linkname package=%q name=%q]", e.Package, e.Name)
 		}
 		if e.Receiver != 0 {
 			fmt.Fprintf(w, " receiver=%s", typeRef(e.Receiver))
@@ -96,7 +102,7 @@ func printInfo(out io.Writer, p *bc.Program) error {
 func hostSymbolPackages(p *bc.Program) map[string]bool {
 	packages := make(map[string]bool)
 	for _, e := range p.Externals {
-		if e.Package != "" {
+		if e.Package != "" && !e.Link {
 			packages[e.Package] = true
 		}
 	}
@@ -104,6 +110,9 @@ func hostSymbolPackages(p *bc.Program) map[string]bool {
 		name := g.Binding
 		if g.Host {
 			name = g.Name
+		}
+		if g.Binding != "" {
+			continue
 		}
 		if i := strings.LastIndexByte(name, '.'); i > 0 {
 			packages[name[:i]] = true

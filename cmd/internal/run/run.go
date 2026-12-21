@@ -70,7 +70,7 @@ func runCmd(cmd *base.Command, args []string) {
 			fmt.Fprintln(os.Stderr, "ixgo run: use ixbc run for bytecode with an ixgo_legacy_stack build")
 			os.Exit(2)
 		}
-		code, err := bytecode.Run(paths[0], args, os.Stderr)
+		code, err := bytecode.Run(paths[0], args, os.Stdout)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}

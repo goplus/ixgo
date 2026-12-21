@@ -17,7 +17,7 @@ const (
 )
 
 // MarshalCompact encodes a complete artifact and compresses it as one stream.
-// It is intentionally separate from MarshalBytecode while its size and load
+// It is intentionally separate from Marshal while its size and load
 // characteristics are being evaluated.
 func MarshalCompact(p *Program) ([]byte, error) {
 	if p == nil {
@@ -60,7 +60,11 @@ func UnmarshalCompact(data []byte, p *Program) error {
 	if err != nil {
 		return fmt.Errorf("bytecode: invalid compact stream: %w", err)
 	}
-	raw, err := io.ReadAll(io.LimitReader(zr, int64(want)+1))
+	lr := io.LimitReader(zr, int64(want)+1)
+	var buf bytes.Buffer
+	buf.Grow(int(want))
+	_, err = io.Copy(&buf, lr)
+	raw := buf.Bytes()
 	closeErr := zr.Close()
 	if err != nil {
 		return err
@@ -86,15 +90,28 @@ func ReadArtifact(r io.Reader) (Program, error) {
 	if err != nil || string(magic) != compactMagic {
 		return Read(input, true)
 	}
-	// Leave room for zlib overhead on an incompressible maximum-size program.
-	const maxCompactSize = 2*MaxSize + compactHeader
-	data, err := io.ReadAll(io.LimitReader(input, maxCompactSize+1))
+	// Read the compact header first so the declared uncompressed size bounds
+	// the compressed input buffer as well.
+	var header [compactHeader]byte
+	if _, err := io.ReadFull(input, header[:]); err != nil {
+		return Program{}, fmt.Errorf("bytecode: compact header: %w", err)
+	}
+	want := binary.LittleEndian.Uint32(header[6:10])
+	if want < HeaderSize || want > HeaderSize+MaxSize {
+		return Program{}, fmt.Errorf("bytecode: invalid compact uncompressed size %d", want)
+	}
+	const compressedSlack = 1 << 20
+	maxCompactSize := compactHeader + int(want) + compressedSlack
+	data := make([]byte, compactHeader, maxCompactSize)
+	copy(data, header[:])
+	rest, err := io.ReadAll(io.LimitReader(input, int64(maxCompactSize-compactHeader)+1))
 	if err != nil {
 		return Program{}, err
 	}
-	if len(data) > maxCompactSize {
+	if len(rest) > maxCompactSize-compactHeader {
 		return Program{}, fmt.Errorf("bytecode: compact image exceeds limit")
 	}
+	data = append(data, rest...)
 	var p Program
 	err = UnmarshalCompact(data, &p)
 	return p, err

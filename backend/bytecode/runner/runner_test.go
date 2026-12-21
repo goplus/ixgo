@@ -15,6 +15,7 @@ import (
 	"github.com/goplus/ixgo/backend/bytecode/runner"
 	_ "github.com/goplus/ixgo/pkg/fmt"
 	_ "github.com/goplus/ixgo/pkg/os"
+	_ "github.com/goplus/ixgo/pkg/strings"
 	"github.com/goplus/ixgo/reg"
 )
 
@@ -112,6 +113,36 @@ func main() { println("main") }
 	}
 	if vm, err := runner.Link(nil, runner.Config{}); err == nil || vm != nil {
 		t.Fatalf("Link(nil) = %v, %v", vm, err)
+	}
+}
+
+func TestLinkInterfaceMethodOverride(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+import "strings"
+type sized interface { Len() int }
+func invoke(v sized) int { return v.Len() }
+func main() { if invoke(strings.NewReader("abc")) != 99 { panic("override not used") } }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := bytecode.ExportBytecode(bytecode.NewCompiler(ctx), pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "(*strings.Reader).Len"
+	previous, ok := reg.LookupExternal(key)
+	t.Cleanup(func() {
+		if ok {
+			reg.RegisterExternal(key, previous.Interface())
+		} else {
+			reg.RegisterExternal(key, nil)
+		}
+	})
+	reg.RegisterExternal(key, func(*strings.Reader) int { return 99 })
+	if code, err := runner.Run(context.Background(), p, "test.ixbc", nil, io.Discard); code != 0 || err != nil {
+		t.Fatalf("Run = %d, %v", code, err)
 	}
 }
 

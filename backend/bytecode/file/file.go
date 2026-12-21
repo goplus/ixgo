@@ -18,18 +18,28 @@ type (
 	Member    = bc.Member
 	Method    = bc.Method
 	TypeTable = bc.TypeTable
+	Decoder   = bc.TypeDecoder
 )
 
 // Read verifies and decodes a standard or compact artifact.
 func Read(r io.Reader) (*Program, error) {
+	p, _, err := ReadWithTypes(r)
+	return p, err
+}
+
+// ReadWithTypes verifies and decodes an artifact and returns its type decoder.
+// The decoder can be reused by a linker or inspector to avoid rebuilding the
+// type graph.
+func ReadWithTypes(r io.Reader) (*Program, *bc.TypeDecoder, error) {
 	p, err := bc.ReadArtifact(r)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := bc.ValidateProgram(&p); err != nil {
-		return nil, err
+	dec, err := bc.ValidateTypes(&p)
+	if err != nil {
+		return nil, nil, err
 	}
-	return &p, nil
+	return &p, dec, nil
 }
 
 // Marshal encodes the standard file format.

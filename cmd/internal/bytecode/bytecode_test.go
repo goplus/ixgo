@@ -39,7 +39,7 @@ func TestRun(t *testing.T) {
 			}
 			var stdout, stderr bytes.Buffer
 			if code := Main([]string{path}, &stdout, &stderr); code != 0 || stderr.Len() != 0 ||
-				!strings.Contains(stdout.String(), "Main package: example.com/hello\nTarget: linux/arm64\n") ||
+				!strings.Contains(stdout.String(), "Main package: \"example.com/hello\"\nTarget: \"linux\"/\"arm64\"\n") ||
 				!strings.Contains(stdout.String(), "\nImports: 0\n") {
 				t.Fatalf("run = %d, stdout = %q, stderr = %q", code, &stdout, &stderr)
 			}

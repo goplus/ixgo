@@ -21,7 +21,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		path := args[1]
-		code, err := Run(path, args[2:], stderr)
+		code, err := Run(path, args[2:], stdout)
 		if err != nil {
 			fmt.Fprintf(stderr, "ixbc: %v\n", err)
 		}
@@ -49,17 +49,17 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func read(path string) (*file.Program, error) {
+func read(path string) (*file.Program, *file.Decoder, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
-	p, err := file.Read(f)
+	p, dec, err := file.ReadWithTypes(f)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return p, nil
+	return p, dec, nil
 }
 
 // Write encodes p and saves it in standard or compact format.
@@ -77,11 +77,11 @@ func Write(path string, p *file.Program, compact bool) error {
 
 // Run reads and executes a bytecode file with the registered host bindings.
 func Run(path string, args []string, output io.Writer) (int, error) {
-	p, err := read(path)
+	p, dec, err := read(path)
 	if err != nil {
 		return 1, err
 	}
-	code, err := runner.Run(context.Background(), p, path, args, output)
+	code, err := runner.RunWithTypes(context.Background(), p, dec, path, args, output)
 	if err != nil {
 		err = fmt.Errorf("%s: %w", path, err)
 	}
@@ -90,9 +90,9 @@ func Run(path string, args []string, output io.Writer) (int, error) {
 
 // Info prints the metadata of a bytecode file.
 func Info(path string, stdout io.Writer) error {
-	p, err := read(path)
+	p, dec, err := read(path)
 	if err != nil {
 		return err
 	}
-	return printInfo(stdout, p)
+	return printInfo(stdout, p, dec)
 }
