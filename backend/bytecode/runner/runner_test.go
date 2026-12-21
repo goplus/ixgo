@@ -120,6 +120,21 @@ func main() { println("main") }
 	if vm, err := runner.LinkWithTypes(p, runner.Config{}, nil); err == nil || vm != nil {
 		t.Fatalf("LinkWithTypes(nil decoder) = %v, %v", vm, err)
 	}
+	dec := func() *file.Decoder {
+		var b bytes.Buffer
+		if err := file.Write(&b, p); err != nil {
+			t.Fatal(err)
+		}
+		_, dec, err := file.ReadWithTypes(&b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dec
+	}()
+	p.Mode = file.ModeDisableRecover
+	if vm, err := runner.LinkWithTypes(p, runner.Config{DisableRecover: false}, dec); err == nil || vm != nil {
+		t.Fatalf("LinkWithTypes(mode mismatch) = %v, %v", vm, err)
+	}
 }
 
 func TestLinkInterfaceMethodOverride(t *testing.T) {

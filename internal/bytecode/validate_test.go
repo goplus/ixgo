@@ -94,6 +94,13 @@ func TestProgramValidationErrors(t *testing.T) {
 	}
 }
 
+func TestValidateBareLinknameExternal(t *testing.T) {
+	p := Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}, Externals: []External{{Symbol: "main.bare", Name: "bare", Link: true}}}
+	if err := Validate(&p); err != nil {
+		t.Fatalf("Validate bare linkname = %v", err)
+	}
+}
+
 func TestFunctionMetadataValidationFailures(t *testing.T) {
 	fresh := func() Program {
 		return Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}, Functions: []Function{{Name: "F", Stack: []Value{{}}, Blocks: []int{0}, Code: []Instruction{{RuntimeBound: true, Op: obj.OpReturn, Aux: PackAux(Aux{Kind: AuxReturn})}}}}}

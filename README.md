@@ -154,7 +154,7 @@ which bindings to register.
 For example, given a decoded `program` and a writer `output` (the `DisableRecover` value must match the artifact mode):
 
 ```go
-vm, err := runner.Link(program, runner.Config{Output: output, DisableRecover: program.Mode&1 != 0})
+vm, err := runner.Link(program, runner.Config{Output: output, DisableRecover: program.Mode&file.ModeDisableRecover != 0})
 if err != nil {
     return err
 }

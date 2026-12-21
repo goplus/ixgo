@@ -7,7 +7,10 @@ import (
 	bc "github.com/goplus/ixgo/internal/bytecode"
 )
 
-const Version = bc.Version
+const (
+	Version            = bc.Version
+	ModeDisableRecover = bc.ModeDisableRecover
+)
 
 type (
 	Program   = bc.Program

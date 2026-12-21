@@ -10,6 +10,13 @@ import (
 	"github.com/goplus/ixgo/backend/bytecode/file"
 )
 
+func TestQuoteControl(t *testing.T) {
+	got := quoteControl("name\x00\x1b\a\x7f")
+	if got != `name\x00\x1b\a\x7f` {
+		t.Fatalf("quoteControl = %q", got)
+	}
+}
+
 func TestRun(t *testing.T) {
 	p := &file.Program{
 		Version: file.Version,

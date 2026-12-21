@@ -100,7 +100,7 @@ func ReadArtifact(r io.Reader) (Program, error) {
 		return Program{}, fmt.Errorf("bytecode: invalid compact uncompressed size %d", want)
 	}
 	const compressedSlack = 1 << 20
-	maxCompactSize := compactHeader + MaxSize + compressedSlack
+	maxCompactSize := compactHeader + int(want) + compressedSlack
 	data := make([]byte, compactHeader)
 	copy(data, header[:])
 	rest, err := io.ReadAll(io.LimitReader(input, int64(maxCompactSize-compactHeader)+1))
