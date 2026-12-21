@@ -1,0 +1,98 @@
+// Package bytecode implements bytecode file commands shared by ixgo and ixbc.
+package bytecode
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/goplus/ixgo/backend/bytecode/file"
+	"github.com/goplus/ixgo/backend/bytecode/runner"
+)
+
+// Main handles the standalone ixbc command.
+func Main(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "run" {
+		if len(args) < 2 {
+			fmt.Fprintln(stderr, "Usage: ixbc run <bytecode-file> [args...]")
+			return 2
+		}
+		path := args[1]
+		code, err := Run(path, args[2:], stderr)
+		if err != nil {
+			fmt.Fprintf(stderr, "ixbc: %v\n", err)
+		}
+		return code
+	}
+
+	flags := flag.NewFlagSet("ixbc", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() { fmt.Fprintln(stderr, "Usage: ixbc <bytecode-file>\n       ixbc run <bytecode-file> [args...]") }
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 1 {
+		flags.Usage()
+		return 2
+	}
+	path := flags.Arg(0)
+	if err := Info(path, stdout); err != nil {
+		fmt.Fprintf(stderr, "ixbc: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func read(path string) (*file.Program, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	p, err := file.Read(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return p, nil
+}
+
+// Write encodes p and saves it in standard or compact format.
+func Write(path string, p *file.Program, compact bool) error {
+	marshal := file.Marshal
+	if compact {
+		marshal = file.MarshalCompact
+	}
+	data, err := marshal(p)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return os.WriteFile(path, data, 0666)
+}
+
+// Run reads and executes a bytecode file with the registered host bindings.
+func Run(path string, args []string, output io.Writer) (int, error) {
+	p, err := read(path)
+	if err != nil {
+		return 1, err
+	}
+	code, err := runner.Run(context.Background(), p, path, args, output)
+	if err != nil {
+		err = fmt.Errorf("%s: %w", path, err)
+	}
+	return code, err
+}
+
+// Info prints the metadata of a bytecode file.
+func Info(path string, stdout io.Writer) error {
+	p, err := read(path)
+	if err != nil {
+		return err
+	}
+	return printInfo(stdout, p)
+}

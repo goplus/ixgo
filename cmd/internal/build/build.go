@@ -23,7 +23,9 @@ import (
 	"path/filepath"
 
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/backend/bytecode"
 	"github.com/goplus/ixgo/cmd/internal/base"
+	bytecodecmd "github.com/goplus/ixgo/cmd/internal/bytecode"
 	"github.com/goplus/ixgo/cmd/internal/flags"
 	"github.com/goplus/ixgo/cmd/internal/load"
 	"golang.org/x/tools/go/ssa"
@@ -33,16 +35,20 @@ import (
 
 // Cmd - ixgo build
 var Cmd = &base.Command{
-	UsageLine: "ixgo build [build flags] [package]",
+	UsageLine: "ixgo build [build flags] [-o program.ixbc [-compact]] [package]",
 	Short:     "compile a Go/XGo package",
 }
 
 var (
-	flag = &Cmd.Flag
+	flag    = &Cmd.Flag
+	output  string
+	compact bool
 )
 
 func init() {
 	Cmd.Run = buildCmd
+	flag.StringVar(&output, "o", "", "write bytecode to a .ixbc file")
+	flag.BoolVar(&compact, "compact", false, "write compact bytecode (requires -o)")
 	flags.AddBuildFlags(Cmd, flags.OmitModFlag|flags.OmitSSAFlag|flags.OmitVFlag)
 }
 
@@ -54,6 +60,14 @@ func buildCmd(cmd *base.Command, args []string) {
 	paths := flag.Args()
 	if len(paths) == 0 {
 		paths = []string{"."}
+	}
+	if len(paths) != 1 {
+		fmt.Fprintln(os.Stderr, "ixgo build: expected one source package or file")
+		os.Exit(2)
+	}
+	if compact && output == "" || output != "" && filepath.Ext(output) != ".ixbc" {
+		fmt.Fprintln(os.Stderr, "ixgo build: use -o with a .ixbc output file")
+		os.Exit(2)
 	}
 	path := paths[0]
 	var mode ixgo.Mode
@@ -89,7 +103,15 @@ func buildCmd(cmd *base.Command, args []string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	_, err = ctx.NewInterp(pkg)
+	if output == "" {
+		_, err = ctx.NewInterp(pkg)
+	} else {
+		var program *bytecode.Program
+		program, err = bytecode.ExportBytecode(bytecode.NewCompiler(ctx), pkg)
+		if err == nil {
+			err = bytecodecmd.Write(output, program, compact)
+		}
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)

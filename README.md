@@ -115,6 +115,55 @@ ixgo -backend=bytecode repl
 Build with `go build -tags ixgo_legacy_stack ./cmd/ixgo` to use the legacy
 Stack interpreter. That build supports `-backend=stack`.
 
+### Inspect and run bytecode files with ixbc
+
+```shell
+go install github.com/goplus/ixgo/cmd/ixbc@latest
+ixgo build -o program.ixbc ./main.go
+ixbc program.ixbc
+ixgo info program.ixbc
+ixbc run program.ixbc arg1 arg2
+ixgo run program.ixbc arg1 arg2
+```
+
+`ixgo build -o` exports standard bytecode. Add `-compact` for the compressed
+format. `ixgo run` selects the Bytecode runtime for `.ixbc` input; with an
+`ixgo_legacy_stack` build, use `ixbc run` to execute the exported file.
+
+The commands above auto-detect standard and compact artifacts when reading files.
+`ixbc program.ixbc` and `ixgo info program.ixbc` validate the file and list
+packages, types, function signatures, globals, and external symbols. `Imports`
+appears after `Packages` and shows conventional ixgo binding paths for host
+function and global references. The `Packages` list marks bytecode packages
+with `<bytecode>`. Custom host
+bindings and host type requirements are handled during linking. Both `run`
+commands resolve the required host bindings and execute `init` and `main` with
+the supplied arguments. Running requires a compatible Go runtime. It is not a
+sandbox.
+
+Go applications can import `github.com/goplus/ixgo/backend/bytecode/file` and use
+`Read` to decode either format, or `Write` and `WriteCompact` to write a decoded
+program. `github.com/goplus/ixgo/backend/bytecode/runner` provides `Link` to
+configure and obtain an interpreter backed by registered host packages, and
+`Run` to execute a command with arguments. The file API, runner, and `ixbc`
+all build without SSA. The standalone `ixbc` registers standard library, XGo,
+and interpreter-specific bindings. Applications embedding `runner` can choose
+which bindings to register.
+
+For example, given a decoded `program` and a writer `output`:
+
+```go
+vm, err := runner.Link(program, runner.Config{Output: output})
+if err != nil {
+    return err
+}
+if err := vm.RunInit(); err != nil {
+    return err
+}
+_, err = vm.RunFunc("Example")
+return err
+```
+
 ### ixgo run mode
 ```
 Usage: ixgo run [build flags] [package] [arguments...]

@@ -1,0 +1,113 @@
+package bytecode
+
+import (
+	"bufio"
+	"fmt"
+	"go/types"
+	"io"
+	"slices"
+	"strings"
+
+	bc "github.com/goplus/ixgo/internal/bytecode"
+)
+
+func printInfo(out io.Writer, p *bc.Program) error {
+	decoder, err := bc.ValidateTypes(p)
+	if err != nil {
+		return err
+	}
+	typeName := func(id bc.TypeID) string {
+		if id == 0 {
+			return "-"
+		}
+		t, _ := decoder.Type(id) // Type IDs have been validated.
+		return types.TypeString(t, (*types.Package).Path)
+	}
+	typeRef := func(id bc.TypeID) string {
+		if id == 0 {
+			return "-"
+		}
+		return fmt.Sprintf("#%d %s", id, typeName(id))
+	}
+
+	w := bufio.NewWriter(out)
+	fmt.Fprintf(w, "Bytecode version: %d\nMain package: %s\nTarget: %s/%s\nToolchain: %s (%s)\n",
+		p.Version, p.Main, p.GOOS, p.GOARCH, p.GoVersion, p.Compiler)
+	fmt.Fprintf(w, "\nPackages: %d\n", len(p.Packages))
+	for _, pkg := range p.Packages {
+		var suffix string
+		if !pkg.Host && pkg.Path != "unsafe" {
+			suffix = " <bytecode>"
+		}
+		fmt.Fprintf(w, "  %s%s\n", pkg.Path, suffix)
+	}
+	references := hostSymbolPackages(p)
+	var imports []string
+	for _, pkg := range p.Packages {
+		if pkg.Host && pkg.Path != "unsafe" && references[pkg.Path] {
+			imports = append(imports, "github.com/goplus/ixgo/pkg/"+pkg.Path)
+		}
+	}
+	slices.Sort(imports)
+	imports = slices.Compact(imports)
+	fmt.Fprintf(w, "\nImports: %d\n", len(imports))
+	for _, path := range imports {
+		fmt.Fprintf(w, "  %q\n", path)
+	}
+	fmt.Fprintf(w, "\nTypes: %d\n", len(p.Types.Types))
+	for i, t := range p.Types.Types {
+		id := bc.TypeID(i + 1)
+		fmt.Fprintf(w, "  %s", typeRef(id))
+		if t.Underlying != 0 {
+			fmt.Fprintf(w, " underlying=#%d", t.Underlying)
+		}
+		fmt.Fprintln(w)
+	}
+	fmt.Fprintf(w, "\nFunctions: %d\n", len(p.Functions))
+	for i, f := range p.Functions {
+		fmt.Fprintf(w, "  #%d %s: %s\n", i+1, f.Name, typeRef(f.Signature))
+	}
+	fmt.Fprintf(w, "\nGlobals: %d\n", len(p.Globals))
+	for _, g := range p.Globals {
+		fmt.Fprintf(w, "  %s: %s", g.Name, typeRef(g.Type))
+		switch {
+		case g.Alias != "":
+			fmt.Fprintf(w, " [alias -> %s]", g.Alias)
+		case g.Binding != "":
+			fmt.Fprintf(w, " [linkname -> %s]", g.Binding)
+		}
+		fmt.Fprintln(w)
+	}
+	fmt.Fprintf(w, "\nExternals: %d\n", len(p.Externals))
+	for _, e := range p.Externals {
+		fmt.Fprintf(w, "  %s: %s", e.Symbol, typeRef(e.Signature))
+		if e.Link {
+			fmt.Fprintf(w, " [linkname package=%s name=%s]", e.Package, e.Name)
+		}
+		if e.Receiver != 0 {
+			fmt.Fprintf(w, " receiver=%s", typeRef(e.Receiver))
+		}
+		fmt.Fprintln(w)
+	}
+	return w.Flush()
+}
+
+// hostSymbolPackages reports packages named by external function and global bindings.
+func hostSymbolPackages(p *bc.Program) map[string]bool {
+	packages := make(map[string]bool)
+	for _, e := range p.Externals {
+		if e.Package != "" {
+			packages[e.Package] = true
+		}
+	}
+	for _, g := range p.Globals {
+		name := g.Binding
+		if g.Host {
+			name = g.Name
+		}
+		if i := strings.LastIndexByte(name, '.'); i > 0 {
+			packages[name[:i]] = true
+		}
+	}
+	return packages
+}
