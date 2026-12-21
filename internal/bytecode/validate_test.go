@@ -71,6 +71,11 @@ func TestProgramValidationErrors(t *testing.T) {
 		{"member type", func(p *Program) { p.Members = []Member{{Package: "main", Name: "X", Type: 99}} }},
 		{"method type", func(p *Program) { p.Methods = []Method{{Type: 99}} }},
 		{"method function", func(p *Program) { p.Methods = []Method{{Type: 1, Function: 1}} }},
+		{"external symbol", func(p *Program) { p.Externals = []External{{Package: "host", Name: "F"}} }},
+		{"external package", func(p *Program) { p.Externals = []External{{Symbol: "F", Name: "F"}} }},
+		{"external name", func(p *Program) { p.Externals = []External{{Symbol: "F", Package: "host"}} }},
+		{"external signature", func(p *Program) { p.Externals = []External{{Symbol: "F", Package: "host", Name: "F", Signature: 99}} }},
+		{"external receiver", func(p *Program) { p.Externals = []External{{Symbol: "F", Package: "host", Name: "F", Receiver: 99}} }},
 	}
 	if err := Validate(nil); err == nil {
 		t.Fatal("accepted nil")

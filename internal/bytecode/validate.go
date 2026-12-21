@@ -57,7 +57,7 @@ func Validate(p *Program) error {
 		return fmt.Errorf("ixgo bytecode: missing main package")
 	}
 	for _, e := range p.Externals {
-		if e.Symbol == "" || e.Package == "" || e.Name == "" {
+		if e.Symbol == "" || e.Name == "" || (!e.Link && e.Package == "") {
 			return fmt.Errorf("ixgo bytecode: invalid external %q", e.Symbol)
 		}
 		if err := validTypeID(p.Types, e.Signature); err != nil {

@@ -25,8 +25,8 @@ type Interp = interp.Interp
 
 // Link validates p and resolves the host bindings used by the artifact. It
 // returns an interpreter before package initialization. Call RunInit once
-// before calling RunMain or RunFunc. DisableRecover comes from the artifact's
-// structural mode; the remaining runtime settings come from config.
+// before calling RunMain or RunFunc. config.DisableRecover must match the
+// artifact's structural mode; the remaining runtime settings come from config.
 func Link(p *file.Program, config Config) (*Interp, error) {
 	dec, err := bc.ValidateTypes(p)
 	if err != nil {
@@ -37,6 +37,9 @@ func Link(p *file.Program, config Config) (*Interp, error) {
 
 // LinkWithTypes links p with a type decoder already produced by file.ReadWithTypes.
 func LinkWithTypes(p *file.Program, config Config, dec *file.Decoder) (*Interp, error) {
+	if p == nil {
+		return nil, fmt.Errorf("bytecode: nil program")
+	}
 	if dec == nil {
 		return nil, fmt.Errorf("bytecode: nil type decoder")
 	}
@@ -60,6 +63,9 @@ func Run(ctx context.Context, p *file.Program, name string, args []string, outpu
 
 // RunWithTypes runs an artifact using a previously validated type decoder.
 func RunWithTypes(ctx context.Context, p *file.Program, dec *file.Decoder, name string, args []string, output io.Writer) (int, error) {
+	if p == nil {
+		return 2, fmt.Errorf("bytecode: nil program")
+	}
 	var i *Interp
 	var err error
 	config := Config{CallForPool: 64, Output: output, DisableRecover: p.Mode&bc.ModeDisableRecover != 0}

@@ -6,7 +6,9 @@ import (
 	"go/types"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
 )
@@ -16,6 +18,9 @@ func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
 	var err error
 	if len(decoder) != 0 {
 		dec = decoder[0]
+		if dec == nil {
+			return fmt.Errorf("bytecode: nil type decoder")
+		}
 	} else {
 		dec, err = bc.ValidateTypes(p)
 	}
@@ -27,7 +32,7 @@ func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
 			return "-"
 		}
 		t, _ := dec.Type(id) // Type IDs have been validated.
-		return types.TypeString(t, (*types.Package).Path)
+		return quoteControl(types.TypeString(t, (*types.Package).Path))
 	}
 	typeRef := func(id bc.TypeID) string {
 		if id == 0 {
@@ -96,6 +101,18 @@ func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
 		fmt.Fprintln(w)
 	}
 	return w.Flush()
+}
+
+func quoteControl(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			b.WriteString(strconv.QuoteRune(r)[1 : len(strconv.QuoteRune(r))-1])
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // hostSymbolPackages reports packages named by external function and global bindings.

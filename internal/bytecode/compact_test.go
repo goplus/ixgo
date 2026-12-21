@@ -2,11 +2,39 @@ package bytecode
 
 import (
 	"bytes"
+	"encoding/binary"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo/internal/obj"
 )
+
+func TestReadArtifactCompactHeaderErrors(t *testing.T) {
+	base, err := MarshalCompact(&Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"truncated header", base[:compactHeader-1], "compact header"},
+		{"invalid size", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint32(b[6:10], HeaderSize-1)
+			return b
+		}(), "invalid compact uncompressed size"},
+		{"oversize input", append(base, make([]byte, MaxSize+(1<<20)+1)...), "compact image exceeds limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ReadArtifact(bytes.NewReader(tc.data)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ReadArtifact error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
 
 func TestBytecodeCompactLayout(t *testing.T) {
 	size := reflect.TypeFor[Instruction]().Size()

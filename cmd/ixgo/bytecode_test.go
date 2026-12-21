@@ -145,6 +145,21 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 			}
 		}
 	}
+	printSource := filepath.Join(dir, "print.go")
+	if err := os.WriteFile(printSource, []byte("package main\nfunc main() { println(\"builtin output\") }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	printPath := filepath.Join(dir, "print.ixbc")
+	check(0, ixgo, "build", "-o", printPath, printSource)
+	for _, bin := range []string{ixbc, ixgo} {
+		if bin == ixgo && !flags.SupportsBytecodeRun {
+			continue
+		}
+		stdout, stderr := checkStreams(0, bin, "run", printPath)
+		if strings.TrimSpace(stdout) != "builtin output" || stderr != "" {
+			t.Fatalf("%s builtin print streams: stdout=%q stderr=%q", bin, stdout, stderr)
+		}
+	}
 	if !flags.SupportsBytecodeRun {
 		path := filepath.Join(dir, "program.ixbc")
 		if got := check(2, ixgo, "run", path); !strings.Contains(got, "use ixbc run") {

@@ -114,6 +114,12 @@ func main() { println("main") }
 	if vm, err := runner.Link(nil, runner.Config{}); err == nil || vm != nil {
 		t.Fatalf("Link(nil) = %v, %v", vm, err)
 	}
+	if code, err := runner.Run(context.Background(), nil, "test.ixbc", nil, nil); code != 2 || err == nil {
+		t.Fatalf("Run(nil) = %d, %v", code, err)
+	}
+	if vm, err := runner.LinkWithTypes(p, runner.Config{}, nil); err == nil || vm != nil {
+		t.Fatalf("LinkWithTypes(nil decoder) = %v, %v", vm, err)
+	}
 }
 
 func TestLinkInterfaceMethodOverride(t *testing.T) {

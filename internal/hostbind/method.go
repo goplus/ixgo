@@ -1,6 +1,7 @@
 package hostbind
 
 import (
+	"fmt"
 	"go/types"
 	"reflect"
 
@@ -82,7 +83,7 @@ func LookupExternalMethod(typ reflect.Type, name string, lookup func(string) (re
 		return reflect.Value{}, false
 	}
 	if ext.Kind() != reflect.Func || ext.IsNil() {
-		panic("ixgo: external method override must be a function")
+		panic(fmt.Errorf("ixgo: override %s must be a function", key))
 	}
 	ft := ext.Type()
 	recv := 0
@@ -90,10 +91,10 @@ func LookupExternalMethod(typ reflect.Type, name string, lookup func(string) (re
 		recv = 1
 	}
 	if ft.NumIn() <= recv {
-		return reflect.Value{}, false
+		panic(fmt.Errorf("ixgo: override %s must take a %s receiver, got no parameters", key, expected))
 	}
 	if got := ft.In(recv); got != expected && (got.Kind() != reflect.Interface || got.NumMethod() != 0) {
-		return reflect.Value{}, false
+		panic(fmt.Errorf("ixgo: override %s must take a %s receiver, got %s", key, expected, got))
 	}
 	if expected == typ {
 		return ext, true

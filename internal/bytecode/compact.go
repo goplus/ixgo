@@ -62,7 +62,6 @@ func UnmarshalCompact(data []byte, p *Program) error {
 	}
 	lr := io.LimitReader(zr, int64(want)+1)
 	var buf bytes.Buffer
-	buf.Grow(int(want))
 	_, err = io.Copy(&buf, lr)
 	raw := buf.Bytes()
 	closeErr := zr.Close()
@@ -101,8 +100,8 @@ func ReadArtifact(r io.Reader) (Program, error) {
 		return Program{}, fmt.Errorf("bytecode: invalid compact uncompressed size %d", want)
 	}
 	const compressedSlack = 1 << 20
-	maxCompactSize := compactHeader + int(want) + compressedSlack
-	data := make([]byte, compactHeader, maxCompactSize)
+	maxCompactSize := compactHeader + MaxSize + compressedSlack
+	data := make([]byte, compactHeader)
 	copy(data, header[:])
 	rest, err := io.ReadAll(io.LimitReader(input, int64(maxCompactSize-compactHeader)+1))
 	if err != nil {

@@ -151,10 +151,10 @@ all build without SSA. The standalone `ixbc` registers standard library, XGo,
 and interpreter-specific bindings. Applications embedding `runner` can choose
 which bindings to register.
 
-For example, given a decoded `program` and a writer `output`:
+For example, given a decoded `program` and a writer `output` (the `DisableRecover` value must match the artifact mode):
 
 ```go
-vm, err := runner.Link(program, runner.Config{Output: output})
+vm, err := runner.Link(program, runner.Config{Output: output, DisableRecover: program.Mode&1 != 0})
 if err != nil {
     return err
 }
