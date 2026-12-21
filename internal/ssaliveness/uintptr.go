@@ -1,4 +1,4 @@
-package gcliveness
+package ssaliveness
 
 import (
 	"go/ast"

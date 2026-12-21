@@ -1,4 +1,4 @@
-package memo
+package ssamemo
 
 import (
 	"go/token"

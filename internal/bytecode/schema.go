@@ -868,6 +868,10 @@ func packBytecodeAuxFallback(a Aux) PackedAux {
 }
 
 type Mode uint
+
+// ModeDisableRecover records the recover semantics of the compiled body.
+const ModeDisableRecover Mode = 1 << 0
+
 type CallRegisters struct {
 	DeferStack     obj.Register
 	Target         obj.Register

@@ -2,6 +2,7 @@ package stack
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/ssalink"
 	"reflect"
 
 	"github.com/goplus/ixgo/internal/hostbind"
@@ -48,7 +49,7 @@ func (b *compilation) linkedGlobal(g *ssa.Global, link *load.LinkSym) reflect.Va
 		v = b.hostBindings().InstalledGlobal(name.PkgPath, name.Name)
 	}
 	target := b.links.SourceGlobal(name)
-	if (v.IsValid() || hostbind.GlobalInitialized(target)) && hostbind.GlobalInitialized(g) {
+	if (v.IsValid() || ssalink.GlobalInitialized(target)) && ssalink.GlobalInitialized(g) {
 		panic(fmt.Errorf("duplicated definition of symbol %s, from %s and %s", key, link.PkgPath, name.PkgPath))
 	}
 	if !v.IsValid() && target != nil {

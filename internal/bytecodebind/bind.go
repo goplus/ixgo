@@ -30,7 +30,6 @@ import (
 	"github.com/goplus/ixgo/internal/bytecodeexec"
 	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
-	"github.com/goplus/ixgo/internal/memo"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/ixgo/reg"
@@ -42,7 +41,7 @@ import (
 type Options struct {
 	MethodChecker func(reflect.Type, reflectx.Method) bool
 	// SourceMemo analyzes the original SSA body at a function index. It is not used when loading artifacts.
-	SourceMemo func(int, memo.MemoInstaller)
+	SourceMemo func(int, MemoInstaller)
 	// SourceDebug supplies original source metadata when available.
 	SourceDebug func(function, pc int) (interp.DebugRef, bool)
 	// FuncHook binds process-local source hooks to a compiled body.

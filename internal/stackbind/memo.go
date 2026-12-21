@@ -14,15 +14,16 @@ import (
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/memo"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/ssamemo"
 	"golang.org/x/tools/go/ssa"
 )
 
 const memoCacheLimit = 4096
 
-type MemoInstaller = memo.MemoInstaller
-type MemoReceiverPlan = memo.MemoReceiverPlan
-type MemoReceiverUpdate = memo.MemoReceiverUpdate
-type MemoReceiverState = memo.MemoReceiverState
+type MemoInstaller = ssamemo.MemoInstaller
+type MemoReceiverPlan = ssamemo.MemoReceiverPlan
+type MemoReceiverUpdate = ssamemo.MemoReceiverUpdate
+type MemoReceiverState = ssamemo.MemoReceiverState
 
 type memoInstaller struct {
 	compiler *compiler
