@@ -52,7 +52,7 @@ func reflectCall(v reflect.Value) func([]reflect.Value) []reflect.Value {
 	return v.Call
 }
 
-func runtimeTypes(dec *bc.TypeDecoder, host hostTypes) runtimeType {
+func runtimeTypes(dec *bc.TypeIndex, host hostTypes) (runtimeType, *typesrecord.TypesRecord) {
 	record := typesrecord.New(reflectx.NewContext(), new(typeutil.MethodSetCache), host, host, nil, false)
 	cache := make(map[bc.TypeID]reflect.Type)
 	return func(id bc.TypeID) (rt reflect.Type, err error) {
@@ -75,7 +75,7 @@ func runtimeTypes(dec *bc.TypeDecoder, host hostTypes) runtimeType {
 		}
 		cache[id] = rt
 		return rt, nil
-	}
+	}, record
 }
 
 func scalarBase(kind reflect.Kind) reflect.Type {

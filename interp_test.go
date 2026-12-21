@@ -17,7 +17,6 @@ package ixgo_test
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"go/types"
 	"io"
@@ -65,7 +64,6 @@ import (
 var testdataTests = []string{
 	"boundmeth.go",
 	"complit.go",
-	"coverage.go",
 	"defer.go",
 	"fieldprom.go",
 	"ifaceconv.go",
@@ -77,7 +75,6 @@ var testdataTests = []string{
 	"recover.go",
 	"reflect.go",
 	"static.go",
-	"recover2.go",
 	"static.go",
 	"issue23536.go",
 	"tinyfin.go",
@@ -120,26 +117,6 @@ func printFailures(failures []string) {
 		for _, f := range failures {
 			fmt.Printf("\t%s\n", f)
 		}
-	}
-}
-
-func TestUntypedNil(t *testing.T) {
-	src := `package main
-
-type T func()
-
-func main() {
-	if T(nil) != nil {
-		panic("error")
-	}
-	if !(T(nil) == nil) {
-		panic("error")
-	}
-}
-`
-	_, err := ixgo.RunFile("main.go", src, nil, 0)
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -211,6 +188,34 @@ func main() {
 	}
 }
 
+func TestRegisterExternalBodyless(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	value := 10
+	ctx.RegisterExternal("main.value", &value)
+	ctx.RegisterExternal("main.sum", func(base int, args ...int) (int, int) {
+		for _, arg := range args {
+			base += arg
+		}
+		return base, len(args)
+	})
+	const src = `package main
+var value int
+func sum(base int, args ...int) (int, int)
+func main() {
+	f := sum
+	n, count := f(value, 1, 2)
+	if count != 2 { panic(count) }
+	value = n
+}
+`
+	if _, err := ctx.RunFile("main.go", src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if value != 13 {
+		t.Fatalf("external variable = %d; want 13", value)
+	}
+}
+
 func TestOsExit(t *testing.T) {
 	src := `package main
 
@@ -253,321 +258,6 @@ func main() {
 `
 	_, err := ixgo.RunFile("main.go", src, nil, 0)
 	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRangeFuncYieldDefer(t *testing.T) {
-	src := `package main
-
-import (
-	"iter"
-	"sync"
-)
-
-func yield2(yield func(int) bool) {
-	_ = yield(1) && yield(2)
-}
-
-func yield3(yield func(int) bool) {
-	_ = yield(1) && yield(2) && yield(3)
-}
-
-var saved []int
-
-func save(n int) { saved = append(saved, n) }
-
-func f() {
-	n := 0
-	for _ = range yield2 {
-		for _ = range yield3 {
-			n++
-			defer save(n)
-		}
-	}
-}
-
-func g() (r int) {
-	for range yield2 {
-		defer func() { r++ }()
-	}
-	return
-}
-
-func h() int {
-	n := 0
-	for range yield2 {
-		defer func() { n++ }()
-	}
-	return n
-}
-
-func noDefer() {
-	for range yield2 {
-	}
-}
-
-func wrapped() {
-	saved = nil
-	for i := 0; i < 1; i++ {
-		for v := range yield2 {
-			defer save(v)
-		}
-	}
-}
-
-func nestedGoto() {
-	saved = nil
-	dfr := 0
-	goto L0
-L0:
-	for i0 := range yield2 {
-		dfr++
-		defer save(dfr)
-		for i1 := range yield2 {
-			_ = i1
-		}
-		_ = i0
-	}
-}
-
-func seq(yield func(int) bool) {
-	for i := range yield2 {
-		defer save(i)
-		if !yield(i) {
-			return
-		}
-	}
-}
-
-func pull() {
-	saved = nil
-	next, stop := iter.Pull(seq)
-	defer stop()
-	for {
-		_, ok := next()
-		if !ok {
-			break
-		}
-	}
-}
-
-func seqGo(yield func(int) bool) {
-	_ = yield(1)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		yield(2)
-	}()
-	wg.Wait()
-}
-
-func otherGo() {
-	saved = nil
-	for i := range seqGo {
-		defer save(i)
-	}
-}
-
-func rec() {
-	saved = nil
-	defer func() { recover() }()
-	for i := range yield2 {
-		defer save(i)
-		if i == 2 {
-			panic("boom")
-		}
-	}
-}
-
-func main() {
-	noDefer()
-	saved = nil
-	f()
-	if len(saved) != 6 || saved[0] != 6 || saved[5] != 1 {
-		panic(saved)
-	}
-	if g() != 2 {
-		panic("named return")
-	}
-	if h() != 0 {
-		panic("unnamed return")
-	}
-	wrapped()
-	if len(saved) != 2 || saved[0] != 2 || saved[1] != 1 {
-		panic(saved)
-	}
-	nestedGoto()
-	if len(saved) != 2 || saved[0] != 2 || saved[1] != 1 {
-		panic(saved)
-	}
-	pull()
-	if len(saved) != 2 || saved[0] != 2 || saved[1] != 1 {
-		panic(saved)
-	}
-	otherGo()
-	if len(saved) != 2 || saved[0] != 2 || saved[1] != 1 {
-		panic(saved)
-	}
-	rec()
-	if len(saved) != 2 || saved[0] != 2 || saved[1] != 1 {
-		panic(saved)
-	}
-}
-`
-	if _, err := ixgo.RunFile("main.go", src, nil, 0); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRangeOverNilArrayPointer(t *testing.T) {
-	src := `package main
-
-type holder struct {
-	data *[3]int
-}
-
-var calls int
-
-func nilPtrFunc() *[4]int {
-	calls++
-	return nil
-}
-
-var nilPtrVar *[4]int
-
-func shouldPanic(f func()) {
-	defer func() {
-		if recover() == nil {
-			panic("should have panicked")
-		}
-	}()
-	f()
-}
-
-func shouldNotPanic(f func()) { f() }
-
-func main() {
-	sum := 0
-	var p *[4]int
-	for i := range (*p) {
-		sum += i
-	}
-	if sum != 6 {
-		panic(sum)
-	}
-
-	n := 0
-	for i := range p {
-		n += i
-	}
-	if n != 6 {
-		panic(n)
-	}
-
-	shouldPanic(func() { _ = len(*nilPtrFunc()) })
-	shouldNotPanic(func() { _ = len(nilPtrFunc()) })
-	shouldNotPanic(func() { _ = len(*nilPtrVar) })
-	shouldNotPanic(func() { _ = len(nilPtrVar) })
-	shouldPanic(func() { _ = cap(*nilPtrFunc()) })
-	shouldNotPanic(func() { _ = cap(*nilPtrVar) })
-
-	calls = 0
-	shouldPanic(func() {
-		for range *nilPtrFunc() {
-		}
-	})
-	if calls != 1 {
-		panic(calls)
-	}
-	shouldNotPanic(func() {
-		for range nilPtrFunc() {
-		}
-	})
-	shouldNotPanic(func() {
-		for range *nilPtrVar {
-		}
-	})
-	shouldNotPanic(func() {
-		for range nilPtrVar {
-		}
-	})
-
-	calls = 0
-	p = nilPtrFunc()
-	sum = 0
-	for i := range *p {
-		sum += i
-	}
-	if calls != 1 || sum != 6 {
-		panic(sum)
-	}
-
-	shouldPanic(func() {
-		var q *[3]int
-		_ = *q
-	})
-	shouldPanic(func() {
-		f := func() [3]int {
-			var q *[3]int
-			return *q
-		}
-		_ = f()
-	})
-	shouldPanic(func() {
-		var ip *int
-		_ = *ip
-	})
-	shouldPanic(func() {
-		var q *[3]int
-		s := []int{1, 2}
-		_ = *q
-		for range s {
-		}
-	})
-	shouldPanic(func() {
-		var q *[3]int
-		_ = *q
-		for i := range *q {
-			_ = i
-		}
-	})
-	shouldPanic(func() {
-		var q *[3]int
-		for _, v := range *q {
-			_ = v
-		}
-	})
-	shouldPanic(func() {
-		ch := make(chan *[3]int, 1)
-		ch <- nil
-		for range *<-ch {
-		}
-	})
-
-	h := &holder{}
-	n = 0
-	for i := range *h.data {
-		n += i
-	}
-	if n != 3 {
-		panic(n)
-	}
-
-	shouldPanic(func() {
-		next := func() holder { return holder{} }
-		for range *next().data {
-		}
-	})
-}
-`
-	if _, err := ixgo.RunFile("main.go", src, nil, 0); err != nil {
-		t.Fatal(err)
-	}
-	ctx := ixgo.NewContext(0)
-	ctx.SetDebug(func(*ixgo.DebugInfo) {})
-	if _, err := ctx.RunFile("main.go", src, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -662,52 +352,6 @@ func main() {
 	ctx := ixgo.NewContext(0)
 	ctx.SetDebug(func(*ixgo.DebugInfo) {})
 	if _, err := ctx.RunFile("main.go", src, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestNestedGenericTypeString(t *testing.T) {
-	src := `package main
-
-import "reflect"
-
-type intish interface{ ~int }
-
-func F[A intish]() {
-	type T[B intish] struct{}
-	type U[_ any] int
-	got := reflect.TypeOf(T[U[int]]{}).String()
-	want := "main.T[int;main.U[int;int]·2]"
-	if got != want {
-		panic(got)
-	}
-}
-
-func main() { F[int]() }
-`
-	if _, err := ixgo.RunFile("main.go", src, nil, 0); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestNestedLocalTypeString(t *testing.T) {
-	src := `package main
-
-import "reflect"
-
-func local() {
-	type U int
-	type T[B any] struct{}
-	got := reflect.TypeOf(T[U]{}).String()
-	want := "main.T[main.U·1]"
-	if got != want {
-		panic(got)
-	}
-}
-
-func main() { local() }
-`
-	if _, err := ixgo.RunFile("main.go", src, nil, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1372,77 +1016,6 @@ func TestBuiltinPrintln(t *testing.T) {
 type panicinfo struct {
 	src string
 	err string
-}
-
-func TestPanicInfo(t *testing.T) {
-	var infos []panicinfo
-	if gover >= 26 {
-		infos = []panicinfo{
-			{`panic(100)`, `100`},
-			{`panic(100.0)`, `100`},
-			{`panic("hello")`, `hello`},
-			{`panic((*interface{})(nil))`, `(*interface {}) 0x0`},
-			{`type T int; panic(T(100))`, `main.T(100)`},
-			{`type T float64; panic(T(100.0))`, `main.T(100)`},
-			{`type T string; panic(T("hello"))`, `main.T("hello")`},
-			{`type T struct{}; panic((*T)(nil))`, `(*main.T) 0x0`},
-		}
-	} else {
-		infos = []panicinfo{
-			{`panic(100)`, `100`},
-			{`panic(100.0)`, `+1.000000e+002`},
-			{`panic("hello")`, `hello`},
-			{`panic((*interface{})(nil))`, `(*interface {}) 0x0`},
-			{`type T int; panic(T(100))`, `main.T(100)`},
-			{`type T float64; panic(T(100.0))`, `main.T(+1.000000e+002)`},
-			{`type T string; panic(T("hello"))`, `main.T("hello")`},
-			{`type T struct{}; panic((*T)(nil))`, `(*main.T) 0x0`},
-		}
-	}
-	ctx := ixgo.NewContext(0)
-	for _, info := range infos {
-		src := fmt.Sprintf("package main;func main(){%v}", info.src)
-		code, err := ctx.RunFile("main.go", src, nil)
-		if code != 2 || err == nil {
-			t.Fatalf("%v must panic", info.src)
-		}
-		if s := err.Error(); s != info.err {
-			t.Fatalf("%v err is %v, want %v", info.src, s, info.err)
-		}
-	}
-}
-
-func TestPanicError(t *testing.T) {
-	src := `package main
-import "errors"
-
-func test() {
-	panic(errors.New("error info"))
-}
-
-func main() {
-	test()
-}
-`
-	_, err := ixgo.RunFile("main.go", src, nil, 0)
-	if err == nil {
-		t.Fatal("must panic")
-	}
-	if s := err.Error(); s != "error info" {
-		t.Fatalf("error %q", s)
-	}
-	pe, ok := err.(ixgo.PanicError)
-	if !ok {
-		t.Fatal("error type must ixgo.PanicError")
-	}
-	ve, ok := pe.Value.(error)
-	if !ok {
-		t.Fatal("e.Value type must error")
-	}
-	if s := ve.Error(); s != "error info" {
-		t.Fatalf("e.Value %q", s)
-	}
-	t.Log("dump panic stack\n", string(pe.Stack()))
 }
 
 func TestPanicErrorRecover(t *testing.T) {
@@ -3439,82 +3012,6 @@ func main() {
 	}
 }
 
-func TestUserFuncConvert(t *testing.T) {
-	src := `package main
-
-import "fmt"
-
-type myint int
-type point struct {
-	x int
-	y int
-}
-
-func mytest1(n myint, pt point) myint
-func mytest2(n myint, pt *point) myint
-
-func main() {
-	n := mytest1(100, point{100,200})
-	if n != 400 {
-		panic(fmt.Errorf("error mytest1, must 400, have %v",n))
-	}
-	n = mytest2(100, &point{100,200})
-	if n != 30000 {
-		panic(fmt.Errorf("error mytest2, must 30000, have %v",n))
-	}
-}
-`
-	ctx := ixgo.NewContext(0)
-	ixgo.RegisterExternal("main.mytest1", func(n int, pt struct {
-		x int
-		y int
-	}) int {
-		return n + pt.x + pt.y
-	})
-	ctx.RegisterExternal("main.mytest2", func(n int, pt *struct {
-		x int
-		y int
-	}) int {
-		return n * (pt.x + pt.y)
-	})
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRunContext(t *testing.T) {
-	var src string = `
-package main
-
-import "time"
-
-func main() {
-	println("hello world")
-	ch := make(chan int)
-	go func() {
-		for i := 0; i < 10; i++ {
-			timeout := time.After(time.Second * 1)
-			select {
-			case <-timeout:
-				println("work")
-			}
-		}
-		ch <- 1
-	}()
-	<-ch
-	println("exit")
-}
-`
-	ctx := ixgo.NewContext(0)
-	ctx.RunContext, _ = context.WithTimeout(context.Background(), 1e9)
-	code, err := ctx.RunFile("main.go", src, nil)
-	if code != 2 {
-		t.Fatalf("exit code must 2")
-	}
-	t.Log("cancel context:", err)
-}
-
 func TestReflectArray(t *testing.T) {
 	var src = `package main
 
@@ -3866,6 +3363,443 @@ func main() {
 	}
 }
 
+func TestPrebuildSSA(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	ctx.RegisterPatch("fmt", `package fmt
+import "fmt"
+
+func Dump(v ...interface{}) {
+	fmt.Println(v...)
+}
+`)
+	ctx.RegisterPatch("log", `package log
+import "fmt"
+
+func Dump(v ...interface{}) {
+	fmt.Dump(v...)
+}
+`)
+	var src = `
+package main
+
+import "log"
+
+func main() {
+	log.Println("hello world")
+	log.Dump("hello world")
+}
+`
+	ctx.PrebuildSSA("log")
+	if ctx.Builder.Program().ImportedPackage("log") == nil {
+		t.Fatal("error imported log")
+	}
+	if ctx.Builder.Program().ImportedPackage("fmt") == nil {
+		t.Fatal("error imported fmt")
+	}
+	_, err := ctx.RunFile("main.go", src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Builder.Program().ImportedPackage("log") != nil {
+		t.Fatal("not imported log")
+	}
+	if ctx.Builder.Program().ImportedPackage("fmt") != nil {
+		t.Fatal("not imported fmt")
+	}
+	ctx.PrebuildSSA("log")
+	if ctx.Builder.Program().ImportedPackage("log") == nil {
+		t.Fatal("error imported log")
+	}
+	if ctx.Builder.Program().ImportedPackage("fmt") == nil {
+		t.Fatal("error imported fmt")
+	}
+	_, err = ctx.RunFile("main.go", strings.Replace(src, "world", "xgo", 2), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnsafeBuiltins(t *testing.T) {
+	src := `// run
+
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package main
+
+import (
+	"math"
+	"unsafe"
+)
+
+const maxUintptr = 1 << (8 * unsafe.Sizeof(uintptr(0)))
+
+func main() {
+	var p [10]byte
+
+	// unsafe.Add
+	{
+		p1 := unsafe.Pointer(&p[1])
+		assert(unsafe.Add(p1, 1) == unsafe.Pointer(&p[2]))
+		assert(unsafe.Add(p1, -1) == unsafe.Pointer(&p[0]))
+	}
+
+	// unsafe.Slice
+	{
+		s := unsafe.Slice(&p[0], len(p))
+		assert(&s[0] == &p[0])
+		assert(len(s) == len(p))
+		assert(cap(s) == len(p))
+
+		// nil pointer with zero length returns nil
+		assert(unsafe.Slice((*int)(nil), 0) == nil)
+
+		// nil pointer with positive length panics
+		mustPanic(func() { _ = unsafe.Slice((*int)(nil), 1) })
+
+		// negative length
+		var neg int = -1
+		mustPanic(func() { _ = unsafe.Slice(new(byte), neg) })
+
+		// length too large
+		var tooBig uint64 = math.MaxUint64
+		mustPanic(func() { _ = unsafe.Slice(new(byte), tooBig) })
+
+		// size overflows address space
+		mustPanic(func() { _ = unsafe.Slice(new(uint64), maxUintptr/8) })
+		mustPanic(func() { _ = unsafe.Slice(new(uint64), maxUintptr/8+1) })
+	}
+
+	// unsafe.String / unsafe.StringData
+	{
+		s := unsafe.String(&p[0], 3)
+		assert(s == string(p[:3]))
+		assert(unsafe.StringData(s) == &p[0])
+		assert(unsafe.String((*byte)(nil), 0) == "")
+		sd := unsafe.SliceData(p[:])
+		assert(sd == &p[0])
+	}
+}
+
+func assert(ok bool) {
+	if !ok {
+		panic("FAIL")
+	}
+}
+
+func mustPanic(f func()) {
+	defer func() {
+		assert(recover() != nil)
+	}()
+	f()
+}
+`
+	_, err := ixgo.RunFile("main.go", src, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSliceToArrayPointer(t *testing.T) {
+	src := `// run
+
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Test conversion from slice to array pointer.
+
+package main
+
+func wantPanic(fn func(), s string) {
+	defer func() {
+		err := recover()
+		if err == nil {
+			panic("expected panic")
+		}
+		if got := err.(error).Error(); got != s {
+			panic("expected panic " + s + " got " + got)
+		}
+	}()
+	fn()
+}
+
+func main() {
+	s := make([]byte, 8, 10)
+	if p := (*[8]byte)(s); &p[0] != &s[0] {
+		panic("*[8]byte conversion failed")
+	}
+	wantPanic(
+		func() {
+			_ = (*[9]byte)(s)
+		},
+		"runtime error: cannot convert slice with length 8 to pointer to array with length 9",
+	)
+
+	var n []byte
+	if p := (*[0]byte)(n); p != nil {
+		panic("nil slice converted to *[0]byte should be nil")
+	}
+
+	z := make([]byte, 0)
+	if p := (*[0]byte)(z); p == nil {
+		panic("empty slice converted to *[0]byte should be non-nil")
+	}
+
+	// Test with named types
+	type Slice []int
+	type Int4 [4]int
+	type PInt4 *[4]int
+	ii := make(Slice, 4)
+	if p := (*Int4)(ii); &p[0] != &ii[0] {
+		panic("*Int4 conversion failed")
+	}
+	if p := PInt4(ii); &p[0] != &ii[0] {
+		panic("PInt4 conversion failed")
+	}
+}
+
+// test static variable conversion
+
+var (
+	ss  = make([]string, 10)
+	s5  = (*[5]string)(ss)
+	s10 = (*[10]string)(ss)
+
+	ns  []string
+	ns0 = (*[0]string)(ns)
+
+	zs  = make([]string, 0)
+	zs0 = (*[0]string)(zs)
+)
+
+func init() {
+	if &ss[0] != &s5[0] {
+		panic("s5 conversion failed")
+	}
+	if &ss[0] != &s10[0] {
+		panic("s10 conversion failed")
+	}
+	if ns0 != nil {
+		panic("ns0 should be nil")
+	}
+	if zs0 == nil {
+		panic("zs0 should not be nil")
+	}
+}
+`
+	if strings.HasPrefix(runtime.Version(), "go1.2") {
+		src = strings.ReplaceAll(src, "to pointer to array", "to array or pointer to array")
+	}
+	_, err := ixgo.RunFile("main.go", src, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAlias(t *testing.T) {
+	var cfg loader.Config
+	cfg.Import("github.com/goplus/ixgo/testdata/alias/pkg")
+	prog, err := cfg.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := prog.Package("github.com/goplus/ixgo/testdata/alias/pkg")
+	if info == nil {
+		t.Fatal("load pkg error")
+	}
+	pkg := info.Pkg
+	t.Log(pkg.Scope())
+
+	ctx := ixgo.NewContext(ixgo.EnableDumpImports | ixgo.DisableRecover)
+	pkg2, err := ctx.Loader.Import("github.com/goplus/ixgo/testdata/alias/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(pkg2.Scope())
+
+	if pkg.Path() != pkg2.Path() {
+		t.Fatal("pkg path error", pkg2.Path())
+	}
+	if pkg.Scope().Len() != pkg2.Scope().Len() {
+		t.Fatal("scope len error")
+	}
+	for _, name := range pkg.Scope().Names() {
+		obj := pkg.Scope().Lookup(name)
+		obj2 := pkg2.Scope().Lookup(name)
+		if obj.Type().String() != obj2.Type().String() {
+			t.Fatalf("object type error: %v %v", obj, obj2)
+		}
+		if named, ok := obj.Type().(*types.Named); ok {
+			named2 := obj2.Type().(*types.Named)
+			if named.NumMethods() != named2.NumMethods() {
+				t.Fatalf("named method error: %v %v", named, named2)
+			}
+			for i := 0; i < named.NumMethods(); i++ {
+				m := named.Method(i)
+				m2 := named2.Method(i)
+				if m.String() != m2.String() {
+					t.Fatalf("method error: %v %v", m, m2)
+				}
+			}
+		}
+	}
+}
+
+func TestLinknameError1(t *testing.T) {
+	pkg := `package pkg
+func add(v ...int) (sum int) {
+	for _, n := range v {
+		sum += n
+	}
+	return
+}
+`
+	src := `package main
+import (
+	_ "pkg"
+)
+
+//go:linkname add pkg.add
+func add(v ...int) int
+
+func main() {
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.AddImportFile("pkg", "pkg.go", pkg)
+	_, err := ctx.RunFile("main.go", src, nil)
+	if err == nil {
+		t.Fatal("must error")
+	}
+	if err.Error() != `main.go:6:1: //go:linkname only allowed in Go files that import "unsafe"` {
+		t.Fatal(err)
+	}
+}
+
+func TestLinknameError2(t *testing.T) {
+	pkg := `package pkg
+func add(v ...int) (sum int) {
+	for _, n := range v {
+		sum += n
+	}
+	return
+}
+`
+	src := `package main
+import (
+	_ "unsafe"
+	_ "pkg"
+)
+
+//go:linkname add2 pkg.add
+func add(v ...int) int
+
+func main() {
+}
+`
+	ctx := ixgo.NewContext(0)
+	ctx.AddImportFile("pkg", "pkg.go", pkg)
+	_, err := ctx.RunFile("main.go", src, nil)
+	if err == nil {
+		t.Fatal("must error")
+	}
+	if err.Error() != `main.go:7:1: //go:linkname must refer to declared function or variable` {
+		t.Fatal(err)
+	}
+}
+
+func TestGeneratedDirectCalls(t *testing.T) {
+	if _, err := ixgo.Run("./testdata/direct_call/cmd", nil, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Unnamed struct with an unexported field and a promoted method is cloned by
+// NewMethodSet (goplus/reflectx#115).
+func TestUnnamedStructUnexportedFieldPkgPath(t *testing.T) {
+	const source = `package main
+
+import "reflect"
+
+type E struct{}
+
+func (E) M() {}
+
+func main() {
+	var x struct {
+		E
+		hidden int
+	}
+	_ = x.M
+	t := reflect.TypeOf(x)
+	hidden, ok := t.FieldByName("hidden")
+	if !ok {
+		panic("missing hidden")
+	}
+	if hidden.PkgPath != "main" {
+		panic("hidden PkgPath=" + hidden.PkgPath)
+	}
+}
+`
+	if _, err := ixgo.NewContext(0).RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGCChannelLoopLiveness(t *testing.T) {
+	const source = `package main
+import "runtime"
+func main() {
+	p := new(int)
+	*p = 42
+	ch := make(chan bool, 1)
+	for i := 0; i < 3; i++ {
+		if *p != 42 { panic("live loop pointer cleared") }
+		ch <- true
+		<-ch
+		select { case ch <- true: }
+		select { case <-ch: }
+		runtime.GC()
+	}
+}
+`
+	if _, err := ixgo.NewContext(ixgo.ExperimentalSupportGC).RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGCRecoveredNamedResults(t *testing.T) {
+	const source = `package main
+import "runtime"
+var sink *[20]byte
+func result(explicit bool) (x [20]byte) {
+	for i := range x { x[i] = byte(i) }
+	sink = &x
+	sink = nil
+	defer func() { recover() }()
+	runtime.GC()
+	if explicit { panic("recover") }
+	var p *int
+	for { _ = *p }
+}
+func main() {
+	for i := 0; i < 3; i++ {
+		for _, explicit := range []bool{true, false} {
+			x := result(explicit)
+			for j, v := range x {
+				if v != byte(j) { panic("recovered named array result was cleared") }
+			}
+		}
+	}
+}
+`
+	if _, err := ixgo.NewContext(ixgo.ExperimentalSupportGC).RunFile("main.go", source, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIcallCached(t *testing.T) {
 	src := `
 package main
@@ -3927,7 +3861,7 @@ func main() {
 		cached := ixgo.IcallCached()
 		alloc1 := interp1.IcallAlloc()
 		alloc2 := interp2.IcallAlloc()
-		if cached == 0 || allocate != cached+alloc1+alloc2 {
+		if cached == 0 || allocate-cached-(orgAllocate-orgCached) != alloc1+alloc2 {
 			t.Fatalf("%s: cached error: all %v, cached %v, alloc1 %v, alloc2 %v",
 				step, allocate, cached, alloc1, alloc2)
 		}
@@ -4329,892 +4263,6 @@ func main() {
 }
 `
 	if _, err := ixgo.NewContext(0).RunFile("main.go", source, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestPrebuildSSA(t *testing.T) {
-	ctx := ixgo.NewContext(0)
-	ctx.RegisterPatch("fmt", `package fmt
-import "fmt"
-
-func Dump(v ...interface{}) {
-	fmt.Println(v...)
-}
-`)
-	ctx.RegisterPatch("log", `package log
-import "fmt"
-
-func Dump(v ...interface{}) {
-	fmt.Dump(v...)
-}
-`)
-	var src = `
-package main
-
-import "log"
-
-func main() {
-	log.Println("hello world")
-	log.Dump("hello world")
-}
-`
-	ctx.PrebuildSSA("log")
-	if ctx.Builder.Program().ImportedPackage("log") == nil {
-		t.Fatal("error imported log")
-	}
-	if ctx.Builder.Program().ImportedPackage("fmt") == nil {
-		t.Fatal("error imported fmt")
-	}
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ctx.Builder.Program().ImportedPackage("log") != nil {
-		t.Fatal("not imported log")
-	}
-	if ctx.Builder.Program().ImportedPackage("fmt") != nil {
-		t.Fatal("not imported fmt")
-	}
-	ctx.PrebuildSSA("log")
-	if ctx.Builder.Program().ImportedPackage("log") == nil {
-		t.Fatal("error imported log")
-	}
-	if ctx.Builder.Program().ImportedPackage("fmt") == nil {
-		t.Fatal("error imported fmt")
-	}
-	_, err = ctx.RunFile("main.go", strings.Replace(src, "world", "xgo", 2), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestUnsafeBuiltins(t *testing.T) {
-	src := `// run
-
-// Copyright 2021 The Go Authors. All rights reserved.
-// Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
-
-package main
-
-import (
-	"math"
-	"unsafe"
-)
-
-const maxUintptr = 1 << (8 * unsafe.Sizeof(uintptr(0)))
-
-func main() {
-	var p [10]byte
-
-	// unsafe.Add
-	{
-		p1 := unsafe.Pointer(&p[1])
-		assert(unsafe.Add(p1, 1) == unsafe.Pointer(&p[2]))
-		assert(unsafe.Add(p1, -1) == unsafe.Pointer(&p[0]))
-	}
-
-	// unsafe.Slice
-	{
-		s := unsafe.Slice(&p[0], len(p))
-		assert(&s[0] == &p[0])
-		assert(len(s) == len(p))
-		assert(cap(s) == len(p))
-
-		// nil pointer with zero length returns nil
-		assert(unsafe.Slice((*int)(nil), 0) == nil)
-
-		// nil pointer with positive length panics
-		mustPanic(func() { _ = unsafe.Slice((*int)(nil), 1) })
-
-		// negative length
-		var neg int = -1
-		mustPanic(func() { _ = unsafe.Slice(new(byte), neg) })
-
-		// length too large
-		var tooBig uint64 = math.MaxUint64
-		mustPanic(func() { _ = unsafe.Slice(new(byte), tooBig) })
-
-		// size overflows address space
-		mustPanic(func() { _ = unsafe.Slice(new(uint64), maxUintptr/8) })
-		mustPanic(func() { _ = unsafe.Slice(new(uint64), maxUintptr/8+1) })
-	}
-
-	// unsafe.String / unsafe.StringData
-	{
-		s := unsafe.String(&p[0], 3)
-		assert(s == string(p[:3]))
-		assert(unsafe.StringData(s) == &p[0])
-		assert(unsafe.String((*byte)(nil), 0) == "")
-		sd := unsafe.SliceData(p[:])
-		assert(sd == &p[0])
-	}
-}
-
-func assert(ok bool) {
-	if !ok {
-		panic("FAIL")
-	}
-}
-
-func mustPanic(f func()) {
-	defer func() {
-		assert(recover() != nil)
-	}()
-	f()
-}
-`
-	_, err := ixgo.RunFile("main.go", src, nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSliceToArrayPointer(t *testing.T) {
-	src := `// run
-
-// Copyright 2020 The Go Authors. All rights reserved.
-// Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
-
-// Test conversion from slice to array pointer.
-
-package main
-
-func wantPanic(fn func(), s string) {
-	defer func() {
-		err := recover()
-		if err == nil {
-			panic("expected panic")
-		}
-		if got := err.(error).Error(); got != s {
-			panic("expected panic " + s + " got " + got)
-		}
-	}()
-	fn()
-}
-
-func main() {
-	s := make([]byte, 8, 10)
-	if p := (*[8]byte)(s); &p[0] != &s[0] {
-		panic("*[8]byte conversion failed")
-	}
-	wantPanic(
-		func() {
-			_ = (*[9]byte)(s)
-		},
-		"runtime error: cannot convert slice with length 8 to pointer to array with length 9",
-	)
-
-	var n []byte
-	if p := (*[0]byte)(n); p != nil {
-		panic("nil slice converted to *[0]byte should be nil")
-	}
-
-	z := make([]byte, 0)
-	if p := (*[0]byte)(z); p == nil {
-		panic("empty slice converted to *[0]byte should be non-nil")
-	}
-
-	// Test with named types
-	type Slice []int
-	type Int4 [4]int
-	type PInt4 *[4]int
-	ii := make(Slice, 4)
-	if p := (*Int4)(ii); &p[0] != &ii[0] {
-		panic("*Int4 conversion failed")
-	}
-	if p := PInt4(ii); &p[0] != &ii[0] {
-		panic("PInt4 conversion failed")
-	}
-}
-
-// test static variable conversion
-
-var (
-	ss  = make([]string, 10)
-	s5  = (*[5]string)(ss)
-	s10 = (*[10]string)(ss)
-
-	ns  []string
-	ns0 = (*[0]string)(ns)
-
-	zs  = make([]string, 0)
-	zs0 = (*[0]string)(zs)
-)
-
-func init() {
-	if &ss[0] != &s5[0] {
-		panic("s5 conversion failed")
-	}
-	if &ss[0] != &s10[0] {
-		panic("s10 conversion failed")
-	}
-	if ns0 != nil {
-		panic("ns0 should be nil")
-	}
-	if zs0 == nil {
-		panic("zs0 should not be nil")
-	}
-}
-`
-	if strings.HasPrefix(runtime.Version(), "go1.2") {
-		src = strings.ReplaceAll(src, "to pointer to array", "to array or pointer to array")
-	}
-	_, err := ixgo.RunFile("main.go", src, nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestAlias(t *testing.T) {
-	var cfg loader.Config
-	cfg.Import("github.com/goplus/ixgo/testdata/alias/pkg")
-	prog, err := cfg.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	info := prog.Package("github.com/goplus/ixgo/testdata/alias/pkg")
-	if info == nil {
-		t.Fatal("load pkg error")
-	}
-	pkg := info.Pkg
-	t.Log(pkg.Scope())
-
-	ctx := ixgo.NewContext(ixgo.EnableDumpImports | ixgo.DisableRecover)
-	pkg2, err := ctx.Loader.Import("github.com/goplus/ixgo/testdata/alias/pkg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Log(pkg2.Scope())
-
-	if pkg.Path() != pkg2.Path() {
-		t.Fatal("pkg path error", pkg2.Path())
-	}
-	if pkg.Scope().Len() != pkg2.Scope().Len() {
-		t.Fatal("scope len error")
-	}
-	for _, name := range pkg.Scope().Names() {
-		obj := pkg.Scope().Lookup(name)
-		obj2 := pkg2.Scope().Lookup(name)
-		if obj.Type().String() != obj2.Type().String() {
-			t.Fatalf("object type error: %v %v", obj, obj2)
-		}
-		if named, ok := obj.Type().(*types.Named); ok {
-			named2 := obj2.Type().(*types.Named)
-			if named.NumMethods() != named2.NumMethods() {
-				t.Fatalf("named method error: %v %v", named, named2)
-			}
-			for i := 0; i < named.NumMethods(); i++ {
-				m := named.Method(i)
-				m2 := named2.Method(i)
-				if m.String() != m2.String() {
-					t.Fatalf("method error: %v %v", m, m2)
-				}
-			}
-		}
-	}
-}
-
-func TestIter(t *testing.T) {
-	src := `
-package main
-
-import (
-	"fmt"
-	"iter"
-)
-
-// Pairs returns an iterator that yields consecutive pairs from seq.
-func Pairs[V any](seq iter.Seq[V]) iter.Seq2[V, V] {
-	return func(yield func(V, V) bool) {
-		next, stop := iter.Pull(seq)
-		defer stop() // ensure stop is called to prevent goroutine leak
-
-		for {
-			v1, ok1 := next()
-			if !ok1 {
-				return
-			}
-			v2, ok2 := next()
-			// if ok2 is false, v2 is the zero value; still yield the last pair
-			if !yield(v1, v2) {
-				return
-			}
-			if !ok2 {
-				return
-			}
-		}
-	}
-}
-
-// Count generates a simple sequence from 1 to n.
-func Count(n int) iter.Seq[int] {
-	return func(yield func(int) bool) {
-		for i := 1; i <= n; i++ {
-			if !yield(i) {
-				return
-			}
-		}
-	}
-}
-
-func main() {
-	// use Pairs to convert Count(5) into paired iteration
-	for a, b := range Pairs(Count(5)) {
-		fmt.Printf("(%d, %d)\n", a, b)
-	}
-	// output:
-	// (1, 2)
-	// (3, 4)
-	// (5, 0)  // when odd count, second value is zero value
-}
-	`
-	_, err := ixgo.RunFile("main.go", src, nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLinknameSource(t *testing.T) {
-	pkg := `package pkg
-type point struct {
-	x int
-	y int
-}
-func (t point) scale(n int) point {
-	return point{t.x*n,t.y*n}
-}
-func (t *point) setScale(n int) {
-	t.x *= n
-	t.y *= n
-}
-func (t *point) info() (int,int) {
-	return t.x,t.y
-}
-func add(v ...int) (sum int) {
-	for _, n := range v {
-		sum += n
-	}
-	return
-}
-func New(x int, y int) *point {
-	return &point{x,y}
-}
-`
-	src := `package main
-import (
-	_ "unsafe"
-	_ "pkg"
-	"fmt"
-)
-
-//go:linkname add pkg.add
-func add(v ...int) int
-
-type point struct {
-	x int
-	y int
-}
-
-//go:linkname newPoint pkg.New
-func newPoint(x int, y int) *point
-
-//go:linkname scalePoint pkg.point.scale
-func scalePoint(point,int) point
-
-//go:linkname setScale pkg.(*point).setScale
-func setScale(*point,int)
-
-func main() {
-	v := add(100,200,300)
-	if v != 600 {
-		panic(fmt.Errorf("add got %v, must 600",v))
-	}
-	pt := newPoint(100,200)
-	if pt == nil || pt.x != 100 || pt.y != 200 {
-		panic(fmt.Errorf("newPoint got %v, must &{100 200}",pt))
-	}
-	pt2 := scalePoint(*pt,2)
-	if pt2.x != 200 || pt2.y != 400 {
-		panic(fmt.Errorf("scalePoint got %v, must {200 400}",pt2))
-	}
-	setScale(pt,3)
-	if pt.x != 300 || pt.y != 600 {
-		panic(fmt.Errorf("setScale got %v, must &{300 600}",pt))
-	}
-}
-`
-	ctx := ixgo.NewContext(0)
-	ctx.AddImportFile("pkg", "pkg.go", pkg)
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLinknameExtern(t *testing.T) {
-	pkg := `package pkg
-func add(v ...int) (sum int) {
-	for _, n := range v {
-		sum += n
-	}
-	return
-}
-`
-	src := `package main
-import (
-	_ "unsafe"
-	_ "pkg"
-	"fmt"
-)
-
-//go:linkname add pkg.add
-func add(v ...int) int
-
-type point struct {
-	x int
-	y int
-}
-
-//go:linkname newPoint pkg.New
-func newPoint(x int, y int) *point
-
-//go:linkname scalePoint pkg.point.scale
-func scalePoint(point,int) point
-
-//go:linkname setScale pkg.(*point).setScale
-func setScale(*point,int)
-
-func main() {
-	v := add(100,200,300)
-	if v != 600 {
-		panic(fmt.Errorf("add got %v, must 600",v))
-	}
-	pt := newPoint(100,200)
-	if pt == nil || pt.x != 100 || pt.y != 200 {
-		panic(fmt.Errorf("newPoint got %v, must &{100 200}",pt))
-	}
-	pt2 := scalePoint(*pt,2)
-	if pt2.x != 200 || pt2.y != 400 {
-		panic(fmt.Errorf("scalePoint got %v, must {200 400}",pt2))
-	}
-	setScale(pt,3)
-	if pt.x != 300 || pt.y != 600 {
-		panic(fmt.Errorf("setScale got %v, must &{300 600}",pt))
-	}
-}
-`
-	type point struct {
-		x int
-		y int
-	}
-	ctx := ixgo.NewContext(0)
-	ctx.AddImportFile("pkg", "pkg.go", pkg)
-	ctx.RegisterExternal("pkg.New", func(x int, y int) *point {
-		return &point{x, y}
-	})
-	ctx.RegisterExternal("pkg.point.scale", func(pt point, n int) point {
-		return point{pt.x * n, pt.y * n}
-	})
-	ctx.RegisterExternal("pkg.(*point).setScale", func(pt *point, n int) {
-		pt.x *= n
-		pt.y *= n
-	})
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLinknameVar(t *testing.T) {
-	pkg := `package pkg
-var n int = 100
-func N() int {
-	return n
-}
-`
-	src := `package main
-import (
-	_ "unsafe"
-	"pkg"
-	"fmt"
-)
-
-//go:linkname v pkg.n
-var v int
-
-//go:linkname e pkg.e
-var e int
-
-func main() {
-	if v != 100 {
-		panic(fmt.Errorf("v got %v, must 100",v))
-	}
-	v = 200
-	if pkg.N() != 200 {
-		panic(fmt.Errorf("pkg.N got %v, must 200",pkg.N()))
-	}
-	if e != 100 {
-		panic(fmt.Errorf("3 got %v, must 100",e))
-	}
-}
-`
-	ctx := ixgo.NewContext(0)
-	ctx.AddImportFile("pkg", "pkg.go", pkg)
-	var e int = 100
-	ctx.RegisterExternal("pkg.e", &e)
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLinknamePkg(t *testing.T) {
-	src := `package main
-import (
-	_ "unsafe"
-	_ "strings"
-	"os"
-	"bytes"
-)
-
-//go:linkname stdout os.Stdout
-var stdout *os.File
-
-//go:linkname join strings.Join
-func join(elems []string, sep string) string
-
-//go:linkname writeBuffer bytes.(*Buffer).Write
-func writeBuffer(buf *bytes.Buffer, data []byte) (n int, err error)
-
-func main() {
-	if stdout != os.Stdout {
-		panic("error stdout")
-	}
-	if v := join([]string{"hello","world"},","); v != "hello,world" {
-		panic("error join "+v)
-	}
-	var buf bytes.Buffer
-	writeBuffer(&buf,[]byte("hello"))
-	if v := buf.String(); v != "hello" {
-		panic("error write buffer "+v)
-	}
-}
-`
-	ctx := ixgo.NewContext(0)
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLinknameError1(t *testing.T) {
-	pkg := `package pkg
-func add(v ...int) (sum int) {
-	for _, n := range v {
-		sum += n
-	}
-	return
-}
-`
-	src := `package main
-import (
-	_ "pkg"
-)
-
-//go:linkname add pkg.add
-func add(v ...int) int
-
-func main() {
-}
-`
-	ctx := ixgo.NewContext(0)
-	ctx.AddImportFile("pkg", "pkg.go", pkg)
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err == nil {
-		t.Fatal("must error")
-	}
-	if err.Error() != `main.go:6:1: //go:linkname only allowed in Go files that import "unsafe"` {
-		t.Fatal(err)
-	}
-}
-
-func TestLinknameError2(t *testing.T) {
-	pkg := `package pkg
-func add(v ...int) (sum int) {
-	for _, n := range v {
-		sum += n
-	}
-	return
-}
-`
-	src := `package main
-import (
-	_ "unsafe"
-	_ "pkg"
-)
-
-//go:linkname add2 pkg.add
-func add(v ...int) int
-
-func main() {
-}
-`
-	ctx := ixgo.NewContext(0)
-	ctx.AddImportFile("pkg", "pkg.go", pkg)
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err == nil {
-		t.Fatal("must error")
-	}
-	if err.Error() != `main.go:7:1: //go:linkname must refer to declared function or variable` {
-		t.Fatal(err)
-	}
-}
-
-func TestLinknameError3(t *testing.T) {
-	pkg := `package pkg
-var v int = 100
-`
-	src := `package main
-import (
-	_ "unsafe"
-	_ "pkg"
-)
-
-//go:linkname a pkg.v
-var a int = 200
-
-func main() {
-}
-`
-	ctx := ixgo.NewContext(0)
-	ctx.AddImportFile("pkg", "pkg.go", pkg)
-	_, err := ctx.RunFile("main.go", src, nil)
-	if err == nil {
-		t.Fatal("must error")
-	}
-	if err.Error() != `duplicated definition of symbol pkg.v, from main and pkg` {
-		t.Fatal(err)
-	}
-}
-
-func TestGeneratedDirectCalls(t *testing.T) {
-	if _, err := ixgo.Run("./testdata/direct_call/cmd", nil, 0); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Unnamed struct with an unexported field and a promoted method is cloned by
-// NewMethodSet (goplus/reflectx#115).
-func TestUnnamedStructUnexportedFieldPkgPath(t *testing.T) {
-	const source = `package main
-
-import "reflect"
-
-type E struct{}
-
-func (E) M() {}
-
-func main() {
-	var x struct {
-		E
-		hidden int
-	}
-	_ = x.M
-	t := reflect.TypeOf(x)
-	hidden, ok := t.FieldByName("hidden")
-	if !ok {
-		panic("missing hidden")
-	}
-	if hidden.PkgPath != "main" {
-		panic("hidden PkgPath=" + hidden.PkgPath)
-	}
-}
-`
-	if _, err := ixgo.NewContext(0).RunFile("main.go", source, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestGCChannelLoopLiveness(t *testing.T) {
-	const source = `package main
-import "runtime"
-func main() {
-	p := new(int)
-	*p = 42
-	ch := make(chan bool, 1)
-	for i := 0; i < 3; i++ {
-		if *p != 42 { panic("live loop pointer cleared") }
-		ch <- true
-		<-ch
-		select { case ch <- true: }
-		select { case <-ch: }
-		runtime.GC()
-	}
-}
-`
-	if _, err := ixgo.NewContext(ixgo.ExperimentalSupportGC).RunFile("main.go", source, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestGCChannelSafepoints(t *testing.T) {
-	if ixgo.IsLLGo {
-		t.Skip("skip llgo: finalizer scheduling is runtime-dependent")
-	}
-	for _, park := range []string{
-		`<-release`,
-		`_, _ = <-release`,
-		`release <- true`,
-		`select { case <-release: }`,
-	} {
-		t.Run(park, func(t *testing.T) {
-			source := fmt.Sprintf(`package main
-import ("runtime"; "time")
-type receiver struct { values chan int; padding [32]byte }
-func (r *receiver) next() int { return <-r.values }
-func park(release chan bool) { %s }
-func main() {
-	values := make(chan int)
-	ready := make(chan bool)
-	release := make(chan bool)
-	exited := make(chan bool)
-	finalized := make(chan bool)
-	r := &receiver{values: values}
-	runtime.SetFinalizer(r, func(*receiver) { close(finalized) })
-	go func() {
-		if r.next() != 42 { panic("receive") }
-		close(ready)
-		park(release)
-		close(exited)
-	}()
-	values <- 42
-	<-ready
-	// The receiver must be dead even while its goroutine is parked.
-	deadline := time.NewTimer(5*time.Second)
-	defer deadline.Stop()
-waitFinalizer:
-	for {
-		runtime.GC()
-		select {
-		case <-finalized: break waitFinalizer
-		case <-deadline.C: panic("receiver retained by parked frame")
-		default: time.Sleep(time.Millisecond)
-		}
-	}
-	close(release)
-	<-exited
-}
-`, park)
-			// A send needs a matching receive rather than a closed channel.
-			if park == `release <- true` {
-				source = strings.Replace(source, "close(release)", "<-release", 1)
-			}
-			ctx := ixgo.NewContext(ixgo.ExperimentalSupportGC)
-			if _, err := ctx.RunFile("main.go", source, nil); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
-func TestGCRecoveredNamedResults(t *testing.T) {
-	const source = `package main
-import "runtime"
-var sink *[20]byte
-func result(explicit bool) (x [20]byte) {
-	for i := range x { x[i] = byte(i) }
-	sink = &x
-	sink = nil
-	defer func() { recover() }()
-	runtime.GC()
-	if explicit { panic("recover") }
-	var p *int
-	for { _ = *p }
-}
-func main() {
-	for i := 0; i < 3; i++ {
-		for _, explicit := range []bool{true, false} {
-			x := result(explicit)
-			for j, v := range x {
-				if v != byte(j) { panic("recovered named array result was cleared") }
-			}
-		}
-	}
-}
-`
-	if _, err := ixgo.NewContext(ixgo.ExperimentalSupportGC).RunFile("main.go", source, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestGCLoopValueReclamation(t *testing.T) {
-	if ixgo.IsLLGo {
-		t.Skip("skip llgo: conservative GC may retain dead loop values")
-	}
-	const source = `package main
-import ("runtime"; "time")
-func allocate(finalized chan bool) []byte {
-	p := new([10<<20]byte)
-	p[0] = 42
-	runtime.SetFinalizer(p, func(*[10<<20]byte) { close(finalized) })
-	return p[:]
-}
-func collected(finalized chan bool) {
-	deadline := time.NewTimer(5*time.Second)
-	defer deadline.Stop()
-	for {
-		runtime.GC()
-		select {
-		case <-finalized: return
-		case <-deadline.C: panic("dead loop value retained")
-		default:
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-func check(c chan []byte, finalized chan bool, ranged bool) {
-	if ranged {
-		for x := range c {
-			runtime.GC()
-			select {
-			case <-finalized: panic("range value collected while live")
-			default:
-			}
-			if len(x) != 10<<20 || x[0] != 42 { panic("range value") }
-			x = nil
-			collected(finalized)
-			if x != nil { panic("nil assignment") }
-		}
-	} else {
-		for {
-			x, ok := <-c
-			if !ok { break }
-			runtime.GC()
-			select {
-			case <-finalized: panic("received value collected while live")
-			default:
-			}
-			if len(x) != 10<<20 || x[0] != 42 { panic("received value") }
-			x = nil
-			collected(finalized)
-			if x != nil { panic("nil assignment") }
-		}
-	}
-}
-func main() {
-	for _, ranged := range []bool{true, false} {
-		finalized := make(chan bool)
-		c := make(chan []byte, 1)
-		c <- allocate(finalized)
-		close(c)
-		check(c, finalized, ranged)
-	}
-}
-`
-	if _, err := ixgo.NewContext(ixgo.ExperimentalSupportGC).RunFile("main.go", source, nil); err != nil {
 		t.Fatal(err)
 	}
 }

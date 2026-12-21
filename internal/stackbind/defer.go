@@ -34,8 +34,9 @@ func bindPanicAt(arg register, source interp.Source) interp.Instruction {
 	return func(fr *frame) { fr.RaisePanic(source, fr.Get(arg)) }
 }
 
-// A directly deferred recover has no deferred function frame of its own.
-func deferredRecover(*frame, []value) {}
+// A directly deferred recover cannot catch the owner's own panic, but can
+// recover an outer panic if the owner is itself the deferred function.
+func deferredRecover(fr *frame, _ []value) { fr.RecoverDeferred() }
 
 // bindCapturedBuiltin resolves a builtin that executes after its arguments have been captured.
 func bindCapturedBuiltin(source interp.Source, name string, interfaceArgs []bool) interp.DeferredBuiltin {
@@ -72,6 +73,7 @@ type capturedCall struct {
 	Method        string
 	ResolveMethod methodResolver
 	Args          []register
+	Roots         []register
 	Source        interp.Source
 }
 
@@ -109,13 +111,13 @@ func (c capturedCall) bind(owner register) interp.Instruction {
 	if owner < 0 {
 		return func(fr *frame) {
 			target, args := c.capture(fr)
-			fr.PushDefer(&interp.Defer{Fn: target, Args: args})
+			fr.PushDefer(&interp.Defer{Fn: target, Args: args, Roots: captureRoots(fr, c.Roots)})
 		}
 	}
 	return func(fr *frame) {
 		token := fr.Get(owner)
 		target, args := c.capture(fr)
-		interp.PushOuterDefer(token, &interp.Defer{Fn: target, Args: args})
+		interp.PushOuterDefer(token, &interp.Defer{Fn: target, Args: args, Roots: captureRoots(fr, c.Roots)})
 	}
 }
 
@@ -148,5 +150,11 @@ func bindDeferStackPointer(dst register, typ reflect.Type) interp.Instruction {
 }
 
 func (c capturedCall) bindGo() interp.Instruction {
-	return func(fr *frame) { fr.Go(c.capture(fr)) }
+	if len(c.Roots) == 0 {
+		return func(fr *frame) { fr.Go(c.capture(fr)) }
+	}
+	return func(fr *frame) {
+		target, args := c.capture(fr)
+		fr.GoWithRoots(target, args, captureRoots(fr, c.Roots))
+	}
 }

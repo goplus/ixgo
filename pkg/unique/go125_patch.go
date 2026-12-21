@@ -34,4 +34,4 @@ func init() {
 }
 
 //go:linkname rand runtime.rand
-func rand()
+func rand() uint64

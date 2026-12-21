@@ -12,7 +12,7 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 )
 
-func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.TypeDecoder, funcs []*interp.Function, opts Options, target *interp.Function, valid func(obj.Register) bool) error {
+func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.TypeIndex, funcs []*interp.Function, opts Options, target *interp.Function, valid func(obj.Register) bool) error {
 	invalid := func() error { return fmt.Errorf("invalid operands") }
 	if d.Op == obj.OpDebugRef {
 		if opts.Config.ExecutionTracker == nil && opts.Debug == nil {
@@ -113,6 +113,7 @@ func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.T
 			return invalid()
 		}
 		d.Index = a.Index
+		d.ZeroField = a.BasicBool()
 		return nil
 	}
 	d.Type, err = rt(a.Target)
@@ -128,6 +129,7 @@ func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.T
 		}
 		d.Args = append(d.Args, a.RuntimeIndex)
 	case obj.OpSlice:
+		d.MakeSliceCheck = a.MakeSliceCheck() && arrayPtr && a.RuntimeLow == -1 && a.RuntimeHigh >= 0 && a.RuntimeMax == -1
 		if !(arrayPtr || kind == reflect.Slice || kind == reflect.String) || (kind == reflect.String && a.RuntimeMax != -1) {
 			return invalid()
 		}
@@ -142,7 +144,7 @@ func bindObject(d *bytecodeexec.Instruction, a bc.Aux, rt runtimeType, dec *bc.T
 			return invalid()
 		}
 	case obj.OpConvert, obj.OpChangeType:
-		if !src.ConvertibleTo(d.Type) && !bytecodeexec.PointerConversion(src.Kind(), d.Type.Kind()) {
+		if !src.ConvertibleTo(d.Type) && !bytecodeexec.PointerConversion(src.Kind(), d.Type.Kind()) && !bytecodeexec.StringSliceConversion(src, d.Type) {
 			return fmt.Errorf("cannot convert %v to %v", src, d.Type)
 		}
 	case obj.OpTypeAssert:

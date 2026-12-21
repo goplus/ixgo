@@ -1,0 +1,76 @@
+package bytecode
+
+import (
+	"fmt"
+
+	"github.com/goplus/ixgo"
+	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/bytecodebind"
+	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/memo"
+	"golang.org/x/tools/go/ssa"
+)
+
+// LinkedProgram is a validated source compilation result. It keeps the
+// portable artifact and its bound interpreter together, so callers can use
+// the linked result without an image round trip.
+type LinkedProgram struct {
+	Artifact *bc.Program
+	Interp   *interp.Interp
+}
+
+func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.Options)) (*LinkedProgram, error) {
+	return c.compileLinked(pkg, configure, true)
+}
+
+func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.Options), portable bool) (*LinkedProgram, error) {
+	if c == nil || c.ctx == nil {
+		return nil, fmt.Errorf("bytecode: nil compiler")
+	}
+	var source []*ssa.Function
+	var collect func(*ssa.Function)
+	var optimize ixgo.MemoPlugin
+	if c.Config.ExecutionTracker == nil && c.Config.Hooks == nil {
+		optimize = c.ctx.MemoOptimizer()
+	}
+	if optimize != nil {
+		collect = func(fn *ssa.Function) { source = append(source, fn) }
+	}
+	enc := bc.NewTypeEncoder()
+	p, err := c.lowerSource(pkg, enc, nil, collect)
+	if err != nil {
+		return nil, err
+	}
+	if portable {
+		if _, err := withFileSet(p, pkg.Prog.Fset); err != nil {
+			return nil, err
+		}
+	}
+	configureSource := func(opts *bytecodebind.Options) {
+		if optimize != nil {
+			opts.SourceMemo = func(index int, installer memo.MemoInstaller) {
+				optimize(installer, source[index])
+			}
+		}
+		if check := c.ctx.MethodChecker; check != nil {
+			opts.MethodChecker = check(c.ctx, pkg.Prog)
+		}
+		opts.SourceFileSet = pkg.Prog.Fset
+		if configure != nil {
+			configure(opts)
+		}
+	}
+	var i *interp.Interp
+	if index := enc.SourceIndex(); index != nil && len(p.RuntimeTypeNames) == 0 {
+		if err := bc.Validate(p); err != nil {
+			return nil, err
+		}
+		i, err = c.linkTypes(p, index, configureSource)
+	} else {
+		i, err = c.linkWithOptions(p, configureSource)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &LinkedProgram{Artifact: p, Interp: i}, nil
+}

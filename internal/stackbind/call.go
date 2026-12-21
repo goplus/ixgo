@@ -17,7 +17,6 @@
 package stackbind
 
 import (
-	"fmt"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -40,11 +39,13 @@ func lookupMethod(fr *frame, recv value, typ reflect.Type, method string, source
 	if typ == nil {
 		fr.RaiseRuntimeError(source, "invalid memory address or nil pointer dereference")
 	}
+	if target, ok := fr.LookupBoundMethod(typ, method); ok {
+		return target
+	}
 	if target, ok := resolve(typ, method, captured); ok {
 		return target
 	}
-	fr.RaisePlainError(source, fmt.Sprintf("no code for method: %v.%s", typ, method))
-	return nil
+	return fr.LookupNativeMethod(typ, method, source)
 }
 
 func bindInvoke(recv, result register, method string, args, dests []register, source interp.Source, resolve methodResolver, version func() uint64) interp.Instruction {
@@ -134,7 +135,7 @@ func bindOneArg(fn *interp.Function, arg, result register, poolOnly bool) interp
 
 func bindOneArgPool(fn *interp.Function, arg, result register) interp.Instruction {
 	return func(caller *frame) {
-		if caller.DeferID != 0 {
+		if caller.DeferID != 0 || caller.Cancellation() != nil {
 			fn.Call(caller, result, []register{arg}, nil, nil)
 			return
 		}
@@ -153,7 +154,7 @@ func bindOneArgPool(fn *interp.Function, arg, result register) interp.Instructio
 
 func bindOneArgCached(fn *interp.Function, arg, result register) interp.Instruction {
 	return func(caller *frame) {
-		if caller.DeferID != 0 {
+		if caller.DeferID != 0 || caller.Cancellation() != nil {
 			fn.Call(caller, result, []register{arg}, nil, nil)
 			return
 		}
@@ -174,7 +175,7 @@ func bindOneArgCached(fn *interp.Function, arg, result register) interp.Instruct
 func bindOneArgTwoResult(fn *interp.Function, arg, result0, result1 register) interp.Instruction {
 	if fn.CanRunDirect() {
 		return func(caller *frame) {
-			if caller.DeferID != 0 {
+			if caller.DeferID != 0 || caller.Cancellation() != nil {
 				fn.Call(caller, -1, []register{arg}, []register{result0, result1}, nil)
 				return
 			}
@@ -199,7 +200,7 @@ func bindOneArgTwoResult(fn *interp.Function, arg, result0, result1 register) in
 func bindTwoArgTwoResult(fn *interp.Function, arg0, arg1, result0, result1 register) interp.Instruction {
 	if fn.CanRunShortLeaf() {
 		return func(caller *frame) {
-			if caller.DeferID != 0 {
+			if caller.DeferID != 0 || caller.Cancellation() != nil {
 				fn.Call(caller, -1, []register{arg0, arg1}, []register{result0, result1}, nil)
 				return
 			}

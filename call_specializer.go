@@ -1,3 +1,5 @@
+//go:build ixgo_legacy_stack
+
 package ixgo
 
 // callSpecializerShape identifies a call before its instruction is built.

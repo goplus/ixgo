@@ -66,6 +66,9 @@ func (p PanicError) Error() string {
 	return buf.String()
 }
 
+// PanicValue returns the value supplied to panic.
+func (p PanicError) PanicValue() Value { return p.Value }
+
 func (p PanicError) Stack() []byte {
 	return p.stack
 }

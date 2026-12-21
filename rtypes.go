@@ -156,6 +156,18 @@ func lookupReflectByNamed(p *Package, name string) (reflect.Type, bool) {
 	if rt, ok := p.Interfaces[name]; ok {
 		return rt, true
 	}
+	for _, v := range p.Vars {
+		if !v.IsValid() {
+			continue
+		}
+		t := v.Type()
+		if t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		if t.Name() == name {
+			return t, true
+		}
+	}
 	return nil, false
 }
 
@@ -220,8 +232,8 @@ func (r *TypesLoader) Import(path string) (*types.Package, error) {
 		r.Import(dep)
 	}
 	if len(pkg.Source) > 0 {
-		tp, ok := r.ctx.pkgs[pkg.Path]
-		if !ok {
+		tp := r.ctx.SourcePackage(pkg.Path)
+		if tp == nil {
 			var err error
 			tp, err = r.ctx.addImportFile(pkg.Path, pkg.Name+".go", pkg.Source)
 			if err != nil {

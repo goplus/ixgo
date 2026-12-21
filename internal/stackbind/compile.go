@@ -58,6 +58,7 @@ type Options struct {
 	Debug          func(DebugRef)
 	SkipArrayDeref func(*ssa.UnOp) bool
 	CacheFieldAddr bool
+	GC             bool // release dead references at runtime.GC and channel operations
 	// PreserveDiagnosticSource keeps original SSA identities for panic callbacks.
 	PreserveDiagnosticSource bool
 	Memo                     func(MemoInstaller, *ssa.Function)
@@ -192,7 +193,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 					pos = fn.Syntax().End()
 				}
 				positions = append(positions, pos)
-				if options.Layout != nil {
+				if options.Layout != nil || options.GC {
 					instructions = append(instructions, instr)
 				}
 			}
@@ -202,8 +203,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	if len(c.Instructions) > math.MaxInt32 {
 		return fmt.Errorf("stackbind: %s: instruction count exceeds PC range", fn)
 	}
+	var named []register
 	if outerDefers && !hasRunDefers {
-		named := c.namedResults(fn)
+		named = c.namedResults(fn)
 		for _, pc := range returns {
 			c.Instructions[pc] = bindDeferredReturn(c.Instructions[pc], named)
 		}
@@ -228,6 +230,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 		c.CleanupMode = interp.CleanupSkipLocals
 	} else if len(c.ClearRegs) != 0 || len(c.LocalRefs) != 0 {
 		c.CleanupMode = interp.CleanupLocals
+	}
+	if options.GC {
+		c.bindGC(fn, instructions, named)
 	}
 	target.Code = c.Code
 	target.SetRecoverBlock(-1)
@@ -373,6 +378,11 @@ func (c *compiler) operands(v ssa.Value) (register, kind, value) {
 	return r, interp.KindInvalid, nil
 }
 
+func isUntypedNil(typ types.Type) bool {
+	basic, ok := typ.(*types.Basic)
+	return ok && basic.Kind() == types.UntypedNil
+}
+
 func (c *compiler) sourceOf(instr ssa.Instruction) interp.Source {
 	if c.options.PreserveDiagnosticSource {
 		return instr
@@ -417,6 +427,24 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		ir := c.reg(instr)
 		ix, kx, vx := c.operands(instr.X)
 		iy, ky, vy := c.operands(instr.Y)
+		if instr.Op == token.EQL || instr.Op == token.NEQ {
+			target, typ := ix, instr.X.Type()
+			switch {
+			case isUntypedNil(typ):
+				target, typ = iy, instr.Y.Type()
+			case !isUntypedNil(instr.Y.Type()):
+				target = -1
+			}
+			if target >= 0 {
+				equal := instr.Op == token.EQL
+				isInterface := types.IsInterface(typ)
+				return func(fr *frame) {
+					v := fr.Get(target)
+					nilValue := v == nil || (!isInterface && reflect.ValueOf(v).IsNil())
+					fr.Set(ir, nilValue == equal)
+				}, nil
+			}
+		}
 		switch instr.Op {
 		case token.ADD:
 			return bindBinOpADD(ir, ix, iy, kx, ky, vx, vy, c.options.Type(instr.Type())), nil
@@ -667,12 +695,14 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		if err != nil {
 			return nil, err
 		}
+		call.Roots = c.uintptrRootRegs(&instr.Call)
 		return call.bind(c.reg(instr.DeferStack)), nil
 	case *ssa.Go:
 		call, err := c.captureCall(&instr.Call, c.sourceOf(instr))
 		if err != nil {
 			return nil, err
 		}
+		call.Roots = c.uintptrRootRegs(&instr.Call)
 		return call.bindGo(), nil
 	default:
 		return nil, fmt.Errorf("unsupported SSA instruction %T", instr)
@@ -700,6 +730,18 @@ func onlyStaticClosureCalls(closure *ssa.MakeClosure) bool {
 }
 
 func (c *compiler) call(instr *ssa.Call) (interp.Instruction, error) {
+	roots := c.uintptrRootRegs(&instr.Call)
+	run, err := c.lowerCall(instr, roots)
+	if err == nil && len(roots) != 0 {
+		return func(fr *frame) {
+			defer runtime.KeepAlive(captureRoots(fr, roots))
+			run(fr)
+		}, nil
+	}
+	return run, err
+}
+
+func (c *compiler) lowerCall(instr *ssa.Call, roots []register) (interp.Instruction, error) {
 	call := &instr.Call
 	result := c.reg(instr)
 	if builtin, ok := call.Value.(*ssa.Builtin); ok {
@@ -756,7 +798,7 @@ func (c *compiler) call(instr *ssa.Call) (interp.Instruction, error) {
 		switch target := target.(type) {
 		case *interp.Function:
 			c.childCache = c.childCache || target.Results > 1
-			if target.ShortLeaf && target.Results == 1 && target.Args == 1 && target.Env == 0 && len(args) == 1 && result >= 0 && dests == nil && c.options.Observe == nil && c.options.EvalCall == nil {
+			if target.ShortLeaf && roots == nil && target.Results == 1 && target.Args == 1 && target.Env == 0 && len(args) == 1 && result >= 0 && dests == nil && c.options.Observe == nil && c.options.EvalCall == nil {
 				// A later call can still reserve the caller's spare frame register.
 				c.shortCalls = append(c.shortCalls, shortCallSite{len(c.Instructions), target, args[0], result})
 				return interp.RunReturn0, nil // replaced before publishing the body

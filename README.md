@@ -36,6 +36,52 @@ A fast Go interpreter that supports all Go language features, including generics
 - Supports generic type aliases
 - Supports generic methods (Go 1.27)
 
+### Interpreter backends
+
+| Backend | Use it for | CLI example |
+| --- | --- | --- |
+| Stack | Run Go or XGo source with the default CLI interpreter. | `ixgo run main.go` |
+| Bytecode | Run source with the bytecode interpreter, or use its Go API to export and load bytecode artifacts. | `ixgo run -backend=bytecode main.go` |
+
+**Embedding one backend.** Register it with a blank import in the Go program
+that uses `ixgo`. Choose one of these imports:
+
+```go
+import _ "github.com/goplus/ixgo/backend/stack"
+```
+
+```go
+import _ "github.com/goplus/ixgo/backend/bytecode"
+```
+
+With one registered backend, `ixgo.RunFile` and `ixgo.NewContext` select it
+automatically. The Go and XGo `RunFile` examples below use Stack; change the
+backend import to use Bytecode.
+
+**Embedding both backends.** Select one on the context before running code:
+
+```go
+package main
+
+import (
+    "github.com/goplus/ixgo"
+    _ "github.com/goplus/ixgo/backend/bytecode"
+    _ "github.com/goplus/ixgo/backend/stack"
+)
+
+func main() {
+    ctx := ixgo.NewContext(0)
+    ctx.Backend = "bytecode" // or "stack"
+    _, err := ctx.RunFile("main.go", `package main; func main() { println(42) }`, nil)
+    if err != nil {
+        panic(err)
+    }
+}
+```
+
+Both backends support incremental REPL sessions. Select the backend before
+the first executable revision; the session keeps that backend.
+
 ### install ixgo command line
 
 ```shell
@@ -58,9 +104,22 @@ ixgo version     # print version
 ixgo export      # export Go package to ixgo builtin package
 ```
 
+The default interpreter is Stack. Use `-backend=bytecode` to select Bytecode
+for `run`, `build`, `test`, or `repl`. The flag can also precede the command:
+
+```shell
+ixgo run -backend=bytecode main.go arg1
+ixgo -backend=bytecode repl
+```
+
+Build with `go build -tags ixgo_legacy_stack ./cmd/ixgo` to use the legacy
+Stack interpreter. That build supports `-backend=stack`.
+
 ### ixgo run mode
 ```
 Usage: ixgo run [build flags] [package] [arguments...]
+  -backend value
+        interpreter backend: stack, bytecode (default stack)
   -exp-gc
     	experimental support runtime.GC
   -mod value
@@ -130,6 +189,7 @@ Optional optimization packages can be enabled with blank imports:
 
 ```go
 import (
+	_ "github.com/goplus/ixgo/backend/stack" // or backend/bytecode
 	_ "github.com/goplus/ixgo/directcall"
 	_ "github.com/goplus/ixgo/directfunc"
 	_ "github.com/goplus/ixgo/memo"
@@ -159,6 +219,7 @@ package main
 
 import (
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/pkg/fmt"
 )
 
@@ -187,6 +248,7 @@ package main
 
 import (
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/xgobuild"
 )
 

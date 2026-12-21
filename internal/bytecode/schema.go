@@ -67,7 +67,8 @@ type Function struct {
 	Positions             []token.Pos
 	InterfaceThunk        bool
 	Numeric               *NumericInput
-	GCPlan                *GCPlan // Large functions materialize GCRegs on demand.
+	GCPlan                *GCPlan                // Large functions materialize GCRegs on demand.
+	CallRoots             map[int][]obj.Register // Pointer roots to capture at a call, go or defer instruction PC.
 }
 
 // GCPlan describes SSA-free liveness transfers and their mapping to execution PCs.

@@ -78,6 +78,7 @@ func runCmd(cmd *base.Command, args []string) {
 		mode |= ixgo.ExperimentalSupportGC
 	}
 	ctx := ixgo.NewContext(mode)
+	ctx.Backend = flags.Backend
 	ctx.BuildContext = flags.BuildContext
 	ctx.RunContext = context.TODO()
 	var pkg *ssa.Package

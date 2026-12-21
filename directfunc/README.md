@@ -6,7 +6,10 @@ makes interpreted `func(int) int` values ordinary Go functions:
 ```go
 package myint
 
-import "github.com/goplus/ixgo"
+import (
+	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack" // or backend/bytecode
+)
 
 type fn struct{ ixgo.DirectFuncVal }
 

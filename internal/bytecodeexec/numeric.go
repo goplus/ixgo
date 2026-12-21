@@ -19,6 +19,7 @@ package bytecodeexec
 import (
 	"reflect"
 
+	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 )
@@ -47,6 +48,7 @@ const (
 	NumberReturn
 	NumberCall
 	NumberCallLeaf
+	NumberHost
 )
 
 type NumberMove struct {
@@ -75,9 +77,20 @@ type NumberInstruction struct {
 // NumberMoves transfers values between caller and callee storage.
 type NumberMoves struct{ Narrow, Complex []NumberMove }
 
+type NumericHostArg struct {
+	Type         reflect.Type
+	Offset, Slot obj.Register
+}
+
+type NumericHostSite struct {
+	Args   []NumericHostArg
+	Result reflect.Type
+}
+
 // NumericCode contains unboxed scalar operations and resolved numeric calls.
 // Its immutable plan is shared; each activation owns its numeric storage.
 type NumericCode struct {
+	Hosts                   []NumericHostSite
 	Fallback                Code
 	Initial                 []uint64
 	InitialComplex          []complex128
@@ -85,11 +98,12 @@ type NumericCode struct {
 	ArgRegs                 []obj.Register
 	Code                    []NumberInstruction
 	Scratch, ComplexScratch int
+	scalarMemo              *MemoCode
 }
 
 func (p *NumericCode) Run(fr *interp.Frame) {
 	if fr.PC != 0 || fr.Block != 0 || fr.Pred != 0 {
-		p.Fallback.Run(fr)
+		p.runFallback(fr)
 		return
 	}
 	var local [64]uint64
@@ -115,7 +129,7 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	for j, typ := range p.Args {
 		v := fr.Stack[len(p.Results)+j]
 		if reflect.TypeOf(v) != typ {
-			p.Fallback.Run(fr)
+			p.runFallback(fr)
 			return
 		}
 		if r := p.ArgRegs[j]; r < 0 {
@@ -124,7 +138,11 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 			regs[r] = NumericBits(v)[0]
 		}
 	}
-	ret := p.run(fr.Function.Interp, fr, regs, scratch, wide, wideScratch)
+	var cache numericMemo
+	if p.scalarMemo != nil && !fr.Function.Interp.Exited() && !fr.Cancellation().Canceled() {
+		cache = make(numericMemo)
+	}
+	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, regs, scratch, wide, wideScratch, cache)
 	if ret == nil {
 		return
 	}
@@ -140,10 +158,10 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 
 // run starts a fresh activation. Only the outer activation has an interpreter
 // frame; nested activations can only execute non-panicking numeric operations.
-func (p *NumericCode) run(i *interp.Interp, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128) *NumberInstruction {
+func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128, cache numericMemo) *NumberInstruction {
 	var pc obj.PC
 	var block, pred int32
-	for !i.Exited() {
+	for !i.Exited() && !cancel.Canceled() {
 		d := &p.Code[pc]
 		pc++
 		switch d.Op {
@@ -194,10 +212,27 @@ func (p *NumericCode) run(i *interp.Interp, fr *interp.Frame, regs, scratch []ui
 				}
 				break
 			}
+		case NumberHost:
+			site := &p.Hosts[d.X]
+			call := &p.Fallback[pc-1]
+			fr.PC, fr.Block, fr.Pred = pc, block, pred
+			for _, arg := range site.Args {
+				fr.Stack[arg.Slot] = NumericValue(arg.Type, regs[arg.Offset:])
+			}
+			hostbind.InvokeDirect(fr, call.Direct, call.Result, call.Args, nil)
+			v := fr.Stack[call.Result]
+			if reflect.TypeOf(v) != site.Result {
+				panic("bytecodeexec: invalid numeric host result")
+			}
+			regs[d.Dst] = NumericBits(v)[0]
 		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch)
 		case NumberCall:
-			if !runNumericCall(i, d, regs, wide) {
+			var shared numericMemo
+			if d.Callee == p {
+				shared = cache
+			}
+			if !runNumericCall(i, cancel, d, regs, wide, shared) {
 				if fr != nil {
 					fr.PC, fr.Block, fr.Pred = pc, block, pred
 				}
@@ -216,8 +251,23 @@ func (p *NumericCode) run(i *interp.Interp, fr *interp.Frame, regs, scratch []ui
 	return nil
 }
 
-func runNumericCall(i *interp.Interp, call *NumberInstruction, caller []uint64, callerWide []complex128) bool {
+func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberInstruction, caller []uint64, callerWide []complex128, cache numericMemo) bool {
 	p := call.Callee
+	var key uint64
+	if p.scalarMemo != nil {
+		if i.Exited() || cancel.Canceled() {
+			return false
+		}
+		key = caller[call.CallArgs.Narrow[0].Src]
+		if cache == nil {
+			cache = make(numericMemo)
+		} else if result, ok := cache[key]; ok {
+			for _, m := range call.ReturnDests {
+				caller[m.Dst] = result[m.Src]
+			}
+			return true
+		}
+	}
 	var local [64]uint64
 	size := len(p.Initial) + p.Scratch
 	var storage []uint64
@@ -244,9 +294,12 @@ func runNumericCall(i *interp.Interp, call *NumberInstruction, caller []uint64, 
 	for _, m := range call.CallArgs.Complex {
 		wide[m.Dst] = callerWide[m.Src]
 	}
-	ret := p.run(i, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):])
+	ret := p.run(i, cancel, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):], cache)
 	if ret == nil {
 		return false
+	}
+	if cache != nil && len(cache) < memoCacheLimit {
+		cache.save(key, ret.ReturnRegs, regs)
 	}
 	for _, m := range call.ReturnDests {
 		src := ret.ReturnRegs[m.Src]

@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/goplus/ixgo/internal/obj"
 )
@@ -63,12 +64,13 @@ type DirectCallAdapter func(DirectCallContext)
 var hostBindings hostBindingRegistry
 
 type hostBindingRegistry struct {
-	adapters  sync.Map // qualified symbol -> DirectCallAdapter
-	packages  sync.Map // package path -> struct{}
-	methods   sync.Map // receiver type -> *sync.Map (method -> DirectCallAdapter)
-	selectors sync.Map // package path -> *sync.Map (selector -> struct{})
-	indexed   sync.Map // package path -> package version
-	indexMu   sync.Mutex
+	adapters      sync.Map // qualified symbol -> DirectCallAdapter
+	packages      sync.Map // package path -> struct{}
+	methods       sync.Map // receiver type -> *sync.Map (method -> DirectCallAdapter)
+	selectors     sync.Map // package path -> *sync.Map (selector -> struct{})
+	indexed       sync.Map // package path -> package version
+	methodVersion atomic.Uint64
+	indexMu       sync.Mutex
 }
 
 func (r *hostBindingRegistry) registerDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
@@ -105,6 +107,9 @@ func directCallSymbol(pkgPath, selector string) string {
 	return pkgPath + "." + selector
 }
 
+// DirectCallMethodVersion changes when the receiver method index is refreshed.
+func DirectCallMethodVersion() uint64 { return hostBindings.methodVersion.Load() }
+
 // LookupDirectCallMethod finds an indexed method adapter for receiver.
 func LookupDirectCallMethod(receiver reflect.Type, method string) (DirectCallAdapter, bool) {
 	value, ok := hostBindings.methods.Load(receiver)
@@ -134,6 +139,7 @@ func (r *hostBindingRegistry) registerDirectCallMethods(pkgPath string, namedTyp
 	if indexed, ok := r.indexed.Load(pkgPath); ok && indexed == version {
 		return
 	}
+	updated := false
 	selectors.(*sync.Map).Range(func(key, _ any) bool {
 		selector := key.(string)
 		receiver, method, ok := registeredDirectCallMethod(namedTypes, selector)
@@ -146,8 +152,12 @@ func (r *hostBindingRegistry) registerDirectCallMethods(pkgPath string, namedTyp
 		}
 		methods, _ := r.methods.LoadOrStore(receiver, new(sync.Map))
 		methods.(*sync.Map).Store(method, adapter.(DirectCallAdapter))
+		updated = true
 		return true
 	})
+	if updated {
+		r.methodVersion.Add(1)
+	}
 	r.indexed.Store(pkgPath, version)
 }
 
@@ -197,7 +207,7 @@ func RangeDirectCalls(visit func(string, DirectCallAdapter)) {
 // RegisterDirectCalls adds or replaces adapters and refreshes the method index
 // for a loaded package. It leaves unloaded packages lazy. A nil adapter disables
 // its binding without changing HasDirectCalls.
-// Complete registration before constructing interpreters that use the package.
+// Static calls capture their adapter when the interpreter is constructed.
 func RegisterDirectCalls(pkgPath string, bindings map[string]DirectCallAdapter) {
 	hostBindings.registerDirectCalls(pkgPath, bindings)
 	if pkg := packages[pkgPath].loaded(); pkg != nil {

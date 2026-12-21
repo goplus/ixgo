@@ -1,3 +1,5 @@
+//go:build ixgo_legacy_stack
+
 package ixgo
 
 import (
@@ -28,10 +30,6 @@ func skipMissingInit(interp *Interp, fn *ssa.Function, source *Context) bool {
 	}
 	_, ok := findExternFunc(interp, &source.override, source.Loader, fn)
 	return !ok
-}
-
-func skipArrayRangeDeref(load *ssa.UnOp) bool {
-	return skipUnusedArrayDeref(load) && !arrayPointerOperandHasEffectAfter(load.X, load.Pos(), nil)
 }
 
 func skipNonleadingPhi(phi *ssa.Phi) bool {

@@ -49,11 +49,15 @@ type REPL struct {
 }
 
 func NewREPL(mode ixgo.Mode) *REPL {
+	return NewREPLContext(ixgo.NewContext(mode))
+}
+
+// NewREPLContext constructs a REPL with the supplied interpreter context.
+func NewREPLContext(ctx *ixgo.Context) *REPL {
 	r := &REPL{}
 	ixgo.RegisterCustomBuiltin("__ixgo_repl_info__", func(v interface{}) {
 		r.Printf("%v %T\n", v, v)
 	})
-	ctx := ixgo.NewContext(mode)
 	r.Repl = ixgo.NewRepl(ctx)
 	return r
 }

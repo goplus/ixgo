@@ -1,3 +1,5 @@
+//go:build ixgo_legacy_stack
+
 // Copyright 2013 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
@@ -1450,24 +1452,6 @@ func (i *Interp) RunInit() (err error) {
 	atomic.StoreInt32(&i.exited, 0)
 	_, err = i.RunFunc("init")
 	return
-}
-
-// ResetAllIcall is reset all reflectx icall, all interp methods invalid.
-// With -tags goplus.ifacefuncval it still invalidates methods (no stub pool).
-func ResetAllIcall() {
-	reflectx.ResetAll()
-}
-
-// IcallStat return reflectx icall allocate stat.
-// With -tags goplus.ifacefuncval there is no stub pool; all three values are 0.
-func IcallStat() (capacity int, allocate int, aviable int) {
-	return reflectx.IcallStat()
-}
-
-// IcallCached return reflectx icall cached.
-// With -tags goplus.ifacefuncval there is no stub pool; the result is 0.
-func IcallCached() int {
-	return reflectx.IcallCached()
 }
 
 // IcallAlloc return reflectx icall allocate for this interp.

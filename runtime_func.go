@@ -1,5 +1,5 @@
-//go:build !llgo
-// +build !llgo
+//go:build ixgo_legacy_stack && !llgo
+// +build ixgo_legacy_stack,!llgo
 
 package ixgo
 
@@ -12,8 +12,6 @@ import (
 	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/visualfc/funcval"
 )
-
-const IsLLGo = false
 
 func init() {
 	if funcval.IsSupport {

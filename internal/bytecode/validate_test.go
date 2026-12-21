@@ -165,3 +165,19 @@ func TestValidateGCPlan(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateCallRoots(t *testing.T) {
+	f := Function{HasGC: true, Stack: make([]Value, 1), Code: []Instruction{{Op: obj.OpCall}, {Op: obj.OpGo}, {Op: obj.OpDefer}, {Op: obj.OpReturn}}, GCRegs: make([][]obj.Register, 4), CallRoots: map[int][]obj.Register{0: {0}, 1: {0}, 2: {0}}}
+	if err := f.ValidateGC(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ValidateGC(false); err == nil {
+		t.Fatal("accepted call roots with GC disabled")
+	}
+	for _, roots := range []map[int][]obj.Register{{-1: {0}}, {4: {0}}, {3: {0}}, {0: {-1}}, {0: {1}}, {0: nil}} {
+		f.CallRoots = roots
+		if err := f.ValidateGC(true); err == nil {
+			t.Errorf("accepted invalid call roots %v", roots)
+		}
+	}
+}

@@ -1,7 +1,6 @@
 package bytecodeexec
 
 import (
-	"fmt"
 	"math"
 	"reflect"
 	"unicode/utf8"
@@ -56,19 +55,26 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 			fr.RaiseRuntimeError(d.Source, "makeslice: len out of range")
 		}
 		c, ok := collectionSize(s[d.Args[1]])
-		if !ok || c >= collectionSliceLimit || c < n {
+		if !ok || c >= collectionSliceLimit {
 			fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
 		}
-		s[d.Result] = reflect.MakeSlice(d.Type, n, c).Interface()
+		if c < n {
+			fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
+		}
+		v, panicked := makeSlice(d.Type, n, c)
+		if panicked != nil {
+			if c < n {
+				fr.RaiseRuntimeError(d.Source, "makeslice: cap out of range")
+			}
+			fr.RaiseRuntimeError(d.Source, "makeslice: len out of range")
+		}
+		s[d.Result] = v.Interface()
 	case obj.OpLookup:
 		container := collectionValue(s[d.Args[0]], d.Type)
 		key := s[d.Args[1]]
 		if d.Type.Kind() == reflect.String {
 			str := container.String()
-			i, ok := collectionSize(key)
-			if !ok || i >= len(str) {
-				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("index out of range [%v] with length %d", key, len(str)))
-			}
+			i := interp.CheckedIndex(fr, d.Source, key, len(str))
 			s[d.Result] = str[i]
 			return
 		}
@@ -113,7 +119,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if d.GC {
 			fr.Release()
 		}
-		ch.Send(value)
+		fr.ChanSend(ch, value)
 	case obj.OpMapUpdate:
 		m := collectionValue(s[d.Args[0]], d.Type)
 		key := collectionValue(s[d.Args[1]], d.Type.Key())
@@ -124,8 +130,9 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if d.GC {
 			fr.Release()
 		}
-		v, ok := ch.Recv()
-		s[d.Result] = d.collectionResult(v, ok)
+		if v, ok := fr.ChanRecv(ch); v.IsValid() {
+			s[d.Result] = d.collectionResult(v, ok)
+		}
 	default:
 		panic("bytecodeexec: unbound collection opcode")
 	}
@@ -156,7 +163,10 @@ func (d *Instruction) runCollectionSelect(fr *interp.Frame) {
 	if d.GC {
 		fr.Release()
 	}
-	chosen, recv, ok := reflect.Select(cases)
+	chosen, recv, ok := fr.ChanSelect(cases, d.Flags&CollectionBlocking != 0)
+	if chosen < 0 {
+		return
+	}
 	if chosen == n {
 		chosen = -1
 	}
@@ -172,6 +182,11 @@ func (d *Instruction) runCollectionSelect(fr *interp.Frame) {
 		}
 	}
 	s[d.Result] = result
+}
+
+func makeSlice(t reflect.Type, n, c int) (v reflect.Value, err any) {
+	defer func() { err = recover() }()
+	return reflect.MakeSlice(t, n, c), nil
 }
 
 func collectionValue(x interp.Value, t reflect.Type) reflect.Value {

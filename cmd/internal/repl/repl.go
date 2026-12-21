@@ -25,6 +25,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/cmd/internal/base"
+	"github.com/goplus/ixgo/cmd/internal/flags"
 	ixgoversion "github.com/goplus/ixgo/cmd/internal/version"
 	"github.com/goplus/ixgo/repl"
 	"github.com/peterh/liner"
@@ -32,7 +33,7 @@ import (
 
 // Cmd - ixgo test
 var Cmd = &base.Command{
-	UsageLine: "ixgo repl",
+	UsageLine: "ixgo repl [flags]",
 	Short:     "ixgo repl mode",
 }
 
@@ -46,6 +47,7 @@ var (
 
 func init() {
 	Cmd.Run = runCmd
+	flags.AddBackendFlag(flag)
 	flag.BoolVar(&flagGoPlus, "xgo", true, "support XGo mode")
 	flag.BoolVar(&flagGoOnly, "go", false, "use Go mode only")
 	flag.BoolVar(&flagDumpInstr, "dump", false, "dump SSA instruction code")
@@ -133,12 +135,19 @@ func runCmd(cmd *base.Command, args []string) {
 	}
 	var r *repl.REPL
 	ixgo.RegisterCustomBuiltin("exit", func() {
-		r.Interp().Exit(0)
+		i := r.Interp()
+		if i == nil {
+			// The first revision has no published interpreter yet.
+			i = new(ixgo.Interp)
+		}
+		i.Exit(0)
 	})
 	ixgo.RegisterCustomBuiltin("help", func() {
 		fmt.Println(help)
 	})
-	r = repl.NewREPL(mode)
+	ctx := ixgo.NewContext(mode)
+	ctx.Backend = flags.Backend
+	r = repl.NewREPLContext(ctx)
 	r.SetUI(ui)
 	if supportGoplus && flagGoPlus {
 		r.SetFileName("main.xgo")

@@ -1,3 +1,5 @@
+//go:build ixgo_legacy_stack
+
 /*
  * Copyright (c) 2022 The GoPlus Authors (goplus.org). All rights reserved.
  *
@@ -24,6 +26,7 @@ import (
 	"go/types"
 	"reflect"
 
+	"github.com/goplus/ixgo/internal/ssarules"
 	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/ssa"
 )
@@ -129,7 +132,7 @@ func lowerStackInstr(interp *Interp, pfn *compileFunction, instr ssa.Instruction
 		}
 	case *ssa.UnOp:
 		// An unused array-range dereference can be elided before reserving registers.
-		if instr.Op == token.MUL && skipArrayRangeDeref(instr) {
+		if instr.Op == token.MUL && ssarules.SkipArrayRangeDeref(instr) {
 			return nil
 		}
 		ir := pfn.regIndex(instr)

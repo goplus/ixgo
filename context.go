@@ -108,18 +108,20 @@ type Context struct {
 	sizes         types.Sizes                                      // types unsafe sizes
 	Lookup        func(root, path string) (dir string, found bool) // lookup external import
 	execution     *ExecutionTracker                                // optional execution tracking session
-	pkgs          map[string]*SourcePackage                        // imports
-	override      sync.Map                                         // map[string]reflect.Value, override function
-	overrideVer   atomic.Uint64                                    // bumped on every override store/delete; invalidates invoke caches
-	nestedMap     map[*types.Named]int                             // nested named index
-	rootp         atomic.Pointer[string]                           // project root
-	callForPool   int                                              // least call count for enable function pool
-	Mode          Mode                                             // mode
-	BuilderMode   ssa.BuilderMode                                  // ssa builder mode
-	Builder       *SSABuilder                                      // ssa builder
-	evalMode      bool                                             // eval mode
-	loadPkgMu     sync.Mutex                                       // load pkg mutex
-	MethodChecker MethodChecker                                    // method checker
+	pkgsMu        sync.RWMutex
+	pkgs          map[string]*SourcePackage // imports
+	override      sync.Map                  // map[string]reflect.Value, override function
+	overrideVer   atomic.Uint64             // bumped on every override store/delete; invalidates invoke caches
+	nestedMap     map[*types.Named]int      // nested named index
+	rootp         atomic.Pointer[string]    // project root
+	callForPool   int                       // least call count for enable function pool
+	Mode          Mode                      // mode
+	Backend       string                    // compiler backend name; empty selects the sole registered backend
+	BuilderMode   ssa.BuilderMode           // ssa builder mode
+	Builder       *SSABuilder               // ssa builder
+	evalMode      bool                      // eval mode
+	loadPkgMu     sync.Mutex                // load pkg mutex
+	MethodChecker MethodChecker             // method checker
 }
 
 func (ctx *Context) setRoot(root string) {
@@ -221,7 +223,7 @@ func NewContext(mode Mode) *Context {
 		ctx.BuilderMode |= ssa.PrintFunctions
 	}
 	if mode&ExperimentalSupportGC != 0 {
-		ctx.RegisterExternal("runtime.GC", runtimeGC)
+		registerRuntimeGC(ctx)
 	}
 	ctx.sizes = types.SizesFor("gc", runtime.GOARCH)
 	ctx.Lookup = new(list.ListDriver).Lookup
@@ -373,10 +375,10 @@ type FunctionInfo interface {
 // functionInfo describes the executable without consulting SSA.
 type functionInfo struct{ fn *function }
 
-func (f functionInfo) Name() string     { return f.fn.metadata.shortName }
-func (f functionInfo) String() string   { return f.fn.metadata.name }
-func (f functionInfo) Type() types.Type { return f.fn.metadata.signature }
-func (f functionInfo) Pos() token.Pos   { return f.fn.metadata.entryPos }
+func (f functionInfo) Name() string     { return functionInfoName(f.fn) }
+func (f functionInfo) String() string   { return functionInfoString(f.fn) }
+func (f functionInfo) Type() types.Type { return functionInfoType(f.fn) }
+func (f functionInfo) Pos() token.Pos   { return functionInfoPos(f.fn) }
 
 // Parent returns the executable function metadata associated with the diagnostic,
 // or nil if unknown. The result is never an SSA object.
@@ -438,6 +440,14 @@ func (ctx *Context) RegisterExternal(key string, i interface{}) {
 	default:
 		log.Printf("register external %q: expected a pointer or function, got %v", key, v.Kind())
 	}
+}
+
+// LookupExternal resolves an external binding, checking this Context first.
+func (ctx *Context) LookupExternal(name string) (reflect.Value, bool) {
+	if v, ok := ctx.override.Load(name); ok {
+		return v.(reflect.Value), true
+	}
+	return reg.LookupExternal(name)
 }
 
 // SetPrintOutput sets where subsequently created interpreters write print output.
@@ -546,7 +556,20 @@ func (ctx *Context) AddImport(path string, dir string) (err error) {
 }
 
 func (ctx *Context) SourcePackage(path string) *SourcePackage {
+	ctx.pkgsMu.RLock()
+	defer ctx.pkgsMu.RUnlock()
 	return ctx.pkgs[path]
+}
+
+func (ctx *Context) setSourcePackage(path string, pkg *SourcePackage) {
+	ctx.pkgsMu.Lock()
+	ctx.pkgs[path] = pkg
+	ctx.pkgsMu.Unlock()
+}
+
+// NestedMap returns the stable indices assigned to function-local named types.
+func (ctx *Context) NestedMap() map[*types.Named]int {
+	return ctx.nestedMap
 }
 
 func (ctx *Context) RegisterPatch(pkg string, src interface{}) error {
@@ -557,7 +580,7 @@ func (ctx *Context) RegisterPatch(pkg string, src interface{}) error {
 		return err
 	}
 	path := pkg + "@patch"
-	if sp := ctx.pkgs[path]; sp != nil {
+	if sp := ctx.SourcePackage(path); sp != nil {
 		sp.Files = append(sp.Files, file)
 	} else {
 		sp := ctx.addSourceFile(path, file)
@@ -604,7 +627,7 @@ func (ctx *Context) addSourceFile(path string, file *ast.File) *SourcePackage {
 		Package: pkg,
 		Files:   []*ast.File{file},
 	}
-	ctx.pkgs[path] = tp
+	ctx.setSourcePackage(path, tp)
 	return tp
 }
 
@@ -631,7 +654,7 @@ func (ctx *Context) loadPackage(bp *build.Package, path string, dir string) (*So
 		Dir:     dir,
 		Context: ctx,
 	}
-	ctx.pkgs[path] = tp
+	ctx.setSourcePackage(path, tp)
 	return tp, nil
 }
 
@@ -670,7 +693,7 @@ func (ctx *Context) loadTestPackage(bp *build.Package, path string, dir string) 
 		Context: ctx,
 		NoCache: true,
 	}
-	ctx.pkgs[path] = tp
+	ctx.setSourcePackage(path, tp)
 	if len(bp.XTestGoFiles) > 0 {
 		files, err := ctx.parseGoFiles(dir, bp.XTestGoFiles)
 		if err != nil {
@@ -692,7 +715,7 @@ func (ctx *Context) loadTestPackage(bp *build.Package, path string, dir string) 
 			Context: ctx,
 			NoCache: true,
 		}
-		ctx.pkgs[path+"_test"] = tp
+		ctx.setSourcePackage(path+"_test", tp)
 	}
 	data, err := testProcessor.LoadMain(&ctx.BuildContext, bp)
 	if err != nil {
@@ -819,7 +842,7 @@ func (ctx *Context) loadAstFile(path string, file *ast.File) (*ssa.Package, erro
 	if err := sp.Load(); err != nil {
 		return nil, err
 	}
-	ctx.pkgs[path] = sp
+	ctx.setSourcePackage(path, sp)
 	return ctx.buildMain(sp)
 }
 
@@ -856,6 +879,9 @@ func (ctx *Context) RunPkg(mainPkg *ssa.Package, input string, args []string) (e
 	return ctx.RunInterp(interp, input, args)
 }
 
+// RunInterp runs init and main with os.Args set to input followed by args.
+// It temporarily changes process-wide command-line state; callers must avoid
+// overlapping runs and coordinate other access to that state.
 func (ctx *Context) RunInterp(interp *Interp, input string, args []string) (exitCode int, err error) {
 	return interp.runProgram(ctx.RunContext, input, args)
 }
@@ -1009,7 +1035,7 @@ func (b *SSABuilder) applyImportPatches(p *types.Package) {
 			// skip p.path is pkg@patch
 			continue
 		}
-		if pkg, ok := ctx.pkgs[patch]; ok && pkg.Loaded() {
+		if pkg := ctx.SourcePackage(patch); pkg != nil && pkg.Loaded() {
 			addin = append(addin, pkg.Package)
 		}
 	}
@@ -1031,7 +1057,7 @@ func (b *SSABuilder) BuildPackages(pkgs []*types.Package) {
 	for _, p := range pkgs {
 		if !b.created[p] {
 			b.created[p] = true
-			if pkg, ok := ctx.pkgs[p.Path()]; ok {
+			if pkg := ctx.SourcePackage(p.Path()); pkg != nil {
 				if !pkg.Loaded() {
 					continue
 				}

@@ -11,6 +11,7 @@ import (
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/reflectx"
+	"github.com/visualfc/xtype"
 )
 
 // DebugRef is a cached source event with an optional observed variable value.
@@ -67,7 +68,21 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		if !ok {
 			if !d.CommaOK {
 				if t == nil {
+					if d.OperandType == d.Type {
+						fr.RaisePlainError(d.Source, fmt.Sprintf("interface conversion: interface is nil, not %v", d.Type))
+					}
 					fr.RaisePlainError(d.Source, fmt.Sprintf("interface conversion: %v is nil, not %v", d.OperandType, d.Type))
+				}
+				if d.Type.Kind() == reflect.Interface {
+					for i := 0; i < d.Type.NumMethod(); i++ {
+						m := d.Type.Method(i)
+						if _, found := t.MethodByName(m.Name); !found {
+							fr.RaiseRuntimeError(d.Source, fmt.Sprintf("interface conversion: %v is %v, not %v: missing method %s", d.OperandType, t, d.Type, m.Name))
+						}
+					}
+				}
+				if t != nil && t.Name() == d.Type.Name() && t.PkgPath() == d.Type.PkgPath() {
+					fr.RaiseRuntimeError(d.Source, fmt.Sprintf("interface conversion: %v is %v, not %v (types from different scopes)", d.OperandType, t, d.Type))
 				}
 				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("interface conversion: %v is %v, not %v", d.OperandType, t, d.Type))
 			}
@@ -79,19 +94,31 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		s[d.Result] = x
 	case obj.OpChangeType, obj.OpConvert, obj.OpSliceToArrayPointer:
 		v := reflect.ValueOf(s[d.Args[0]])
+		if v.IsValid() && (v.Kind() == reflect.Chan || d.Type.Kind() == reflect.Chan) && v.Type().ConvertibleTo(d.Type) {
+			s[d.Result] = v.Convert(d.Type).Interface()
+			break
+		}
 		if !v.IsValid() {
 			v = reflect.Zero(d.OperandType)
+		}
+		if StringSliceConversion(v.Type(), d.Type) {
+			s[d.Result] = convertStringSlice(v, d.Type)
+			break
+		}
+		if n, ok := convertFloatToInt(v, d.Type); ok {
+			s[d.Result] = n
+			break
 		}
 		if PointerConversion(v.Kind(), d.Type.Kind()) {
 			s[d.Result] = convertPointer(v, d.Type)
 			break
 		}
-		if !v.CanConvert(d.Type) {
-			n := d.Type
-			if n.Kind() == reflect.Pointer {
-				n = n.Elem()
-			}
-			fr.RaiseRuntimeError(d.Source, fmt.Sprintf("cannot convert slice with length %d to %v with length %d", v.Len(), d.Type, n.Len()))
+		array := d.Type
+		if array.Kind() == reflect.Pointer {
+			array = array.Elem()
+		}
+		if v.Kind() == reflect.Slice && array.Kind() == reflect.Array && v.Len() < array.Len() {
+			fr.RaiseRuntimeError(d.Source, fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", v.Len(), array.Len()))
 		}
 		s[d.Result] = v.Convert(d.Type).Interface()
 	case obj.OpField, obj.OpFieldAddr, obj.OpIndex, obj.OpIndexAddr, obj.OpSlice:
@@ -105,45 +132,23 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		switch d.Op {
 		case obj.OpField, obj.OpFieldAddr:
 			v = reflectx.FieldX(v, d.Index)
-			if d.Op == obj.OpFieldAddr {
+			if d.ZeroField {
+				if d.Op == obj.OpFieldAddr {
+					v = reflect.New(v.Type())
+				} else {
+					v = reflect.Zero(v.Type())
+				}
+			} else if d.Op == obj.OpFieldAddr {
 				v = v.Addr()
 			}
 		case obj.OpIndex, obj.OpIndexAddr:
-			i := objectBound(fr, d.Source, s[d.Args[1]])
-			if i >= v.Len() {
-				fr.RaiseRuntimeError(d.Source, fmt.Sprintf("index out of range [%d] with length %d", i, v.Len()))
-			}
+			i := interp.CheckedIndex(fr, d.Source, s[d.Args[1]], v.Len())
 			v = v.Index(i)
 			if d.Op == obj.OpIndexAddr {
 				v = v.Addr()
 			}
 		case obj.OpSlice:
-			low, high, max := 0, v.Len(), v.Len()
-			if v.Kind() != reflect.String {
-				max = v.Cap()
-			}
-			limit := max
-			for j, r := range d.Args[1:] {
-				if r >= 0 {
-					n := objectBound(fr, d.Source, s[r])
-					switch j {
-					case 0:
-						low = n
-					case 1:
-						high = n
-					case 2:
-						max = n
-					}
-				}
-			}
-			if low > high || high > max || max > limit {
-				fr.RaiseRuntimeError(d.Source, "slice bounds out of range")
-			}
-			if d.Args[3] >= 0 {
-				v = v.Slice3(low, high, max)
-			} else {
-				v = v.Slice(low, high)
-			}
+			v = d.slice(fr, v)
 			if v.Type() != d.Type {
 				v = v.Convert(d.Type)
 			}
@@ -152,21 +157,98 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 	}
 }
 
-func objectBound(fr *interp.Frame, source obj.Source, x interp.Value) int {
-	v := reflect.ValueOf(x)
-	var n uint64
-	switch v.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n = uint64(v.Int())
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		n = v.Uint()
-	default:
-		fr.RaiseRuntimeError(source, "invalid index type")
+// slice handles in-range int bounds without boxing diagnostic metadata.
+// Other integer types and errors use the common Go bounds checks.
+func (d *Instruction) slice(fr *interp.Frame, v reflect.Value) reflect.Value {
+	lo, okLo := intSliceBound(fr, d.Args[1], 0)
+	hi, okHi := intSliceBound(fr, d.Args[2], v.Len())
+	isString := v.Kind() == reflect.String
+	capacity := v.Len()
+	if !isString {
+		capacity = v.Cap()
 	}
-	if int(n) < 0 || uint64(int(n)) != n {
-		fr.RaiseRuntimeError(source, fmt.Sprintf("index out of range [%v]", x))
+	max, okMax := intSliceBound(fr, d.Args[3], capacity)
+	if okLo && okHi && okMax && 0 <= lo && lo <= hi && hi <= max && max <= capacity {
+		if isString {
+			if lo == hi {
+				return v.Slice(0, 0)
+			}
+			return v.Slice(lo, hi)
+		}
+		return v.Slice3(lo, hi, max)
 	}
-	return int(n)
+	return interp.CheckedSlice(fr, d.Source, v, objectBound(fr, d.Args[1]), objectBound(fr, d.Args[2]), objectBound(fr, d.Args[3]), d.MakeSliceCheck)
+}
+
+func intSliceBound(fr *interp.Frame, r obj.Register, omitted int) (int, bool) {
+	if r < 0 {
+		return omitted, true
+	}
+	n, ok := fr.Stack[r].(int)
+	return n, ok
+}
+
+func objectBound(fr *interp.Frame, r obj.Register) interp.Value {
+	if r < 0 {
+		return nil
+	}
+	return fr.Stack[r]
+}
+
+// StringSliceConversion includes defined byte and rune element types, which
+// older versions of reflect do not accept in string conversions.
+func StringSliceConversion(from, to reflect.Type) bool {
+	if from.Kind() == reflect.String {
+		from, to = to, from
+	}
+	if from.Kind() != reflect.Slice || to.Kind() != reflect.String {
+		return false
+	}
+	k := from.Elem().Kind()
+	return k == reflect.Uint8 || k == reflect.Int32
+}
+
+func convertFloatToInt(v reflect.Value, target reflect.Type) (any, bool) {
+	if (v.Kind() != reflect.Float32 && v.Kind() != reflect.Float64) || target.Kind() < reflect.Int || target.Kind() > reflect.Uintptr {
+		return nil, false
+	}
+	x := v.Float()
+	if target.Kind() >= reflect.Int && target.Kind() <= reflect.Int64 {
+		bits := target.Bits()
+		limit := uint64(1) << (bits - 1)
+		if x < -float64(limit) {
+			x = -float64(limit)
+		} else if x >= float64(limit) {
+			x = float64(limit - 1)
+		}
+		out := reflect.New(target).Elem()
+		out.SetInt(int64(x))
+		return out.Interface(), true
+	}
+	bits := target.Bits()
+	limit := uint64(1) << bits
+	if x < 0 {
+		x = float64(limit - 1)
+	} else if x >= float64(limit) {
+		x = float64(limit - 1)
+	}
+	out := reflect.New(target).Elem()
+	out.SetUint(uint64(x))
+	return out.Interface(), true
+}
+
+func convertStringSlice(v reflect.Value, target reflect.Type) any {
+	t := xtype.TypeOfType(target)
+	if target.Kind() == reflect.String {
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return xtype.Make(t, string(v.Bytes()))
+		}
+		return xtype.Make(t, string(xtype.Runes(v.Interface())))
+	}
+	if target.Elem().Kind() == reflect.Uint8 {
+		return xtype.Make(t, []byte(v.String()))
+	}
+	return xtype.Make(t, []rune(v.String()))
 }
 
 // PointerConversion identifies conversions allowed by Go's unsafe package.

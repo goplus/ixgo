@@ -1509,7 +1509,7 @@ func codec__bytecodeFunctionEncode(e *bytecodeDataEncoder, v *[]Function) {
 		e.u(0)
 		return
 	}
-	if !e.charge(uint64(len(*v)), 448) {
+	if !e.charge(uint64(len(*v)), 456) {
 		return
 	}
 	e.u(uint64(len(*v)) + 1)
@@ -1527,7 +1527,7 @@ func codec__bytecodeFunctionDecode(d *bytecodeDataDecoder, v *[]Function) {
 		return
 	}
 	n--
-	if n > uint64(len(d.data)-d.off) || !d.charge(n, 448) {
+	if n > uint64(len(d.data)-d.off) || !d.charge(n, 456) {
 		d.fail("invalid slice length")
 		return
 	}
@@ -1541,7 +1541,7 @@ func codec__bytecodeFunctionDecode(d *bytecodeDataDecoder, v *[]Function) {
 }
 
 func codecbytecodeFunctionZero(v *Function) bool {
-	return v.Memo == nil && v.InjectReturns == nil && v.NamedResults == nil && v.Name == "" && v.Package == "" && v.Member == "" && v.Signature == 0 && v.Args == 0 && v.Results == 0 && v.Env == 0 && v.Stack == nil && v.Blocks == nil && v.Code == nil && v.Recover == false && v.RecoverPC == 0 && v.CacheRegs == nil && v.ClearRanges == nil && v.LocalRefs == nil && v.ChildFrame == 0 && v.HasGC == false && v.GCRegs == nil && v.NameMetadata == "" && codectoken_PositionZero(&v.Entry) && v.Positions == nil && v.InterfaceThunk == false && v.Numeric == nil && v.GCPlan == nil && v.EntryPos == token.NoPos
+	return v.Memo == nil && v.InjectReturns == nil && v.NamedResults == nil && v.Name == "" && v.Package == "" && v.Member == "" && v.Signature == 0 && v.Args == 0 && v.Results == 0 && v.Env == 0 && v.Stack == nil && v.Blocks == nil && v.Code == nil && v.Recover == false && v.RecoverPC == 0 && v.CacheRegs == nil && v.ClearRanges == nil && v.LocalRefs == nil && v.ChildFrame == 0 && v.HasGC == false && v.GCRegs == nil && v.NameMetadata == "" && codectoken_PositionZero(&v.Entry) && v.Positions == nil && v.InterfaceThunk == false && v.Numeric == nil && v.GCPlan == nil && v.CallRoots == nil && v.EntryPos == token.NoPos
 }
 
 func codecbytecodeFunctionEncode(e *bytecodeDataEncoder, v *Function) {
@@ -1634,6 +1634,9 @@ func codecbytecodeFunctionEncode(e *bytecodeDataEncoder, v *Function) {
 	if v.EntryPos != token.NoPos {
 		m0 |= uint64(1) << 27
 	}
+	if v.CallRoots != nil {
+		m0 |= uint64(1) << 28
+	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
 		codec_bytecodeMemoDescriptionEncode(e, &v.Memo)
@@ -1710,6 +1713,9 @@ func codecbytecodeFunctionEncode(e *bytecodeDataEncoder, v *Function) {
 	if m0&(uint64(1)<<27) != 0 {
 		codectoken_PosEncode(e, &v.EntryPos)
 	}
+	if m0&(uint64(1)<<28) != 0 {
+		codecCallRootsEncode(e, &v.CallRoots)
+	}
 }
 
 func codecbytecodeFunctionDecode(d *bytecodeDataDecoder, v *Function) {
@@ -1718,7 +1724,7 @@ func codecbytecodeFunctionDecode(d *bytecodeDataDecoder, v *Function) {
 	}
 	defer func() { d.depth-- }()
 	m0 := d.u()
-	if m0>>28 != 0 {
+	if m0>>29 != 0 {
 		d.fail("unknown field")
 		return
 	}
@@ -1805,6 +1811,60 @@ func codecbytecodeFunctionDecode(d *bytecodeDataDecoder, v *Function) {
 	}
 	if m0&(uint64(1)<<27) != 0 {
 		codectoken_PosDecode(d, &v.EntryPos)
+	}
+	if m0&(uint64(1)<<28) != 0 {
+		codecCallRootsDecode(d, &v.CallRoots)
+	}
+}
+
+func codecCallRootsEncode(e *bytecodeDataEncoder, v *map[int][]obj.Register) {
+	if *v == nil {
+		e.u(0)
+		return
+	}
+	if !e.charge(uint64(len(*v)), 96) {
+		return
+	}
+	e.u(uint64(len(*v)) + 1)
+	keys := make([]int, 0, len(*v))
+	for k := range *v {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	for _, k := range keys {
+		if e.err != nil {
+			return
+		}
+		x := (*v)[k]
+		codecintEncode(e, &k)
+		codec__registerEncode(e, &x)
+	}
+}
+
+func codecCallRootsDecode(d *bytecodeDataDecoder, v *map[int][]obj.Register) {
+	n := d.u()
+	if d.err != nil || n == 0 {
+		return
+	}
+	n--
+	if n > uint64(len(d.data)-d.off)/2 || !d.charge(n, 96) {
+		d.fail("invalid map length")
+		return
+	}
+	*v = make(map[int][]obj.Register, int(n))
+	for ; n > 0; n-- {
+		var k int
+		var x []obj.Register
+		codecintDecode(d, &k)
+		codec__registerDecode(d, &x)
+		if d.err != nil {
+			return
+		}
+		if _, ok := (*v)[k]; ok {
+			d.fail("duplicate map key")
+			return
+		}
+		(*v)[k] = x
 	}
 }
 

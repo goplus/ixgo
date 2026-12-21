@@ -32,8 +32,11 @@ import (
 // Interp owns the executable functions and entry points of a stack program.
 // The compiler supplies their frame layouts and already-bound instructions.
 type Interp struct {
+	icall           IcallContext
 	config          Config
 	entries         map[string]*Function
+	symbols         map[string]Value
+	entryTypes      map[string]reflect.Type
 	methods         map[reflect.Type]map[string]*Function
 	funcs           []*Function
 	exited          atomic.Bool
@@ -42,6 +45,7 @@ type Interp struct {
 	mainID          atomic.Uint64
 	goroutines      atomic.Int32 // active interpreted go calls
 	chexit          chan int
+	programRun      atomic.Pointer[programRun]
 	hostCallers     sync.Map // goroutine ID -> *hostScope
 	makeFuncs       directfunc.Values
 	nextBase        int
@@ -55,9 +59,11 @@ type Config struct {
 	DisableRecover                 bool
 	DisableDynamicFuncCallAnalysis bool
 	Hooks                          RuntimeHooks
+	LookupExternalMethod           func(reflect.Type, string) (reflect.Value, bool)
 	Output                         io.Writer
 	EnablePrintAny                 bool
 	PanicFunc                      func(*Frame, Source, error) error
+	NewPanic                       func(*Frame, Value) error
 	ExecutionTracker               *ExecutionTracker
 	// WorkerPanic captures a handler for the current host run, if any.
 	WorkerPanic func() func(root *Frame, value any, exiting bool)
@@ -120,6 +126,32 @@ func (i *Interp) BindEntry(name string, f *Function) {
 		panic("ixgo: entry must belong to the interpreter")
 	}
 	i.entries[name] = f
+}
+
+// BindSymbol records a package-level runtime value before publication.
+func (i *Interp) BindSymbol(name string, v Value) {
+	if i.symbols == nil {
+		i.symbols = make(map[string]Value)
+	}
+	i.symbols[name] = v
+}
+
+// BindEntryType records the Go signature for an entry bound by the compiler.
+func (i *Interp) BindEntryType(name string, typ reflect.Type) {
+	if i.entryTypes == nil {
+		i.entryTypes = make(map[string]reflect.Type)
+	}
+	i.entryTypes[name] = typ
+}
+
+// GetSymbol resolves an unqualified main-package name. Construct callable
+// wrappers on demand; ordinary RunFunc calls only need the executable entry.
+func (i *Interp) GetSymbol(name string) (Value, bool) {
+	if typ := i.entryTypes[name]; typ != nil {
+		return i.entries[name].MakeFunction(typ, nil).Interface(), true
+	}
+	v, ok := i.symbols[name]
+	return v, ok
 }
 
 // BindMethod registers a cached implementation before the interpreter is published.
@@ -201,7 +233,10 @@ type hostScope struct{ caller *Frame }
 
 func (i *Interp) entryPanic(caller *Frame, p Value) error {
 	switch p := p.(type) {
-	case PanicError:
+	case interface {
+		error
+		PanicValue() Value
+	}:
 		return p
 	case reportedPanic:
 		return p.err

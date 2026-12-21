@@ -101,6 +101,73 @@ func Result() int { return result }
 	}
 }
 
+func TestGenericLayoutImage(t *testing.T) {
+	ctx := ixgo.NewContext(ixgo.DisableMemo)
+	pkg, err := ctx.LoadFile("layout.go", `package main
+import "unsafe"
+type Inner[T any] struct { A byte; B T }
+type Outer[T any] struct { C byte; Inner[T] }
+func layout[T any](p *Outer[T]) [3]uintptr {
+	return [3]uintptr{unsafe.Offsetof(p.B), unsafe.Sizeof(*p), unsafe.Alignof(*p)}
+}
+func Check() bool {
+	var a Outer[byte]
+	var b Outer[int64]
+	return layout[byte](nil) == [3]uintptr{unsafe.Offsetof(a.B), unsafe.Sizeof(a), unsafe.Alignof(a)} &&
+		layout[int64](nil) == [3]uintptr{unsafe.Offsetof(b.B), unsafe.Sizeof(b), unsafe.Alignof(b)}
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, err := bytecode.NewCompiler(ctx).CompileLinked(pkg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer linked.Interp.UnsafeRelease()
+	data, err := bytecode.MarshalBytecode(linked.Artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Load(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer image.UnsafeRelease()
+	for name, i := range map[string]*interp.Interp{"source": linked.Interp, "image": image} {
+		t.Run(name, func(t *testing.T) {
+			if err := i.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := i.RunFunc("Check"); got != true || err != nil {
+				t.Fatalf("Check = %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestExternalFunctionValueInGenericField(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+import "strconv"
+type formatter[T any] struct { format func(T) string }
+func newFormatter[T any](f func(T) string) *formatter[T] { return &formatter[T]{f} }
+func Result() string { return newFormatter[int](strconv.Itoa).format(42) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := bytecode.NewCompiler(ctx).Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := i.RunFunc("Result"); err != nil || got != "42" {
+		t.Fatalf("Result = %v, %v; want 42", got, err)
+	}
+}
+
 func TestCompileSSA(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	pkg, err := ctx.LoadFile("main.go", `package main
@@ -268,4 +335,59 @@ func CallDivide(n int) int { return Divide(n) }
 	if _, err := i.RunFunc("CallDivide", 0); err == nil || !strings.Contains(err.Error(), "integer divide by zero") {
 		t.Fatalf("CallDivide(0) error = %v; want integer divide by zero", err)
 	}
+}
+
+func TestLinkedSourcePositions(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("input.go", `package main
+//line mapped.go:70
+func Run(x int) int {
+ return x+1
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	check := func(i *interp.Interp) {
+		t.Helper()
+		defer i.UnsafeRelease()
+		sym, ok := i.GetSymbol("Run")
+		if !ok {
+			t.Fatal("missing Run")
+		}
+		fn, _, ok := i.LookupFunctionValue(sym)
+		if !ok {
+			t.Fatal("missing function metadata")
+		}
+		p := fn.EntryPosition()
+		if !strings.HasSuffix(p.Filename, "mapped.go") || p.Line != 70 {
+			t.Fatalf("entry = %v", p)
+		}
+		for pc := range fn.Metadata.SourcePositions {
+			p := fn.PositionForPC(interp.PC(pc))
+			if p.Filename == fn.EntryPosition().Filename && p.Line == 71 {
+				return
+			}
+		}
+		t.Fatal("missing mapped body position")
+	}
+	i, err := c.Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(i)
+	linked, err := c.CompileLinked(pkg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(linked.Interp)
+	data, err := bytecode.MarshalBytecode(linked.Artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = bytecode.NewCompiler(ixgo.NewContext(0)).Load(bytes.NewReader(data), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(i)
 }

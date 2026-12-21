@@ -311,7 +311,7 @@ func TestReceiverGenericAliasExecution(t *testing.T) {
 			}
 			defer baseline.UnsafeRelease()
 			defer ixgo.RegisterMemoPlugin(install)
-			for _, mode := range []ixgo.Mode{0} {
+			for _, mode := range []ixgo.Mode{0, ixgo.ExperimentalSupportGC} {
 				for _, disabled := range []ixgo.Mode{0, ixgo.DisableMemo} {
 					for _, pool := range []int{0, 100000} {
 						installs := 0
@@ -487,5 +487,53 @@ func TestReceiverDebugTransformAnalysis(t *testing.T) {
 		if plan.receiver.Affine[0] != tc.affine || plan.receiver.Bitwise[0] != tc.bitwise {
 			t.Errorf("%s affine=%v bitwise=%v", tc.name, plan.receiver.Affine, plan.receiver.Bitwise)
 		}
+	}
+}
+
+type observedScalarInstaller struct {
+	ixgo.MemoInstaller
+	installs *int
+}
+
+func (p observedScalarInstaller) InstallScalarMemo() {
+	(*p.installs)++
+	p.MemoInstaller.InstallScalarMemo()
+}
+
+// The optimizer must not hide calls from instrumentation or the interactive evaluator.
+func TestMemoCompilationModes(t *testing.T) {
+	var installs int
+	ixgo.RegisterMemoPlugin(func(p ixgo.MemoInstaller, fn *ssa.Function) {
+		if fn.Name() == "fib" {
+			install(observedScalarInstaller{p, &installs}, fn)
+		}
+	})
+	t.Cleanup(func() { ixgo.RegisterMemoPlugin(install) })
+	for _, tc := range []struct {
+		name  string
+		mode  ixgo.Mode
+		setup func(*ixgo.Context)
+		want  int
+	}{
+		{"normal", 0, nil, 1}, {"cliGC", ixgo.ExperimentalSupportGC, nil, 1}, {"disabled", ixgo.DisableMemo, nil, 0}, {"tracing", ixgo.EnableTracing, nil, 0},
+		{"debug", 0, func(c *ixgo.Context) { c.SetDebug(func(*ixgo.DebugInfo) {}) }, 0},
+		{"hook", 0, func(c *ixgo.Context) { c.SetFuncHook(func(*ixgo.FuncInfo) {}, nil) }, 0},
+		{"tracked", 0, func(c *ixgo.Context) {
+			tr := ixgo.NewExecutionTracker(nil)
+			t.Cleanup(tr.Close)
+			c.SetExecutionTracker(tr)
+		}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			installs = 0
+			c := ixgo.NewContext(tc.mode)
+			if tc.setup != nil {
+				tc.setup(c)
+			}
+			_, err := c.LoadInterp("modes.go", `package main;func fib(n int)int{if n<2{return n};return fib(n-1)+fib(n-2)}`)
+			if err != nil || installs != tc.want {
+				t.Fatalf("memo installs=%d, want %d; compile error: %v", installs, tc.want, err)
+			}
+		})
 	}
 }

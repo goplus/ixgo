@@ -543,3 +543,33 @@ type record struct{ X int }
 		}
 	}
 }
+
+func TestAccumulatorMemoAfterArgumentRelease(t *testing.T) {
+	pkg := buildSSA(t, `package p; func add(out *int) { *out += 7 }`)
+	i := interp.New(interp.Config{})
+	fn := i.ReserveFunction(0, 1, 0, 0)
+	installed := false
+	if err := stackbind.CompileBody(fn, pkg.Func("add"), stackbind.Options{
+		Type: resolveType, GC: true, Memo: func(m stackbind.MemoInstaller, _ *ssa.Function) { m.InstallAccumulatorMemo(0, false); installed = true },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !installed {
+		t.Fatal("missing accumulator memo")
+	}
+	// Release dead SSA registers immediately before executing the return wrapper.
+	pc := len(fn.Instructions) - 1
+	ret := fn.Instructions[pc]
+	fn.Instructions[pc] = func(fr *interp.Frame) {
+		fr.Release()
+		if fr.Get(0) != nil {
+			t.Error("output slot still live at return")
+		}
+		ret(fr)
+	}
+	i.BindEntry("add", fn)
+	var out int
+	if _, err := i.RunFunc("add", &out); err != nil || out != 7 {
+		t.Fatalf("out=%d, err=%v", out, err)
+	}
+}

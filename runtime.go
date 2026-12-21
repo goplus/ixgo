@@ -1,3 +1,5 @@
+//go:build ixgo_legacy_stack
+
 /*
  * Copyright (c) 2022 The GoPlus Authors (goplus.org). All rights reserved.
  *
@@ -19,7 +21,6 @@ package ixgo
 import (
 	"bytes"
 	"context"
-	"flag"
 	"fmt"
 	"go/types"
 	"maps"
@@ -29,7 +30,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -334,6 +334,8 @@ func formatRuntimeFuncName(name string, interfaceThunk bool) (string, bool) {
 	return name, false
 }
 
+func registerRuntimeGC(ctx *Context) { ctx.RegisterExternal("runtime.GC", runtimeGC) }
+
 func runtimeGC(fr *frame) {
 	for fr.valid() {
 		fr.gc()
@@ -406,40 +408,6 @@ func (i *Interp) runProgramWithContext(ctx context.Context, input string, args [
 		i.Abort()
 		return 2, e
 	}
-}
-
-var (
-	commandMu sync.Mutex
-	testInit  bool // Only the first test package receives testing flags.
-)
-
-type commandState struct {
-	args  []string
-	flags *flag.FlagSet
-}
-
-func installCommandState(input string, args []string, testPackage bool) commandState {
-	commandMu.Lock()
-	old := commandState{args: os.Args, flags: flag.CommandLine}
-	if testPackage {
-		if testInit {
-			args = nil
-		}
-		testInit = true
-	}
-	os.Args = append([]string{input}, args...)
-	if !flag.Parsed() {
-		flag.CommandLine = flag.NewFlagSet(input, flag.ExitOnError)
-	}
-	commandMu.Unlock()
-	return old
-}
-
-func (old commandState) restore() {
-	commandMu.Lock()
-	os.Args = old.args
-	flag.CommandLine = old.flags
-	commandMu.Unlock()
 }
 
 func (i *Interp) runProgramMain(input string, args []string) (exitCode int, err error) {

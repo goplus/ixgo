@@ -24,24 +24,28 @@ import (
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/reg"
 )
 
 // Instruction contains only operands resolved by bytecodebind.
 type Instruction struct {
+	Skip               bool
+	AfterCall          func(*interp.Frame)
 	Op                 obj.Opcode
 	Source             obj.Source
 	Result             obj.Register
 	Target, DeferStack obj.Register
 	Args, Dests        []obj.Register
 	Targets            [2]int32
-	Preds              []int32
-	Edges              [][]obj.Register
+	Phi                *PhiInputs
 	Index              int
 	Type, OperandType  reflect.Type
 	Flags              uint16
 	GC                 bool
 	SelectDirs         []reflect.SelectDir
 	CommaOK            bool
+	MakeSliceCheck     bool
+	ZeroField          bool
 	Debug              *DebugInstruction
 	Token              token.Token
 	Scalar             ScalarOp
@@ -49,16 +53,31 @@ type Instruction struct {
 	ScalarResult       reflect.Type
 	Body               *interp.Function
 	Host               reflect.Value
+	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
+}
+
+// PhiInputs stores one contiguous row of source registers per predecessor.
+type PhiInputs struct {
+	Preds   []int32
+	Sources []obj.Register
+}
+
+func (p *PhiInputs) Row(edge, width int) []obj.Register {
+	return p.Sources[edge*width : (edge+1)*width]
 }
 
 // Code is immutable after binding.
 type Code []Instruction
 
 func (code Code) Run(fr *interp.Frame) {
-	for fr.PC != obj.InvalidPC && !fr.Function.Interp.Exited() {
+	cancel := fr.Cancellation()
+	for fr.PC != obj.InvalidPC && !fr.Function.Interp.Exited() && !cancel.Canceled() {
 		d := &code[fr.PC]
 		fr.PC++
+		if d.Skip {
+			continue
+		}
 		s := fr.Stack
 		switch d.Op {
 		case obj.OpJump:
@@ -75,29 +94,49 @@ func (code Code) Run(fr *interp.Frame) {
 			}
 			fr.Jump(d.Targets[branch])
 		case obj.OpPhi:
-			for edge, pred := range d.Preds {
+			for edge, pred := range d.Phi.Preds {
 				if pred != fr.Pred {
 					continue
 				}
-				fr.Phi = slices.Grow(fr.Phi[:0], len(d.Dests))[:len(d.Dests)]
-				for j := range d.Dests {
-					fr.Phi[j] = s[d.Edges[j][edge]]
+				src := d.Phi.Row(edge, len(d.Dests))
+				// Parallel assignment reads all inputs before overwriting any of them.
+				switch len(src) {
+				case 1:
+					s[d.Dests[0]] = s[src[0]]
+				case 2:
+					s[d.Dests[0]], s[d.Dests[1]] = s[src[0]], s[src[1]]
+				default:
+					fr.Phi = slices.Grow(fr.Phi[:0], len(d.Dests))[:len(d.Dests)]
+					for j, r := range src {
+						fr.Phi[j] = s[r]
+					}
+					for j, dst := range d.Dests {
+						s[dst] = fr.Phi[j]
+					}
+					clear(fr.Phi)
 				}
-				for j, dst := range d.Dests {
-					s[dst] = fr.Phi[j]
-				}
-				clear(fr.Phi)
 				break
 			}
 		case obj.OpReturn:
-			// Return operands can alias result registers.
-			fr.Phi = fr.Phi[:0]
-			for _, r := range d.Args {
-				fr.Phi = append(fr.Phi, s[r])
+			// Read all operands before writing potentially overlapping result slots.
+			switch len(d.Args) {
+			case 0:
+			case 1:
+				s[0] = s[d.Args[0]]
+			case 2:
+				s[0], s[1] = s[d.Args[0]], s[d.Args[1]]
+			case 3:
+				s[0], s[1], s[2] = s[d.Args[0]], s[d.Args[1]], s[d.Args[2]]
+			default:
+				fr.Phi = fr.Phi[:0]
+				for _, r := range d.Args {
+					fr.Phi = append(fr.Phi, s[r])
+				}
+				copy(s, fr.Phi)
+				clear(fr.Phi)
 			}
-			copy(s, fr.Phi)
-			clear(fr.Phi)
 			interp.RunReturn0(fr)
+			return
 		case obj.OpBinOp:
 			if d.ScalarTypes[0] == reflect.TypeFor[int]() && d.ScalarTypes[1] == d.ScalarTypes[0] {
 				x, y := s[d.Args[0]].(int), s[d.Args[1]].(int)
@@ -111,6 +150,24 @@ func (code Code) Run(fr *interp.Frame) {
 				case token.MUL:
 					s[d.Result] = x * y
 					continue
+				case token.AND:
+					s[d.Result] = x & y
+					continue
+				case token.OR:
+					s[d.Result] = x | y
+					continue
+				case token.XOR:
+					s[d.Result] = x ^ y
+					continue
+				case token.AND_NOT:
+					s[d.Result] = x &^ y
+					continue
+				case token.SHL:
+					s[d.Result] = x << y
+					continue
+				case token.SHR:
+					s[d.Result] = x >> y
+					continue
 				case token.LSS:
 					s[d.Result] = x < y
 					continue
@@ -120,7 +177,7 @@ func (code Code) Run(fr *interp.Frame) {
 				}
 			}
 			if d.Scalar == nil {
-				d.runBoxedBinary(s)
+				d.runBoxedBinary(fr, s)
 			} else {
 				s[d.Result] = d.runScalar(s)
 			}
@@ -153,32 +210,16 @@ func (code Code) Run(fr *interp.Frame) {
 		case obj.OpExtract:
 			s[d.Result] = s[d.Args[0]].(interp.Tuple)[d.Index]
 		case obj.OpCall:
-			if d.Call != nil {
-				d.runSpecialCall(fr)
-				break
-			}
-			if d.Body != nil {
-				d.Body.Call(fr, d.Result, d.Args, d.Dests, nil)
-				break
-			}
-			fr.CallDynamic(d.callTarget(s), d.Result, d.Args, d.Dests)
-		case obj.OpDefer, obj.OpGo:
-			if d.Call != nil {
-				d.runSpecialCall(fr)
-				break
-			}
-			target := d.callTarget(s)
-			args := captureCallArgs(fr, d.Args)
-			if d.Op == obj.OpGo {
-				fr.Go(target, args)
-				break
-			}
-			call := &interp.Defer{Fn: target, Args: args}
-			if d.DeferStack >= 0 {
-				interp.PushOuterDefer(s[d.DeferStack], call)
+			if d.Call != nil && len(d.Call.Roots) != 0 {
+				d.runRootedCall(fr)
 			} else {
-				fr.PushDefer(call)
+				d.runCall(fr)
 			}
+			if d.AfterCall != nil {
+				d.AfterCall(fr)
+			}
+		case obj.OpDefer, obj.OpGo:
+			d.runAsyncCall(fr)
 		case obj.OpMakeChan, obj.OpMakeMap, obj.OpMakeSlice, obj.OpLookup, obj.OpRange,
 			obj.OpNext, obj.OpSelect, obj.OpSend, obj.OpMapUpdate:
 			d.runCollection(fr)

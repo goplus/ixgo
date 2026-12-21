@@ -364,6 +364,10 @@ func bindConvert(ir, ix register, kx kind, vx value, typ, xtyp reflect.Type) fun
 		}
 	}
 	if kx.IsStatic() {
+		if vx == nil {
+			zero := reflect.Zero(typ).Interface()
+			return func(fr *frame) { fr.Set(ir, zero) }
+		}
 		v := reflect.ValueOf(vx)
 		return func(fr *frame) {
 			fr.Set(ir, v.Convert(typ).Interface())

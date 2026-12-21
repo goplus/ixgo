@@ -1,7 +1,7 @@
 # Optional memoization
 
-`github.com/goplus/ixgo/memo` enables memoization for the default stack backend.
-Memo plugins run on the normal stack backend unless `DisableMemo` is set.
+`github.com/goplus/ixgo/memo` enables memoization for eligible functions on the
+selected Stack or Bytecode backend. Memo plugins run unless `DisableMemo` is set.
 The package is optional for applications embedding ixgo. The `ixgo` command imports
 it explicitly, so CLI runs enable memoization by default.
 
@@ -10,7 +10,10 @@ it explicitly, so CLI runs enable memoization by default.
 Add a blank import to the program that creates or runs the interpreter:
 
 ```go
-import _ "github.com/goplus/ixgo/memo"
+import (
+    _ "github.com/goplus/ixgo/backend/stack" // register the default compiler
+    _ "github.com/goplus/ixgo/memo"          // enable its optional optimizer
+)
 ```
 
 The package registers the memo plugin during `init`. Without this import, ixgo keeps
@@ -26,8 +29,9 @@ before installing a cache. It supports these paths:
 - Pure scalar recursion with integer, `float32`, and `float64` values.
 - Integer accumulator recursion with one isolated pointer output.
 - Recursive receiver call graphs with cached receiver fields, including helper
-  methods that track field transforms. Methods outside these graphs use the
-  selected backend without an invocation-local receiver memo cache.
+  methods that track field transforms. This receiver-graph cache is Stack-only;
+  methods outside these graphs use the selected backend without an invocation-local
+  receiver memo cache.
 - Integer additive, affine, and supported bitwise receiver transforms.
 - Floating-point receiver state caching using exact IEEE-754 bit patterns.
 - Mutual recursion when the complete call graph satisfies the safety checks.

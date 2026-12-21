@@ -237,6 +237,7 @@ func TestBytecodeV1Golden(t *testing.T) {
 		codecPopulate(reflect.ValueOf(&p).Elem(), 0, tc.empty)
 		// Keep the original layout pinned when newer optional fields are absent.
 		for i := range p.Functions {
+			p.Functions[i].CallRoots = nil
 			p.Functions[i].GCPlan = nil
 			p.Functions[i].EntryPos = token.NoPos
 		}

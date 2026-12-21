@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 // SupportsBoxedBinary covers non-numeric operators whose operands already have
@@ -24,7 +25,7 @@ func SupportsBoxedBinary(op token.Token, left, right reflect.Type) bool {
 		(left.Comparable() && right.Comparable() || left.Kind() == reflect.Slice || left.Kind() == reflect.Map || left.Kind() == reflect.Func)
 }
 
-func (d *Instruction) runBoxedBinary(s []interp.Value) {
+func (d *Instruction) runBoxedBinary(fr *interp.Frame, s []interp.Value) {
 	x, y := s[d.Args[0]], s[d.Args[1]]
 	var result any
 	if d.ScalarTypes[0].Kind() == reflect.String && d.ScalarTypes[1].Kind() == reflect.String {
@@ -48,7 +49,10 @@ func (d *Instruction) runBoxedBinary(s []interp.Value) {
 	} else {
 		var same bool
 		left, right := d.ScalarTypes[0].Kind(), d.ScalarTypes[1].Kind()
-		if x == nil || y == nil {
+		if left == reflect.Chan && right == reflect.Chan {
+			vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
+			same = vx.IsValid() && vy.IsValid() && vx.Pointer() == vy.Pointer()
+		} else if x == nil || y == nil {
 			if left == reflect.Interface || right == reflect.Interface {
 				same = x == nil && y == nil
 			} else {
@@ -56,12 +60,36 @@ func (d *Instruction) runBoxedBinary(s []interp.Value) {
 			}
 		} else if left == reflect.Func || left == reflect.Map || left == reflect.Slice {
 			same = reflect.ValueOf(x).IsNil() && reflect.ValueOf(y).IsNil()
+		} else if left == reflect.Interface || right == reflect.Interface {
+			same = interfaceEqual(fr, d.Source, x, y)
 		} else {
-			same = x == y
+			vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
+			if vx.IsValid() && vy.IsValid() && vx.Type() != vy.Type() {
+				if vx.Type().ConvertibleTo(vy.Type()) {
+					vx = vx.Convert(vy.Type())
+				} else if vy.Type().ConvertibleTo(vx.Type()) {
+					vy = vy.Convert(vx.Type())
+				}
+			}
+			same = vx.IsValid() && vy.IsValid() && vx.Type() == vy.Type() && vx.Interface() == vy.Interface()
 		}
 		result = same == (d.Token == token.EQL)
 	}
 	s[d.Result] = result
+}
+
+func interfaceEqual(fr *interp.Frame, source obj.Source, x, y any) bool {
+	vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
+	if !vx.IsValid() || !vy.IsValid() {
+		return !vx.IsValid() && !vy.IsValid()
+	}
+	if vx.Type() != vy.Type() {
+		return false
+	}
+	if !vx.Type().Comparable() {
+		fr.RaiseRuntimeError(source, "comparing uncomparable type "+vx.Type().String())
+	}
+	return vx.Interface() == vy.Interface()
 }
 
 func reflectedNumber(t reflect.Type, bits [2]uint64) any {

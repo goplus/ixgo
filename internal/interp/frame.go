@@ -119,6 +119,7 @@ type Frame struct {
 	Panic    *Panic
 	Phi      []Value
 	DeferID  uint64
+	cancel   Cancellation
 }
 
 // rootFrame creates a root frame. A root frame has no executable block.
@@ -212,6 +213,11 @@ func (fr *Frame) Goexit() {
 
 // Go invokes the evaluated target and arguments in a new goroutine.
 func (fr *Frame) Go(target Value, args []Value) {
+	fr.GoWithRoots(target, args, nil)
+}
+
+// GoWithRoots keeps pointer operands of uintptr arguments alive through the call.
+func (fr *Frame) GoWithRoots(target Value, args, roots []Value) {
 	fn := fr.Function
 	i := fn.Interp
 	var handle func(*Frame, any, bool)
@@ -220,10 +226,12 @@ func (fr *Frame) Go(target Value, args []Value) {
 	}
 	root := rootFrame()
 	root.Function = fn
+	root.cancel = fr.cancel
 	run := i.prepareGoCall(root, target, args)
 	i.goroutines.Add(1)
 	go func() {
 		defer i.goroutines.Add(-1)
+		defer runtime.KeepAlive(roots)
 		if handle != nil {
 			defer func() {
 				switch v := recover().(type) {
@@ -249,6 +257,16 @@ func (i *Interp) prepareGoCall(root *Frame, target Value, args []Value) func() {
 		fn = target
 	case *Closure:
 		fn, env = target.Function, target.Env
+	}
+	if fn == nil && root.Function.GCRegsForPC != nil {
+		// A reflected call would keep the closure alive while the worker runs.
+		rv, ok := target.(reflect.Value)
+		if !ok {
+			rv = reflect.ValueOf(target)
+		}
+		if closure := i.interpretedFunction(target, rv); closure != nil {
+			fn, env = closure.Function, closure.Env
+		}
 	}
 	if fn == nil {
 		return func() { i.callDeferred(root, target, args) }
@@ -295,6 +313,7 @@ func (fr *Frame) unwind(arg Value) {
 }
 
 func (fr *Frame) runDefer(d *Defer) {
+	defer runtime.KeepAlive(d.Roots)
 	ok := false
 	defer func() {
 		if !ok {
@@ -326,6 +345,11 @@ func (fr *Frame) runDeferList(d *Defer) {
 	}
 }
 
+// RecoverDeferred executes a defer recover() in its owner's frame. It cannot
+// recover the owner's panic, but the owner may itself be the deferred call
+// for an outer panic.
+func (fr *Frame) RecoverDeferred() { fr.Recover() }
+
 // Recover returns the active panic value in the current frame.
 func (fr *Frame) Recover() Value {
 	if fr.Function.Interp.config.DisableRecover || fr.Panic.active() || fr.Caller == nil || !fr.Caller.Panic.active() {
@@ -348,6 +372,10 @@ func (fr *Frame) Recover() Value {
 }
 
 func (fr *Frame) RaisePanic(source Source, value Value) {
+	if newPanic := fr.Function.Interp.config.NewPanic; newPanic != nil {
+		fr.panicError(source, newPanic(fr, value))
+		return
+	}
 	fr.panicError(source, PanicError{Value: value})
 }
 
@@ -360,18 +388,67 @@ func (fr *Frame) Print(newline bool, interfaceArgs []bool, args []Value, regs []
 
 func (fr *Frame) TrackHostCaller() { fr.Function.Interp.trackDeferFrame(fr) }
 
+// LookupBoundMethod resolves interpreted methods and external overrides.
+func (fr *Frame) LookupBoundMethod(typ reflect.Type, name string) (Value, bool) {
+	i := fr.Function.Interp
+	if fn := i.methods[typ][name]; fn != nil {
+		return fn, true
+	}
+	if hooks := i.config.Hooks; hooks != nil {
+		if fn, ok := hooks.FindMethod(typ, name); ok {
+			return fn, true
+		}
+	}
+	if lookup := i.config.LookupExternalMethod; lookup != nil {
+		if v, ok := lookup(typ, name); ok {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
 func (fr *Frame) LookupMethod(recv Value, name string, source Source) Value {
 	typ := reflect.TypeOf(recv)
 	if typ == nil {
 		fr.RaiseRuntimeError(source, "invalid memory address or nil pointer dereference")
 	}
-	i := fr.Function.Interp
-	if fn := i.methods[typ][name]; fn != nil {
-		return fn
+	if v, ok := fr.LookupBoundMethod(typ, name); ok {
+		return v
 	}
-	if hooks := i.config.Hooks; hooks != nil {
-		if fn, ok := hooks.FindMethod(typ, name); ok {
-			return fn
+	return fr.LookupNativeMethod(typ, name, source)
+}
+
+func reflectTypeMethod(typ reflect.Type, index int) reflect.Method {
+	return callableReflectMethod(typ, typ.Method(index))
+}
+
+func reflectTypeMethodByName(typ reflect.Type, name string) (reflect.Method, bool) {
+	m, ok := typ.MethodByName(name)
+	if ok {
+		m = callableReflectMethod(typ, m)
+	}
+	return m, ok
+}
+
+func callableReflectMethod(typ reflect.Type, m reflect.Method) reflect.Method {
+	// Preserve the public method index but use reflectx's callable representation
+	// for dynamic methods whose Tfn stores a func value rather than a text PC.
+	if m.Func.IsValid() {
+		if bound, ok := reflectx.MethodByName(typ, m.Name); ok && bound.Func.IsValid() {
+			m.Func = bound.Func
+		}
+	}
+	return m
+}
+
+// LookupNativeMethod is the final fallback after interpreter and host adapters.
+func (fr *Frame) LookupNativeMethod(typ reflect.Type, name string, source Source) Value {
+	if typ == reflect.TypeOf(reflect.TypeFor[int]()) {
+		switch name {
+		case "Method":
+			return reflect.ValueOf(reflectTypeMethod)
+		case "MethodByName":
+			return reflect.ValueOf(reflectTypeMethodByName)
 		}
 	}
 	if m, ok := reflectx.MethodByName(typ, name); ok {

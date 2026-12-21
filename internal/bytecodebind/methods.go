@@ -29,7 +29,7 @@ func (m methodIndex) add(recv types.Type, name string, fn *interp.Function) {
 
 // Build the declaration index before resolving any runtime types. Creating a
 // reflection type can immediately request code for its method set.
-func prepareMethods(p *bc.Program, dec *bc.TypeDecoder, funcs []*interp.Function) (methodIndex, error) {
+func prepareMethods(p *bc.Program, dec *bc.TypeIndex, funcs []*interp.Function) (methodIndex, error) {
 	index := methodIndex{new(typeutil.Map)}
 	for j, f := range p.Functions {
 		if f.Signature == 0 {

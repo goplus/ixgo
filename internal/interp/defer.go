@@ -30,9 +30,10 @@ type exitPanic int
 
 // Defer records values evaluated when a call is deferred.
 type Defer struct {
-	Fn   Value
-	Tail *Defer
-	Args []Value
+	Fn    Value
+	Tail  *Defer
+	Args  []Value
+	Roots []Value // pointers behind converted uintptr arguments
 }
 
 // Panic carries the current panic and the chain of replaced panics.

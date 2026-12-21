@@ -35,7 +35,7 @@ type numberLayout struct {
 	leaf, canCall bool
 }
 
-func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeDecoder) {
+func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex) {
 	// Resolve register layouts before instructions so recursive edges can use
 	// their targets' layouts regardless of compilation order.
 	layouts := make(map[*interp.Function]*numberLayout)
@@ -118,11 +118,14 @@ func numericType(t types.Type) reflect.Type {
 	return nil
 }
 
-func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder) *numberLayout {
-	if f.Numeric == nil || f.Recover || f.Env != 0 || len(f.Numeric.Results) != f.Results {
+func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numberLayout {
+	if fn.HostBound || f.Numeric == nil || f.Recover || f.Env != 0 || len(f.Numeric.Results) != f.Results {
 		return nil
 	}
-	code := fn.Dispatch.(ex.Code)
+	code, ok := fn.Dispatch.(ex.Code)
+	if !ok || len(code) != len(f.Code) {
+		return nil
+	}
 	plan := &ex.NumericCode{Fallback: code, Code: make([]ex.NumberInstruction, len(code))}
 	kinds := make([]reflect.Type, len(fn.Stack))
 	for r, id := range f.Numeric.Types {
@@ -184,6 +187,10 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder) *nu
 	for pc, d := range code {
 		// These operations may panic. Keep real interpreter frames for calls
 		// into such bodies so panic reporting can see the callee.
+		if d.Direct != nil {
+			// A host adapter can panic or call back; retain its real caller frame.
+			canCall = false
+		}
 		switch d.Token {
 		case token.QUO, token.REM, token.SHL, token.SHR:
 			canCall = false
@@ -197,6 +204,7 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeDecoder) *nu
 
 func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts map[*interp.Function]*numberLayout) bool {
 	plan, kinds, offsets := layout.plan, layout.kinds, layout.offsets
+	var written []bool
 	for pc, d := range plan.Fallback {
 		n := &plan.Code[pc]
 		switch d.Op {
@@ -275,10 +283,11 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				seen[dst] = true
 			}
 			n.Op = ex.NumberPhi
-			for j, pred := range d.Preds {
+			for j, pred := range d.Phi.Preds {
 				e := ex.NumberEdge{Pred: pred}
+				row := d.Phi.Row(j, len(d.Dests))
 				for k, dst := range d.Dests {
-					src := d.Edges[k][j]
+					src := row[k]
 					if kinds[dst] == nil || kinds[dst] != kinds[src] {
 						return false
 					}
@@ -314,6 +323,41 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				n.ReturnRegs[j] = offsets[r]
 			}
 		case obj.OpCall:
+			if d.Direct != nil {
+				if d.Dests != nil || d.Result < 0 || kinds[d.Result] == nil || offsets[d.Result] < 0 {
+					return false
+				}
+				if written == nil {
+					// Frame constants are already boxed. Exclude all slots a call or
+					// instruction can overwrite, including parallel Phi destinations.
+					written = make([]bool, len(fn.Stack))
+					for r := 0; r < fn.Args+fn.Results; r++ {
+						written[r] = true
+					}
+					for _, in := range plan.Fallback {
+						if in.Result >= 0 {
+							written[in.Result] = true
+						}
+						for _, r := range in.Dests {
+							if r >= 0 {
+								written[r] = true
+							}
+						}
+					}
+				}
+				site := ex.NumericHostSite{Result: kinds[d.Result]}
+				for _, r := range d.Args {
+					if kinds[r] == nil || offsets[r] < 0 {
+						return false
+					}
+					if written[r] || fn.Stack[r] == nil {
+						site.Args = append(site.Args, ex.NumericHostArg{Type: kinds[r], Offset: offsets[r], Slot: r})
+					}
+				}
+				n.Op, n.X, n.Dst = ex.NumberHost, obj.Register(len(plan.Hosts)), offsets[d.Result]
+				plan.Hosts = append(plan.Hosts, site)
+				continue
+			}
 			target := layouts[d.Body]
 			if target == nil || !target.canCall {
 				return false

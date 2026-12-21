@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"reflect"
 	"testing"
+
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 func TestBytecodeCompactLayout(t *testing.T) {
@@ -118,6 +120,30 @@ func TestBytecodeCompactBlocksRetainRecords(t *testing.T) {
 	for n, d := range got.Functions[0].Code {
 		if d.Aux.Expand().JumpTarget != int32(n) {
 			t.Fatalf("record %d overwritten", n)
+		}
+	}
+}
+
+func TestValidatePackedControl(t *testing.T) {
+	f := Function{Blocks: []int{0, 1}}
+	for _, tc := range []struct {
+		op    obj.Opcode
+		a     PackedAux
+		valid bool
+	}{
+		{obj.OpJump, PackedAux{AuxJump, &PackedJump{1}}, true},
+		{obj.OpIf, PackedAux{AuxIf, &PackedIf{Targets: [2]int32{1, 0}, Constant: [2]bool{true}, Condition: true}}, true},
+		{obj.OpExtract, PackedAux{AuxExtract, &PackedExtract{0}}, true},
+		{obj.OpJump, PackedAux{AuxJump, &PackedJump{2}}, false},
+		{obj.OpIf, PackedAux{AuxIf, &PackedIf{Targets: [2]int32{1, -1}}}, false},
+		{obj.OpExtract, PackedAux{AuxExtract, &PackedExtract{-1}}, false},
+		{obj.OpJump, PackedAux{AuxJump, &PackedExtract{0}}, false},
+		{obj.OpJump, PackedAux{AuxIf, &PackedJump{1}}, false},
+		{obj.OpJump, PackedAux{AuxJump, (*PackedJump)(nil)}, false},
+		{obj.OpJump, PackAux(Aux{Kind: AuxJump, Type: 1}), false},
+	} {
+		if err := validateBytecodeInstruction(&Program{}, &f, Instruction{Op: tc.op, Aux: tc.a}, 0); (err == nil) != tc.valid {
+			t.Errorf("%s with %#v: err=%v, want valid=%v", tc.op, tc.a, err, tc.valid)
 		}
 	}
 }

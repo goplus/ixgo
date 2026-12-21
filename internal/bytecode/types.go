@@ -4,23 +4,26 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
 
 type TypeEncoder struct {
-	ids       map[types.Type]TypeID
-	instances typeutil.Map
-	reverse   map[TypeID]types.Type
-	data      TypeTable
-	packages  map[string]string
-	err       error
-	depth     int
+	ScopedName        func(TypeID, *types.Named)
+	ids               map[types.Type]TypeID
+	instances         typeutil.Map
+	reverse           []types.Type
+	needsDecodedGraph bool
+	data              TypeTable
+	packages          map[string]string
+	err               error
+	depth             int
 }
 
 func NewTypeEncoder() *TypeEncoder {
-	return &TypeEncoder{ids: make(map[types.Type]TypeID), reverse: make(map[TypeID]types.Type), packages: make(map[string]string)}
+	return &TypeEncoder{ids: make(map[types.Type]TypeID), reverse: []types.Type{nil}, packages: make(map[string]string)}
 }
 
 func (e *TypeEncoder) pkg(p *types.Package) string {
@@ -55,6 +58,10 @@ func (e *TypeEncoder) method(m *types.Func) TypeMethod {
 }
 
 func (e *TypeEncoder) Add(t types.Type) TypeID {
+	if n, ok := t.(*types.Named); ok && n.Obj().Name() == "deferStack" && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "$ssa" {
+		e.needsDecodedGraph = true
+		t = n.Underlying()
+	}
 	if t == nil || e.err != nil {
 		return 0
 	}
@@ -86,7 +93,7 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 	if n, ok := t.(*types.Named); ok && n.TypeArgs().Len() != 0 {
 		e.instances.Set(n, id)
 	}
-	e.reverse[id] = t
+	e.reverse = append(e.reverse, t)
 	e.data.Types = append(e.data.Types, TypeNode{})
 	n := TypeNode{}
 	if t == types.Universe.Lookup("error").Type() {
@@ -119,11 +126,26 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 				e.err = fmt.Errorf("bytecode types: unsupported generic signature %v", t)
 				break
 			}
-			n.Kind, n.Params, n.Results, n.Variadic = TypeSignature, e.tuple(t.Params()), e.tuple(t.Results()), t.Variadic()
+			params := t.Params()
+			if t.Variadic() && params.Len() != 0 {
+				last := params.At(params.Len() - 1)
+				if _, ok := last.Type().(*types.Slice); !ok {
+					e.needsDecodedGraph = true
+					vars := make([]*types.Var, params.Len())
+					for i := range vars {
+						vars[i] = params.At(i)
+					}
+					vars[len(vars)-1] = types.NewVar(last.Pos(), last.Pkg(), last.Name(), types.NewSlice(last.Type()))
+					params = types.NewTuple(vars...)
+				}
+			}
+			n.Kind, n.Params, n.Results, n.Variadic = TypeSignature, e.tuple(params), e.tuple(t.Results()), t.Variadic()
 			if t.Recv() != nil {
 				v := e.variable(t.Recv())
 				n.Receiver = &v
 			}
+		case *types.TypeParam:
+			e.err = fmt.Errorf("bytecode types: unsupported type %v", t)
 		case *types.Named:
 			if t.TypeParams().Len() != 0 && t.TypeArgs().Len() == 0 {
 				e.err = fmt.Errorf("bytecode types: unsupported generic named type %v", t)
@@ -134,6 +156,7 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 				n.Scope = id
 			}
 			if t.TypeArgs().Len() != 0 {
+				e.needsDecodedGraph = true
 				args := make([]string, t.TypeArgs().Len())
 				local := false
 				for i := range args {
@@ -149,7 +172,13 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			}
 			n.Underlying = e.Add(t.Underlying())
 			for i := 0; i < t.NumMethods(); i++ {
-				n.Methods = append(n.Methods, e.method(t.Method(i)))
+				m := t.Method(i)
+				// A generic method is instantiated at its use site and has no runtime method entry.
+				if m.Signature().TypeParams().Len() == 0 {
+					n.Methods = append(n.Methods, e.method(m))
+				} else {
+					e.needsDecodedGraph = true
+				}
 			}
 		case *types.Interface:
 			t.Complete()
@@ -169,15 +198,32 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 		}
 	}
 	e.data.Types[int(id)-1] = n
+	if n.Scope != 0 && e.ScopedName != nil {
+		e.ScopedName(id, t.(*types.Named))
+	}
 	return id
 }
 
 func (e *TypeEncoder) Table() TypeTable { return e.data }
 
+// TypeIndex resolves IDs in one program, using either source or reconstructed types.
+type TypeIndex struct {
+	table TypeTable
+	types []types.Type
+}
+
+// SourceIndex is available when encoding preserved the source graph verbatim.
+// Keep a single coherent graph even when only one node needs normalization.
+func (e *TypeEncoder) SourceIndex() *TypeIndex {
+	if e.needsDecodedGraph || e.err != nil {
+		return nil
+	}
+	return &TypeIndex{e.data, e.reverse}
+}
+
 type TypeDecoder struct {
+	TypeIndex
 	packages map[string]*types.Package
-	table    TypeTable
-	types    []types.Type
 	state    []uint8
 }
 
@@ -188,7 +234,7 @@ func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 			err = fmt.Errorf("bytecode types: invalid table: %v", r)
 		}
 	}()
-	d = &TypeDecoder{packages: make(map[string]*types.Package), table: table, types: make([]types.Type, len(table.Types)+1), state: make([]uint8, len(table.Types)+1)}
+	d = &TypeDecoder{packages: make(map[string]*types.Package), TypeIndex: TypeIndex{table, make([]types.Type, len(table.Types)+1)}, state: make([]uint8, len(table.Types)+1)}
 	for _, p := range table.Packages {
 		if p.Path == "" || p.Name == "" || d.packages[p.Path] != nil {
 			return nil, fmt.Errorf("bytecode types: invalid package %q", p.Path)
@@ -257,7 +303,18 @@ func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 	return d, nil
 }
 
-func (d *TypeDecoder) Type(id TypeID) (types.Type, error) {
+// ReceiverType returns the encoded receiver of a signature.
+func (d *TypeIndex) ReceiverType(id TypeID) TypeID {
+	if id == 0 || uint64(id) > uint64(len(d.table.Types)) {
+		return 0
+	}
+	if v := d.table.Types[id-1].Receiver; v != nil {
+		return v.Type
+	}
+	return 0
+}
+
+func (d *TypeIndex) Type(id TypeID) (types.Type, error) {
 	if uint64(id) >= uint64(len(d.types)) {
 		return nil, fmt.Errorf("bytecode types: invalid type ID %d", id)
 	}
@@ -488,8 +545,13 @@ func (d *TypeDecoder) validate() error {
 	return nil
 }
 
-func (e *TypeEncoder) Err() error                         { return e.err }
-func (e *TypeEncoder) Type(id TypeID) types.Type          { return e.reverse[id] }
+func (e *TypeEncoder) Err() error { return e.err }
+func (e *TypeEncoder) Type(id TypeID) types.Type {
+	if uint64(id) >= uint64(len(e.reverse)) {
+		return nil
+	}
+	return e.reverse[id]
+}
 func (d *TypeDecoder) Package(path string) *types.Package { return d.packages[path] }
 func (d *TypeDecoder) EnsurePackage(path, name string) *types.Package {
 	if p := d.packages[path]; p != nil {
@@ -518,7 +580,14 @@ func ValidateTypes(p *Program) (*TypeDecoder, error) {
 	if err := Validate(p); err != nil {
 		return nil, err
 	}
-	return NewTypeDecoder(p.Types)
+	table := p.Types
+	if len(p.RuntimeTypeNames) != 0 {
+		table.Types = slices.Clone(table.Types)
+		for _, n := range p.RuntimeTypeNames {
+			table.Types[n.Type-1].Name = n.Name
+		}
+	}
+	return NewTypeDecoder(table)
 }
 
 // ValidateProgram checks the description and complete type graph.
