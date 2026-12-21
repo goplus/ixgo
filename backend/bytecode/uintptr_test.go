@@ -14,7 +14,7 @@ import (
 
 func TestUintptrCallRoots(t *testing.T) {
 	ctx := ixgo.NewContext(ixgo.ExperimentalSupportGC)
-	pkg, err := ctx.LoadFile("../testdata/uintptrescapes.go", nil)
+	pkg, err := ctx.LoadFile("../../testdata/uintptrescapes.go", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
