@@ -8,7 +8,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Compiler is the common facade for the default interpreter backend.
+// Compiler is the common facade for the interpreter backend selected by Context.Backend.
 type Compiler interface {
 	MainPkg() *ssa.Package
 	GetSymbol(string) (ssa.Member, bool)

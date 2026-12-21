@@ -189,6 +189,7 @@ Optional optimization packages can be enabled with blank imports:
 
 ```go
 import (
+	_ "github.com/goplus/ixgo/backend/stack" // or backend/bytecode
 	_ "github.com/goplus/ixgo/directcall"
 	_ "github.com/goplus/ixgo/directfunc"
 	_ "github.com/goplus/ixgo/memo"

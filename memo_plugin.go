@@ -20,7 +20,7 @@ var memoPlugin MemoPlugin
 // The plugin API is experimental and may change without notice.
 func RegisterMemoPlugin(plugin MemoPlugin) { memoPlugin = plugin }
 
-// MemoOptimizer returns the plugin for a subsequent stack compilation.
+// MemoOptimizer returns the plugin for a subsequent backend compilation.
 func (ctx *Context) MemoOptimizer() MemoPlugin {
 	if ctx.Mode&(DisableMemo|EnableTracing) != 0 || ctx.BuilderMode&ssa.GlobalDebug != 0 || ctx.execution != nil || ctx.evalMode {
 		return nil
