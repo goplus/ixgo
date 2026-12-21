@@ -3,6 +3,7 @@ package interp
 import (
 	"go/ast"
 	"go/token"
+	"go/types"
 	"regexp"
 	"strings"
 )
@@ -75,4 +76,15 @@ func DeclarationPos(files []*ast.File, name string, pos token.Pos) token.Pos {
 		}
 	}
 	return pos
+}
+
+// DebugRef describes a source observation made by a bound instruction.
+type DebugRef struct {
+	Function string
+	FileSet  *token.FileSet
+	Pos      token.Pos
+	Object   types.Object
+	Expr     ast.Expr
+	IsAddr   bool
+	Value    Value
 }

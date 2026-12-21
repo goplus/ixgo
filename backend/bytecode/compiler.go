@@ -2,8 +2,10 @@
 package bytecode
 
 import (
+	"bytes"
 	"fmt"
 	"go/constant"
+	"go/printer"
 	"go/token"
 	"go/types"
 	"go/version"
@@ -46,7 +48,8 @@ func WriteBytecode(w io.Writer, p *Program) error {
 
 // Compiler compiles or loads bytecode using a context's host packages.
 type Compiler struct {
-	ctx *ixgo.Context
+	ctx      *ixgo.Context
+	funcHook func(*ssa.Function) (interp.Instruction, interp.Instruction)
 	// Config controls execution in the resulting interpreter.
 	Config interp.Config
 	// ResolveHost optionally supplies host function values by artifact symbol.
@@ -152,7 +155,7 @@ func (c *Compiler) linkTypes(p *Program, dec *bc.TypeIndex, configure func(*byte
 	}
 	ctx := c.ctx
 	opts := bytecodebind.Options{
-		Config: c.Config, ResolveType: loader.LookupReflect,
+		Config: c.Config, ResolveType: loader.LookupReflect, Debug: c.Config.Debug,
 		ExternalMethod: c.ctx.LookupExternalMethod, DirectMethod: reg.LookupDirectCallMethod,
 		MethodVersion: func() uint64 { return ctx.ExternalVersion() + reg.DirectCallMethodVersion() },
 		LinkHost:      resolver.LinkFunction,
@@ -255,14 +258,14 @@ type sourceCompiler struct {
 func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
 
 func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionCompiler)) (*bc.Program, error) {
-	p, err := c.lowerSource(pkg, bc.NewTypeEncoder(), layout, nil)
+	p, err := c.lowerSource(pkg, bc.NewTypeEncoder(), layout, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	return withFileSet(p, pkg.Prog.Fset)
 }
 
-func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout func(int, *functionCompiler), collect func(*ssa.Function)) (_ *bc.Program, err error) {
+func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout func(int, *functionCompiler), collect func(*ssa.Function), callbacks *callbackSources) (_ *bc.Program, err error) {
 	if pkg == nil || pkg.Prog == nil || pkg.Pkg == nil {
 		return nil, fmt.Errorf("bytecode: missing SSA package")
 	}
@@ -310,7 +313,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 	s.lowerNewTypeMethods()
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]
-		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
+		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || c.Config.Debug != nil || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
 		f := functionCompiler{sourceCompiler: s, fn: fn, replMain: layout != nil && fn == pkg.Func("main"), collectSource: collectSource}
 		names.fn = fn
 		if err := f.compile(); err != nil {
@@ -318,6 +321,9 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 		}
 		if layout != nil {
 			layout(i, &f)
+		}
+		if callbacks != nil {
+			callbacks.collect(i, &f)
 		}
 		s.lowerNewTypeMethods()
 		p.Functions = append(p.Functions, f.code)
@@ -446,13 +452,14 @@ func (s *sourceCompiler) global(g *ssa.Global) string {
 type functionCompiler struct {
 	replMain bool
 	*sourceCompiler
-	fn            *ssa.Function
-	code          bc.Function
-	regs          map[ssa.Value]obj.Register
-	extracts      map[*ssa.Extract]bool
-	sourceInstrs  []ssa.Instruction
-	collectSource bool
-	err           error
+	fn              *ssa.Function
+	code            bc.Function
+	regs            map[ssa.Value]obj.Register
+	extracts        map[*ssa.Extract]bool
+	sourceInstrs    []ssa.Instruction
+	collectSource   bool
+	deferredResults []*ssa.Alloc
+	err             error
 }
 
 func (f *functionCompiler) typ(t types.Type) bc.TypeID {
@@ -515,6 +522,22 @@ func (f *functionCompiler) compile() error {
 	for _, v := range fn.FreeVars {
 		f.reg(v)
 	}
+	if outerDefers && !hasRunDefers && f.code.Results != 0 {
+		// Synthetic RunDefers must reload named results that user defers can change.
+		f.deferredResults = make([]*ssa.Alloc, f.code.Results)
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instrs {
+				if alloc, ok := instr.(*ssa.Alloc); ok {
+					for j := range f.deferredResults {
+						result := fn.Signature.Results().At(j)
+						if result.Name() != "" && alloc.Comment == result.Name() && alloc.Pos() == result.Pos() {
+							f.deferredResults[j] = alloc
+						}
+					}
+				}
+			}
+		}
+	}
 	for _, b := range fn.Blocks {
 		f.code.Blocks = append(f.code.Blocks, len(f.code.Code))
 		if b == fn.Recover {
@@ -532,7 +555,9 @@ func (f *functionCompiler) compile() error {
 					continue
 				}
 			case *ssa.DebugRef:
-				continue
+				if c := f.compiler.Config; c.Debug == nil && c.ExecutionTracker == nil && f.compiler.ctx.BuilderMode&ssa.GlobalDebug == 0 {
+					continue
+				}
 			case *ssa.Phi:
 				if i != 0 {
 					continue
@@ -562,13 +587,17 @@ func (f *functionCompiler) compile() error {
 				return f.err
 			}
 			d.Result = d.RuntimeResult
-			if outerDefers && !hasRunDefers {
-				if _, ok := in.(*ssa.Return); ok && in.Block() != fn.Recover {
-					f.code.Code = append(f.code.Code, bc.Instruction{Op: obj.OpRunDefers, Result: -1, RuntimeResult: -1, RuntimeBound: true, Source: d.Source})
-					f.code.Positions = append(f.code.Positions, in.Pos())
-					if f.collectSource {
-						f.sourceInstrs = append(f.sourceInstrs, nil)
+			if _, ok := in.(*ssa.Return); ok && outerDefers && !hasRunDefers && in.Block() != fn.Recover {
+				f.appendSynthetic(bc.Instruction{Op: obj.OpRunDefers, Result: -1, RuntimeResult: -1, RuntimeBound: true, Source: d.Source}, in.Pos())
+				for j, alloc := range f.deferredResults {
+					if alloc == nil {
+						continue
 					}
+					dst := obj.Register(len(f.code.Stack))
+					f.code.Stack = append(f.code.Stack, bc.Value{Kind: bc.ValueNil})
+					f.appendSynthetic(bc.Instruction{Op: obj.OpUnOp, Result: dst, RuntimeResult: dst, RuntimeBound: true, Source: d.Source,
+						RuntimeArgs: []obj.Register{f.reg(alloc)}, Aux: bc.PackAux(bc.Aux{Kind: bc.AuxUnaryOp, Op: token.MUL})}, in.Pos())
+					d.RuntimeArgs[j] = dst
 				}
 			}
 			f.code.Code = append(f.code.Code, d)
@@ -588,6 +617,14 @@ func (f *functionCompiler) compile() error {
 	}
 	f.numeric()
 	return nil
+}
+
+func (f *functionCompiler) appendSynthetic(d bc.Instruction, pos token.Pos) {
+	f.code.Code = append(f.code.Code, d)
+	f.code.Positions = append(f.code.Positions, pos)
+	if f.collectSource {
+		f.sourceInstrs = append(f.sourceInstrs, nil)
+	}
 }
 
 func (f *functionCompiler) numeric() {
@@ -930,6 +967,28 @@ func (f *functionCompiler) lowerObject(in ssa.Instruction, d *bc.Instruction, a 
 		}
 	}
 	switch v := in.(type) {
+	case *ssa.DebugRef:
+		a.Kind, a.Pos = bc.AuxInstructionDebugRef, v.Pos()
+		a.SetIsAddr(v.IsAddr)
+		if f.compiler.ctx.BuilderMode&ssa.GlobalDebug != 0 || f.compiler.Config.Debug != nil {
+			var text bytes.Buffer
+			if v.Expr != nil && printer.Fprint(&text, f.fn.Prog.Fset, v.Expr) == nil {
+				a.Expr = text.String()
+			}
+			switch object := v.Object().(type) {
+			case *types.Var:
+				t := v.X.Type()
+				if v.IsAddr {
+					if ptr, ok := t.Underlying().(*types.Pointer); ok {
+						t = ptr.Elem()
+					}
+				}
+				a.Object, _ = bc.EncodeDebugObject(object, typ(t))
+				args(v.X)
+			case *types.Builtin:
+				a.Object, _ = bc.EncodeDebugObject(object, 0)
+			}
+		}
 	case *ssa.ChangeType:
 		a.Kind, a.Source, a.Target = bc.AuxConversion, typ(v.X.Type()), typ(v.Type())
 		a.RuntimeSource = reg(v.X)

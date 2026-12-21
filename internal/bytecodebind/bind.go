@@ -43,6 +43,10 @@ type Options struct {
 	MethodChecker func(reflect.Type, reflectx.Method) bool
 	// SourceMemo analyzes the original SSA body at a function index. It is not used when loading artifacts.
 	SourceMemo func(int, memo.MemoInstaller)
+	// SourceDebug supplies original source metadata when available.
+	SourceDebug func(function, pc int) (interp.DebugRef, bool)
+	// FuncHook binds process-local source hooks to a compiled body.
+	FuncHook func(function int) (enter, leave interp.Instruction)
 
 	BoundGlobals   func(map[string]interp.Value)
 	ReuseNamedType func(*types.Named) reflect.Type
@@ -245,6 +249,11 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			if err != nil {
 				return nil, fmt.Errorf("bytecodebind: %s pc %d (%s): %w", f.Name, pc, raw.Op, err)
 			}
+			if d.Debug != nil && d.Debug.Hook != nil && opts.SourceDebug != nil {
+				if ref, ok := opts.SourceDebug(j, pc); ok {
+					d.Debug.Event = ref
+				}
+			}
 			if pc == len(code)-1 && d.Op != obj.OpReturn && d.Op != obj.OpPanic && d.Op != obj.OpJump && d.Op != obj.OpIf {
 				return nil, fmt.Errorf("bytecodebind: %s falls off the instruction stream", f.Name)
 			}
@@ -273,12 +282,18 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			}
 		}
 		target.Dispatch = code
+		if opts.FuncHook != nil {
+			enter, leave := opts.FuncHook(j)
+			if enter != nil || leave != nil {
+				bytecodeexec.BindFuncHooks(target, code, enter, leave, f.Recover, obj.PC(f.RecoverPC))
+			}
+		}
 		target.AssignPCs(len(code))
 	}
-	if !p.GC && opts.Config.ExecutionTracker == nil && opts.BoundCode == nil {
+	if !p.GC && opts.Config.ExecutionTracker == nil && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
 		bindNumeric(p, funcs, decoder)
 	}
-	if opts.SourceMemo != nil && opts.Config.ExecutionTracker == nil && opts.Config.Hooks == nil && opts.BoundCode == nil {
+	if opts.SourceMemo != nil && opts.Config.ExecutionTracker == nil && opts.Config.Hooks == nil && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
 		bindMemo(funcs, opts.SourceMemo)
 	}
 	if err := bindMainSymbols(p, i, funcs, decoder, rt, opts); err != nil {

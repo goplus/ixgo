@@ -18,13 +18,13 @@ type replRunState struct {
 	capture func([]reflect.Type, []any)
 }
 
-func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRunState, config interp.Config, resolve func(string) (reflect.Value, bool), capture func([]reflect.Type, []any)) (*interp.Interp, *replRunState, error) {
+func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRunState, config interp.Config, resolve func(string) (reflect.Value, bool), hook func(*ssa.Function) (interp.Instruction, interp.Instruction), capture func([]reflect.Type, []any)) (*interp.Interp, *replRunState, error) {
 	var last *replstate.State
 	if prev != nil {
 		last = prev.State
 	}
 	st := &replRunState{State: replstate.Next(last), pkg: pkg, capture: capture, layouts: make(map[string]replstate.Layout)}
-	c := &Compiler{ctx: ctx, Config: config, ResolveHost: resolve}
+	c := &Compiler{ctx: ctx, Config: config, ResolveHost: resolve, funcHook: hook}
 	b, err := c.compileState(pkg, st)
 	if err != nil {
 		return nil, nil, err

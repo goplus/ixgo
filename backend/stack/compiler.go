@@ -25,7 +25,8 @@ import (
 // Compiler uses a source context to resolve host types and packages.
 // A compilation must have exclusive use of the context and SSA program.
 type Compiler struct {
-	ctx *ixgo.Context
+	ctx      *ixgo.Context
+	funcHook func(*ssa.Function) (interp.Instruction, interp.Instruction)
 	// Config controls execution in the resulting interpreter.
 	Config interp.Config
 	// ResolveHost optionally supplies host function values by SSA symbol.
@@ -235,17 +236,25 @@ func (b *compilation) bind(fn *ssa.Function) *interp.Function {
 	}
 	var eval func(*ssa.Call, ...any)
 	var layout func(map[ssa.Value]interp.Register, []ssa.Instruction)
+	var entryAfter func(ssa.Instruction) bool
 	if b.repl != nil && fn.Pkg == b.repl.pkg && (fn.Name() == "main" || fn.Name() == "init") {
 		if fn.Name() == "main" {
 			eval = b.captureReplCall
 		}
+		entryAfter = replstate.Marker
 		layout = func(regs map[ssa.Value]interp.Register, code []ssa.Instruction) {
 			b.repl.layouts[fn.Name()] = replstate.Layout{Regs: regs, Code: code}
 		}
 	}
+	var enter, leave interp.Instruction
+	if hook := b.compiler.funcHook; hook != nil {
+		enter, leave = hook(fn)
+	}
 	if err := stackbind.CompileBody(f, fn, stackbind.Options{
-		GC:   b.compiler.ctx.Mode&ixgo.ExperimentalSupportGC != 0,
-		Type: b.runtimeType, Global: b.global, Tracker: b.compiler.Config.ExecutionTracker,
+		Enter: enter, Leave: leave, EntryAfter: entryAfter, Debug: b.compiler.Config.Debug,
+		PreserveDiagnosticSource: b.compiler.Config.PanicFunc != nil,
+		GC:                       b.compiler.ctx.Mode&ixgo.ExperimentalSupportGC != 0,
+		Type:                     b.runtimeType, Global: b.global, Tracker: b.compiler.Config.ExecutionTracker,
 		CacheFieldAddr: b.compiler.ctx.Mode&ixgo.EnableCachedReg != 0,
 		AssertionError: b.assertionError,
 		Layout:         layout, EvalCall: eval, Memo: b.memo, MethodVersion: b.compiler.ctx.ExternalVersion,

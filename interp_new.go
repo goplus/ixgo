@@ -62,11 +62,12 @@ func newInterp(ctx *Context, pkg *ssa.Package, settings *InterpConfig) (*Interp,
 		if config.ExecutionTracker == nil {
 			config.ExecutionTracker = ctx.execution
 		}
+		ctx.bindDiagnostics(&config)
 	}
 	if config.NewPanic == nil {
 		config.NewPanic = newScriptPanic
 	}
-	r, err := backend.Compile(ctx, pkg, CompileOptions{Config: config, ResolveHost: ctx.LookupExternal})
+	r, err := backend.Compile(ctx, pkg, ctx.compileOptions(config, ctx.LookupExternal))
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +78,9 @@ type frame = core.Frame
 type function = core.Function
 
 func (ctx *Context) interpConfig() core.Config {
-	return core.Config{CallForPool: ctx.callForPool, DisableRecover: ctx.Mode&DisableRecover != 0, DisableDynamicFuncCallAnalysis: ctx.Mode&DisableDynamicFuncCallAnalysis != 0, EnablePrintAny: ctx.Mode&EnablePrintAny != 0, ExecutionTracker: ctx.execution, Output: ctx.output}
+	config := core.Config{CallForPool: ctx.callForPool, DisableRecover: ctx.Mode&DisableRecover != 0, DisableDynamicFuncCallAnalysis: ctx.Mode&DisableDynamicFuncCallAnalysis != 0, EnablePrintAny: ctx.Mode&EnablePrintAny != 0, ExecutionTracker: ctx.execution, Output: ctx.output, NewPanic: newScriptPanic}
+	ctx.bindDiagnostics(&config)
+	return config
 }
 
 func newScriptPanic(fr *core.Frame, value Value) error {

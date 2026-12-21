@@ -312,7 +312,11 @@ func (f *Function) runWithRecoveryDispatch(fr *Frame) {
 			return
 		}
 		p := recover()
-		if p == nil {
+		switch p.(type) {
+		case goexitSignal:
+			RunDefers(fr)
+			panic(p)
+		case nil:
 			RunDefers(fr)
 			return
 		}

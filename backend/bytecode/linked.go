@@ -37,7 +37,8 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 		collect = func(fn *ssa.Function) { source = append(source, fn) }
 	}
 	enc := bc.NewTypeEncoder()
-	p, err := c.lowerSource(pkg, enc, nil, collect)
+	var callbacks callbackSources
+	p, err := c.lowerSource(pkg, enc, nil, collect, &callbacks)
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +57,7 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 			opts.MethodChecker = check(c.ctx, pkg.Prog)
 		}
 		opts.SourceFileSet = pkg.Prog.Fset
+		callbacks.bind(c, opts)
 		if configure != nil {
 			configure(opts)
 		}

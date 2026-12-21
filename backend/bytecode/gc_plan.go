@@ -5,6 +5,7 @@ import (
 	"github.com/goplus/ixgo/internal/gcliveness"
 	"github.com/goplus/ixgo/internal/obj"
 	"golang.org/x/tools/go/ssa"
+	"maps"
 )
 
 func (f *functionCompiler) buildGCPlan() (*bc.GCPlan, map[int][]obj.Register) {
@@ -32,5 +33,14 @@ func (f *functionCompiler) buildGCPlan() (*bc.GCPlan, map[int][]obj.Register) {
 	if roots != nil {
 		extraUses = func(in ssa.Instruction) []ssa.Value { return values[in] }
 	}
-	return gcliveness.Build(f.fn, f.sourceInstrs, f.regs, extraUses), roots
+	regs := f.regs
+	if len(f.deferredResults) != 0 {
+		regs = maps.Clone(regs)
+		for _, alloc := range f.deferredResults {
+			if alloc != nil {
+				delete(regs, alloc)
+			}
+		}
+	}
+	return gcliveness.Build(f.fn, f.sourceInstrs, regs, extraUses), roots
 }

@@ -37,7 +37,7 @@ func (r *Repl) runRevision(pkg *ssa.Package) (Compiler, *Interp, error) {
 		return r.ctx.LookupExternal(name)
 	}
 	i, err := r.session.RunRevision(pkg, REPLOptions{
-		CompileOptions: CompileOptions{Config: r.ctx.interpConfig(), ResolveHost: resolve},
+		CompileOptions: r.ctx.compileOptions(r.ctx.interpConfig(), resolve),
 		Capture:        r.captureCall,
 	})
 	if err != nil {

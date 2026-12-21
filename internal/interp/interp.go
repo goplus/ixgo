@@ -65,6 +65,7 @@ type Config struct {
 	PanicFunc                      func(*Frame, Source, error) error
 	NewPanic                       func(*Frame, Value) error
 	ExecutionTracker               *ExecutionTracker
+	Debug                          func(DebugRef)
 	// WorkerPanic captures a handler for the current host run, if any.
 	WorkerPanic func() func(root *Frame, value any, exiting bool)
 }
