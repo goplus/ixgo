@@ -23,6 +23,8 @@ func (b *compilation) linkedFunction(fn *ssa.Function, link *load.LinkSym) refle
 	if target.Kind() != reflect.Func || target.IsNil() {
 		panic(fmt.Errorf("unresolved //go:linkname %s", link))
 	}
+	// The Go toolchain resolves linkname by symbol name. Keep private runtime
+	// types opaque and adapt only at the reflect call boundary.
 	v, err := hostbind.AdaptLinkCall(target, b.functionType(fn), link)
 	if err != nil {
 		panic(err)

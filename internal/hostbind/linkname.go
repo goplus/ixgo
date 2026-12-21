@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"reflect"
 	"strings"
+	"unsafe"
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/load"
@@ -179,16 +180,9 @@ func adaptHostCall(target reflect.Value, want reflect.Type, name string) (reflec
 	if have.NumIn() != want.NumIn() || have.NumOut() != want.NumOut() || have.IsVariadic() != want.IsVariadic() {
 		return fail()
 	}
-	for i := range want.NumIn() {
-		if !sameLinkLayout(want.In(i), have.In(i), nil) {
-			return fail()
-		}
-	}
-	for i := range want.NumOut() {
-		if !sameLinkLayout(have.Out(i), want.Out(i), nil) {
-			return fail()
-		}
-	}
+	// Linkname resolution follows the Go toolchain: the symbol name selects the
+	// target. Private runtime types can have different reflect identities, so do
+	// not reject them with a Go-level type or layout check here.
 	return reflect.MakeFunc(want, func(args []reflect.Value) []reflect.Value {
 		for i := range args {
 			args[i] = RetypeLinkValue(args[i], have.In(i))
@@ -207,8 +201,25 @@ func adaptHostCall(target reflect.Value, want reflect.Type, name string) (reflec
 }
 
 func RetypeLinkValue(v reflect.Value, to reflect.Type) reflect.Value {
-	if v.Type() == to {
+	from := v.Type()
+	if from == to {
 		return v
+	}
+	if from.Kind() == reflect.Pointer && to.Kind() == reflect.Pointer {
+		return reflect.NewAt(to.Elem(), unsafe.Pointer(v.Pointer()))
+	}
+	if from.Kind() == reflect.Func && to.Kind() == reflect.Func && from.NumIn() == to.NumIn() && from.NumOut() == to.NumOut() {
+		return reflect.MakeFunc(to, func(args []reflect.Value) []reflect.Value {
+			in := make([]reflect.Value, len(args))
+			for i, arg := range args {
+				in[i] = RetypeLinkValue(arg, from.In(i))
+			}
+			out := v.Call(in)
+			for i := range out {
+				out[i] = RetypeLinkValue(out[i], to.Out(i))
+			}
+			return out
+		})
 	}
 	if v.CanConvert(to) {
 		return v.Convert(to)
