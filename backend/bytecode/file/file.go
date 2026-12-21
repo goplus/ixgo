@@ -8,7 +8,9 @@ import (
 )
 
 const (
-	Version            = bc.Version
+	Version = bc.Version
+
+	// ModeDisableRecover is the artifact Mode bit that disables recover.
 	ModeDisableRecover = bc.ModeDisableRecover
 )
 

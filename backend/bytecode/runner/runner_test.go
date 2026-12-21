@@ -131,6 +131,8 @@ func main() { println("main") }
 		}
 		return dec
 	}()
+	// The decoder contains only type information, so changing the artifact mode
+	// after decoding is safe for this structural-mode mismatch check.
 	p.Mode = file.ModeDisableRecover
 	if vm, err := runner.LinkWithTypes(p, runner.Config{DisableRecover: false}, dec); err == nil || vm != nil {
 		t.Fatalf("LinkWithTypes(mode mismatch) = %v, %v", vm, err)
