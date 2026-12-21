@@ -26,6 +26,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/cmd/internal/base"
+	"github.com/goplus/ixgo/cmd/internal/bytecode"
 	"github.com/goplus/ixgo/cmd/internal/flags"
 	"github.com/goplus/ixgo/cmd/internal/load"
 	"golang.org/x/tools/go/ssa"
@@ -35,8 +36,8 @@ import (
 
 // Cmd - ixgo run
 var Cmd = &base.Command{
-	UsageLine: "ixgo run [build flags] [package] [arguments...]",
-	Short:     "run a Go/XGo package",
+	UsageLine: "ixgo run [build flags] [package or .ixbc file] [arguments...]",
+	Short:     "run a Go/XGo package or bytecode file",
 }
 
 var (
@@ -63,6 +64,17 @@ func runCmd(cmd *base.Command, args []string) {
 	isDir, err := load.IsDir(path)
 	if err != nil {
 		log.Fatalln("input arg check failed:", err)
+	}
+	if !isDir && filepath.Ext(path) == ".ixbc" {
+		if !flags.SupportsBytecodeRun {
+			fmt.Fprintln(os.Stderr, "ixgo run: use ixbc run for bytecode with an ixgo_legacy_stack build")
+			os.Exit(2)
+		}
+		code, err := bytecode.Run(paths[0], args, os.Stdout)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		os.Exit(code)
 	}
 	var mode ixgo.Mode
 	if flags.BuildSSA {

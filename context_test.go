@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo/internal/unsaferewrite"
+	"github.com/goplus/ixgo/reg"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -62,7 +63,7 @@ func TestSampleRan() bool {
 		t.Fatal(err)
 	}
 
-	oldTestProcessor := testProcessor
+	oldTestProcessor := reg.LookupTestProcessor()
 	RegisterTestProcessor(invokingTestProcessor{})
 	t.Cleanup(func() { RegisterTestProcessor(oldTestProcessor) })
 
@@ -317,7 +318,7 @@ func TestReplAPI(t *testing.T) {
 }
 
 func TestLoadTestPackageXTestAndMain(t *testing.T) {
-	old := testProcessor
+	old := reg.LookupTestProcessor()
 	RegisterTestProcessor(invokingTestProcessor{})
 	t.Cleanup(func() { RegisterTestProcessor(old) })
 
@@ -1098,5 +1099,36 @@ func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
 	}
 	for _, v := range block.Dominees() {
 		dumpBlock(v, level+1, pc)
+	}
+}
+
+type noopEmbedProcessor struct{}
+
+func (noopEmbedProcessor) LoadPkg(*build.Package, *token.FileSet, []*ast.File, bool, bool) (*ast.File, error) {
+	return nil, nil
+}
+
+func (noopEmbedProcessor) LoadFiles(string, string, *token.FileSet, []*ast.File) (*ast.File, error) {
+	return nil, nil
+}
+
+func TestSourceProcessorRegistration(t *testing.T) {
+	embed, test := reg.LookupEmbedProcessor(), reg.LookupTestProcessor()
+	t.Cleanup(func() {
+		reg.RegisterEmbedProcessor(embed)
+		reg.RegisterTestProcessor(test)
+	})
+	RegisterEmbedProcessor(noopEmbedProcessor{})
+	RegisterTestProcessor(invokingTestProcessor{})
+	if _, ok := reg.LookupEmbedProcessor().(noopEmbedProcessor); !ok {
+		t.Fatal("embed processor override was not registered")
+	}
+	if _, ok := reg.LookupTestProcessor().(invokingTestProcessor); !ok {
+		t.Fatal("test processor override was not registered")
+	}
+	RegisterEmbedProcessor(nil)
+	RegisterTestProcessor(nil)
+	if reg.LookupEmbedProcessor() != nil || reg.LookupTestProcessor() != nil {
+		t.Fatal("clearing processors left a registered processor")
 	}
 }

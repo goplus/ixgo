@@ -1,13 +1,13 @@
 package stackbind
 
 import (
-	"github.com/goplus/ixgo/internal/gcliveness"
+	"github.com/goplus/ixgo/internal/ssaliveness"
 	"golang.org/x/tools/go/ssa"
 )
 
 func (c *compiler) uintptrRootRegs(call *ssa.CallCommon) []register {
 	if c.options.GC {
-		return c.regs(gcliveness.UintptrCallRoots(call))
+		return c.regs(ssaliveness.UintptrCallRoots(call))
 	}
 	return nil
 }

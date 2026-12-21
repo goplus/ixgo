@@ -1,6 +1,7 @@
 package hostbind
 
 import (
+	"fmt"
 	"go/types"
 	"reflect"
 
@@ -58,5 +59,50 @@ func LookupMethod(typ reflect.Type, name string, lookup func(reflect.Type, strin
 			v = v.Addr()
 		}
 		return v
+	}), true
+}
+
+// LookupExternalMethod resolves an externally registered method override.
+func LookupExternalMethod(typ reflect.Type, name string, lookup func(string) (reflect.Value, bool)) (reflect.Value, bool) {
+	base, star := typ, ""
+	if typ.Kind() == reflect.Pointer {
+		base, star = typ.Elem(), "*"
+	}
+	if base.PkgPath() == "" {
+		return reflect.Value{}, false
+	}
+	key := "(" + star + base.PkgPath() + "." + base.Name() + ")." + name
+	ext, ok := lookup(key)
+	expected := typ
+	if !ok && star != "" {
+		key = "(" + base.PkgPath() + "." + base.Name() + ")." + name
+		ext, ok = lookup(key)
+		expected = base
+	}
+	if !ok {
+		return reflect.Value{}, false
+	}
+	if ext.Kind() != reflect.Func || ext.IsNil() {
+		panic(fmt.Errorf("ixgo: override %s must be a function", key))
+	}
+	ft := ext.Type()
+	recv := 0
+	if interp.HasFrameParameter(ft) {
+		recv = 1
+	}
+	if ft.NumIn() <= recv {
+		panic(fmt.Errorf("ixgo: override %s must take a %s receiver, got no parameters", key, expected))
+	}
+	if got := ft.In(recv); got != expected && (got.Kind() != reflect.Interface || got.NumMethod() != 0) {
+		panic(fmt.Errorf("ixgo: override %s must take a %s receiver, got %s", key, expected, got))
+	}
+	if expected == typ {
+		return ext, true
+	}
+	return interp.AdaptExternalMethodReceiver(ext, typ, func(v reflect.Value) reflect.Value {
+		if v.IsNil() {
+			panic(interp.RuntimeError("invalid memory address or nil pointer dereference"))
+		}
+		return v.Elem()
 	}), true
 }

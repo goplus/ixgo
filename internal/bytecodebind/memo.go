@@ -3,7 +3,6 @@ package bytecodebind
 import (
 	"github.com/goplus/ixgo/internal/bytecodeexec"
 	"github.com/goplus/ixgo/internal/interp"
-	"github.com/goplus/ixgo/internal/memo"
 	"github.com/goplus/ixgo/internal/obj"
 )
 
@@ -25,10 +24,13 @@ func (m *memoInstaller) InstallAccumulatorMemo(output int, state bool) {
 	}
 }
 
-// Bytecode does not bind receiver field transforms.
-func (*memoInstaller) InstallReceiverMemo(*memo.MemoReceiverPlan) {}
+// MemoInstaller receives memoization plans discovered by the bytecode analyzer.
+type MemoInstaller interface {
+	InstallScalarMemo()
+	InstallAccumulatorMemo(output int, state bool)
+}
 
-func bindMemo(funcs []*interp.Function, analyze func(int, memo.MemoInstaller)) {
+func bindMemo(funcs []*interp.Function, analyze func(int, MemoInstaller)) {
 	var plans []*memoInstaller
 	for j, fn := range funcs {
 		if fn.HostBound || fn.Env != 0 || fn.RunMode&interp.RunRecovery != 0 {

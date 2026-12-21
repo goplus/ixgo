@@ -524,28 +524,19 @@ var (
 )
 
 // EmbedProcessor handles processing of embed directives and returns an embed data AST file.
-type EmbedProcessor interface {
-	LoadPkg(bp *build.Package, fset *token.FileSet, files []*ast.File, test bool, xtest bool) (*ast.File, error)
-	LoadFiles(pkgName string, dir string, fset *token.FileSet, files []*ast.File) (*ast.File, error)
-}
-
-var embedProcessor EmbedProcessor
+type EmbedProcessor = reg.EmbedProcessor
 
 // RegisterEmbedProcessor registers a global EmbedProcessor for embed handling.
 func RegisterEmbedProcessor(processor EmbedProcessor) {
-	embedProcessor = processor
+	reg.RegisterEmbedProcessor(processor)
 }
 
 // TestProcessor handles loading of test main data.
-type TestProcessor interface {
-	LoadMain(ctx *build.Context, bp *build.Package) ([]byte, error)
-}
-
-var testProcessor TestProcessor
+type TestProcessor = reg.TestProcessor
 
 // RegisterTestProcessor registers a global TestProcessor for test handling.
 func RegisterTestProcessor(processor TestProcessor) {
-	testProcessor = processor
+	reg.RegisterTestProcessor(processor)
 }
 
 func (ctx *Context) AddImportFile(path string, filename string, src interface{}) (err error) {
@@ -639,7 +630,7 @@ func (ctx *Context) loadPackage(bp *build.Package, path string, dir string) (*So
 	if err != nil {
 		return nil, err
 	}
-	if embedProcessor != nil {
+	if embedProcessor := reg.LookupEmbedProcessor(); embedProcessor != nil {
 		embed, err := embedProcessor.LoadPkg(bp, ctx.FileSet, files, false, false)
 		if err != nil {
 			return nil, err
@@ -665,6 +656,7 @@ func (ctx *Context) loadTestPackage(bp *build.Package, path string, dir string) 
 	if len(bp.TestGoFiles) == 0 && len(bp.XTestGoFiles) == 0 {
 		return nil, ErrNoTestFiles
 	}
+	testProcessor := reg.LookupTestProcessor()
 	if testProcessor == nil {
 		return nil, ErrNoTestProcessor
 	}
@@ -672,6 +664,7 @@ func (ctx *Context) loadTestPackage(bp *build.Package, path string, dir string) 
 	if err != nil {
 		return nil, err
 	}
+	embedProcessor := reg.LookupEmbedProcessor()
 	if embedProcessor != nil {
 		embed, err := embedProcessor.LoadPkg(bp, ctx.FileSet, files, true, false)
 		if err != nil {
@@ -826,7 +819,7 @@ func (ctx *Context) loadAstFile(path string, file *ast.File) (*ssa.Package, erro
 	if dir == "" {
 		dir, _ = os.Getwd()
 	}
-	if embedProcessor != nil {
+	if embedProcessor := reg.LookupEmbedProcessor(); embedProcessor != nil {
 		embed, err := embedProcessor.LoadFiles(file.Name.Name, filepath.Clean(dir), ctx.FileSet, files)
 		if err != nil {
 			return nil, err

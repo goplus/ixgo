@@ -2,11 +2,127 @@ package bytecode
 
 import (
 	"bytes"
+	"encoding/binary"
+	"io"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo/internal/obj"
 )
+
+func TestUnmarshalCompactErrors(t *testing.T) {
+	base, err := MarshalCompact(&Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		data       []byte
+		want       string
+		nilProgram bool
+	}{
+		{"nil program", base, "invalid compact image", true},
+		{"short image", base[:compactHeader-1], "invalid compact image", false},
+		{"bad magic", append([]byte("NOPE"), base[4:]...), "invalid compact image", false},
+		{"bad version", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint16(b[4:6], compactVersion+1)
+			return b
+		}(), "unsupported compact image version", false},
+		{"bad size", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint32(b[6:10], HeaderSize-1)
+			return b
+		}(), "invalid compact uncompressed size", false},
+		{"bad stream", append(append([]byte(nil), base[:compactHeader]...), []byte("bad")...), "invalid compact stream", false},
+		{"size mismatch", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint32(b[6:10], binary.LittleEndian.Uint32(b[6:10])+1)
+			return b
+		}(), "compact size mismatch", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p Program
+			if tc.nilProgram {
+				if err := UnmarshalCompact(tc.data, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("error = %v", err)
+				}
+				return
+			}
+			if err := UnmarshalCompact(tc.data, &p); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("UnmarshalCompact error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	var p Program
+	if err := UnmarshalCompact(base, &p); err != nil || p.Main != "main" {
+		t.Fatalf("valid UnmarshalCompact = %#v, %v", p, err)
+	}
+}
+
+func TestReadArtifactCompactValidAndFallback(t *testing.T) {
+	p := &Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}}
+	compact, err := MarshalCompact(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadArtifact(bytes.NewReader(compact))
+	if err != nil || got.Main != p.Main {
+		t.Fatalf("compact ReadArtifact = %#v, %v", got, err)
+	}
+	standard, err := Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = ReadArtifact(bytes.NewReader(standard))
+	if err != nil || got.Main != p.Main {
+		t.Fatalf("standard ReadArtifact = %#v, %v", got, err)
+	}
+}
+
+type compactZeroReader struct{}
+
+func (compactZeroReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 0
+	}
+	return len(p), nil
+}
+
+func TestReadArtifactCompactHeaderErrors(t *testing.T) {
+	base, err := MarshalCompact(&Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"truncated header", base[:compactHeader-1], "compact header"},
+		{"invalid size", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint32(b[6:10], HeaderSize-1)
+			return b
+		}(), "invalid compact uncompressed size"},
+		{"oversize input", append(base, make([]byte, MaxSize+(1<<20)+1)...), "compact image exceeds limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ReadArtifact(bytes.NewReader(tc.data)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ReadArtifact error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	var header [compactHeader]byte
+	copy(header[:], compactMagic)
+	binary.LittleEndian.PutUint16(header[4:6], compactVersion)
+	binary.LittleEndian.PutUint32(header[6:10], HeaderSize)
+	input := io.MultiReader(bytes.NewReader(header[:]), compactZeroReader{})
+	if _, err := ReadArtifact(input); err == nil || !strings.Contains(err.Error(), "compact image exceeds limit") {
+		t.Fatalf("small want with tail error = %v", err)
+	}
+}
 
 func TestBytecodeCompactLayout(t *testing.T) {
 	size := reflect.TypeFor[Instruction]().Size()

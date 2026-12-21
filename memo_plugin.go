@@ -1,14 +1,14 @@
 package ixgo
 
 import (
-	"github.com/goplus/ixgo/internal/memo"
+	"github.com/goplus/ixgo/internal/ssamemo"
 	"golang.org/x/tools/go/ssa"
 )
 
-type MemoInstaller = memo.MemoInstaller
-type MemoReceiverPlan = memo.MemoReceiverPlan
-type MemoReceiverUpdate = memo.MemoReceiverUpdate
-type MemoReceiverState = memo.MemoReceiverState
+type MemoInstaller = ssamemo.MemoInstaller
+type MemoReceiverPlan = ssamemo.MemoReceiverPlan
+type MemoReceiverUpdate = ssamemo.MemoReceiverUpdate
+type MemoReceiverState = ssamemo.MemoReceiverState
 
 // MemoPlugin is called for each eligible function when an optional memo package is registered.
 type MemoPlugin func(MemoInstaller, *ssa.Function)

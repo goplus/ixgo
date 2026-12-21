@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/goplus/ixgo/internal/gcliveness"
+	"github.com/goplus/ixgo/internal/ssaliveness"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -19,7 +20,7 @@ func (c *compiler) bindGC(fn *ssa.Function, instructions []ssa.Instruction, name
 			}
 		}
 	}
-	plan := gcliveness.Build(fn, instructions, regs, c.gcExtraUses)
+	plan := ssaliveness.Build(fn, instructions, regs, c.gcExtraUses)
 	c.GCRegsForPC = gcliveness.Cache(plan)
 	c.ReleaseOnChannel = true
 }
@@ -29,7 +30,7 @@ func (c *compiler) gcExtraUses(in ssa.Instruction) []ssa.Value {
 	if !ok {
 		return nil
 	}
-	roots := gcliveness.UintptrCallRoots(call.Common())
+	roots := ssaliveness.UintptrCallRoots(call.Common())
 	closure, ok := call.Common().Value.(*ssa.MakeClosure)
 	if !ok {
 		return roots

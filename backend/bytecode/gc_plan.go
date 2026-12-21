@@ -2,8 +2,8 @@ package bytecode
 
 import (
 	bc "github.com/goplus/ixgo/internal/bytecode"
-	"github.com/goplus/ixgo/internal/gcliveness"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/ssaliveness"
 	"golang.org/x/tools/go/ssa"
 	"maps"
 )
@@ -16,7 +16,7 @@ func (f *functionCompiler) buildGCPlan() (*bc.GCPlan, map[int][]obj.Register) {
 		if !ok {
 			continue
 		}
-		vs := gcliveness.UintptrCallRoots(call.Common())
+		vs := ssaliveness.UintptrCallRoots(call.Common())
 		if len(vs) == 0 {
 			continue
 		}
@@ -42,5 +42,5 @@ func (f *functionCompiler) buildGCPlan() (*bc.GCPlan, map[int][]obj.Register) {
 			}
 		}
 	}
-	return gcliveness.Build(f.fn, f.sourceInstrs, regs, extraUses), roots
+	return ssaliveness.Build(f.fn, f.sourceInstrs, regs, extraUses), roots
 }

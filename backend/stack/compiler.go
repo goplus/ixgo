@@ -3,6 +3,7 @@ package stack
 
 import (
 	"fmt"
+	"github.com/goplus/ixgo/internal/ssalink"
 	"go/token"
 	"go/types"
 	"maps"
@@ -71,7 +72,7 @@ func (c *Compiler) compileState(pkg *ssa.Package, session *replRunState) (out *c
 		functions:      make(map[*ssa.Function]*interp.Function),
 		started:        make(map[*ssa.Function]bool), globals: make(map[*ssa.Global]any), repl: session,
 	}
-	b.links, err = hostbind.IndexLinks(pkg.Prog, func(p *ssa.Package) []*load.LinkSym {
+	b.links, err = ssalink.IndexLinks(pkg.Prog, func(p *ssa.Package) []*load.LinkSym {
 		if src := c.ctx.SourcePackage(p.Pkg.Path()); src != nil && src.Package == p.Pkg {
 			return src.Links
 		}
@@ -176,7 +177,7 @@ func uninstantiated(fn *ssa.Function) bool {
 }
 
 type compilation struct {
-	links          hostbind.Links
+	links          ssalink.Links
 	linkingGlobals map[*ssa.Global]bool
 	compiler       *Compiler
 	prog           *ssa.Program

@@ -7,7 +7,7 @@ import (
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/bytecodebind"
 	"github.com/goplus/ixgo/internal/interp"
-	"github.com/goplus/ixgo/internal/memo"
+	"github.com/goplus/ixgo/internal/ssamemo"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -49,8 +49,8 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 	}
 	configureSource := func(opts *bytecodebind.Options) {
 		if optimize != nil {
-			opts.SourceMemo = func(index int, installer memo.MemoInstaller) {
-				optimize(installer, source[index])
+			opts.SourceMemo = func(index int, installer bytecodebind.MemoInstaller) {
+				optimize(memoAdapter{installer}, source[index])
 			}
 		}
 		if check := c.ctx.MethodChecker; check != nil {
@@ -76,3 +76,7 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 	}
 	return &LinkedProgram{Artifact: p, Interp: i}, nil
 }
+
+type memoAdapter struct{ bytecodebind.MemoInstaller }
+
+func (memoAdapter) InstallReceiverMemo(*ssamemo.MemoReceiverPlan) {}

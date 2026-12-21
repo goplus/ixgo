@@ -8,7 +8,6 @@ import (
 	"go/printer"
 	"go/token"
 	"go/types"
-	"go/version"
 	"io"
 	"math"
 	"reflect"
@@ -17,33 +16,29 @@ import (
 	"strings"
 
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/backend/bytecode/file"
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/bytecodebind"
 	"github.com/goplus/ixgo/internal/bytecodegen"
-	"github.com/goplus/ixgo/internal/hostbind"
+	"github.com/goplus/ixgo/internal/bytecodelink"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/ssalink"
 	"github.com/goplus/ixgo/internal/ssarules"
 	"github.com/goplus/ixgo/load"
-	"github.com/goplus/ixgo/reg"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
 // Program is a portable bytecode artifact.
-type Program = bc.Program
+type Program = file.Program
 
 // MarshalBytecode encodes a bytecode artifact with its file envelope.
-func MarshalBytecode(p *Program) ([]byte, error) { return bc.Marshal(p) }
+func MarshalBytecode(p *Program) ([]byte, error) { return file.Marshal(p) }
 
 // WriteBytecode encodes a bytecode artifact to w.
 func WriteBytecode(w io.Writer, p *Program) error {
-	data, err := MarshalBytecode(p)
-	if err != nil {
-		return err
-	}
-	_, err = w.Write(data)
-	return err
+	return file.Write(w, p)
 }
 
 // Compiler compiles or loads bytecode using a context's host packages.
@@ -111,121 +106,26 @@ func (c *Compiler) linkWithOptions(p *Program, configure func(*bytecodebind.Opti
 }
 
 func (c *Compiler) linkTypes(p *Program, dec *bc.TypeIndex, configure func(*bytecodebind.Options)) (*interp.Interp, error) {
-	if p.GOOS != runtime.GOOS || p.GOARCH != runtime.GOARCH || p.Compiler != runtime.Compiler || !compatibleVersion(p.GoVersion, runtime.Version()) {
-		return nil, fmt.Errorf("bytecode: incompatible runtime %s/%s %s %s", p.GOOS, p.GOARCH, p.Compiler, p.GoVersion)
-	}
 	mode := ixgo.Mode(p.Mode)
 	if mode&ixgo.DisableRecover != c.ctx.Mode&ixgo.DisableRecover || p.GC != (c.ctx.Mode&ixgo.ExperimentalSupportGC != 0) {
 		return nil, fmt.Errorf("bytecode: incompatible structural mode")
 	}
-	loader := c.ctx.Loader
-	for _, pkg := range p.Packages {
-		if pkg.Host {
-			if _, err := loader.Import(pkg.Path); err != nil {
-				return nil, fmt.Errorf("bytecode: host package %s: %w", pkg.Path, err)
-			}
-		}
-	}
-	external := func(name string) (reflect.Value, bool) {
-		if c.ResolveHost != nil {
-			if v, ok := c.ResolveHost(name); ok {
-				return v, true
-			}
-		}
-		return c.ctx.LookupExternal(name)
-	}
-	resolver := hostbind.Resolver{External: external, Installed: loader.Installed, ReflectType: loader.LookupReflect}
-	source := make(map[string]bool)
-	for _, pkg := range p.Packages {
-		source[pkg.Path] = !pkg.Host
-	}
-	externals := make(map[string]bc.External, len(p.Externals))
-	for _, e := range p.Externals {
-		externals[e.Symbol] = e
-	}
-	globals := make(map[string]reflect.Value)
-	for _, g := range p.Globals {
-		if !g.Host {
-			continue
-		}
-		pkgPath, name, ok := splitSymbol(g.Name)
-		if ok {
-			globals[g.Name] = resolver.InstalledGlobal(pkgPath, name)
-		}
-	}
 	ctx := c.ctx
-	opts := bytecodebind.Options{
-		Config: c.Config, ResolveType: loader.LookupReflect, Debug: c.Config.Debug,
-		ExternalMethod: c.ctx.LookupExternalMethod, DirectMethod: reg.LookupDirectCallMethod,
-		MethodVersion: func() uint64 { return ctx.ExternalVersion() + reg.DirectCallMethodVersion() },
-		LinkHost:      resolver.LinkFunction,
-		ResolveDirect: func(symbol string, sig *types.Signature) (reg.DirectCallAdapter, bool) {
-			if _, ok := external(symbol); ok || externals[symbol].Link {
-				return nil, false
-			}
-			a, ok := reg.LookupDirectCall(symbol)
-			return a, ok && hostbind.DirectCallTypesCompatible(func(path string) bool { return source[path] }, sig)
-		},
-		ResolveValue: func(v bc.Value) (interp.Value, error) {
-			if v.Kind == bc.ValueGlobal {
-				if addr := globals[v.Text]; addr.IsValid() {
-					return addr.Interface(), nil
-				}
-				if addr, ok := c.ctx.LookupExternal(v.Text); ok {
-					return addr.Interface(), nil
+	loader := ctx.Loader
+	return bytecodelink.Bind(p, dec, bytecodelink.Host{
+		Config:    c.Config,
+		Import:    func(path string) error { _, err := loader.Import(path); return err },
+		Installed: loader.Installed, ReflectType: loader.LookupReflect,
+		External: func(name string) (reflect.Value, bool) {
+			if c.ResolveHost != nil {
+				if v, ok := c.ResolveHost(name); ok {
+					return v, true
 				}
 			}
-			return nil, fmt.Errorf("bytecode: unresolved %s %q", v.Kind, v.Text)
+			return ctx.LookupExternal(name)
 		},
-		ResolveGlobal: func(name string) (reflect.Value, bool) {
-			if v, ok := external(name); ok {
-				return v, true
-			}
-			if path, key, ok := splitSymbol(name); ok {
-				v := resolver.InstalledGlobal(path, key)
-				return v, v.IsValid()
-			}
-			return reflect.Value{}, false
-		},
-		ResolveOverride: external,
-		ResolveHost: func(symbol string) (reflect.Value, bool) {
-			if v, ok := external(symbol); ok {
-				return v, true
-			}
-			e, ok := externals[symbol]
-			if !ok || e.Link {
-				return reflect.Value{}, false
-			}
-			var recv types.Type
-			if e.Receiver != 0 {
-				var err error
-				recv, err = dec.Type(e.Receiver)
-				if err != nil {
-					return reflect.Value{}, false
-				}
-			}
-			return resolver.InstalledFunction(e.Package, e.Name, recv)
-		},
-	}
-	if configure != nil {
-		configure(&opts)
-	}
-	return bytecodebind.BindValidated(p, dec, opts)
-}
-
-func compatibleVersion(a, b string) bool {
-	stable := func(v string) bool {
-		return version.IsValid(v) && strings.Trim(strings.TrimPrefix(v, "go"), "0123456789.") == ""
-	}
-	return a == b || stable(a) && stable(b) && version.Lang(a) == version.Lang(b)
-}
-
-func splitSymbol(symbol string) (string, string, bool) {
-	i := strings.LastIndexByte(symbol, '.')
-	if i < 0 {
-		return "", "", false
-	}
-	return symbol[:i], symbol[i+1:], true
+		LookupExternal: ctx.LookupExternal, ExternalMethod: ctx.LookupExternalMethod, ExternalVersion: ctx.ExternalVersion,
+	}, configure)
 }
 
 // Compile lowers SSA into bytecode and links it with the current host bindings.
@@ -241,7 +141,7 @@ func (c *Compiler) Compile(pkg *ssa.Package) (*interp.Interp, error) {
 }
 
 type sourceCompiler struct {
-	links          hostbind.Links
+	links          ssalink.Links
 	linkErr        error
 	compiler       *Compiler
 	pkg            *ssa.Package
@@ -278,7 +178,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 			s.program.RuntimeTypeNames = append(s.program.RuntimeTypeNames, bc.RuntimeName{Type: id, Package: p.Path(), Name: name})
 		}
 	}
-	s.links, err = hostbind.IndexLinks(pkg.Prog, func(p *ssa.Package) []*load.LinkSym {
+	s.links, err = ssalink.IndexLinks(pkg.Prog, func(p *ssa.Package) []*load.LinkSym {
 		if src := c.ctx.SourcePackage(p.Pkg.Path()); src != nil && src.Package == p.Pkg {
 			return src.Links
 		}
@@ -437,7 +337,7 @@ func (s *sourceCompiler) global(g *ssa.Global) string {
 	if link := s.links.Global(g); link != nil {
 		t := link.Linkname
 		if target := s.links.SourceGlobal(t); target != nil {
-			if hostbind.GlobalInitialized(g) && hostbind.GlobalInitialized(target) {
+			if ssalink.GlobalInitialized(g) && ssalink.GlobalInitialized(target) {
 				s.linkErr = fmt.Errorf("duplicated definition of symbol %s.%s, from %s and %s", t.PkgPath, t.Name, link.PkgPath, t.PkgPath)
 			}
 			out.External, out.Host, out.Alias = false, false, s.global(target)

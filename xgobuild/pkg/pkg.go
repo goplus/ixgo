@@ -25,6 +25,7 @@ package pkg
 //go:generate go run ../../cmd/qexp -lazy -outdir ../../pkg github.com/goplus/xgo/env
 
 import (
+	_ "github.com/goplus/ixgo/xgobuild/pkg/builtin"
 	_ "github.com/goplus/ixgo/xgobuild/pkg/dql"
 	_ "github.com/goplus/ixgo/xgobuild/pkg/encoding"
 	_ "github.com/goplus/ixgo/xgobuild/pkg/gsh"
