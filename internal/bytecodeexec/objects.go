@@ -2,9 +2,7 @@ package bytecodeexec
 
 import (
 	"fmt"
-	"go/ast"
 	"go/token"
-	"go/types"
 	"reflect"
 	"unsafe"
 
@@ -15,15 +13,7 @@ import (
 )
 
 // DebugRef is a cached source event with an optional observed variable value.
-type DebugRef struct {
-	Function string
-	FileSet  *token.FileSet
-	Pos      token.Pos
-	Object   types.Object
-	Expr     ast.Expr
-	IsAddr   bool
-	Value    interp.Value
-}
+type DebugRef = interp.DebugRef
 
 type DebugInstruction struct {
 	Tracker  *interp.ExecutionTracker

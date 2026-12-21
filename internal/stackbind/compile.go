@@ -21,7 +21,6 @@ package stackbind
 
 import (
 	"fmt"
-	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -56,6 +55,8 @@ type Options struct {
 	Sizes          types.Sizes
 	Offsetof       func(token.Pos, []ssa.Value) (int64, error)
 	Debug          func(DebugRef)
+	Enter, Leave   interp.Instruction
+	EntryAfter     func(ssa.Instruction) bool // prologue location for an incremental body
 	SkipArrayDeref func(*ssa.UnOp) bool
 	CacheFieldAddr bool
 	GC             bool // release dead references at runtime.GC and channel operations
@@ -74,15 +75,7 @@ type Options struct {
 }
 
 // DebugRef carries source metadata and the observed register value.
-type DebugRef struct {
-	Function string
-	Pos      token.Pos
-	Object   types.Object
-	Expr     ast.Expr
-	IsAddr   bool
-	FileSet  *token.FileSet
-	Value    any
-}
+type DebugRef = interp.DebugRef
 
 type shortCallSite struct {
 	pc          int
@@ -123,7 +116,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	c := compiler{interp: target.Interp, options: options, registers: make(map[ssa.Value]register), fset: fn.Prog.Fset}
 	c.Code = interp.Code{Args: target.Args, Results: target.Results, Env: target.Env, Base: target.Base, ChildFrame: -1, Stack: make([]value, target.Results)}
 	c.RunMode = target.RunMode & (interp.RunTracked | interp.RunRecovery)
-	if fn.Recover != nil {
+	if fn.Recover != nil || options.Leave != nil {
 		c.RunMode |= interp.RunRecovery
 	}
 	// Publish the mode before lowering instructions so recursive calls can use
@@ -139,7 +132,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	var instructions []ssa.Instruction
 	var returns []int
 	var memoPCs map[ssa.Instruction]int
-	if options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil {
+	if options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil && options.Enter == nil && options.Leave == nil {
 		memoPCs = make(map[ssa.Instruction]int)
 	}
 	outerDefers, hasRunDefers := false, false
@@ -193,7 +186,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 					pos = fn.Syntax().End()
 				}
 				positions = append(positions, pos)
-				if options.Layout != nil || options.GC {
+				if options.Layout != nil || options.GC || options.EntryAfter != nil {
 					instructions = append(instructions, instr)
 				}
 			}
@@ -204,7 +197,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 		return fmt.Errorf("stackbind: %s: instruction count exceeds PC range", fn)
 	}
 	var named []register
-	if outerDefers && !hasRunDefers {
+	if (outerDefers || options.Leave != nil) && !hasRunDefers {
 		named = c.namedResults(fn)
 		for _, pc := range returns {
 			c.Instructions[pc] = bindDeferredReturn(c.Instructions[pc], named)
@@ -218,10 +211,27 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	for _, call := range c.shortCalls {
 		c.Instructions[call.pc] = bindOneArg(call.fn, call.arg, call.result, c.ChildFrame < 0)
 	}
+	if options.Enter != nil || options.Leave != nil {
+		start := interp.BindFuncEntry(options.Enter, options.Leave)
+		wrap := func(pc int) {
+			first := c.Instructions[pc]
+			c.Instructions[pc] = func(fr *frame) { start(fr); first(fr) }
+		}
+		if options.EntryAfter != nil {
+			for pc, instr := range instructions {
+				if options.EntryAfter(instr) && pc+1 < len(c.Instructions) {
+					wrap(pc + 1)
+					break
+				}
+			}
+		} else {
+			wrap(0)
+		}
+	}
 	if memoPCs != nil {
 		options.Memo(&memoInstaller{compiler: &c, target: target, fn: fn, returns: returns, pcs: memoPCs}, fn)
 	}
-	c.ShortLeaf = !c.memoBound && options.Observe == nil && shortLeaf(fn)
+	c.ShortLeaf = options.Enter == nil && options.Leave == nil && !c.memoBound && options.Observe == nil && shortLeaf(fn)
 	if options.Observe == nil {
 		c.planCleanup(sig)
 	}
@@ -235,9 +245,13 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 		c.bindGC(fn, instructions, named)
 	}
 	target.Code = c.Code
-	target.SetRecoverBlock(-1)
 	if fn.Recover != nil {
 		target.SetRecoverBlock(fn.Recover.Index)
+	} else {
+		target.SetRecoverBlock(-1)
+		if options.Leave != nil {
+			target.RunMode |= interp.RunRecovery
+		}
 	}
 	target.Metadata = interp.Metadata{Name: fn.String(), ShortName: fn.Name(), Signature: sig, Entry: fn.Pos(), FileSet: c.fset, SourcePositions: positions}
 	if options.Layout != nil {

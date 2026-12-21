@@ -20,6 +20,8 @@ type BackendRuntime = core.Interp
 type CompileOptions struct {
 	Config      InterpConfig
 	ResolveHost func(string) (reflect.Value, bool)
+	// FuncHook binds callbacks to a source function during compilation.
+	FuncHook func(*ssa.Function) (enter, leave core.Instruction)
 }
 
 // Backend compiles SSA for a Context. A registered backend may be used by

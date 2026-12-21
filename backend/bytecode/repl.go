@@ -29,7 +29,7 @@ func replNamedKey(t *types.Named) (namedTypeKey, bool) {
 	return namedTypeKey{}, false
 }
 
-func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config interp.Config, resolve func(string) (reflect.Value, bool), capture func([]reflect.Type, []any)) (*interp.Interp, *replRevision, error) {
+func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config interp.Config, resolve func(string) (reflect.Value, bool), hook func(*ssa.Function) (interp.Instruction, interp.Instruction), capture func([]reflect.Type, []any)) (*interp.Interp, *replRevision, error) {
 	var last *replstate.State
 	if prev != nil {
 		last = prev.State
@@ -39,12 +39,15 @@ func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config int
 		maps.Copy(s.namedTypes, prev.namedTypes)
 	}
 	layouts := make(map[string]replstate.Layout)
-	c := &Compiler{ctx: ctx, Config: config, ResolveHost: resolve}
+	c := &Compiler{ctx: ctx, Config: config, ResolveHost: resolve, funcHook: hook}
 	bodies := make(map[*ssa.Function]*interp.Function)
 	source := make(map[int]*ssa.Function)
 	captures := make(map[int]map[int][]bc.TypeID)
+	var callbacks callbackSources
+	bound := make(map[*interp.Function]bytecodeexec.Code)
 	p, err := c.lowerWithLayout(pkg, func(index int, f *functionCompiler) {
 		source[index] = f.fn
+		callbacks.collect(index, f)
 		if f.fn.Pkg != pkg || (f.fn.Name() != "main" && f.fn.Name() != "init") {
 			return
 		}
@@ -75,6 +78,8 @@ func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config int
 		return nil, nil, err
 	}
 	i, err := c.linkWithOptions(p, func(o *bytecodebind.Options) {
+		callbacks.bind(c, o)
+		o.SourceFileSet = pkg.Prog.Fset
 		o.ReuseNamedType = func(t *types.Named) reflect.Type {
 			if k, ok := replNamedKey(t); ok {
 				return s.namedTypes[k]
@@ -101,6 +106,7 @@ func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config int
 		}
 		o.BoundCode = func(index int, fn *interp.Function, code bytecodeexec.Code, rt func(bc.TypeID) (reflect.Type, error)) error {
 			bodies[source[index]] = fn
+			bound[fn] = code
 			for pc, ids := range captures[index] {
 				ts := make([]reflect.Type, len(ids))
 				for j, id := range ids {
@@ -129,7 +135,7 @@ func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config int
 	if err != nil {
 		return nil, nil, err
 	}
-	err = s.Run(last, pkg, i, func(fn *ssa.Function) *interp.Function { return bodies[fn] }, layouts, func(f *interp.Function, pc int) { f.Dispatch.(bytecodeexec.Code)[pc].Skip = true })
+	err = s.Run(last, pkg, i, func(fn *ssa.Function) *interp.Function { return bodies[fn] }, layouts, func(f *interp.Function, pc int) { bound[f][pc].Skip = true })
 	if err != nil {
 		return nil, nil, err
 	}

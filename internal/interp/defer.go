@@ -74,6 +74,20 @@ func RunDefers(fr *Frame) {
 // DeferredBuiltin is executable code with arguments captured by a binder.
 type DeferredBuiltin func(*Frame, []Value)
 
+// BindFuncEntry prepares a prologue that schedules leave after user defers.
+func BindFuncEntry(enter, leave Instruction) Instruction {
+	if leave == nil {
+		return enter
+	}
+	deferred := DeferredBuiltin(func(fr *Frame, _ []Value) { leave(fr) })
+	return func(fr *Frame) {
+		fr.PushDefer(&Defer{Fn: deferred})
+		if enter != nil {
+			enter(fr)
+		}
+	}
+}
+
 func PushOuterDefer(owner Value, d *Defer) {
 	head, ok := owner.(**Defer)
 	if !ok {

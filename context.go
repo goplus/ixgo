@@ -274,7 +274,7 @@ func (ctx *Context) SetLeastCallForEnablePool(count int) {
 }
 
 // SetDebug enables debug metadata and sets the callback for subsequent
-// compilations and bytecode loads.
+// compilations.
 func (ctx *Context) SetDebug(fn func(*DebugInfo)) {
 	ctx.debugFunc = fn
 	ctx.enableDebug()
@@ -358,6 +358,9 @@ func (i *PanicInfo) FileSet() *token.FileSet {
 }
 
 func (i *PanicInfo) Position() token.Position {
+	if i == nil || i.fset == nil || i.funcInstr == nil {
+		return token.Position{}
+	}
 	return i.fset.Position(i.Pos())
 }
 
@@ -913,7 +916,7 @@ func (ctx *Context) TestPkg(pkg *ssa.Package, input string, args []string) error
 	interp, err := NewInterp(ctx, pkg)
 	if err != nil {
 		failed = true
-		fmt.Printf("create interp failed: %v\n", err)
+		return fmt.Errorf("create interp failed: %w", err)
 	}
 	defer interp.UnsafeRelease()
 	if err = interp.RunInit(); err != nil {

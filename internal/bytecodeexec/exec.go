@@ -259,3 +259,33 @@ func (d *Instruction) runScalar(stack []interp.Value) any {
 	bits := d.Scalar(operands[0], operands[1])
 	return reflectedNumber(d.ScalarResult, bits)
 }
+
+// BindFuncHooks wraps an individual bound body with its compiled prologue.
+// The unwind path uses the same defer list as user code.
+func BindFuncHooks(fn *interp.Function, code Code, enter, leave interp.Instruction, hasRecover bool, recoverPC obj.PC) {
+	if leave != nil {
+		fn.RunMode |= interp.RunRecovery
+	}
+	fn.Dispatch = hookedCode{code: code, start: interp.BindFuncEntry(enter, leave), leave: leave != nil, hasRecover: hasRecover, recoverPC: recoverPC}
+}
+
+type hookedCode struct {
+	code       Code
+	start      interp.Instruction
+	leave      bool
+	hasRecover bool
+	recoverPC  obj.PC
+}
+
+func (c hookedCode) Run(fr *interp.Frame) {
+	if fr.Function.Interp.Exited() || fr.Cancellation().Canceled() {
+		return
+	}
+	if !c.hasRecover || fr.PC != c.recoverPC {
+		c.start(fr)
+	}
+	c.code.Run(fr)
+	if c.leave && fr.PC == obj.InvalidPC {
+		interp.RunDefers(fr)
+	}
+}
