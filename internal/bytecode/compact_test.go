@@ -10,6 +10,75 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 )
 
+func TestUnmarshalCompactErrors(t *testing.T) {
+	base, err := MarshalCompact(&Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"nil program", base, "invalid compact image"},
+		{"short image", base[:compactHeader-1], "invalid compact image"},
+		{"bad magic", append([]byte("NOPE"), base[4:]...), "invalid compact image"},
+		{"bad version", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint16(b[4:6], compactVersion+1)
+			return b
+		}(), "unsupported compact image version"},
+		{"bad size", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint32(b[6:10], HeaderSize-1)
+			return b
+		}(), "invalid compact uncompressed size"},
+		{"bad stream", append(append([]byte(nil), base[:compactHeader]...), []byte("bad")...), "invalid compact stream"},
+		{"size mismatch", func() []byte {
+			b := append([]byte(nil), base...)
+			binary.LittleEndian.PutUint32(b[6:10], binary.LittleEndian.Uint32(b[6:10])+1)
+			return b
+		}(), "compact size mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p Program
+			if tc.name == "nil program" {
+				if err := UnmarshalCompact(tc.data, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("error = %v", err)
+				}
+				return
+			}
+			if err := UnmarshalCompact(tc.data, &p); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("UnmarshalCompact error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	var p Program
+	if err := UnmarshalCompact(base, &p); err != nil || p.Main != "main" {
+		t.Fatalf("valid UnmarshalCompact = %#v, %v", p, err)
+	}
+}
+
+func TestReadArtifactCompactValidAndFallback(t *testing.T) {
+	p := &Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}}
+	compact, err := MarshalCompact(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadArtifact(bytes.NewReader(compact))
+	if err != nil || got.Main != p.Main {
+		t.Fatalf("compact ReadArtifact = %#v, %v", got, err)
+	}
+	standard, err := Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = ReadArtifact(bytes.NewReader(standard))
+	if err != nil || got.Main != p.Main {
+		t.Fatalf("standard ReadArtifact = %#v, %v", got, err)
+	}
+}
+
 func TestReadArtifactCompactHeaderErrors(t *testing.T) {
 	base, err := MarshalCompact(&Program{Version: Version, Main: "main", Packages: []Package{{Path: "main", Name: "main"}}})
 	if err != nil {
