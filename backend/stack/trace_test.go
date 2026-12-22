@@ -56,6 +56,42 @@ func run(n int) int { return helper(n) }
 	}
 }
 
+func TestTraceOutputAcrossBackends(t *testing.T) {
+	for _, backend := range []string{"stack", "bytecode"} {
+		t.Run(backend, func(t *testing.T) {
+			var output bytes.Buffer
+			var got any
+			var runErr error
+			logOutput := captureTraceLog(t, func() {
+				ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+				ctx.Backend = backend
+				pkg, err := ctx.LoadFile("config_trace.go", `package main
+func helper(n int) int { return n + 1 }
+func Run(n int) int { return helper(n) }
+`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				i, err := ixgo.NewCompiler(ctx, pkg).NewInterpWithConfig(ixgo.InterpConfig{EnableTracing: true, TraceOutput: &output})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer i.UnsafeRelease()
+				got, runErr = i.RunFunc("Run", 41)
+			})
+			if got != 42 || runErr != nil {
+				t.Fatalf("Run = %v, %v; want 42, nil", got, runErr)
+			}
+			if !strings.Contains(output.String(), "Entering main.helper") {
+				t.Fatalf("trace output = %q", output.String())
+			}
+			if logOutput != "" {
+				t.Fatalf("trace unexpectedly written to standard log: %q", logOutput)
+			}
+		})
+	}
+}
+
 func TestInterpConfigTracingAcrossBackends(t *testing.T) {
 	for _, backend := range []string{"stack", "bytecode"} {
 		t.Run(backend, func(t *testing.T) {

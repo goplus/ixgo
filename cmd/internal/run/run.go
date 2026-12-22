@@ -74,7 +74,7 @@ func runCmd(cmd *base.Command, args []string) {
 		mode |= ixgo.EnableTracing
 	}
 	if !isDir && filepath.Ext(path) == ".ixbc" {
-		config := runner.Config{EnableTracing: mode&ixgo.EnableTracing != 0}
+		config := runner.Config{EnableTracing: mode&ixgo.EnableTracing != 0, TraceOutput: os.Stderr}
 		code, err := bytecode.RunWithConfig(paths[0], args, os.Stdout, config)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

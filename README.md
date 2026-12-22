@@ -180,7 +180,7 @@ return err
 ```
 Usage: ixgo run [build flags] [package or .ixbc file] [arguments...]
   -backend value
-        interpreter backend: stack, bytecode (default stack)
+    	interpreter backend: stack, bytecode (default stack)
   -exp-gc
     	experimental support runtime.GC (default true)
   -mod value
