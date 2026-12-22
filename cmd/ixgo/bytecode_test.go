@@ -103,6 +103,9 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 			if strings.Contains(metadata, "[host package=") {
 				t.Fatalf("ixbc metadata contains redundant host labels:\n%s", metadata)
 			}
+			if !strings.Contains(metadata, "\nEmbedded SSA trace: no\nRecover: enabled\nGC: disabled\n") {
+				t.Fatalf("ixbc metadata missing control status:\n%s", metadata)
+			}
 			wantEntries := []string{"Main package: \"main\"", "Packages:", "\n  \"main\" <bytecode>\n", "Types:", "Functions:", "\"main.main\":", "Globals:", "\"main.init$guard\":", "Externals:"}
 			if source.minimal {
 				wantEntries = append(wantEntries, "\n  \"fmt\"\n", "\n  \"errors\"\n", "\nImports: 1\n  \"github.com/goplus/ixgo/pkg/fmt\"\n\nTypes:", "\"fmt.Println\":")
@@ -143,6 +146,33 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 		stdout, stderr := checkStreams(0, bin, "run", printPath)
 		if strings.TrimSpace(stdout) != "builtin output" || stderr != "" {
 			t.Fatalf("%s builtin print streams: stdout=%q stderr=%q", bin, stdout, stderr)
+		}
+	}
+	traceSource := filepath.Join(dir, "trace.go")
+	if err := os.WriteFile(traceSource, []byte(`package main
+func helper(n int) int { return n + 1 }
+func main() { println(helper(41)) }
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tracePath := filepath.Join(dir, "trace.ixbc")
+	check(0, ixgo, "build", "-o", tracePath, traceSource)
+	tracedPath := filepath.Join(dir, "traced.ixbc")
+	check(0, ixgo, "build", "-ssa-trace", "-o", tracedPath, traceSource)
+	if got := check(0, ixbc, tracePath); !strings.Contains(got, "\nEmbedded SSA trace: no\n") {
+		t.Fatalf("untraced artifact metadata missing trace status:\n%s", got)
+	}
+	tracedInfo := check(0, ixbc, tracedPath)
+	if !strings.Contains(tracedInfo, "\nEmbedded SSA trace: yes") {
+		t.Fatalf("traced artifact metadata missing trace status:\n%s", tracedInfo)
+	}
+	if got := check(0, ixgo, "info", tracedPath); got != tracedInfo {
+		t.Fatalf("ixgo info traced artifact: got %q, want %q", got, tracedInfo)
+	}
+	for _, path := range []string{tracePath, tracedPath} {
+		stdout, stderr := checkStreams(0, ixbc, "run", "-ssa-trace", path)
+		if strings.TrimSpace(stdout) != "42" || !strings.Contains(stderr, "Entering main.helper") {
+			t.Fatalf("ixbc -ssa-trace %s: stdout=%q stderr=%q", path, stdout, stderr)
 		}
 	}
 	bad := filepath.Join(dir, "invalid.ixbc")

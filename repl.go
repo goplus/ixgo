@@ -49,7 +49,6 @@ const (
 	replInitMarker = "__ixgo_repl_init_boundary__"
 	replUsed       = "__ixgo_repl_used__"
 	replEval       = "__ixgo_repl_eval__"
-	markReplMain   = true
 )
 
 type replBackend struct {
@@ -268,10 +267,7 @@ func (r *Repl) runRevision(pkg *ssa.Package) (Compiler, *Interp, error) {
 func (r *Repl) buildSource(expr string, tok token.Token) string {
 	v0 := strings.Join(r.imports, "\n")
 	v1 := strings.Join(r.globals, "\n") + "\nvar _ = " + replInitMarker + "()\n"
-	v2 := strings.Join(r.infuncs, "\n")
-	if markReplMain {
-		v2 += "\n" + replInitMarker + "()\n"
-	}
+	v2 := strings.Join(r.infuncs, "\n") + "\n" + replInitMarker + "()\n"
 	switch tok {
 	case token.IMPORT:
 		v0 += "\n" + expr

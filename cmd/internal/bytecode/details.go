@@ -42,8 +42,16 @@ func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
 	}
 
 	w := bufio.NewWriter(out)
-	fmt.Fprintf(w, "Bytecode version: %d\nMain package: %q\nTarget: %q/%q\nToolchain: %q (%q)\n",
-		p.Version, p.Main, p.GOOS, p.GOARCH, p.GoVersion, p.Compiler)
+	recoverStatus := "enabled"
+	if p.Mode&bc.ModeDisableRecover != 0 {
+		recoverStatus = "disabled"
+	}
+	gcStatus := "disabled"
+	if p.GC {
+		gcStatus = "enabled"
+	}
+	fmt.Fprintf(w, "Bytecode version: %d\nMain package: %q\nTarget: %q/%q\nToolchain: %q (%q)\nEmbedded SSA trace: %s\nRecover: %s\nGC: %s\n",
+		p.Version, p.Main, p.GOOS, p.GOARCH, p.GoVersion, p.Compiler, traceSummary(p), recoverStatus, gcStatus)
 	fmt.Fprintf(w, "\nPackages: %d\n", len(p.Packages))
 	for _, pkg := range p.Packages {
 		var suffix string
@@ -101,6 +109,19 @@ func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
 		fmt.Fprintln(w)
 	}
 	return w.Flush()
+}
+
+func traceSummary(p *bc.Program) string {
+	count := 0
+	for _, f := range p.Functions {
+		if len(f.Trace) != 0 {
+			count++
+		}
+	}
+	if count == 0 {
+		return "no"
+	}
+	return fmt.Sprintf("yes (%d/%d functions)", count, len(p.Functions))
 }
 
 func quoteControl(s string) string {

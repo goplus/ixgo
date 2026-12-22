@@ -31,6 +31,7 @@ import (
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/ssatrace"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -181,7 +182,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 				}
 				if options.Trace {
 					_, isReturn := instr.(*ssa.Return)
-					point := interp.TracePoint{Block: -1, Text: traceText(instr), Instruction: instr.String(), Returns: isReturn}
+					point := interp.TracePoint{Block: -1, Text: ssatrace.Text(instr), Instruction: instr.String(), Returns: isReturn}
 					if blockStart {
 						point.Block = int32(block.Index)
 						point.Comment = block.Comment
@@ -354,13 +355,6 @@ func shortLeaf(fn *ssa.Function) bool {
 		}
 	}
 	return true
-}
-
-func traceText(instr ssa.Instruction) string {
-	if v, ok := instr.(ssa.Value); ok {
-		return fmt.Sprintf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
-	}
-	return fmt.Sprintf("\t%-20T %v\n", instr, instr)
 }
 
 func (c *compiler) reg(v ssa.Value) register {

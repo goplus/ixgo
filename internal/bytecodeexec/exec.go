@@ -73,13 +73,14 @@ type Code []Instruction
 
 func (code Code) Run(fr *interp.Frame) {
 	cancel := fr.Cancellation()
+	traced := fr.Function.Metadata.Trace != nil
 	for fr.PC != obj.InvalidPC && !fr.Function.Interp.Exited() && !cancel.Canceled() {
 		d := &code[fr.PC]
 		fr.PC++
 		if d.Skip {
 			continue
 		}
-		if d.Trace != nil {
+		if traced && d.Trace != nil {
 			interp.TraceBefore(fr, *d.Trace)
 		}
 		s := fr.Stack
@@ -140,7 +141,7 @@ func (code Code) Run(fr *interp.Frame) {
 				clear(fr.Phi)
 			}
 			interp.RunReturn0(fr)
-			if d.Trace != nil {
+			if traced && d.Trace != nil {
 				interp.TraceReturn(fr, *d.Trace)
 			}
 			return

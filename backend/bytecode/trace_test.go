@@ -12,6 +12,31 @@ import (
 	"github.com/goplus/ixgo/backend/bytecode/runner"
 )
 
+func TestCompileConfigDisablesTraceMetadata(t *testing.T) {
+	ctx := ixgo.NewContext(ixgo.EnableTracing)
+	pkg, err := ctx.LoadFile("config_trace.go", `package main
+func helper(n int) int { return n + 1 }
+func run(n int) int { return helper(n) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	c.Config.EnableTracing = false
+	p, err := bytecode.ExportBytecode(c, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Functions) == 0 {
+		t.Fatal("exported program has no functions")
+	}
+	for _, fn := range p.Functions {
+		if len(fn.Trace) != 0 {
+			t.Fatalf("function %s retained trace metadata with tracing disabled", fn.Name)
+		}
+	}
+}
+
 func TestArtifactTracing(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

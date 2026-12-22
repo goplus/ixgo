@@ -60,7 +60,7 @@ const (
 	DisableCustomBuiltin                            // Disable load custom builtin func
 	EnableDumpImports                               // print import packages
 	EnableDumpInstr                                 // Print packages & SSA instruction code
-	EnableTracing                                   // Print a trace of all instructions as they are interpreted.
+	EnableTracing                                   // Print a trace of all instructions as they are interpreted (written through the standard log package).
 	EnablePrintAny                                  // Enable builtin print for any type ( struct/array )
 	EnableNoStrict                                  // Enable no strict mode
 	ExperimentalSupportGC                           // experimental support runtime.GC

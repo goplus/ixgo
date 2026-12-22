@@ -25,6 +25,7 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/internal/ssalink"
 	"github.com/goplus/ixgo/internal/ssarules"
+	"github.com/goplus/ixgo/internal/ssatrace"
 	"github.com/goplus/ixgo/load"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
@@ -171,7 +172,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 	if pkg == nil || pkg.Prog == nil || pkg.Pkg == nil {
 		return nil, fmt.Errorf("bytecode: missing SSA package")
 	}
-	s := &sourceCompiler{compiler: c, pkg: pkg, types: enc, bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string), trace: c.Config.EnableTracing || c.ctx.Mode&ixgo.EnableTracing != 0}
+	s := &sourceCompiler{compiler: c, pkg: pkg, types: enc, bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string), trace: c.Config.EnableTracing}
 	names := newScopedNames(c.ctx.NestedMap())
 	s.types.ScopedName = func(id bc.TypeID, t *types.Named) {
 		name := names.name(t)
@@ -509,7 +510,7 @@ func (f *functionCompiler) compile() error {
 			f.code.Code = append(f.code.Code, d)
 			if f.trace {
 				_, isReturn := in.(*ssa.Return)
-				point := bc.TracePoint{Block: -1, Text: traceText(in), Instruction: in.String(), Returns: isReturn}
+				point := bc.TracePoint{Block: -1, Text: ssatrace.Text(in), Instruction: in.String(), Returns: isReturn}
 				if blockStart {
 					point.Block = int32(b.Index)
 					point.Comment = b.Comment
@@ -544,13 +545,6 @@ func (f *functionCompiler) appendSynthetic(d bc.Instruction, pos token.Pos) {
 	if f.collectSource {
 		f.sourceInstrs = append(f.sourceInstrs, nil)
 	}
-}
-
-func traceText(instr ssa.Instruction) string {
-	if v, ok := instr.(ssa.Value); ok {
-		return fmt.Sprintf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
-	}
-	return fmt.Sprintf("\t%-20T %v\n", instr, instr)
 }
 
 func (f *functionCompiler) numeric() {

@@ -16,12 +16,25 @@ import (
 // Main handles the standalone ixbc command.
 func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "run" {
-		if len(args) < 2 {
-			fmt.Fprintln(stderr, "Usage: ixbc run <bytecode-file> [args...]")
+		flags := flag.NewFlagSet("ixbc run", flag.ContinueOnError)
+		flags.SetOutput(stderr)
+		var trace bool
+		flags.BoolVar(&trace, "ssa-trace", false, "trace interpreter code")
+		flags.Usage = func() {
+			fmt.Fprintln(stderr, "Usage: ixbc run [-ssa-trace] <bytecode-file> [args...]")
+		}
+		if err := flags.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
 			return 2
 		}
-		path := args[1]
-		code, err := Run(path, args[2:], stdout)
+		if flags.NArg() < 1 {
+			flags.Usage()
+			return 2
+		}
+		path := flags.Arg(0)
+		code, err := RunWithConfig(path, flags.Args()[1:], stdout, runner.Config{EnableTracing: trace})
 		if err != nil {
 			fmt.Fprintf(stderr, "ixbc: %v\n", err)
 		}
@@ -30,7 +43,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 
 	flags := flag.NewFlagSet("ixbc", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Usage = func() { fmt.Fprintln(stderr, "Usage: ixbc <bytecode-file>\n       ixbc run <bytecode-file> [args...]") }
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: ixbc <bytecode-file>\n       ixbc run [-ssa-trace] <bytecode-file> [args...]")
+	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0

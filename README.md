@@ -121,11 +121,19 @@ ixgo build -o program.ixbc ./main.go
 ixbc program.ixbc
 ixgo info program.ixbc
 ixbc run program.ixbc arg1 arg2
+ixbc run -ssa-trace program.ixbc arg1 arg2
 ixgo run program.ixbc arg1 arg2
 ```
 
 `ixgo build -o` exports standard bytecode. Add `-compact` for the compressed
 format. `ixgo run` selects the Bytecode runtime for `.ixbc` input.
+`ixgo build -ssa-trace -o program.ixbc` embeds trace metadata in the artifact,
+and `ixgo run -ssa-trace program.ixbc` (or `ixbc run -ssa-trace program.ixbc`)
+traces artifact execution. Trace output is written through the standard `log`
+package (stderr). `ixbc program.ixbc` and `ixgo info program.ixbc` report
+whether embedded SSA trace metadata is present, along with the recover and GC
+control status. Trace metadata is an optional v1 extension field, so older v1
+readers reject traced artifacts as an unknown field.
 
 The commands above auto-detect standard and compact artifacts when reading files.
 `ixbc program.ixbc` and `ixgo info program.ixbc` validate the file and list
@@ -145,7 +153,9 @@ configure and obtain an interpreter backed by registered host packages, and
 `Run` to execute a command with arguments. The file API, runner, and `ixbc`
 all build without SSA. The standalone `ixbc` registers standard library, XGo,
 and interpreter-specific bindings. Applications embedding `runner` can choose
-which bindings to register.
+which bindings to register. `runner.Run` and its config variants derive
+`DisableRecover` from the artifact structural mode; use `Link` or
+`LinkWithTypes` when a caller-supplied mode must be validated strictly.
 
 For example, given a decoded `program` and a writer `output` (the `DisableRecover` value must match the artifact mode):
 
@@ -173,7 +183,7 @@ Usage: ixgo run [build flags] [package or .ixbc file] [arguments...]
   -ssa
     	print SSA instruction code
   -ssa-trace
-    	trace SSA interpreter code
+        trace interpreter code
   -tags value
     	a comma-separated list of build tags to consider satisfied during the build
   -v	print the names of packages as they are compiled.

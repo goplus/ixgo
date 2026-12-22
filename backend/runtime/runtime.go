@@ -1,4 +1,4 @@
-// Package runtime provides the standard runtime functions for the new interpreter.
+// Package runtime provides the standard runtime functions for the interpreter.
 package runtime
 
 import (
