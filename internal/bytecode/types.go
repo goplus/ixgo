@@ -153,13 +153,14 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 		return 0
 	}
 	id := TypeID(len(e.data.Types) + 1)
+	// Record pointer identity for all types so repeated Add of the same
+	// object avoids structural hashing.
+	e.identity[t] = id
 	if canDedupType(t) {
 		e.active[t] = id
 		// Register before building children so identical types reached
 		// through recursive construction reuse this provisional ID.
 		e.ids.Set(t, id)
-	} else {
-		e.identity[t] = id
 	}
 	if n, ok := t.(*types.Named); ok && n.TypeArgs().Len() != 0 {
 		e.instances.Set(n, id)
@@ -581,7 +582,7 @@ func (d *TypeDecoder) validate() error {
 			}
 			switch n.Kind {
 			case TypeNamed:
-				if m.Receiver == 0 || !ref(m.Receiver) {
+				if m.Package != n.Package || m.Receiver == 0 || !ref(m.Receiver) {
 					return bad()
 				}
 				recv := d.table.Types[m.Receiver-1]

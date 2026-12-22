@@ -537,6 +537,57 @@ func TestBytecodeAnonymousInterfaceIdentity(t *testing.T) {
 	}
 }
 
+func TestBytecodeDedupPointerCache(t *testing.T) {
+	anyType := types.Unalias(types.Universe.Lookup("any").Type())
+	e := NewTypeEncoder()
+	id := e.Add(anyType)
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	if got := e.identity[anyType]; got != id {
+		t.Fatalf("pointer cache entry = %d, want %d", got, id)
+	}
+	other := types.NewInterfaceType(nil, nil)
+	if got := e.Add(other); got != id {
+		t.Fatalf("structurally identical empty interface got ID %d, want %d", got, id)
+	}
+}
+
+func TestBytecodeMethodPackageValidation(t *testing.T) {
+	basic := TypeNode{Kind: TypeBasic, Basic: int(types.Int)}
+	sig := TypeNode{Kind: TypeSignature}
+	packages := []TypePackage{{"a", "a"}, {"b", "b"}}
+	methods := []TypeMethod{{Name: "M", Package: "b", Signature: 2, Receiver: 3}}
+	table := TypeTable{
+		Packages: packages,
+		Types: []TypeNode{
+			basic,
+			sig,
+			{Kind: TypeNamed, Name: "T", Package: "a", Underlying: 1, Methods: methods},
+		},
+	}
+	if _, err := NewTypeDecoder(table); err == nil {
+		t.Fatal("accepted method declared outside the named type package")
+	} else if err.Error() != "bytecode types: invalid node 3 (named)" {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+	methods[0].Package = "a"
+	if _, err := NewTypeDecoder(table); err != nil {
+		t.Fatal(err)
+	}
+	interfaceTable := TypeTable{
+		Packages: packages,
+		Types: []TypeNode{
+			basic,
+			sig,
+			{Kind: TypeInterface, Methods: []TypeMethod{{Name: "M", Package: "a", Signature: 2}}},
+		},
+	}
+	if _, err := NewTypeDecoder(interfaceTable); err != nil {
+		t.Fatalf("rejected interface method package: %v", err)
+	}
+}
+
 func TestBytecodeMethodReceiverValidation(t *testing.T) {
 	basic := TypeNode{Kind: TypeBasic, Basic: int(types.Int)}
 	sig := TypeNode{Kind: TypeSignature}

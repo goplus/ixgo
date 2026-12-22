@@ -771,7 +771,6 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 		return true
 	}
 	ca.Kind = obj.CallKind(1)
-	ca.Signature = f.typ(fn.Signature)
 	ca.Runtime = bc.CallRegisters{Target: ca.Target, DeferStack: ca.DeferStack, Arguments: ca.Arguments, ExtractResults: dests}
 	if len(fn.Blocks) != 0 {
 		a.Kind, a.Call, a.Body = bc.AuxBodyCall, ca, f.body(fn)
