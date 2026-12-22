@@ -126,7 +126,9 @@ ixgo run program.ixbc arg1 arg2
 ```
 
 `ixgo build -o` exports standard bytecode. Add `-compact` for the compressed
-format. `ixgo run` selects the Bytecode runtime for `.ixbc` input.
+format. `ixgo run` selects the Bytecode runtime for `.ixbc` input. `ixgo build`
+enables runtime.GC support by default, matching `ixgo run` and `ixgo test`; pass
+`-exp-gc=false` to omit GC metadata and reduce artifact size.
 `ixgo build -ssa-trace -o program.ixbc` embeds trace metadata in the artifact,
 and `ixgo run -ssa-trace program.ixbc` (or `ixbc run -ssa-trace program.ixbc`)
 traces artifact execution. Trace output is written through the standard `log`
@@ -177,7 +179,7 @@ Usage: ixgo run [build flags] [package or .ixbc file] [arguments...]
   -backend value
         interpreter backend: stack, bytecode (default stack)
   -exp-gc
-    	experimental support runtime.GC
+        experimental support runtime.GC (default true)
   -mod value
     	module download mode to use: readonly, vendor, or mod.
   -ssa
@@ -197,6 +199,8 @@ ixgo                       # run repl mode, support Go/XGo
 ixgo repl                  # run repl mode, support Go/XGo
 ixgo repl -go              # run repl mode, disable XGo syntax
 ```
+
+The REPL enables runtime.GC support by default; use `-exp-gc=false` to disable it.
 
 ### ixgo test unsupported features
 

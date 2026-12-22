@@ -43,6 +43,7 @@ var (
 	flagGoOnly    bool
 	flagDumpInstr bool
 	flagTrace     bool
+	flagExpGC     bool
 )
 
 func init() {
@@ -52,6 +53,7 @@ func init() {
 	flag.BoolVar(&flagGoOnly, "go", false, "use Go mode only")
 	flag.BoolVar(&flagDumpInstr, "dump", false, "dump SSA instruction code")
 	flag.BoolVar(&flagTrace, "trace", false, "trace interpreter code")
+	flag.BoolVar(&flagExpGC, "exp-gc", true, "experimental support runtime.GC")
 }
 
 // LinerUI implements repl.UI interface.
@@ -132,6 +134,9 @@ func runCmd(cmd *base.Command, args []string) {
 	}
 	if flagTrace {
 		mode |= ixgo.EnableTracing
+	}
+	if flagExpGC {
+		mode |= ixgo.ExperimentalSupportGC
 	}
 	var r *repl.REPL
 	ixgo.RegisterCustomBuiltin("exit", func() {

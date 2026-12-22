@@ -103,7 +103,7 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 			if strings.Contains(metadata, "[host package=") {
 				t.Fatalf("ixbc metadata contains redundant host labels:\n%s", metadata)
 			}
-			if !strings.Contains(metadata, "\nEmbedded SSA trace: no\nRecover: enabled\nGC: disabled\n") {
+			if !strings.Contains(metadata, "\nEmbedded SSA trace: no\nRecover: enabled\nGC: enabled\n") {
 				t.Fatalf("ixbc metadata missing control status:\n%s", metadata)
 			}
 			wantEntries := []string{"Main package: \"main\"", "Packages:", "\n  \"main\" <bytecode>\n", "Types:", "Functions:", "\"main.main\":", "Globals:", "\"main.init$guard\":", "Externals:"}
@@ -159,8 +159,13 @@ func main() { println(helper(41)) }
 	check(0, ixgo, "build", "-o", tracePath, traceSource)
 	tracedPath := filepath.Join(dir, "traced.ixbc")
 	check(0, ixgo, "build", "-ssa-trace", "-o", tracedPath, traceSource)
-	if got := check(0, ixbc, tracePath); !strings.Contains(got, "\nEmbedded SSA trace: no\n") {
-		t.Fatalf("untraced artifact metadata missing trace status:\n%s", got)
+	if got := check(0, ixbc, tracePath); !strings.Contains(got, "\nEmbedded SSA trace: no\nRecover: enabled\nGC: enabled\n") {
+		t.Fatalf("untraced artifact metadata missing trace/control status:\n%s", got)
+	}
+	noGCPath := filepath.Join(dir, "nogc.ixbc")
+	check(0, ixgo, "build", "-exp-gc=false", "-o", noGCPath, traceSource)
+	if got := check(0, ixbc, noGCPath); !strings.Contains(got, "\nRecover: enabled\nGC: disabled\n") {
+		t.Fatalf("no-GC artifact metadata missing control status:\n%s", got)
 	}
 	tracedInfo := check(0, ixbc, tracedPath)
 	if !strings.Contains(tracedInfo, "\nEmbedded SSA trace: yes") {
