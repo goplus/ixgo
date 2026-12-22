@@ -358,9 +358,6 @@ func main() {
 }
 
 func TestGCChannelSafepoints(t *testing.T) {
-	if ixgo.IsLLGo {
-		t.Skip("skip llgo: finalizer scheduling is runtime-dependent")
-	}
 	for _, park := range []string{
 		`<-release`,
 		`_, _ = <-release`,
@@ -418,9 +415,6 @@ waitFinalizer:
 }
 
 func TestGCLoopValueReclamation(t *testing.T) {
-	if ixgo.IsLLGo {
-		t.Skip("skip llgo: conservative GC may retain dead loop values")
-	}
 	const source = `package main
 import ("runtime"; "time")
 func allocate(finalized chan bool) []byte {

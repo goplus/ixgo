@@ -62,6 +62,7 @@ type Config struct {
 	LookupExternalMethod           func(reflect.Type, string) (reflect.Value, bool)
 	Output                         io.Writer
 	EnablePrintAny                 bool
+	EnableTracing                  bool
 	PanicFunc                      func(*Frame, Source, error) error
 	NewPanic                       func(*Frame, Value) error
 	ExecutionTracker               *ExecutionTracker

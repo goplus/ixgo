@@ -62,6 +62,7 @@ type Options struct {
 	GC             bool // release dead references at runtime.GC and channel operations
 	// PreserveDiagnosticSource keeps original SSA identities for panic callbacks.
 	PreserveDiagnosticSource bool
+	Trace                    bool
 	Memo                     func(MemoInstaller, *ssa.Function)
 	Observe                  func(ssa.Instruction, interp.PC, register) bool // true replaces the emitted instruction with a no-op
 	// Layout reports allocated registers and emitted SSA instructions in PC order.
@@ -131,8 +132,9 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	var positions []token.Pos
 	var instructions []ssa.Instruction
 	var returns []int
+	var traceInstructions []string
 	var memoPCs map[ssa.Instruction]int
-	if options.Memo != nil && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil && options.Enter == nil && options.Leave == nil {
+	if options.Memo != nil && !options.Trace && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil && options.Enter == nil && options.Leave == nil {
 		memoPCs = make(map[ssa.Instruction]int)
 	}
 	outerDefers, hasRunDefers := false, false
@@ -141,6 +143,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 			return fmt.Errorf("stackbind: %s: instruction count exceeds PC range", fn)
 		}
 		c.Blocks = append(c.Blocks, interp.PC(len(c.Instructions)))
+		blockStart := true
 		for _, instr := range block.Instrs {
 			switch instr := instr.(type) {
 			case *ssa.Call:
@@ -175,6 +178,17 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 				}
 				if call, ok := instr.(*ssa.Call); ok && options.EvalCall != nil {
 					run = bindEvalCall(run, options.EvalCall, call, c.registers[call])
+				}
+				if options.Trace {
+					_, isReturn := instr.(*ssa.Return)
+					point := interp.TracePoint{Block: -1, Text: traceText(instr), Instruction: instr.String(), Returns: isReturn}
+					if blockStart {
+						point.Block = int32(block.Index)
+						point.Comment = block.Comment
+						blockStart = false
+					}
+					traceInstructions = append(traceInstructions, point.Instruction)
+					run = interp.BindTrace(run, point)
 				}
 				if memoPCs != nil {
 					memoPCs[instr] = len(c.Instructions)
@@ -231,7 +245,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	if memoPCs != nil {
 		options.Memo(&memoInstaller{compiler: &c, target: target, fn: fn, returns: returns, pcs: memoPCs}, fn)
 	}
-	c.ShortLeaf = options.Enter == nil && options.Leave == nil && !c.memoBound && options.Observe == nil && shortLeaf(fn)
+	c.ShortLeaf = options.Enter == nil && options.Leave == nil && !c.memoBound && !options.Trace && options.Observe == nil && shortLeaf(fn)
 	if options.Observe == nil {
 		c.planCleanup(sig)
 	}
@@ -253,7 +267,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 			target.RunMode |= interp.RunRecovery
 		}
 	}
-	target.Metadata = interp.Metadata{Name: fn.String(), ShortName: fn.Name(), Signature: sig, Entry: fn.Pos(), FileSet: c.fset, SourcePositions: positions}
+	target.Metadata = interp.Metadata{Name: fn.String(), ShortName: fn.Name(), Signature: sig, Entry: fn.Pos(), FileSet: c.fset, SourcePositions: positions, Trace: traceInstructions}
 	if options.Layout != nil {
 		options.Layout(c.registers, instructions)
 	}
@@ -340,6 +354,13 @@ func shortLeaf(fn *ssa.Function) bool {
 		}
 	}
 	return true
+}
+
+func traceText(instr ssa.Instruction) string {
+	if v, ok := instr.(ssa.Value); ok {
+		return fmt.Sprintf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
+	}
+	return fmt.Sprintf("\t%-20T %v\n", instr, instr)
 }
 
 func (c *compiler) reg(v ssa.Value) register {

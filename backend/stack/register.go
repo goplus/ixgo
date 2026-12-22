@@ -1,5 +1,3 @@
-//go:build !ixgo_legacy_stack
-
 package stack
 
 import (

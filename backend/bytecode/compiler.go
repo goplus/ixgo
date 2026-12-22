@@ -57,6 +57,7 @@ func NewCompiler(ctx *ixgo.Context) *Compiler {
 		DisableRecover:                 ctx.Mode&ixgo.DisableRecover != 0,
 		DisableDynamicFuncCallAnalysis: ctx.Mode&ixgo.DisableDynamicFuncCallAnalysis != 0,
 		EnablePrintAny:                 ctx.Mode&ixgo.EnablePrintAny != 0,
+		EnableTracing:                  ctx.Mode&ixgo.EnableTracing != 0,
 	}}
 }
 
@@ -153,6 +154,7 @@ type sourceCompiler struct {
 	externals      map[*ssa.Function]string
 	methodTypes    typeutil.Map
 	lastMethodType bc.TypeID
+	trace          bool
 }
 
 func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
@@ -169,7 +171,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 	if pkg == nil || pkg.Prog == nil || pkg.Pkg == nil {
 		return nil, fmt.Errorf("bytecode: missing SSA package")
 	}
-	s := &sourceCompiler{compiler: c, pkg: pkg, types: enc, bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string)}
+	s := &sourceCompiler{compiler: c, pkg: pkg, types: enc, bodies: make(map[*ssa.Function]uint32), globals: make(map[*ssa.Global]string), externals: make(map[*ssa.Function]string), trace: c.Config.EnableTracing || c.ctx.Mode&ixgo.EnableTracing != 0}
 	names := newScopedNames(c.ctx.NestedMap())
 	s.types.ScopedName = func(id bc.TypeID, t *types.Named) {
 		name := names.name(t)
@@ -408,6 +410,9 @@ func (f *functionCompiler) compile() error {
 	f.code.Code = make([]bc.Instruction, 0, instructions)
 	f.code.Positions = make([]token.Pos, 0, instructions)
 	f.code.Blocks = make([]int, 0, len(fn.Blocks))
+	if f.trace {
+		f.code.Trace = make([]bc.TracePoint, 0, instructions)
+	}
 	// SSA results, parameters and captures each need a register. Constants
 	// and globals discovered during lowering can grow both tables.
 	values += f.code.Args + f.code.Env
@@ -444,6 +449,7 @@ func (f *functionCompiler) compile() error {
 			f.code.Recover = true
 			f.code.RecoverPC = int32(len(f.code.Code))
 		}
+		blockStart := true
 		for i, in := range b.Instrs {
 			switch in := in.(type) {
 			case *ssa.Extract:
@@ -501,6 +507,16 @@ func (f *functionCompiler) compile() error {
 				}
 			}
 			f.code.Code = append(f.code.Code, d)
+			if f.trace {
+				_, isReturn := in.(*ssa.Return)
+				point := bc.TracePoint{Block: -1, Text: traceText(in), Instruction: in.String(), Returns: isReturn}
+				if blockStart {
+					point.Block = int32(b.Index)
+					point.Comment = b.Comment
+					blockStart = false
+				}
+				f.code.Trace = append(f.code.Trace, point)
+			}
 			if f.collectSource {
 				f.sourceInstrs = append(f.sourceInstrs, in)
 			}
@@ -522,9 +538,19 @@ func (f *functionCompiler) compile() error {
 func (f *functionCompiler) appendSynthetic(d bc.Instruction, pos token.Pos) {
 	f.code.Code = append(f.code.Code, d)
 	f.code.Positions = append(f.code.Positions, pos)
+	if f.trace {
+		f.code.Trace = append(f.code.Trace, bc.TracePoint{Block: -1, Text: fmt.Sprintf("\t%-20s %v\n", "synthetic", d.Op), Instruction: d.Op.String()})
+	}
 	if f.collectSource {
 		f.sourceInstrs = append(f.sourceInstrs, nil)
 	}
+}
+
+func traceText(instr ssa.Instruction) string {
+	if v, ok := instr.(ssa.Value); ok {
+		return fmt.Sprintf("\t%-20T %v = %-40v\t%v\n", instr, v.Name(), instr, v.Type())
+	}
+	return fmt.Sprintf("\t%-20T %v\n", instr, instr)
 }
 
 func (f *functionCompiler) numeric() {

@@ -113,9 +113,6 @@ ixgo run -backend=bytecode main.go arg1
 ixgo -backend=bytecode repl
 ```
 
-Build with `go build -tags ixgo_legacy_stack ./cmd/ixgo` to use the legacy
-Stack interpreter. That build supports `-backend=stack`.
-
 ### Inspect and run bytecode files with ixbc
 
 ```shell
@@ -128,8 +125,7 @@ ixgo run program.ixbc arg1 arg2
 ```
 
 `ixgo build -o` exports standard bytecode. Add `-compact` for the compressed
-format. `ixgo run` selects the Bytecode runtime for `.ixbc` input; with an
-`ixgo_legacy_stack` build, use `ixbc run` to execute the exported file.
+format. `ixgo run` selects the Bytecode runtime for `.ixbc` input.
 
 The commands above auto-detect standard and compact artifacts when reading files.
 `ixbc program.ixbc` and `ixgo info program.ixbc` validate the file and list

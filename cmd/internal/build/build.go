@@ -49,7 +49,7 @@ func init() {
 	Cmd.Run = buildCmd
 	flag.StringVar(&output, "o", "", "write bytecode to a .ixbc file")
 	flag.BoolVar(&compact, "compact", false, "write compact bytecode (requires -o)")
-	flags.AddBuildFlags(Cmd, flags.OmitModFlag|flags.OmitSSAFlag|flags.OmitVFlag)
+	flags.AddBuildFlags(Cmd, flags.OmitModFlag|flags.OmitSSAFlag|flags.OmitSSATraceFlag|flags.OmitVFlag)
 }
 
 func buildCmd(cmd *base.Command, args []string) {
@@ -73,6 +73,9 @@ func buildCmd(cmd *base.Command, args []string) {
 	var mode ixgo.Mode
 	if flags.BuildSSA {
 		mode |= ixgo.EnableDumpInstr
+	}
+	if flags.DebugSSATrace {
+		mode |= ixgo.EnableTracing
 	}
 	if flags.BuildX {
 		mode |= ixgo.EnableDumpImports

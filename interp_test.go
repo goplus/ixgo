@@ -39,6 +39,7 @@ import (
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/testdata/info"
 	"github.com/goplus/ixgo/testdata/pkg"
+	"github.com/goplus/ixgo/transform"
 
 	_ "github.com/goplus/ixgo/pkg/bytes"
 	_ "github.com/goplus/ixgo/pkg/errors"
@@ -4264,5 +4265,23 @@ func main() {
 `
 	if _, err := ixgo.NewContext(0).RunFile("main.go", source, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+func TestTestdataFilesAfterTransform(t *testing.T) {
+	for _, name := range testdataTests {
+		t.Run(name, func(t *testing.T) {
+			input := filepath.Join("testdata", name)
+			ctx := ixgo.NewContext(0)
+			pkg, err := ctx.LoadFile(input, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := transform.Transform(pkg); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ctx.RunPkg(pkg, input, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

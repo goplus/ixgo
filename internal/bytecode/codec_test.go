@@ -241,6 +241,7 @@ func TestBytecodeV1Golden(t *testing.T) {
 			p.Functions[i].CallRoots = nil
 			p.Functions[i].GCPlan = nil
 			p.Functions[i].EntryPos = token.NoPos
+			p.Functions[i].Trace = nil
 		}
 		for i := range p.Globals {
 			p.Globals[i].Host = false

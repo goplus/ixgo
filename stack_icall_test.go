@@ -1,4 +1,4 @@
-//go:build !ixgo_legacy_stack && !llgo && !goplus.ifacefuncval
+//go:build !llgo && !goplus.ifacefuncval
 
 package ixgo_test
 

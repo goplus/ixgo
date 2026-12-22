@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/goplus/ixgo/cmd/internal/flags"
 )
 
 func TestBytecodeCLI(t *testing.T) {
@@ -33,22 +31,15 @@ func TestBytecodeCLI(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	var buildFlags []string
-	if !flags.SupportsBytecodeRun {
-		buildFlags = []string{"-tags", "ixgo_legacy_stack"}
-	}
-	check(0, "go", append([]string{"build", "-o", ixgo}, append(buildFlags, ".")...)...)
-	check(0, "go", append([]string{"build", "-o", ixbc}, append(buildFlags, "../ixbc")...)...)
-	deps := check(0, "go", append([]string{"list", "-deps"}, append(buildFlags, "../ixbc")...)...)
+	check(0, "go", "build", "-o", ixgo, ".")
+	check(0, "go", "build", "-o", ixbc, "../ixbc")
+	deps := check(0, "go", "list", "-deps", "../ixbc")
 	for _, dep := range strings.Fields(deps) {
 		if dep == "github.com/goplus/ixgo" || dep == "golang.org/x/tools/go/ssa" || strings.HasPrefix(dep, "golang.org/x/tools/go/ssa/") {
 			t.Fatalf("ixbc depends on %s", dep)
 		}
 	}
-	bins := []string{ixbc}
-	if flags.SupportsBytecodeRun {
-		bins = append(bins, ixgo)
-	}
+	bins := []string{ixbc, ixgo}
 	checkStreams := func(wantCode int, name string, args ...string) (string, string) {
 		t.Helper()
 		cmd := exec.Command(name, args...)
@@ -125,12 +116,9 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 				t.Fatalf("ixgo info: got %q, want %q", got, metadata)
 			}
 			// The standalone CLI may be built with a minimal set of host bindings.
-			var runners []string
+			runners := []string{ixgo}
 			if source.minimal {
-				runners = append(runners, ixbc)
-			}
-			if flags.SupportsBytecodeRun {
-				runners = append(runners, ixgo)
+				runners = append([]string{ixbc}, runners...)
 			}
 			for _, bin := range runners {
 				if got := check(source.exit, bin, "run", path, "-argument"); got != source.output {
@@ -152,18 +140,9 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 	printPath := filepath.Join(dir, "print.ixbc")
 	check(0, ixgo, "build", "-o", printPath, printSource)
 	for _, bin := range []string{ixbc, ixgo} {
-		if bin == ixgo && !flags.SupportsBytecodeRun {
-			continue
-		}
 		stdout, stderr := checkStreams(0, bin, "run", printPath)
 		if strings.TrimSpace(stdout) != "builtin output" || stderr != "" {
 			t.Fatalf("%s builtin print streams: stdout=%q stderr=%q", bin, stdout, stderr)
-		}
-	}
-	if !flags.SupportsBytecodeRun {
-		path := filepath.Join(dir, "program.ixbc")
-		if got := check(2, ixgo, "run", path); !strings.Contains(got, "use ixbc run") {
-			t.Fatalf("legacy ixgo run: %q", got)
 		}
 	}
 	bad := filepath.Join(dir, "invalid.ixbc")

@@ -22,7 +22,7 @@ func Capture(offset int) func(int) int { return func(x int) int { return x + off
 func BenchmarkDirectFuncCallback(b *testing.B) {
 	b.Cleanup(directfunc.IsolateForTest())
 	reg.RegisterDirectFuncFor(func(v reg.DirectFuncVal) func(int) int { return directIntCallback{v}.call })
-	for _, backend := range []string{"legacy", "stack", "bytecode"} {
+	for _, backend := range []string{"stack", "bytecode"} {
 		b.Run(backend, func(b *testing.B) {
 			for _, entry := range []string{"Plain", "Capture"} {
 				b.Run(entry, func(b *testing.B) {
@@ -37,13 +37,6 @@ func BenchmarkDirectFuncCallback(b *testing.B) {
 						RunFunc(string, ...any) (any, error)
 					}
 					switch backend {
-					case "legacy":
-						i, err := ctx.NewInterp(pkg)
-						if err != nil {
-							b.Fatal(err)
-						}
-						b.Cleanup(i.UnsafeRelease)
-						vm = i
 					case "stack":
 						compiler := stack.NewCompiler(ctx)
 						compiler.Config.CallForPool = 0

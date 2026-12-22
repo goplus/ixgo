@@ -152,6 +152,9 @@ func validateBytecodeWireFunction(p *Program, fi int) error {
 			return fmt.Errorf("%sinvalid block entry", prefix)
 		}
 	}
+	if len(f.Trace) != 0 && len(f.Trace) != len(f.Code) {
+		return fmt.Errorf("%sinvalid trace metadata", prefix)
+	}
 	if len(f.Blocks) == 0 || (f.Recover && (f.RecoverPC < 0 || int(f.RecoverPC) >= len(f.Code))) {
 		return fmt.Errorf("%sinvalid blocks or recovery entry", prefix)
 	}

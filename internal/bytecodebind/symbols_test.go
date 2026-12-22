@@ -27,7 +27,7 @@ func TestBindEntrySymbols(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := i.RunFunc("F"); err != nil {
-		t.Fatalf("legacy entry is not callable: %v", err)
+		t.Fatalf("entry is not callable: %v", err)
 	}
 	for _, name := range []string{"F", "C"} {
 		if v, ok := i.GetSymbol(name); v != nil || ok {

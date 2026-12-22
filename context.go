@@ -38,6 +38,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	core "github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/internal/unsaferewrite"
 	"github.com/goplus/ixgo/load"
 	"github.com/goplus/ixgo/load/list"
@@ -222,9 +224,6 @@ func NewContext(mode Mode) *Context {
 	if mode&EnableDumpInstr != 0 {
 		ctx.BuilderMode |= ssa.PrintFunctions
 	}
-	if mode&ExperimentalSupportGC != 0 {
-		registerRuntimeGC(ctx)
-	}
 	ctx.sizes = types.SizesFor("gc", runtime.GOARCH)
 	ctx.Lookup = new(list.ListDriver).Lookup
 	ctx.Importer = NewImporter(ctx)
@@ -336,6 +335,58 @@ func (ctx *Context) SetPanic(fn func(*PanicInfo)) {
 	ctx.panicFunc = fn
 }
 
+func (ctx *Context) compileOptions(config InterpConfig, resolve func(string) (reflect.Value, bool)) CompileOptions {
+	opts := CompileOptions{Config: config, ResolveHost: resolve}
+	entry, leave := ctx.entryFunc, ctx.leaveFunc
+	if entry != nil || leave != nil {
+		opts.FuncHook = func(fn *ssa.Function) (onEntry, onLeave core.Instruction) {
+			bind := func(hook func(*FuncInfo)) core.Instruction {
+				return func(fr *Frame) { hook(&FuncInfo{Function: fn, Frame: fr, fset: fn.Prog.Fset}) }
+			}
+			if entry != nil {
+				onEntry = bind(entry)
+			}
+			if leave != nil {
+				onLeave = bind(leave)
+			}
+			return
+		}
+	}
+	return opts
+}
+
+func (ctx *Context) bindDiagnostics(config *InterpConfig) {
+	if debug := ctx.debugFunc; debug != nil && config.Debug == nil {
+		config.Debug = func(ref core.DebugRef) {
+			info := &DebugInfo{function: ref.Function, pos: ref.Pos, object: ref.Object, Expr: ref.Expr, IsAddr: ref.IsAddr, fset: ref.FileSet}
+			if v, ok := ref.Object.(*types.Var); ok {
+				info.toValue = func() (*types.Var, interface{}, bool) { return v, ref.Value, true }
+			}
+			debug(info)
+		}
+	}
+	if onPanic := ctx.panicFunc; onPanic != nil && config.PanicFunc == nil {
+		config.PanicFunc = func(fr *Frame, source core.Source, err error) error {
+			info := &PanicInfo{Frame: fr, funcInstr: source, Error: err}
+			if fr != nil && fr.Function != nil {
+				info.parent, info.fset = fr.Function, fr.Function.Metadata.FileSet
+			}
+			if source == nil {
+				var pos token.Pos
+				if info.parent != nil {
+					pc := int(fr.PC) - 1
+					if pc >= 0 && pc < len(info.parent.Metadata.SourcePositions) {
+						pos = info.parent.Metadata.SourcePositions[pc]
+					}
+				}
+				info.funcInstr = obj.Source{Position: pos, Text: "panic"}
+			}
+			onPanic(info)
+			return info.Error
+		}
+	}
+}
+
 type Frame = frame
 
 type PanicInfo struct {
@@ -382,6 +433,34 @@ func (f functionInfo) Name() string     { return functionInfoName(f.fn) }
 func (f functionInfo) String() string   { return functionInfoString(f.fn) }
 func (f functionInfo) Type() types.Type { return functionInfoType(f.fn) }
 func (f functionInfo) Pos() token.Pos   { return functionInfoPos(f.fn) }
+
+func functionInfoName(f *function) string {
+	if f == nil {
+		return ""
+	}
+	return f.Metadata.ShortName
+}
+
+func functionInfoString(f *function) string {
+	if f == nil {
+		return ""
+	}
+	return f.Metadata.Name
+}
+
+func functionInfoType(f *function) types.Type {
+	if f == nil || f.Metadata.Signature == nil {
+		return nil
+	}
+	return f.Metadata.Signature
+}
+
+func functionInfoPos(f *function) token.Pos {
+	if f == nil {
+		return token.NoPos
+	}
+	return f.Metadata.Entry
+}
 
 // Parent returns the executable function metadata associated with the diagnostic,
 // or nil if unknown. The result is never an SSA object.
@@ -444,6 +523,10 @@ func (ctx *Context) RegisterExternal(key string, i interface{}) {
 		log.Printf("register external %q: expected a pointer or function, got %v", key, v.Kind())
 	}
 }
+
+// RegisterExternal registers a process-wide external function or variable.
+// Deprecated: use reg.RegisterExternal.
+func RegisterExternal(key string, value interface{}) { reg.RegisterExternal(key, value) }
 
 // LookupExternal resolves an external binding, checking this Context first.
 func (ctx *Context) LookupExternal(name string) (reflect.Value, bool) {

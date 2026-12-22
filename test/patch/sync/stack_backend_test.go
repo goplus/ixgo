@@ -1,4 +1,4 @@
-//go:build go1.21 && !ixgo_legacy_stack
+//go:build go1.21
 
 package main
 

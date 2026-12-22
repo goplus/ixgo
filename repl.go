@@ -32,6 +32,7 @@ import (
 
 	xconst "github.com/goplus/ixgo/internal/constant"
 	"github.com/visualfc/gid"
+	"golang.org/x/tools/go/ssa"
 )
 
 /*
@@ -48,7 +49,13 @@ const (
 	replInitMarker = "__ixgo_repl_init_boundary__"
 	replUsed       = "__ixgo_repl_used__"
 	replEval       = "__ixgo_repl_eval__"
+	markReplMain   = true
 )
+
+type replBackend struct {
+	compiler Compiler
+	session  REPLSession
+}
 
 type Repl struct {
 	ctx     *Context  // interp context
@@ -94,7 +101,6 @@ func toEval(i []interface{}) (eval []*Eval) {
 func NewRepl(ctx *Context) *Repl {
 	r := &Repl{ctx: ctx}
 	ctx.SetEvalMode(true)
-	r.initBackend()
 	if f, err := ParseBuiltin(r.ctx.FileSet, "main"); err == nil {
 		r.builtin = f
 	}
@@ -108,6 +114,18 @@ func (r *Repl) SetFileName(filename string) {
 func (r *Repl) collectingResults() bool {
 	owner := r.evalOwner.Load()
 	return owner != 0 && owner == gid.Get()
+}
+
+// captureCall keeps declared result types, including a nil interface result.
+func (r *Repl) captureCall(ts []reflect.Type, vs []any) {
+	if !r.collectingResults() {
+		return
+	}
+	out := make([]*Eval, len(vs))
+	for i, v := range vs {
+		out[i] = &Eval{v, ts[i]}
+	}
+	r.lastEval = out
 }
 
 func (r *Repl) beginEval(owner uint64) error {
@@ -155,6 +173,96 @@ func (r *Repl) Interp() *Interp {
 
 func (r *Repl) Source() string {
 	return r.source
+}
+
+func (r *Repl) Compiler() Compiler { return r.compiler }
+
+// InspectSymbol returns the source member even when its runtime value is unavailable.
+func (r *Repl) InspectSymbol(key string) (ssa.Member, any, bool) {
+	if r.compiler == nil {
+		return nil, nil, false
+	}
+	// A REPL import alias lives in the input file scope. Resolve it before
+	// falling back to the compiler's package-name and import-path lookup.
+	if alias, name, qualified := strings.Cut(key, "."); qualified && alias != "_" && !strings.Contains(name, ".") {
+		scope := r.compiler.MainPkg().Pkg.Scope()
+		for j := 0; j < scope.NumChildren(); j++ {
+			if imported, ok := scope.Child(j).Lookup(alias).(*types.PkgName); ok {
+				key = imported.Imported().Path() + "." + name
+				break
+			}
+		}
+	}
+	m, ok := r.compiler.GetSymbol(key)
+	if !ok {
+		return nil, nil, false
+	}
+	if m.Package() == r.compiler.MainPkg() {
+		v, ok := r.interp.GetSymbol(m.Name())
+		return m, v, ok
+	}
+	if r.session != nil {
+		v, ok := r.session.LookupSymbol(m)
+		return m, v, ok
+	}
+	return m, nil, false
+}
+
+func (r *Repl) executeRevision(pkg *ssa.Package, _, evalConst bool) error {
+	if evalConst {
+		// An exact constant needs no runtime revision and must not become a declaration.
+		c := pkg.Members["__ixgo_repl_const__"].(*ssa.NamedConst)
+		record := NewTypesRecord(nil, nil, r.ctx.Loader, nil, nil, false)
+		rt, _ := record.ToType(c.Type().Underlying())
+		r.lastEval = []*Eval{{c.Value.Value, rt}}
+		return nil
+	}
+	c, i, err := r.runRevision(pkg)
+	if err != nil {
+		return err
+	}
+	r.compiler, r.interp = c, i
+	return nil
+}
+
+func (r *Repl) runRevision(pkg *ssa.Package) (Compiler, *Interp, error) {
+	if r.session == nil {
+		name, backend, err := registeredBackends.selectBackend(r.ctx.Backend)
+		if err != nil {
+			return nil, nil, err
+		}
+		repl, ok := backend.(REPLBackend)
+		if !ok {
+			return nil, nil, fmt.Errorf("ixgo: compiler backend %q does not support incremental REPL", name)
+		}
+		session, err := repl.NewREPLSession(r.ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		r.session = session
+	}
+	capture := reflect.ValueOf(func(values ...any) {
+		if r.collectingResults() {
+			r.lastEval = toEval(values)
+		}
+	})
+	resolve := func(name string) (reflect.Value, bool) {
+		if name == "main."+replEval {
+			return capture, true
+		}
+		return r.ctx.LookupExternal(name)
+	}
+	i, err := r.session.RunRevision(pkg, REPLOptions{
+		CompileOptions: r.ctx.compileOptions(r.ctx.interpConfig(), resolve),
+		Capture:        r.captureCall,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if i.Exited() {
+		return nil, nil, ExitError(i.ExitCode())
+	}
+	return NewCompiler(r.ctx, pkg), newInterpFacade(r.ctx, pkg, i), nil
 }
 
 func (r *Repl) buildSource(expr string, tok token.Token) string {

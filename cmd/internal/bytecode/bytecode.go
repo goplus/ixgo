@@ -77,11 +77,16 @@ func Write(path string, p *file.Program, compact bool) error {
 
 // Run reads and executes a bytecode file with the registered host bindings.
 func Run(path string, args []string, output io.Writer) (int, error) {
+	return RunWithConfig(path, args, output, runner.Config{})
+}
+
+// RunWithConfig reads and executes a bytecode file with interpreter settings.
+func RunWithConfig(path string, args []string, output io.Writer, config runner.Config) (int, error) {
 	p, dec, err := read(path)
 	if err != nil {
 		return 1, err
 	}
-	code, err := runner.RunWithTypes(context.Background(), p, dec, path, args, output)
+	code, err := runner.RunWithTypesConfig(context.Background(), p, dec, path, args, output, config)
 	if err != nil {
 		err = fmt.Errorf("%s: %w", path, err)
 	}

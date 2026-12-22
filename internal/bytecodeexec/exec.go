@@ -55,6 +55,7 @@ type Instruction struct {
 	Host               reflect.Value
 	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
+	Trace              *interp.TracePoint
 }
 
 // PhiInputs stores one contiguous row of source registers per predecessor.
@@ -77,6 +78,9 @@ func (code Code) Run(fr *interp.Frame) {
 		fr.PC++
 		if d.Skip {
 			continue
+		}
+		if d.Trace != nil {
+			interp.TraceBefore(fr, *d.Trace)
 		}
 		s := fr.Stack
 		switch d.Op {
@@ -136,6 +140,9 @@ func (code Code) Run(fr *interp.Frame) {
 				clear(fr.Phi)
 			}
 			interp.RunReturn0(fr)
+			if d.Trace != nil {
+				interp.TraceReturn(fr, *d.Trace)
+			}
 			return
 		case obj.OpBinOp:
 			if d.ScalarTypes[0] == reflect.TypeFor[int]() && d.ScalarTypes[1] == d.ScalarTypes[0] {

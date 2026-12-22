@@ -30,7 +30,7 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 	var source []*ssa.Function
 	var collect func(*ssa.Function)
 	var optimize ixgo.MemoPlugin
-	if c.Config.ExecutionTracker == nil && c.Config.Hooks == nil {
+	if c.Config.ExecutionTracker == nil && c.Config.Hooks == nil && !c.Config.EnableTracing {
 		optimize = c.ctx.MemoOptimizer()
 	}
 	if optimize != nil {

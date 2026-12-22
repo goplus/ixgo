@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/internal/buildtag"
 )
 
 var fieldAddrModes = [...]struct {
@@ -86,7 +87,7 @@ func main() {
 }
 
 func TestFieldAddrCacheReleasesReceiver(t *testing.T) {
-	if ixgo.IsLLGo {
+	if buildtag.LLGo {
 		t.Skip("skip llgo")
 	}
 	const source = `package main

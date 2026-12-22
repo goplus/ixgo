@@ -40,6 +40,7 @@ func NewCompiler(ctx *ixgo.Context) *Compiler {
 		DisableRecover:                 ctx.Mode&ixgo.DisableRecover != 0,
 		DisableDynamicFuncCallAnalysis: ctx.Mode&ixgo.DisableDynamicFuncCallAnalysis != 0,
 		EnablePrintAny:                 ctx.Mode&ixgo.EnablePrintAny != 0,
+		EnableTracing:                  ctx.Mode&ixgo.EnableTracing != 0,
 	}}
 }
 
@@ -81,7 +82,7 @@ func (c *Compiler) compileState(pkg *ssa.Package, session *replRunState) (out *c
 	if err != nil {
 		return nil, err
 	}
-	if session == nil && c.Config.ExecutionTracker == nil {
+	if session == nil && c.Config.ExecutionTracker == nil && !c.Config.EnableTracing {
 		b.memo = c.ctx.MemoOptimizer()
 	}
 	config := c.Config
@@ -252,7 +253,7 @@ func (b *compilation) bind(fn *ssa.Function) *interp.Function {
 		enter, leave = hook(fn)
 	}
 	if err := stackbind.CompileBody(f, fn, stackbind.Options{
-		Enter: enter, Leave: leave, EntryAfter: entryAfter, Debug: b.compiler.Config.Debug,
+		Enter: enter, Leave: leave, EntryAfter: entryAfter, Debug: b.compiler.Config.Debug, Trace: b.compiler.Config.EnableTracing,
 		PreserveDiagnosticSource: b.compiler.Config.PanicFunc != nil,
 		GC:                       b.compiler.ctx.Mode&ixgo.ExperimentalSupportGC != 0,
 		Type:                     b.runtimeType, Global: b.global, Tracker: b.compiler.Config.ExecutionTracker,

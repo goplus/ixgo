@@ -275,6 +275,13 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			target.CacheRegs = append(target.CacheRegs, target.ChildFrame)
 			target.Stack = append(target.Stack, nil)
 		}
+		if opts.Config.EnableTracing {
+			points, traceInstructions := bindTrace(&f, fset)
+			target.Metadata.Trace = traceInstructions
+			for pc := range code {
+				code[pc].Trace = &points[pc]
+			}
+		}
 		if opts.BoundCode != nil {
 			if err := opts.BoundCode(j, target, code, rt); err != nil {
 				return nil, err
@@ -289,10 +296,10 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 		}
 		target.AssignPCs(len(code))
 	}
-	if !p.GC && opts.Config.ExecutionTracker == nil && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
+	if !p.GC && opts.Config.ExecutionTracker == nil && !opts.Config.EnableTracing && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
 		bindNumeric(p, funcs, decoder)
 	}
-	if opts.SourceMemo != nil && opts.Config.ExecutionTracker == nil && opts.Config.Hooks == nil && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
+	if opts.SourceMemo != nil && opts.Config.ExecutionTracker == nil && !opts.Config.EnableTracing && opts.Config.Hooks == nil && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
 		bindMemo(funcs, opts.SourceMemo)
 	}
 	if err := bindMainSymbols(p, i, funcs, decoder, rt, opts); err != nil {
@@ -317,6 +324,37 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 	}
 	bound = true
 	return i, nil
+}
+
+func bindTrace(f *bc.Function, fset *token.FileSet) ([]interp.TracePoint, []string) {
+	points := make([]interp.TracePoint, len(f.Code))
+	instructions := make([]string, len(f.Code))
+	if len(f.Trace) == len(f.Code) {
+		for pc, point := range f.Trace {
+			points[pc] = interp.TracePoint{Text: point.Text, Instruction: point.Instruction, Comment: point.Comment, Block: point.Block, Returns: point.Returns}
+			instructions[pc] = point.Instruction
+		}
+		return points, instructions
+	}
+	blocks := make(map[int]int32, len(f.Blocks))
+	for index, pc := range f.Blocks {
+		blocks[pc] = int32(index)
+	}
+	for pc, raw := range f.Code {
+		instruction := raw.Source.String()
+		point := interp.TracePoint{Block: -1, Instruction: instruction, Returns: raw.Op == obj.OpReturn}
+		if block, ok := blocks[pc]; ok {
+			point.Block = block
+		}
+		pos := ""
+		if fset != nil && pc < len(f.Positions) && f.Positions[pc] != token.NoPos {
+			pos = fset.Position(f.Positions[pc]).String()
+		}
+		point.Text = fmt.Sprintf("\t%-20s %-40v\t%s\n", "bytecode."+raw.Op.String(), instruction, pos)
+		points[pc] = point
+		instructions[pc] = instruction
+	}
+	return points, instructions
 }
 
 func bindValue(v bc.Value, rt runtimeType, opts Options, funcs []*interp.Function, depth int) (interp.Value, error) {

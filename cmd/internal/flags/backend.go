@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+var backends = []string{"stack", "bytecode"}
+
 // Backend is the interpreter selected for the current command.
 var Backend = "stack"
 

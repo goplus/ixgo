@@ -21,6 +21,7 @@ import (
 	"weak"
 
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/internal/buildtag"
 )
 
 func TestEligibility(t *testing.T) {
@@ -236,7 +237,7 @@ func populateReceiverCache(t *testing.T) weak.Pointer[ssa.Program] {
 }
 
 func TestReceiverProgramCleanup(t *testing.T) {
-	if ixgo.IsLLGo {
+	if buildtag.LLGo {
 		t.Skip("LLGo finalizer scheduling is not deterministic enough for this test")
 	}
 	program := populateReceiverCache(t)
