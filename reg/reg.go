@@ -3,7 +3,9 @@ package reg
 
 import (
 	"log"
+	"maps"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -57,9 +59,10 @@ func RegisterPatch(pkg string, src ...interface{}) {
 	patches[pkg] = append(patches[pkg], src...)
 }
 
-// RangePatches visits the registered source patches grouped by package.
+// RangePatches visits the registered source patches grouped by package in
+// sorted package order.
 func RangePatches(fn func(string, []interface{})) {
-	for pkg, src := range patches {
-		fn(pkg, append([]interface{}(nil), src...))
+	for _, pkg := range slices.Sorted(maps.Keys(patches)) {
+		fn(pkg, append([]interface{}(nil), patches[pkg]...))
 	}
 }

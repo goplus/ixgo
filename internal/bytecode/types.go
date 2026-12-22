@@ -12,7 +12,10 @@ import (
 
 type TypeEncoder struct {
 	ScopedName        func(TypeID, *types.Named)
-	ids               map[types.Type]TypeID
+	ids               typeutil.Map
+	methods           map[methodKey]TypeID
+	identity          map[types.Type]TypeID
+	active            map[types.Type]TypeID
 	instances         typeutil.Map
 	reverse           []types.Type
 	needsDecodedGraph bool
@@ -23,7 +26,43 @@ type TypeEncoder struct {
 }
 
 func NewTypeEncoder() *TypeEncoder {
-	return &TypeEncoder{ids: make(map[types.Type]TypeID), reverse: []types.Type{nil}, packages: make(map[string]string)}
+	return &TypeEncoder{
+		identity: make(map[types.Type]TypeID),
+		active:   make(map[types.Type]TypeID),
+		methods:  make(map[methodKey]TypeID),
+		reverse:  []types.Type{nil},
+		packages: make(map[string]string),
+	}
+}
+
+type methodKey struct {
+	receiver  TypeID
+	signature TypeID
+}
+
+func canDedupType(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.Named, *types.TypeParam:
+		return false
+	case *types.Signature:
+		return t.Recv() == nil && t.TypeParams().Len() == 0
+	case *types.Interface:
+		return t.NumMethods() == 0 && t.NumEmbeddeds() == 0
+	default:
+		return true
+	}
+}
+
+func (e *TypeEncoder) lookupTypeID(t types.Type) (TypeID, bool) {
+	id, ok := e.ids.At(t).(TypeID)
+	return id, ok
+}
+
+func (e *TypeEncoder) lookupMethodSignature(sig *types.Signature) (TypeID, bool) {
+	recv := e.Add(sig.Recv().Type())
+	signature := e.Add(bareSignature(sig))
+	id := e.methods[methodKey{receiver: recv, signature: signature}]
+	return id, id != 0
 }
 
 func (e *TypeEncoder) pkg(p *types.Package) string {
@@ -54,7 +93,21 @@ func (e *TypeEncoder) tuple(t *types.Tuple) []TypeVar {
 }
 
 func (e *TypeEncoder) method(m *types.Func) TypeMethod {
-	return TypeMethod{m.Name(), e.pkg(m.Pkg()), e.Add(m.Type())}
+	sig := m.Type().(*types.Signature)
+	receiver := TypeID(0)
+	if sig.Recv() != nil && !types.IsInterface(sig.Recv().Type()) {
+		receiver = e.Add(sig.Recv().Type())
+	}
+	return TypeMethod{
+		Name:      m.Name(),
+		Package:   e.pkg(m.Pkg()),
+		Receiver:  receiver,
+		Signature: e.Add(bareSignature(sig)),
+	}
+}
+
+func bareSignature(sig *types.Signature) *types.Signature {
+	return types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
 }
 
 func (e *TypeEncoder) Add(t types.Type) TypeID {
@@ -66,7 +119,19 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 		return 0
 	}
 	t = types.Unalias(t)
-	if id := e.ids[t]; id != 0 {
+	if id := e.active[t]; id != 0 {
+		return id
+	}
+	if id := e.identity[t]; id != 0 {
+		return id
+	}
+	if sig, ok := t.(*types.Signature); ok && sig.Recv() != nil {
+		// Receiver-bearing signatures have method identity in addition to their
+		// bare signature. The typeutil map cannot merge these.
+		if id, ok := e.lookupMethodSignature(sig); ok {
+			return id
+		}
+	} else if id, ok := e.lookupTypeID(t); ok {
 		return id
 	}
 	// Independent instantiation contexts can produce identical generic instances.
@@ -74,7 +139,6 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 	if n, ok := t.(*types.Named); ok && n.TypeArgs().Len() != 0 {
 		if cached := e.instances.At(n); cached != nil {
 			id := cached.(TypeID)
-			e.ids[t] = id
 			return id
 		}
 	}
@@ -84,12 +148,20 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 	}
 	e.depth++
 	defer func() { e.depth-- }()
-	if len(e.ids) >= 1<<20 {
+	if len(e.data.Types) >= 1<<20 {
 		e.err = fmt.Errorf("bytecode types: type graph too large")
 		return 0
 	}
 	id := TypeID(len(e.data.Types) + 1)
-	e.ids[t] = id
+	// Record pointer identity for all types so repeated Add of the same
+	// object avoids structural hashing.
+	e.identity[t] = id
+	if canDedupType(t) {
+		e.active[t] = id
+		// Register before building children so identical types reached
+		// through recursive construction reuse this provisional ID.
+		e.ids.Set(t, id)
+	}
 	if n, ok := t.(*types.Named); ok && n.TypeArgs().Len() != 0 {
 		e.instances.Set(n, id)
 	}
@@ -141,8 +213,9 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			}
 			n.Kind, n.Params, n.Results, n.Variadic = TypeSignature, e.tuple(params), e.tuple(t.Results()), t.Variadic()
 			if t.Recv() != nil {
-				v := e.variable(t.Recv())
-				n.Receiver = &v
+				n.Receiver = e.Add(t.Recv().Type())
+				signature := e.Add(bareSignature(t))
+				e.methods[methodKey{receiver: n.Receiver, signature: signature}] = id
 			}
 		case *types.TypeParam:
 			e.err = fmt.Errorf("bytecode types: unsupported type %v", t)
@@ -198,6 +271,7 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 		}
 	}
 	e.data.Types[int(id)-1] = n
+	delete(e.active, t)
 	if n.Scope != 0 && e.ScopedName != nil {
 		e.ScopedName(id, t.(*types.Named))
 	}
@@ -280,7 +354,16 @@ func NewTypeDecoder(table TypeTable) (d *TypeDecoder, err error) {
 	for i, n := range table.Types {
 		if n.Kind == TypeNamed {
 			for _, m := range n.Methods {
-				d.types[i+1].(*types.Named).AddMethod(types.NewFunc(token.NoPos, d.packages[m.Package], m.Name, d.types[m.Signature].(*types.Signature)))
+				sig, ok := d.types[m.Signature].(*types.Signature)
+				if !ok || m.Receiver == 0 {
+					return nil, fmt.Errorf("bytecode types: invalid method signature %q", m.Name)
+				}
+				recv, err := d.Type(m.Receiver)
+				if err != nil {
+					return nil, err
+				}
+				methodSig := types.NewSignatureType(types.NewVar(token.NoPos, nil, "", recv), nil, nil, sig.Params(), sig.Results(), sig.Variadic())
+				d.types[i+1].(*types.Named).AddMethod(types.NewFunc(token.NoPos, d.packages[m.Package], m.Name, methodSig))
 			}
 		}
 	}
@@ -308,10 +391,7 @@ func (d *TypeIndex) ReceiverType(id TypeID) TypeID {
 	if id == 0 || uint64(id) > uint64(len(d.table.Types)) {
 		return 0
 	}
-	if v := d.table.Types[id-1].Receiver; v != nil {
-		return v.Type
-	}
-	return 0
+	return d.table.Types[id-1].Receiver
 }
 
 func (d *TypeIndex) Type(id TypeID) (types.Type, error) {
@@ -384,20 +464,26 @@ func (d *TypeDecoder) build(id TypeID, depth int) (types.Type, error) {
 		t = tuple(n.Params)
 	case TypeSignature:
 		var recv *types.Var
-		// Interface constructors assign their own receivers to explicit methods.
-		if n.Receiver != nil && d.table.Types[n.Receiver.Type-1].Kind != TypeInterface {
-			recv = variable(*n.Receiver, false)
+		if n.Receiver != 0 && d.table.Types[n.Receiver-1].Kind != TypeInterface {
+			recvType := get(n.Receiver)
+			recv = types.NewVar(token.NoPos, nil, "", recvType)
 		}
 		t = types.NewSignatureType(recv, nil, nil, tuple(n.Params), tuple(n.Results), n.Variadic)
 	case TypeInterface:
 		ms := make([]*types.Func, len(n.Methods))
 		es := make([]types.Type, len(n.Embeddeds))
 		for i, m := range n.Methods {
-			sig := get(m.Signature)
+			t := get(m.Signature)
 			if failure != nil {
 				return nil, failure
 			}
-			ms[i] = types.NewFunc(token.NoPos, d.packages[m.Package], m.Name, sig.(*types.Signature))
+			sig, ok := t.(*types.Signature)
+			if !ok {
+				return nil, fmt.Errorf("bytecode types: invalid method signature %q", m.Name)
+			}
+			// NewInterfaceType assigns its receiver to this signature in place.
+			bare := types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
+			ms[i] = types.NewFunc(token.NoPos, d.packages[m.Package], m.Name, bare)
 		}
 		for i, id := range n.Embeddeds {
 			es[i] = get(id)
@@ -465,8 +551,8 @@ func (d *TypeDecoder) validate() error {
 		vs := append([]TypeVar(nil), n.Fields...)
 		vs = append(vs, n.Params...)
 		vs = append(vs, n.Results...)
-		if n.Receiver != nil {
-			vs = append(vs, *n.Receiver)
+		if n.Receiver != 0 && !ref(n.Receiver) {
+			return bad()
 		}
 		for _, v := range vs {
 			if !ref(v.Type) || !pkg(v.Package) {
@@ -481,11 +567,40 @@ func (d *TypeDecoder) validate() error {
 				return bad()
 			}
 		}
+		if len(n.Methods) != 0 && n.Kind != TypeNamed && n.Kind != TypeInterface {
+			return bad()
+		}
 		seen := make(map[string]bool)
 		for _, m := range n.Methods {
 			key := types.Id(d.packages[m.Package], m.Name)
-			if m.Name == "" || !pkg(m.Package) || !ref(m.Signature) || d.table.Types[m.Signature-1].Kind != TypeSignature || seen[key] {
+			if m.Name == "" || !pkg(m.Package) || !ref(m.Signature) || seen[key] {
 				return bad()
+			}
+			sig := d.table.Types[m.Signature-1]
+			if sig.Kind != TypeSignature || sig.Receiver != 0 {
+				return bad()
+			}
+			switch n.Kind {
+			case TypeNamed:
+				if m.Package != n.Package || m.Receiver == 0 || !ref(m.Receiver) {
+					return bad()
+				}
+				recv := d.table.Types[m.Receiver-1]
+				if recv.Kind == TypeNamed {
+					if int(m.Receiver) != i+1 {
+						return bad()
+					}
+				} else if recv.Kind == TypePointer {
+					if int(recv.Elem) != i+1 {
+						return bad()
+					}
+				} else {
+					return bad()
+				}
+			case TypeInterface:
+				if m.Receiver != 0 {
+					return bad()
+				}
 			}
 			seen[key] = true
 		}

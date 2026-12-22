@@ -66,3 +66,19 @@ func TestPatchRegistrationOrder(t *testing.T) {
 		t.Fatalf("patches = %v", got)
 	}
 }
+
+func TestRangePatchesSorted(t *testing.T) {
+	const a, b = "example.com/reg-test-sorted-a", "example.com/reg-test-sorted-b"
+	t.Cleanup(func() { delete(patches, a); delete(patches, b) })
+	RegisterPatch(b, "b")
+	RegisterPatch(a, "a")
+	var names []string
+	RangePatches(func(p string, _ []interface{}) {
+		if p == a || p == b {
+			names = append(names, p)
+		}
+	})
+	if !slices.Equal(names, []string{a, b}) {
+		t.Fatalf("patches not visited in sorted order: %v", names)
+	}
+}

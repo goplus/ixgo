@@ -309,6 +309,7 @@ type TypeVar struct {
 }
 type TypeMethod struct {
 	Name, Package string
+	Receiver      TypeID
 	Signature     TypeID
 }
 type TypeNode struct {
@@ -322,7 +323,7 @@ type TypeNode struct {
 	Elem, Key, Underlying TypeID
 	Fields                []TypeVar
 	Params, Results       []TypeVar
-	Receiver              *TypeVar
+	Receiver              TypeID
 	Variadic              bool
 	Methods               []TypeMethod
 	Embeddeds             []TypeID
