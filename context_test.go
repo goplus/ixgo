@@ -1079,6 +1079,102 @@ func TestGetSymbolBindsReflectionOnlyPrivateMethod(t *testing.T) {
 	}
 }
 
+func TestContextCallbacksAndDiagnostics(t *testing.T) {
+	ctx := NewContext(0)
+	var entries, leaves int
+	ctx.SetFuncHook(func(info *FuncInfo) {
+		if info.Function == nil || info.Frame == nil {
+			t.Fatal("incomplete entry FuncInfo")
+		}
+		_ = info.Position()
+		entries++
+	}, func(info *FuncInfo) {
+		if info.Function == nil || info.Frame == nil {
+			t.Fatal("incomplete leave FuncInfo")
+		}
+		_ = info.Position()
+		leaves++
+	})
+	var panics []*PanicInfo
+	ctx.SetPanic(func(info *PanicInfo) {
+		panics = append(panics, info)
+	})
+	i, err := ctx.LoadInterp("diag.go", `package main
+func add(n int) int { return n + 1 }
+func Run(n int) int { return add(n) }
+func Fail() { panic("script") }
+func Host(f func()) { f() }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if got, err := i.RunFunc("Run", 41); err != nil || got != 42 {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+	if entries == 0 || leaves == 0 {
+		t.Fatalf("func hooks entries=%d leaves=%d", entries, leaves)
+	}
+	if _, err := i.RunFunc("Fail"); err == nil {
+		t.Fatal("Fail did not panic")
+	}
+	if _, err := i.RunFunc("Host", func() { panic("native") }); err == nil {
+		t.Fatal("Host did not panic")
+	}
+	if len(panics) != 2 {
+		t.Fatalf("panic callbacks = %d", len(panics))
+	}
+	for idx, info := range panics {
+		parent := info.Parent()
+		if parent == nil || info.Position().Filename != "diag.go" || info.FunctionName() == "" {
+			t.Fatalf("panic %d diagnostic: parent=%v pos=%v", idx, parent, info.Position())
+		}
+		if parent.Name() == "" || parent.String() == "" || parent.Type() == nil || parent.Pos() == token.NoPos {
+			t.Fatalf("panic %d parent metadata: name=%q string=%q type=%v pos=%v",
+				idx, parent.Name(), parent.String(), parent.Type(), parent.Pos())
+		}
+	}
+}
+
+func TestFunctionInfoEmpty(t *testing.T) {
+	var info functionInfo
+	if info.Name() != "" || info.String() != "" || info.Type() != nil || info.Pos() != token.NoPos {
+		t.Fatalf("empty functionInfo = %q %q %v %v", info.Name(), info.String(), info.Type(), info.Pos())
+	}
+}
+
+func TestContextJoinPath(t *testing.T) {
+	ctx := NewContext(0)
+	if got, want := ctx.joinPath("dir", "file.go"), filepath.Join("dir", "file.go"); got != want {
+		t.Fatalf("default joinPath = %q, want %q", got, want)
+	}
+	ctx.BuildContext.JoinPath = func(elem ...string) string { return strings.Join(elem, "/") }
+	if got, want := ctx.joinPath("dir", "file.go"), "dir/file.go"; got != want {
+		t.Fatalf("custom joinPath = %q, want %q", got, want)
+	}
+}
+
+func TestInterpSymbols(t *testing.T) {
+	ctx := NewContext(0)
+	_, i, err := loadTestSource(ctx, "symbols.go", `package main
+func main() {}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i.SetSymbol("answer", 42)
+	if v, ok := i.GetSymbol("answer"); !ok || v != 42 {
+		t.Fatalf("GetSymbol(answer) = %v, %t", v, ok)
+	}
+	i.SetSymbol("second", "value")
+	if v, ok := i.GetSymbol("second"); !ok || v != "value" {
+		t.Fatalf("GetSymbol(second) = %v, %t", v, ok)
+	}
+	if v, ok := i.GetSymbol("missing"); v != nil || ok {
+		t.Fatalf("GetSymbol(missing) = %v, %t", v, ok)
+	}
+}
+
 func dumpBlock(block *ssa.BasicBlock, level int, pc ssa.Instruction) {
 	if level == 0 {
 		fmt.Printf("--- %v ---\n", block.Parent())

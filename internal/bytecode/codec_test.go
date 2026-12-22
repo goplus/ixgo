@@ -466,6 +466,7 @@ func TestCodecZeroPredicates(t *testing.T) {
 		{"codecbytecodeTypeMethod", new(TypeMethod), func(v any) bool { return codecbytecodeTypeMethodZero(v.(*TypeMethod)) }},
 		{"codecbytecodeTypePackage", new(TypePackage), func(v any) bool { return codecbytecodeTypePackageZero(v.(*TypePackage)) }},
 		{"codecbytecodeFunction", new(Function), func(v any) bool { return codecbytecodeFunctionZero(v.(*Function)) }},
+		{"codecbytecodeTracePoint", new(TracePoint), func(v any) bool { return codecbytecodeTracePointZero(v.(*TracePoint)) }},
 		{"codecbytecodeMemoDescription", new(MemoDescription), func(v any) bool { return codecbytecodeMemoDescriptionZero(v.(*MemoDescription)) }},
 		{"codecbytecodeMemoReceiver", new(MemoReceiver), func(v any) bool { return codecbytecodeMemoReceiverZero(v.(*MemoReceiver)) }},
 		{"codecbytecodeMemoReceiverUpdate", new(MemoReceiverUpdate), func(v any) bool { return codecbytecodeMemoReceiverUpdateZero(v.(*MemoReceiverUpdate)) }},
@@ -498,6 +499,44 @@ func TestCodecZeroPredicates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTracePointCodecBoundaries(t *testing.T) {
+	var nilPoints []TracePoint
+	e := bytecodeDataEncoder{budget: bytecodeCodecBudget}
+	codec__bytecodeTracePointEncode(&e, &nilPoints)
+	if e.err != nil || !bytes.Equal(e.data, []byte{0}) {
+		t.Fatalf("nil trace slice encoding = %x, %v", e.data, e.err)
+	}
+	points := []TracePoint{{Text: "x"}}
+	e = bytecodeDataEncoder{}
+	codec__bytecodeTracePointEncode(&e, &points)
+	if e.err == nil {
+		t.Fatal("encoded trace slice without budget")
+	}
+	points = []TracePoint{{Text: "x"}, {Text: "y"}}
+	e = bytecodeDataEncoder{budget: bytecodeCodecBudget, depth: bytecodeCodecDepth}
+	codec__bytecodeTracePointEncode(&e, &points)
+	if e.err == nil {
+		t.Fatal("encoded trace slice beyond depth limit")
+	}
+	point := TracePoint{Text: "x"}
+	e = bytecodeDataEncoder{budget: bytecodeCodecBudget, depth: bytecodeCodecDepth}
+	codecbytecodeTracePointEncode(&e, &point)
+	if e.err == nil {
+		t.Fatal("encoded trace point beyond depth limit")
+	}
+	var decoded TracePoint
+	d := bytecodeDataDecoder{data: []byte{0}, budget: bytecodeCodecBudget, depth: bytecodeCodecDepth}
+	codecbytecodeTracePointDecode(&d, &decoded)
+	if d.err == nil {
+		t.Fatal("decoded trace point beyond depth limit")
+	}
+	d = bytecodeDataDecoder{data: []byte{32}, budget: bytecodeCodecBudget}
+	codecbytecodeTracePointDecode(&d, &decoded)
+	if d.err == nil {
+		t.Fatal("decoded trace point with unknown field")
 	}
 }
 
