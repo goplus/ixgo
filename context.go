@@ -824,6 +824,13 @@ func (ctx *Context) openFile(path string) (io.ReadCloser, error) {
 	return f, nil
 }
 
+func (ctx *Context) joinPath(elem ...string) string {
+	if fn := ctx.BuildContext.JoinPath; fn != nil {
+		return fn(elem...)
+	}
+	return filepath.Join(elem...)
+}
+
 func (ctx *Context) parseGoFiles(dir string, filenames []string) ([]*ast.File, error) {
 	files := make([]*ast.File, len(filenames))
 	errors := make([]error, len(filenames))
@@ -840,7 +847,7 @@ func (ctx *Context) parseGoFiles(dir string, filenames []string) ([]*ast.File, e
 				files[i], errors[i] = parser.ParseFile(ctx.FileSet, filepath, r, parser.ParseComments)
 				r.Close()
 			}
-		}(i, filepath.Join(dir, filename))
+		}(i, ctx.joinPath(dir, filename))
 	}
 	wg.Wait()
 
