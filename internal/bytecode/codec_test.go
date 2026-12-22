@@ -49,7 +49,7 @@ func TestBytecodeCodecRoundTrip(t *testing.T) {
 			Numeric:     &NumericInput{Types: map[obj.Register]TypeID{}},
 			Memo:        &MemoDescription{Receiver: &MemoReceiver{Fields: [][]int{nil, {}, {1}}}},
 		}},
-		Types: TypeTable{Types: []TypeNode{{Receiver: &TypeVar{}}}},
+		Types: TypeTable{Types: []TypeNode{{Receiver: 1}}},
 	})
 	codecRoundTrip(t, Program{
 		FileSet: []byte{0, 0x80, 0xff},
@@ -230,7 +230,7 @@ func TestBytecodeV1Golden(t *testing.T) {
 		length int
 		hash   string
 	}{
-		{false, 12552, "13a9e0d8be06192cba4879d2c4b41035c6c89367cd4ba8b479985e8f196b4719"},
+		{false, 12478, "88fb81965697971c9ca92c1f73b92f54109c4923a6667b8ef09d82122fe55c11"},
 		{true, 82, "4c5b344ae977e484e93836747cfa779dea5aeea349d4f842b8deeb6ffe8c8f0e"},
 	} {
 		var p Program

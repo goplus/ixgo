@@ -976,7 +976,7 @@ func codec__bytecodeTypeNodeDecode(d *bytecodeDataDecoder, v *[]TypeNode) {
 }
 
 func codecbytecodeTypeNodeZero(v *TypeNode) bool {
-	return v.Kind == TypeInvalid && v.Name == "" && v.Package == "" && v.Scope == 0 && v.Basic == 0 && v.Len == 0 && v.Dir == 0 && v.Elem == 0 && v.Key == 0 && v.Underlying == 0 && v.Fields == nil && v.Params == nil && v.Results == nil && v.Receiver == nil && v.Variadic == false && v.Methods == nil && v.Embeddeds == nil && v.Implicit == false
+	return v.Kind == TypeInvalid && v.Name == "" && v.Package == "" && v.Scope == 0 && v.Basic == 0 && v.Len == 0 && v.Dir == 0 && v.Elem == 0 && v.Key == 0 && v.Underlying == 0 && v.Fields == nil && v.Params == nil && v.Results == nil && v.Receiver == 0 && v.Variadic == false && v.Methods == nil && v.Embeddeds == nil && v.Implicit == false
 }
 
 func codecbytecodeTypeNodeEncode(e *bytecodeDataEncoder, v *TypeNode) {
@@ -1024,7 +1024,7 @@ func codecbytecodeTypeNodeEncode(e *bytecodeDataEncoder, v *TypeNode) {
 	if !(v.Results == nil) {
 		m0 |= uint64(1) << 12
 	}
-	if !(v.Receiver == nil) {
+	if !(v.Receiver == 0) {
 		m0 |= uint64(1) << 13
 	}
 	if !(v.Variadic == false) {
@@ -1080,7 +1080,7 @@ func codecbytecodeTypeNodeEncode(e *bytecodeDataEncoder, v *TypeNode) {
 		codec__bytecodeTypeVarEncode(e, &v.Results)
 	}
 	if m0&(uint64(1)<<13) != 0 {
-		codec_bytecodeTypeVarEncode(e, &v.Receiver)
+		codecbytecodeTypeIDEncode(e, &v.Receiver)
 	}
 	if m0&(uint64(1)<<15) != 0 {
 		codec__bytecodeTypeMethodEncode(e, &v.Methods)
@@ -1140,7 +1140,7 @@ func codecbytecodeTypeNodeDecode(d *bytecodeDataDecoder, v *TypeNode) {
 		codec__bytecodeTypeVarDecode(d, &v.Results)
 	}
 	if m0&(uint64(1)<<13) != 0 {
-		codec_bytecodeTypeVarDecode(d, &v.Receiver)
+		codecbytecodeTypeIDDecode(d, &v.Receiver)
 	}
 	if m0&(uint64(1)<<14) != 0 {
 		v.Variadic = true
@@ -1340,7 +1340,7 @@ func codec__bytecodeTypeMethodDecode(d *bytecodeDataDecoder, v *[]TypeMethod) {
 }
 
 func codecbytecodeTypeMethodZero(v *TypeMethod) bool {
-	return v.Name == "" && v.Package == "" && v.Signature == 0
+	return v.Name == "" && v.Package == "" && v.Receiver == 0 && v.Signature == 0
 }
 
 func codecbytecodeTypeMethodEncode(e *bytecodeDataEncoder, v *TypeMethod) {
@@ -1355,8 +1355,11 @@ func codecbytecodeTypeMethodEncode(e *bytecodeDataEncoder, v *TypeMethod) {
 	if !(v.Package == "") {
 		m0 |= uint64(1) << 1
 	}
-	if !(v.Signature == 0) {
+	if !(v.Receiver == 0) {
 		m0 |= uint64(1) << 2
+	}
+	if !(v.Signature == 0) {
+		m0 |= uint64(1) << 3
 	}
 	e.u(m0)
 	if m0&(uint64(1)<<0) != 0 {
@@ -1366,6 +1369,9 @@ func codecbytecodeTypeMethodEncode(e *bytecodeDataEncoder, v *TypeMethod) {
 		codecstringEncode(e, &v.Package)
 	}
 	if m0&(uint64(1)<<2) != 0 {
+		codecbytecodeTypeIDEncode(e, &v.Receiver)
+	}
+	if m0&(uint64(1)<<3) != 0 {
 		codecbytecodeTypeIDEncode(e, &v.Signature)
 	}
 }
@@ -1376,7 +1382,7 @@ func codecbytecodeTypeMethodDecode(d *bytecodeDataDecoder, v *TypeMethod) {
 	}
 	defer func() { d.depth-- }()
 	m0 := d.u()
-	if m0>>3 != 0 {
+	if m0>>4 != 0 {
 		d.fail("unknown field")
 		return
 	}
@@ -1387,6 +1393,9 @@ func codecbytecodeTypeMethodDecode(d *bytecodeDataDecoder, v *TypeMethod) {
 		codecstringDecode(d, &v.Package)
 	}
 	if m0&(uint64(1)<<2) != 0 {
+		codecbytecodeTypeIDDecode(d, &v.Receiver)
+	}
+	if m0&(uint64(1)<<3) != 0 {
 		codecbytecodeTypeIDDecode(d, &v.Signature)
 	}
 }

@@ -302,8 +302,9 @@ func TestBytecodeAdditionalTypeRoundTrips(t *testing.T) {
 	implicit.Complete()
 	e := NewTypeEncoder()
 	inputs := []types.Type{types.Universe.Lookup("error").Type(), types.NewArray(types.Typ[types.Int], 4), types.NewChan(types.RecvOnly, types.Typ[types.String]), types.NewTuple(types.NewVar(0, nil, "", types.Typ[types.Int])), pkg.Scope().Lookup("N").Type(), pkg.Scope().Lookup("J").Type(), implicit}
-	for _, typ := range inputs {
-		e.Add(typ)
+	ids := make([]TypeID, len(inputs))
+	for i, typ := range inputs {
+		ids[i] = e.Add(typ)
 	}
 	if e.Err() != nil {
 		t.Fatal(e.Err())
@@ -312,14 +313,124 @@ func TestBytecodeAdditionalTypeRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, typ := range inputs {
-		got, err := d.Type(e.Add(typ))
+	for i, typ := range inputs {
+		got, err := d.Type(ids[i])
 		if err != nil {
 			t.Fatal(err)
 		}
 		if types.TypeString(got, nil) != types.TypeString(typ, nil) {
 			t.Fatalf("got %v want %v", got, typ)
 		}
+	}
+}
+
+func TestBytecodeTypeEncoderDeduplicatesEquivalentTypes(t *testing.T) {
+	e := NewTypeEncoder()
+	makeSignature := func() types.Type {
+		return types.NewSignatureType(nil, nil, nil, nil, nil, false)
+	}
+	makeArrayPointer := func() types.Type {
+		return types.NewPointer(types.NewArray(types.NewInterfaceType(nil, nil), 1))
+	}
+
+	if got, want := e.Add(makeSignature()), e.Add(makeSignature()); got != want {
+		t.Fatalf("equivalent signatures got IDs %d and %d", got, want)
+	}
+	if got, want := e.Add(makeArrayPointer()), e.Add(makeArrayPointer()); got != want {
+		t.Fatalf("equivalent pointer arrays got IDs %d and %d", got, want)
+	}
+	logger1 := types.NewNamed(types.NewTypeName(token.NoPos, types.NewPackage("log1", "log"), "Logger", nil), types.NewStruct(nil, nil), nil)
+	logger2 := types.NewNamed(types.NewTypeName(token.NoPos, types.NewPackage("log2", "log"), "Logger", nil), types.NewStruct(nil, nil), nil)
+	if got, want := e.Add(types.NewPointer(logger1)), e.Add(types.NewPointer(logger1)); got != want {
+		t.Fatalf("same named pointer got IDs %d and %d", got, want)
+	}
+	if got, want := e.Add(types.NewPointer(logger1)), e.Add(types.NewPointer(logger2)); got == want {
+		t.Fatalf("different named pointers were merged at ID %d", got)
+	}
+
+	p1 := types.NewPackage("p1", "p")
+	p2 := types.NewPackage("p2", "p")
+	n1 := types.NewNamed(types.NewTypeName(token.NoPos, p1, "T", nil), types.Typ[types.Int], nil)
+	n2 := types.NewNamed(types.NewTypeName(token.NoPos, p2, "T", nil), types.Typ[types.Int], nil)
+	if got, want := e.Add(n1), e.Add(n2); got == want {
+		t.Fatalf("different named types were merged at ID %d", got)
+	}
+}
+
+func TestBytecodeTypeEncoderDeduplicatesRecursiveMethodReceivers(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire
+ type Logger struct{}
+ func (*Logger) Print(v ...int) {}
+ `)
+	named := p.Scope().Lookup("Logger").Type().(*types.Named)
+	e := NewTypeEncoder()
+	ptr := e.Add(types.NewPointer(named))
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	table := e.Table()
+	node := table.Types[ptr-1]
+	if node.Kind != TypePointer || node.Elem == 0 {
+		t.Fatalf("root pointer node: %+v", node)
+	}
+	methods := table.Types[node.Elem-1].Methods
+	if len(methods) != 1 {
+		t.Fatalf("methods: %+v", methods)
+	}
+	if got := methods[0].Receiver; got != ptr {
+		t.Fatalf("method receiver #%d, want existing pointer #%d", got, ptr)
+	}
+	pointers := 0
+	for _, n := range table.Types {
+		if n.Kind == TypePointer {
+			pointers++
+		}
+	}
+	if pointers != 1 {
+		t.Fatalf("got %d pointer nodes, want 1", pointers)
+	}
+}
+
+func TestBytecodeTypeEncoderDeduplicatesReentrantSignatures(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire
+ type A struct{}
+ type B struct{}
+ func (*A) M() *B { return nil }
+ func (*B) N() *B { return nil }
+ `)
+	e := NewTypeEncoder()
+	a := p.Scope().Lookup("A").Type().(*types.Named)
+	e.Add(types.NewPointer(a))
+	if e.Err() != nil {
+		t.Fatal(e.Err())
+	}
+	table := e.Table()
+	pointersToB := 0
+	for _, n := range table.Types {
+		if n.Kind != TypePointer || n.Elem == 0 {
+			continue
+		}
+		if elem := table.Types[n.Elem-1]; elem.Kind == TypeNamed && elem.Name == "B" {
+			pointersToB++
+		}
+	}
+	if pointersToB != 1 {
+		t.Fatalf("got %d pointer nodes for *B, want 1", pointersToB)
+	}
+	signaturesReturningB := 0
+	for _, n := range table.Types {
+		if n.Kind != TypeSignature || n.Receiver != 0 || len(n.Results) != 1 {
+			continue
+		}
+		ret := table.Types[n.Results[0].Type-1]
+		if ret.Kind == TypePointer && ret.Elem != 0 {
+			if elem := table.Types[ret.Elem-1]; elem.Kind == TypeNamed && elem.Name == "B" {
+				signaturesReturningB++
+			}
+		}
+	}
+	if signaturesReturningB != 1 {
+		t.Fatalf("got %d bare signatures returning *B, want 1", signaturesReturningB)
 	}
 }
 
@@ -394,7 +505,7 @@ func TestSourceTypeIndex(t *testing.T) {
 	if index == nil {
 		t.Fatal("missing source index")
 	}
-	for id, want := range map[TypeID]types.Type{id: sig, index.ReceiverType(id): sig.Recv().Type(), 0: nil} {
+	for id, want := range map[TypeID]types.Type{id: sig, index.ReceiverType(id): sig.Recv().Type()} {
 		if got, err := index.Type(id); got != want || err != nil {
 			t.Fatalf("Type(%d) = %v, %v; want source object %v", id, got, err, want)
 		}

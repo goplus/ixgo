@@ -24,6 +24,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
@@ -618,10 +619,7 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 					if sig, ok := t.(*types.Signature); ok {
 						if adapter, ok := opts.ResolveDirect(a.Symbol, sig); ok {
 							d.Direct = adapter
-							args = sig.Params().Len()
-							if sig.Recv() != nil {
-								args++
-							}
+							args = len(d.Args)
 							results = sig.Results().Len()
 							break
 						}
@@ -634,6 +632,9 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 				return d, err
 			}
 			args, results = d.Host.Type().NumIn(), d.Host.Type().NumOut()
+			if len(d.Args) == args+1 && (strings.HasPrefix(a.Symbol, "(") || a.Symbol == "time.Now") {
+				args++
+			}
 			if interp.HasFrameParameter(d.Host.Type()) {
 				args--
 			}

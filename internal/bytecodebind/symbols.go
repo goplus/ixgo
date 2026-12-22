@@ -28,7 +28,7 @@ func bindMainSymbols(p *bc.Program, i *interp.Interp, funcs []*interp.Function, 
 		fn := funcs[j]
 		if f.Signature != 0 {
 			sig := fn.Metadata.Signature
-			if sig.Recv() != nil || f.Env != 0 || sig.Params().Len() != f.Args || sig.Results().Len() != f.Results {
+			if f.Env != 0 || sig.Params().Len() != f.Args || sig.Results().Len() != f.Results {
 				return fmt.Errorf("bytecodebind: invalid entry signature for %s", f.Name)
 			}
 			typ, err := rt(f.Signature)

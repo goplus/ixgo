@@ -1,12 +1,155 @@
 package bytecode_test
 
 import (
+	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/backend/bytecode"
 	"github.com/goplus/ixgo/internal/bytecodeexec"
 )
+
+func BenchmarkSSABBytecodeLifecycle(b *testing.B) {
+	ctx := ixgo.NewContext(ixgo.DisableMemo)
+	pkg, err := ctx.LoadFile("lifecycle.go", `package main
+ type counter struct { n int }
+ func (c counter) Add(x int) int { return c.n+x }
+ func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
+ func Run(n int) int {
+  c := counter{n}
+  total := 0
+  for i := 0; i < n; i++ { total += c.Add(i) }
+  return total + fib(10)
+ }
+ func main() { Run(8) }
+`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	artifact, err := bytecode.ExportBytecode(c, pkg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	data, err := bytecode.MarshalBytecode(artifact)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportMetric(float64(len(data)), "bytes/image")
+	b.ReportMetric(float64(len(artifact.Types.Types)), "types/image")
+
+	b.Run("ssa-to-bytecode", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Compile(pkg)
+			if err != nil {
+				b.Fatal(err)
+			}
+			i.UnsafeRelease()
+		}
+	})
+	b.Run("load-bytecode", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Load(bytes.NewReader(data), true)
+			if err != nil {
+				b.Fatal(err)
+			}
+			i.UnsafeRelease()
+		}
+	})
+	linked, err := c.Compile(pkg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer linked.UnsafeRelease()
+	if err := linked.RunInit(); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("run-bytecode", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			got, err := linked.RunFunc("Run", 8)
+			if err != nil || got != 147 {
+				b.Fatalf("Run = %v, %v; want 147", got, err)
+			}
+		}
+	})
+}
+
+func largeLifecycleSource() string {
+	var s strings.Builder
+	s.WriteString("package main\n")
+	s.WriteString("type counter struct { n int }\n")
+	s.WriteString("func (c counter) Add(x int) int { return c.n+x }\n")
+	s.WriteString("func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }\n")
+	for i := 0; i < 500; i++ {
+		fmt.Fprintf(&s, "func step%d(c counter, x int) int { return c.Add(x)+%d }\n", i, i)
+	}
+	s.WriteString("func Run(n int) int { c:=counter{n}; total:=0; for i:=0; i<n; i++ { total += c.Add(i) }; return total+fib(10) }\n")
+	s.WriteString("func main() { Run(8) }\n")
+	return s.String()
+}
+
+func BenchmarkLargeSSABBytecodeLifecycle(b *testing.B) {
+	ctx := ixgo.NewContext(ixgo.DisableMemo)
+	pkg, err := ctx.LoadFile("large_lifecycle.go", largeLifecycleSource())
+	if err != nil {
+		b.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	artifact, err := bytecode.ExportBytecode(c, pkg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	data, err := bytecode.MarshalBytecode(artifact)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportMetric(float64(len(data)), "bytes/image")
+	b.ReportMetric(float64(len(artifact.Types.Types)), "types/image")
+	b.ReportMetric(float64(len(artifact.Functions)), "functions/image")
+
+	b.Run("ssa-to-bytecode", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Compile(pkg)
+			if err != nil {
+				b.Fatal(err)
+			}
+			i.UnsafeRelease()
+		}
+	})
+	b.Run("load-bytecode", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Load(bytes.NewReader(data), true)
+			if err != nil {
+				b.Fatal(err)
+			}
+			i.UnsafeRelease()
+		}
+	})
+	linked, err := c.Compile(pkg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer linked.UnsafeRelease()
+	if err := linked.RunInit(); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("run-bytecode", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			got, err := linked.RunFunc("Run", 8)
+			if err != nil || got != 147 {
+				b.Fatalf("Run = %v, %v; want 147", got, err)
+			}
+		}
+	})
+}
 
 func BenchmarkBranchPhi(b *testing.B) {
 	ctx := ixgo.NewContext(0)
