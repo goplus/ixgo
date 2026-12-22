@@ -34,7 +34,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		path := flags.Arg(0)
-		code, err := RunWithConfig(path, flags.Args()[1:], stdout, runner.Config{EnableTracing: trace})
+		code, err := RunWithConfig(path, flags.Args()[1:], stdout, runner.Config{EnableTracing: trace, TraceOutput: stderr})
 		if err != nil {
 			fmt.Fprintf(stderr, "ixbc: %v\n", err)
 		}
@@ -88,11 +88,6 @@ func Write(path string, p *file.Program, compact bool) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return os.WriteFile(path, data, 0666)
-}
-
-// Run reads and executes a bytecode file with the registered host bindings.
-func Run(path string, args []string, output io.Writer) (int, error) {
-	return RunWithConfig(path, args, output, runner.Config{})
 }
 
 // RunWithConfig reads and executes a bytecode file with interpreter settings.

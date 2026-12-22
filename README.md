@@ -132,10 +132,13 @@ enables runtime.GC support by default, matching `ixgo run` and `ixgo test`; pass
 `ixgo build -ssa-trace -o program.ixbc` embeds trace metadata in the artifact,
 and `ixgo run -ssa-trace program.ixbc` (or `ixbc run -ssa-trace program.ixbc`)
 traces artifact execution. Trace output is written through the standard `log`
-package (stderr). `ixbc program.ixbc` and `ixgo info program.ixbc` report
-whether embedded SSA trace metadata is present, along with the recover and GC
-control status. Trace metadata is an optional v1 extension field, so older v1
-readers reject traced artifacts as an unknown field.
+package (stderr by default); set `TraceOutput` on `runner.Config` (or
+`ixgo.InterpConfig`) to send trace output to another writer. `ixbc program.ixbc`
+and `ixgo info program.ixbc` report whether embedded SSA trace metadata is
+present, along with the recover and GC control status. CLI-built artifacts keep
+recover support enabled; `GC` reflects `-exp-gc`. Trace metadata is an optional
+v1 extension field, so older v1 readers reject traced artifacts as an unknown
+field.
 
 The commands above auto-detect standard and compact artifacts when reading files.
 `ixbc program.ixbc` and `ixgo info program.ixbc` validate the file and list
@@ -179,13 +182,13 @@ Usage: ixgo run [build flags] [package or .ixbc file] [arguments...]
   -backend value
         interpreter backend: stack, bytecode (default stack)
   -exp-gc
-        experimental support runtime.GC (default true)
+    	experimental support runtime.GC (default true)
   -mod value
     	module download mode to use: readonly, vendor, or mod.
   -ssa
     	print SSA instruction code
   -ssa-trace
-        trace interpreter code
+    	record SSA trace metadata when building, trace interpreter code when running
   -tags value
     	a comma-separated list of build tags to consider satisfied during the build
   -v	print the names of packages as they are compiled.

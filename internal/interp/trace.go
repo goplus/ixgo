@@ -39,17 +39,25 @@ func BindTrace(run Instruction, point TracePoint) Instruction {
 	}
 }
 
+func traceLog(fr *Frame) *log.Logger {
+	if fn := fr.Function; fn != nil && fn.Interp != nil && fn.Interp.traceLog != nil {
+		return fn.Interp.traceLog
+	}
+	return log.Default()
+}
+
 // TraceBefore logs function entry, block entry and the instruction line.
 func TraceBefore(fr *Frame, point TracePoint) {
 	fn := fr.Function
+	l := traceLog(fr)
 	if point.Block >= 0 {
 		if point.Block == 0 {
-			log.Printf("Entering %v%v.", fn.Metadata.Name, traceLoc(fn.Metadata.FileSet, fn.Metadata.Entry))
+			l.Printf("Entering %v%v.", fn.Metadata.Name, traceLoc(fn.Metadata.FileSet, fn.Metadata.Entry))
 		}
-		log.Printf(".%v %v\n", point.Block, point.Comment)
+		l.Printf(".%v %v\n", point.Block, point.Comment)
 	}
 	if point.Text != "" {
-		log.Print(point.Text)
+		l.Print(point.Text)
 	}
 }
 
@@ -59,16 +67,17 @@ func TraceReturn(fr *Frame, point TracePoint) {
 		return
 	}
 	fn := fr.Function
+	l := traceLog(fr)
 	if caller := fr.Caller; caller != nil && caller.Function != nil {
 		callerFn := caller.Function
 		pc := int(caller.PC) - 1
 		if pc >= 0 && pc < len(callerFn.Metadata.Trace) {
-			log.Printf("Leaving %v, resuming %v call %v%v.\n", fn.Metadata.Name, callerFn.Metadata.Name,
+			l.Printf("Leaving %v, resuming %v call %v%v.\n", fn.Metadata.Name, callerFn.Metadata.Name,
 				callerFn.Metadata.Trace[pc], traceLocPosition(callerFn.PositionForPC(PC(pc))))
 			return
 		}
 	}
-	log.Printf("Leaving %v.\n", fn.Metadata.Name)
+	l.Printf("Leaving %v.\n", fn.Metadata.Name)
 }
 
 func traceLoc(fset *token.FileSet, pos token.Pos) string {

@@ -64,7 +64,7 @@ func AddBuildFlags(cmd *base.Command, mask BuildFlagMask) {
 		cmd.Flag.BoolVar(&BuildSSA, "ssa", false, "print SSA instruction code")
 	}
 	if mask&OmitSSATraceFlag != 0 {
-		cmd.Flag.BoolVar(&DebugSSATrace, "ssa-trace", false, "trace interpreter code")
+		cmd.Flag.BoolVar(&DebugSSATrace, "ssa-trace", false, "record SSA trace metadata when building, trace interpreter code when running")
 	}
 	if mask&OmitExperimentalGCFlag != 0 {
 		cmd.Flag.BoolVar(&ExperimentalGC, "exp-gc", true, "experimental support runtime.GC")

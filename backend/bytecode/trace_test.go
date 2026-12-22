@@ -2,7 +2,6 @@ package bytecode_test
 
 import (
 	"bytes"
-	"log"
 	"strings"
 	"testing"
 
@@ -76,10 +75,7 @@ func run(n int) int { return helper(n) }
 				t.Fatal(err)
 			}
 			var output bytes.Buffer
-			old := log.Writer()
-			log.SetOutput(&output)
-			defer log.SetOutput(old)
-			vm, err := runner.Link(artifact, runner.Config{EnableTracing: true})
+			vm, err := runner.Link(artifact, runner.Config{EnableTracing: true, TraceOutput: &output})
 			if err != nil {
 				t.Fatal(err)
 			}

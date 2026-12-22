@@ -73,6 +73,10 @@ type Code []Instruction
 
 func (code Code) Run(fr *interp.Frame) {
 	cancel := fr.Cancellation()
+	// Metadata.Trace is the per-function tracing gate and doubles as the
+	// caller-resume text in TraceReturn. bytecodebind sets it together with
+	// Instruction.Trace for every PC when tracing is enabled; keep the pair in
+	// sync so a non-nil gate always has trace points to print.
 	traced := fr.Function.Metadata.Trace != nil
 	for fr.PC != obj.InvalidPC && !fr.Function.Interp.Exited() && !cancel.Canceled() {
 		d := &code[fr.PC]

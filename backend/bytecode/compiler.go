@@ -46,7 +46,9 @@ func WriteBytecode(w io.Writer, p *Program) error {
 type Compiler struct {
 	ctx      *ixgo.Context
 	funcHook func(*ssa.Function) (interp.Instruction, interp.Instruction)
-	// Config controls execution in the resulting interpreter.
+	// Config controls execution in the resulting interpreter. Config.EnableTracing
+	// is also the sole switch for whether ExportBytecode embeds trace metadata in
+	// the artifact and takes precedence over Context.EnableTracing.
 	Config interp.Config
 	// ResolveHost optionally supplies host function values by artifact symbol.
 	ResolveHost func(string) (reflect.Value, bool)

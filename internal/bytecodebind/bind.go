@@ -276,6 +276,8 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			target.Stack = append(target.Stack, nil)
 		}
 		if opts.Config.EnableTracing {
+			// Metadata.Trace gates tracing in bytecodeexec.Code.Run, so it is
+			// installed together with the per-PC trace points.
 			points, traceInstructions := bindTrace(&f, fset)
 			target.Metadata.Trace = traceInstructions
 			for pc := range code {
