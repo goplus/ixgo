@@ -223,7 +223,8 @@ func FuzzBytecodeCodec(f *testing.F) {
 	})
 }
 
-// These hashes pin the v1 payload layout, including integer type kinds.
+// These hashes pin the current v1 payload layout, including integer type kinds
+// and split method receiver/signature fields.
 func TestBytecodeV1Golden(t *testing.T) {
 	for _, tc := range []struct {
 		empty  bool

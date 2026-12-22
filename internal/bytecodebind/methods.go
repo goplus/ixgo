@@ -34,6 +34,20 @@ func prepareMethods(p *bc.Program, dec *bc.TypeIndex, funcs []*interp.Function) 
 	index := methodIndex{new(typeutil.Map)}
 	methodReceivers := make(map[uint32]bc.TypeID)
 	for _, m := range p.Methods {
+		if prev, ok := methodReceivers[m.Function]; ok && prev != m.Type {
+			prevType, err := dec.Type(prev)
+			if err != nil {
+				return index, err
+			}
+			curType, err := dec.Type(m.Type)
+			if err != nil {
+				return index, err
+			}
+			if prevType == nil || curType == nil || !types.Identical(prevType, curType) {
+				return index, fmt.Errorf("bytecodebind: conflicting receivers for method function %d", m.Function)
+			}
+			continue
+		}
 		methodReceivers[m.Function] = m.Type
 	}
 	for j, f := range p.Functions {
@@ -56,7 +70,11 @@ func prepareMethods(p *bc.Program, dec *bc.TypeIndex, funcs []*interp.Function) 
 			if err != nil {
 				return index, err
 			}
-			sig = types.NewSignatureType(types.NewVar(token.NoPos, nil, "", recv), nil, nil, sig.Params(), sig.Results(), sig.Variadic())
+			if sig.Recv() == nil {
+				sig = types.NewSignatureType(types.NewVar(token.NoPos, nil, "", recv), nil, nil, sig.Params(), sig.Results(), sig.Variadic())
+			} else if !types.Identical(sig.Recv().Type(), recv) {
+				return index, fmt.Errorf("bytecodebind: invalid receiver for %s", f.Name)
+			}
 		}
 		if f.InterfaceThunk && (sig.Params().Len() == 0 || !types.IsInterface(sig.Params().At(0).Type())) {
 			return index, fmt.Errorf("bytecodebind: invalid interface thunk signature for %s", f.Name)
@@ -68,6 +86,9 @@ func prepareMethods(p *bc.Program, dec *bc.TypeIndex, funcs []*interp.Function) 
 	}
 	declared := methodIndex{new(typeutil.Map)}
 	for _, m := range p.Methods {
+		if m.Function == 0 || int(m.Function) > len(funcs) {
+			return index, fmt.Errorf("bytecodebind: invalid method function %d", m.Function)
+		}
 		t, err := dec.Type(m.Type)
 		if err != nil {
 			return index, err
@@ -77,11 +98,8 @@ func prepareMethods(p *bc.Program, dec *bc.TypeIndex, funcs []*interp.Function) 
 		if m.Type == 0 || m.Name == "" || sig == nil || fn.Env != 0 || fn.Args != sig.Params().Len()+1 || fn.Results != sig.Results().Len() {
 			return index, fmt.Errorf("bytecodebind: invalid method layout for %v.%s", t, m.Name)
 		}
-		if recvID := m.Type; recvID != 0 {
-			recv, err := dec.Type(recvID)
-			if err != nil || !types.Identical(t, recv) {
-				return index, fmt.Errorf("bytecodebind: invalid receiver for %v.%s", t, m.Name)
-			}
+		if recv := sig.Recv(); recv == nil || !types.Identical(t, recv.Type()) {
+			return index, fmt.Errorf("bytecodebind: invalid receiver for %v.%s", t, m.Name)
 		}
 		if declared.lookup(t, m.Name) != nil {
 			return index, fmt.Errorf("bytecodebind: duplicate method %v.%s", t, m.Name)

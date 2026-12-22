@@ -24,7 +24,6 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	"strings"
 	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
@@ -614,16 +613,22 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 			}
 			args, results = len(d.Args), len(d.Dests)
 		case bc.AuxExternalCall, bc.AuxDirectCall:
-			if d.Op == obj.OpCall && opts.ResolveDirect != nil && a.Call.Signature != 0 {
-				if t, err := dec.Type(a.Call.Signature); err == nil {
-					if sig, ok := t.(*types.Signature); ok {
-						if adapter, ok := opts.ResolveDirect(a.Symbol, sig); ok {
-							d.Direct = adapter
-							args = len(d.Args)
-							results = sig.Results().Len()
-							break
-						}
+			var sig *types.Signature
+			if a.Call.Signature != 0 {
+				t, err := dec.Type(a.Call.Signature)
+				if err != nil {
+					return d, err
+				}
+				sig, _ = t.(*types.Signature)
+			}
+			if d.Op == obj.OpCall && opts.ResolveDirect != nil && sig != nil {
+				if adapter, ok := opts.ResolveDirect(a.Symbol, sig); ok {
+					d.Direct = adapter
+					args, results = sig.Params().Len(), sig.Results().Len()
+					if sig.Recv() != nil {
+						args++
 					}
+					break
 				}
 			}
 			var err error
@@ -631,12 +636,19 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 			if err != nil {
 				return d, err
 			}
-			args, results = d.Host.Type().NumIn(), d.Host.Type().NumOut()
-			if len(d.Args) == args+1 && (strings.HasPrefix(a.Symbol, "(") || a.Symbol == "time.Now") {
-				args++
-			}
-			if interp.HasFrameParameter(d.Host.Type()) {
+			hostType := d.Host.Type()
+			args, results = hostType.NumIn(), hostType.NumOut()
+			if interp.HasFrameParameter(hostType) {
 				args--
+			}
+			if sig != nil {
+				wantArgs := sig.Params().Len()
+				if sig.Recv() != nil {
+					wantArgs++
+				}
+				if args != wantArgs || results != sig.Results().Len() {
+					return d, fmt.Errorf("bytecodebind: host symbol %q has signature %v, want %d arguments and %d results", a.Symbol, hostType, wantArgs, sig.Results().Len())
+				}
 			}
 		default:
 			return d, fmt.Errorf("unsupported call kind %s", a.Kind)

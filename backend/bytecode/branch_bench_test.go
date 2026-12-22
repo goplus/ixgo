@@ -43,7 +43,7 @@ func BenchmarkSSABBytecodeLifecycle(b *testing.B) {
 	b.Run("ssa-to-bytecode", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Compile(pkg)
+			i, err := c.Compile(pkg)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -53,7 +53,7 @@ func BenchmarkSSABBytecodeLifecycle(b *testing.B) {
 	b.Run("load-bytecode", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Load(bytes.NewReader(data), true)
+			i, err := c.Load(bytes.NewReader(data), true)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -115,7 +115,7 @@ func BenchmarkLargeSSABBytecodeLifecycle(b *testing.B) {
 	b.Run("ssa-to-bytecode", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Compile(pkg)
+			i, err := c.Compile(pkg)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -125,7 +125,7 @@ func BenchmarkLargeSSABBytecodeLifecycle(b *testing.B) {
 	b.Run("load-bytecode", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			i, err := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo)).Load(bytes.NewReader(data), true)
+			i, err := c.Load(bytes.NewReader(data), true)
 			if err != nil {
 				b.Fatal(err)
 			}
