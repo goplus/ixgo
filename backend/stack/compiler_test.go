@@ -117,14 +117,7 @@ func compileRecursivePair(t testing.TB, backend string) recursiveRunner {
 		t.Fatal(err)
 	}
 	switch backend {
-	case "oldStack":
-		i, err := ctx.NewInterp(pkg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(i.UnsafeRelease)
-		return i
-	case "newStack":
+	case "stack":
 		c := stack.NewCompiler(ctx)
 		c.Config.CallForPool = 0
 		i, err := c.Compile(pkg)
@@ -132,7 +125,7 @@ func compileRecursivePair(t testing.TB, backend string) recursiveRunner {
 			t.Fatal(err)
 		}
 		return i
-	default:
+	case "bytecode":
 		c := bytecode.NewCompiler(ctx)
 		c.Config.CallForPool = 0
 		i, err := c.Compile(pkg)
@@ -140,11 +133,14 @@ func compileRecursivePair(t testing.TB, backend string) recursiveRunner {
 			t.Fatal(err)
 		}
 		return i
+	default:
+		t.Fatalf("unknown backend %q", backend)
+		return nil
 	}
 }
 
 func TestRecursivePairReuse(t *testing.T) {
-	for _, backend := range []string{"newStack", "newBytecode"} {
+	for _, backend := range []string{"stack", "bytecode"} {
 		t.Run(backend, func(t *testing.T) {
 			i := compileRecursivePair(t, backend)
 			check := func(entry string, n, want int) {
@@ -166,7 +162,7 @@ func TestRecursivePairReuse(t *testing.T) {
 }
 
 func BenchmarkRecursiveArithmetic(b *testing.B) {
-	for _, backend := range []string{"oldStack", "newStack", "newBytecode"} {
+	for _, backend := range []string{"stack", "bytecode"} {
 		b.Run(backend, func(b *testing.B) {
 			i := compileRecursivePair(b, backend)
 			for range 80 {
@@ -185,7 +181,7 @@ func BenchmarkRecursiveArithmetic(b *testing.B) {
 }
 
 func BenchmarkRecursivePair(b *testing.B) {
-	for _, backend := range []string{"oldStack", "newStack", "newBytecode"} {
+	for _, backend := range []string{"stack", "bytecode"} {
 		b.Run(backend, func(b *testing.B) {
 			i := compileRecursivePair(b, backend)
 			for range 80 {

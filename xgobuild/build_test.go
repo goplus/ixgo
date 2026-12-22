@@ -38,6 +38,7 @@ import (
 	"github.com/goplus/xgo/parser/fsx/memfs"
 	"golang.org/x/tools/go/gcexportdata"
 
+	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/pkg/bytes"
 	_ "github.com/goplus/ixgo/xgobuild/pkg/dql"
 	_ "github.com/goplus/ixgo/xgobuild/pkg/encoding"

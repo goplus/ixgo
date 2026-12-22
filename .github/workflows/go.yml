@@ -36,6 +36,12 @@ jobs:
     - name: Test transform
       run: go test -race -v -coverprofile="coverage.transform.txt" -covermode=atomic ./transform/...
 
+    - name: Test remaining packages
+      run: go test -race ./backend/bytecode/runner ./cmd/... ./directfunc ./fsys/... ./internal/... ./load/... ./reg
+
+    - name: Smoke test stack benchmarks
+      run: go test -run '^$' -bench '^BenchmarkRecursive' -benchtime=1x ./backend/stack
+
     - name: Codecov
       uses: codecov/codecov-action@v7
       with:

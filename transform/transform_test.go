@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	"github.com/goplus/ixgo/transform"
 )
 

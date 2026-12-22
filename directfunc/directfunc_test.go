@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/directfunc"
 	"github.com/visualfc/funcval"
 )

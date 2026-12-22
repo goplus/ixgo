@@ -1,96 +1,80 @@
-//go:build !go1.26
-// +build !go1.26
-
 package ixgo
 
-import "bytes"
+import (
+	"bytes"
+	"strconv"
+)
 
-func writefloat32(out *bytes.Buffer, v float32) {
-	writefloat64(out, float64(v))
+func writefloat64(out *bytes.Buffer, v float64) {
+	var buf [20]byte
+	out.Write(strconv.AppendFloat(buf[:0], v, 'g', -1, 64))
 }
 
-func writecomplex64(out *bytes.Buffer, c complex64) {
-	out.WriteByte('(')
-	writefloat32(out, real(c))
-	writefloat32(out, imag(c))
-	out.WriteString("i)")
+func writefloat32(out *bytes.Buffer, v float32) {
+	var buf [20]byte
+	out.Write(strconv.AppendFloat(buf[:0], float64(v), 'g', -1, 32))
 }
 
 func writecomplex128(out *bytes.Buffer, c complex128) {
-	out.WriteByte('(')
-	writefloat64(out, real(c))
-	writefloat64(out, imag(c))
-	out.WriteString("i)")
+	var buf [44]byte
+	out.Write(AppendComplex(buf[:0], c, 'g', -1, 128))
 }
 
-func writefloat64(out *bytes.Buffer, v float64) {
-	switch {
-	case v != v:
-		out.WriteString("NaN")
-		return
-	case v+v == v && v > 0:
-		out.WriteString("+Inf")
-		return
-	case v+v == v && v < 0:
-		out.WriteString("-Inf")
-		return
+func writecomplex64(out *bytes.Buffer, c complex64) {
+	var buf [44]byte
+	out.Write(AppendComplex(buf[:0], complex128(c), 'g', -1, 64))
+}
+
+/*
+func writeuint(out *bytes.Buffer, v uint64) {
+	// Note: Avoiding strconv.AppendUint so that it's clearer
+	// that there are no allocations in this routine.
+	// cmd/link/internal/ld.TestAbstractOriginSanity
+	// sees the append and doesn't realize it doesn't allocate.
+	var buf [20]byte
+	i := strconv.RuntimeFormatBase10(buf[:], v)
+	out.Write(buf[i:])
+}
+
+func writeint(out *bytes.Buffer, v int64) {
+	// Note: Avoiding strconv.AppendUint so that it's clearer
+	// that there are no allocations in this routine.
+	// cmd/link/internal/ld.TestAbstractOriginSanity
+	// sees the append and doesn't realize it doesn't allocate.
+	neg := v < 0
+	u := uint64(v)
+	if neg {
+		u = -u
 	}
-
-	const n = 7 // digits printed
-	var buf [n + 7]byte
-	buf[0] = '+'
-	e := 0 // exp
-	if v == 0 {
-		if 1/v < 0 {
-			buf[0] = '-'
-		}
-	} else {
-		if v < 0 {
-			v = -v
-			buf[0] = '-'
-		}
-
-		// normalize
-		for v >= 10 {
-			e++
-			v /= 10
-		}
-		for v < 1 {
-			e--
-			v *= 10
-		}
-
-		// round
-		h := 5.0
-		for i := 0; i < n; i++ {
-			h /= 10
-		}
-		v += h
-		if v >= 10 {
-			e++
-			v /= 10
-		}
+	var buf [20]byte
+	i := strconv.RuntimeFormatBase10(buf[:], u)
+	if neg {
+		i--
+		buf[i] = '-'
 	}
+	out.Write(buf[i:])
+}
+*/
 
-	// format +d.dddd+edd
-	for i := 0; i < n; i++ {
-		s := int(v)
-		buf[i+2] = byte(s + '0')
-		v -= float64(s)
-		v *= 10
+// AppendComplex appends the result of FormatComplex to dst.
+// It is here for the runtime.
+// There is no public strconv.AppendComplex.
+func AppendComplex(dst []byte, c complex128, fmt byte, prec, bitSize int) []byte {
+	if bitSize != 64 && bitSize != 128 {
+		panic("invalid bitSize")
 	}
-	buf[1] = buf[2]
-	buf[2] = '.'
+	bitSize >>= 1 // complex64 uses float32 internally
 
-	buf[n+2] = 'e'
-	buf[n+3] = '+'
-	if e < 0 {
-		e = -e
-		buf[n+3] = '-'
+	dst = append(dst, '(')
+	dst = strconv.AppendFloat(dst, real(c), fmt, prec, bitSize)
+	i := len(dst)
+	dst = strconv.AppendFloat(dst, imag(c), fmt, prec, bitSize)
+	// Check if imaginary part has a sign. If not, add one.
+	if dst[i] != '+' && dst[i] != '-' {
+		dst = append(dst, 0)
+		copy(dst[i+1:], dst[i:])
+		dst[i] = '+'
 	}
-
-	buf[n+4] = byte(e/100) + '0'
-	buf[n+5] = byte(e/10)%10 + '0'
-	buf[n+6] = byte(e%10) + '0'
-	out.Write(buf[:])
+	dst = append(dst, "i)"...)
+	return dst
 }

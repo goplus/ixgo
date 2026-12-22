@@ -4,6 +4,7 @@ package main
 
 import (
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/pkg/hash/maphash"
 	"os"
 	"testing"

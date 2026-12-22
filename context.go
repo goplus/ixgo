@@ -650,8 +650,8 @@ func (ctx *Context) NestedMap() map[*types.Named]int {
 }
 
 func (ctx *Context) RegisterPatch(pkg string, src interface{}) error {
-	// Patch files are type-checked by go/types. Avoid building a duplicate
-	// legacy object graph for every patch when a context is created.
+	// Patch files are type-checked by go/types without building a separate
+	// object graph when a context is created.
 	file, err := ctx.parseFile(pkg+"_patch.go", src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return err

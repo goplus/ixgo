@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"testing"
 
+	_ "github.com/goplus/ixgo/backend/stack"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
 )

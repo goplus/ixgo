@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/pkg/bytes"
 	_ "github.com/goplus/ixgo/pkg/crypto/hkdf"
 	_ "github.com/goplus/ixgo/pkg/crypto/sha256"

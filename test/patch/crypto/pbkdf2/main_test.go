@@ -4,6 +4,7 @@ package main
 
 import (
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/pkg/crypto/pbkdf2"
 	_ "github.com/goplus/ixgo/pkg/crypto/sha256"
 	"os"
