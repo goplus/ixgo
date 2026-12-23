@@ -28,6 +28,16 @@ func SupportsBoxedBinary(op token.Token, left, right reflect.Type) bool {
 
 func (d *Instruction) runBoxedBinary(fr *interp.Frame, s []interp.Value) {
 	x, y := s[d.Args[0]], s[d.Args[1]]
+	if (d.Token == token.EQL || d.Token == token.NEQ) && x != nil && y != nil && d.ScalarTypes[0] == d.ScalarTypes[1] {
+		switch d.ScalarTypes[0].Kind() {
+		case reflect.Pointer, reflect.Chan, reflect.Struct, reflect.Array:
+			if d.ScalarTypes[0].Comparable() && xtype.TypeOf(x) == xtype.TypeOf(y) {
+				same := x == y
+				s[d.Result] = same == (d.Token == token.EQL)
+				return
+			}
+		}
+	}
 	var result any
 	if d.ScalarTypes[0].Kind() == reflect.String && d.ScalarTypes[1].Kind() == reflect.String {
 		a, b := reflect.ValueOf(x).String(), reflect.ValueOf(y).String()
@@ -80,17 +90,17 @@ func (d *Instruction) runBoxedBinary(fr *interp.Frame, s []interp.Value) {
 }
 
 func interfaceEqual(fr *interp.Frame, source obj.Source, x, y any) bool {
-	vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
-	if !vx.IsValid() || !vy.IsValid() {
-		return !vx.IsValid() && !vy.IsValid()
+	if x == nil || y == nil {
+		return x == nil && y == nil
 	}
-	if vx.Type() != vy.Type() {
+	if xtype.TypeOf(x) != xtype.TypeOf(y) {
 		return false
 	}
-	if !vx.Type().Comparable() {
-		fr.RaiseRuntimeError(source, "comparing uncomparable type "+vx.Type().String())
+	t := reflect.TypeOf(x)
+	if !t.Comparable() {
+		fr.RaiseRuntimeError(source, "comparing uncomparable type "+t.String())
 	}
-	return vx.Interface() == vy.Interface()
+	return x == y
 }
 
 func reflectedNumber(t reflect.Type, bits [2]uint64) any {

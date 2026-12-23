@@ -571,6 +571,15 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 			if !check(d.Args) {
 				return invalid()
 			}
+			if a.Type != 0 {
+				t, err := rt(a.Type)
+				if err != nil {
+					return d, err
+				}
+				if t.Kind() == reflect.Pointer && bytecodeexec.NumericType(t.Elem()) {
+					d.Type = t.Elem()
+				}
+			}
 			break
 		}
 		ids := [2]bc.TypeID{a.Type, a.RightType}
