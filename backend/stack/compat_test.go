@@ -3,17 +3,39 @@ package stack_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/backend/stack"
+	"github.com/goplus/ixgo/internal/interp"
 )
 
+func compileStackCase(t *testing.T, name, src string) *interp.Interp {
+	t.Helper()
+	ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
+	ctx.Backend = "stack"
+	ctx.SetLeastCallForEnablePool(0)
+	pkg, err := ctx.LoadFile(name+".go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := stack.NewCompiler(ctx)
+	compiler.Config.CallForPool = 0
+	i, err := compiler.Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(i.UnsafeRelease)
+	return i
+}
+
 func TestStackTypeAssertionDiagnostics(t *testing.T) {
-	i := compileBackendCase(t, "stack", backendCompareCase{name: "assertions", src: `package main
+	i := compileStackCase(t, "assertions", `package main
 
 type M interface { m() }
 func value() any { type T struct{}; return T{} }
 func wrongScope() { type T struct{}; _ = value().(T) }
 func missingMethod() { var x any = 1; _ = x.(M) }
-`})
-	t.Cleanup(i.(backendReleasable).UnsafeRelease)
+`)
 	for _, tc := range []struct{ fn, want string }{
 		{"wrongScope", "types from different scopes"},
 		{"missingMethod", "missing method m"},
@@ -25,15 +47,14 @@ func missingMethod() { var x any = 1; _ = x.(M) }
 }
 
 func TestStackNativeInitTaskLink(t *testing.T) {
-	i := compileBackendCase(t, "stack", backendCompareCase{name: "init_task", src: `package main
+	i := compileStackCase(t, "init_task", `package main
 import _ "unsafe"
 
 type initTask struct { state, nfns uint32 }
 //go:linkname task main..inittask
 var task initTask
 func nfns() uint32 { return task.nfns }
-`})
-	t.Cleanup(i.(backendReleasable).UnsafeRelease)
+`)
 	if got, err := i.RunFunc("nfns"); err != nil || got != uint32(0) {
 		t.Fatalf("nfns = %v, %v; want 0", got, err)
 	}

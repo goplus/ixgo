@@ -1,4 +1,4 @@
-package stack_test
+package bench_test
 
 import (
 	"fmt"
@@ -101,7 +101,7 @@ type backendReleasable interface{ UnsafeRelease() }
 func compileBackendCase(tb testing.TB, backend string, c backendCompareCase) backendRunnable {
 	tb.Helper()
 	ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
-	ctx.Backend = "stack"
+	ctx.Backend = backend
 	ctx.SetLeastCallForEnablePool(0)
 	pkg, err := ctx.LoadFile(c.name+".go", c.src)
 	if err != nil {
@@ -186,20 +186,20 @@ func checkBackendCase(tb testing.TB, i backendRunnable, c backendCompareCase) {
 func BenchmarkBackendComparison(b *testing.B) {
 	for _, c := range backendCompareCases {
 		b.Run(c.name, func(b *testing.B) {
-			for _, backend := range []string{"stack", "bytecode"} {
-				b.Run(backend+"/load", func(b *testing.B) {
-					b.ReportAllocs()
-					for b.Loop() {
-						ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
-						ctx.Backend = "stack"
-						if _, err := ctx.LoadFile(c.name+".go", c.src); err != nil {
-							b.Fatal(err)
-						}
-					}
-				})
-				b.Run(backend+"/compile", func(b *testing.B) {
+			b.Run("load", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
 					ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
 					ctx.Backend = "stack"
+					if _, err := ctx.LoadFile(c.name+".go", c.src); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+			for _, backend := range []string{"stack", "bytecode"} {
+				b.Run(backend+"/compile", func(b *testing.B) {
+					ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
+					ctx.Backend = backend
 					ctx.SetLeastCallForEnablePool(0)
 					pkg, err := ctx.LoadFile(c.name+".go", c.src)
 					if err != nil {
@@ -210,9 +210,42 @@ func BenchmarkBackendComparison(b *testing.B) {
 						var i backendRunnable
 						switch backend {
 						case "stack":
-							i, err = stack.NewCompiler(ctx).Compile(pkg)
+							compiler := stack.NewCompiler(ctx)
+							compiler.Config.CallForPool = 0
+							i, err = compiler.Compile(pkg)
 						case "bytecode":
-							i, err = bytecode.NewCompiler(ctx).Compile(pkg)
+							compiler := bytecode.NewCompiler(ctx)
+							compiler.Config.CallForPool = 0
+							i, err = compiler.Compile(pkg)
+						}
+						if err != nil {
+							b.Fatal(err)
+						}
+						if r, ok := i.(backendReleasable); ok {
+							r.UnsafeRelease()
+						}
+					}
+				})
+				b.Run(backend+"/startup", func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						ctx := ixgo.NewContext(ixgo.DisableMemo | ixgo.SupportMultipleInterp)
+						ctx.Backend = backend
+						ctx.SetLeastCallForEnablePool(0)
+						pkg, err := ctx.LoadFile(c.name+".go", c.src)
+						if err != nil {
+							b.Fatal(err)
+						}
+						var i backendRunnable
+						switch backend {
+						case "stack":
+							compiler := stack.NewCompiler(ctx)
+							compiler.Config.CallForPool = 0
+							i, err = compiler.Compile(pkg)
+						case "bytecode":
+							compiler := bytecode.NewCompiler(ctx)
+							compiler.Config.CallForPool = 0
+							i, err = compiler.Compile(pkg)
 						}
 						if err != nil {
 							b.Fatal(err)

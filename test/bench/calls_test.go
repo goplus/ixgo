@@ -1,20 +1,22 @@
-package ixgo
+package bench_test
 
 import (
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/goplus/ixgo"
 )
 
 // Compare identical workloads with a baseline commit using GOMAXPROCS=1,
 // -benchmem -benchtime=200ms -count=10, then analyze with benchstat.
 // BenchmarkExecutionDescription covers the call paths changed by execution
-// descriptions. DisableMemo keeps the loop workload on the interpreter backend.
+// descriptions. ixgo.DisableMemo keeps the loop workload on the interpreter backend.
 func BenchmarkExecutionDescription(b *testing.B) {
 	for _, name := range []string{"phi", "closure", "interfaceCall", "deferred", "recovered", "goroutine"} {
 		b.Run(name, func(b *testing.B) {
-			ctx := NewContext(DisableMemo)
+			ctx := ixgo.NewContext(ixgo.DisableMemo)
 			ctx.SetLeastCallForEnablePool(0)
 			interp, err := ctx.LoadInterp("execution_bench.go", executionDescriptionSource)
 			if err != nil {
@@ -78,13 +80,13 @@ func BenchmarkExecutionDescriptionLoad(b *testing.B) {
 		for _, gc := range []bool{false, true} {
 			name := fmt.Sprintf("%s/gc=%t", size.name, gc)
 			b.Run(name, func(b *testing.B) {
-				mode := DisableMemo
+				mode := ixgo.DisableMemo
 				if gc {
-					mode |= ExperimentalSupportGC
+					mode |= ixgo.ExperimentalSupportGC
 				}
 				b.ReportAllocs()
 				for b.Loop() {
-					interp, err := NewContext(mode).LoadInterp("load_bench.go", code)
+					interp, err := ixgo.NewContext(mode).LoadInterp("load_bench.go", code)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -98,20 +100,20 @@ func BenchmarkExecutionDescriptionLoad(b *testing.B) {
 func BenchmarkFrameCalls(b *testing.B) {
 	for _, tc := range []struct {
 		name string
-		args []Value
-		want Value
+		args []ixgo.Value
+		want ixgo.Value
 	}{
 		{"empty", nil, nil},
-		{"add", []Value{41}, 42},
-		{"arithmetic", []Value{1000}, 499500},
-		{"singleLoop", []Value{1000}, 500500},
-		{"singleLoopNoCache", []Value{1000}, 500500},
-		{"pairLoop", []Value{1000}, 1000000},
-		{"pair2Loop", []Value{1000}, 999000},
-		{"fibish", []Value{20}, Tuple{2584, 8362}},
+		{"add", []ixgo.Value{41}, 42},
+		{"arithmetic", []ixgo.Value{1000}, 499500},
+		{"singleLoop", []ixgo.Value{1000}, 500500},
+		{"singleLoopNoCache", []ixgo.Value{1000}, 500500},
+		{"pairLoop", []ixgo.Value{1000}, 1000000},
+		{"pair2Loop", []ixgo.Value{1000}, 999000},
+		{"fibish", []ixgo.Value{20}, ixgo.Tuple{2584, 8362}},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			ctx := NewContext(0)
+			ctx := ixgo.NewContext(0)
 			ctx.SetLeastCallForEnablePool(0)
 			interp, err := ctx.LoadInterp("frame_bench.go", frameCallsSource)
 			if err != nil {
@@ -181,7 +183,7 @@ func fibish(x int) (int, int) {
 `
 
 func BenchmarkStackCompile(b *testing.B) {
-	ctx := NewContext(0)
+	ctx := ixgo.NewContext(0)
 	pkg, err := ctx.LoadFile("bench.go", `package main
 type T int
 func(t T) Add(n int) int{return int(t)+n}
@@ -192,7 +194,7 @@ func main(){_ = Work()(1)}`)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		i, e := NewInterp(ctx, pkg)
+		i, e := ixgo.NewInterp(ctx, pkg)
 		if e != nil {
 			b.Fatal(e)
 		}
