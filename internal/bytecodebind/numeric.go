@@ -38,6 +38,7 @@ type numberLayout struct {
 	plan          *ex.NumericCode
 	kinds         []reflect.Type
 	offsets       []obj.Register
+	objOffsets    []int32
 	ptrs          map[obj.Register]numberPointer
 	leaf, canCall bool
 }
@@ -183,6 +184,10 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 		kinds[r] = numericType(t)
 	}
 	offsets := make([]obj.Register, len(kinds))
+	objOffsets := make([]int32, len(kinds))
+	for i := range objOffsets {
+		objOffsets[i] = -1
+	}
 	var ptrs map[obj.Register]numberPointer
 	for j, v := range fn.Stack {
 		if v != nil {
@@ -215,6 +220,16 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 				bits = ex.NumericBits(v)[0]
 			}
 			plan.Initial = append(plan.Initial, bits)
+		}
+	}
+	objectCount := markObjectRegisters(code, kinds, ptrs, objOffsets)
+	if objectCount > 0 {
+		plan.ObjectCount = objectCount
+		plan.InitialObjects = make([]any, objectCount)
+		for r, slot := range objOffsets {
+			if slot >= 0 && r < len(fn.Stack) {
+				plan.InitialObjects[slot] = fn.Stack[r]
+			}
 		}
 	}
 	for j, id := range f.Numeric.Results {
@@ -252,7 +267,68 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 			leaf = false
 		}
 	}
-	return &numberLayout{plan: plan, kinds: kinds, offsets: offsets, ptrs: ptrs, leaf: leaf && canCall, canCall: canCall}
+	if objectCount > 0 {
+		canCall = false
+		leaf = false
+	}
+	return &numberLayout{plan: plan, kinds: kinds, offsets: offsets, objOffsets: objOffsets, ptrs: ptrs, leaf: leaf && canCall, canCall: canCall}
+}
+
+func markObjectRegisters(code ex.Code, kinds []reflect.Type, ptrs map[obj.Register]numberPointer, objOffsets []int32) int {
+	count := 0
+	mark := func(r obj.Register) {
+		if r < 0 || int(r) >= len(kinds) || kinds[r] != nil {
+			return
+		}
+		if _, ok := ptrs[r]; ok {
+			return
+		}
+		if objOffsets[r] < 0 {
+			objOffsets[r] = int32(count)
+			count++
+		}
+	}
+	for i := range code {
+		d := &code[i]
+		if d.Skip {
+			continue
+		}
+		mark(d.Result)
+		for _, r := range d.Args {
+			mark(r)
+		}
+		for _, r := range d.Dests {
+			mark(r)
+		}
+		if d.Phi != nil {
+			for _, r := range d.Phi.Sources {
+				mark(r)
+			}
+		}
+		if d.Target >= 0 {
+			mark(d.Target)
+		}
+		if d.DeferStack >= 0 {
+			mark(d.DeferStack)
+		}
+		if d.Call != nil {
+			for _, r := range d.Call.Roots {
+				mark(r)
+			}
+		}
+		if d.Next != nil {
+			if d.Next.OK >= 0 {
+				mark(d.Next.OK)
+			}
+			if d.Next.Key >= 0 {
+				mark(d.Next.Key)
+			}
+			if d.Next.Value >= 0 {
+				mark(d.Next.Value)
+			}
+		}
+	}
+	return count
 }
 
 func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts map[*interp.Function]*numberLayout) bool {
@@ -271,19 +347,119 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 			}
 		}
 	}
+	objOffsets := layout.objOffsets
+	objSlot := func(r obj.Register) (int32, bool) {
+		if r < 0 || int(r) >= len(objOffsets) || objOffsets[r] < 0 {
+			return 0, false
+		}
+		return objOffsets[r], true
+	}
+	scalarOff := func(r obj.Register) (int32, reflect.Kind, bool) {
+		if r < 0 || int(r) >= len(offsets) || kinds[r] == nil || offsets[r] < 0 {
+			return 0, 0, false
+		}
+		k := kinds[r].Kind()
+		switch k {
+		case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+			reflect.Float32, reflect.Float64:
+			return int32(offsets[r]), k, true
+		}
+		return 0, 0, false
+	}
+	appendObj := func(op ex.NumberObjectOp) int32 {
+		idx := int32(len(plan.ObjectOps))
+		plan.ObjectOps = append(plan.ObjectOps, op)
+		return idx
+	}
+	type rangeDesc struct {
+		iter           int32
+		typ            reflect.Type
+		keyBox, valBox func(reflect.Value) interp.Value
+	}
+	rangeByReg := make(map[obj.Register]rangeDesc)
+	iterCount := int32(0)
+	for pc := range plan.Fallback {
+		d := &plan.Fallback[pc]
+		if d.Skip || d.Op != obj.OpRange {
+			continue
+		}
+		if d.Type == nil || d.Type.Kind() != reflect.Map {
+			return false
+		}
+		rangeByReg[d.Result] = rangeDesc{
+			iter:   iterCount,
+			typ:    d.Type,
+			keyBox: ex.BindReflectBox(d.Type.Key()),
+			valBox: ex.BindReflectBox(d.Type.Elem()),
+		}
+		iterCount++
+	}
+	plan.Iterators = int(iterCount)
+	handled := make([]bool, len(plan.Fallback))
+	fallbackReads := codeReads(plan.Fallback)
+	blockStart := make([]bool, len(plan.Fallback))
+	for _, pc := range fn.Blocks {
+		if int(pc) >= 0 && int(pc) < len(blockStart) {
+			blockStart[pc] = true
+		}
+	}
 	for pc, d := range plan.Fallback {
 		n := &plan.Code[pc]
+		if d.Skip || handled[pc] {
+			n.Op = ex.NumberNop
+			continue
+		}
 		switch d.Op {
 		case obj.OpBinOp, obj.OpUnOp:
 			if d.Scalar == nil {
+				if d.Op == obj.OpBinOp && d.Compare != nil && (d.Token == token.EQL || d.Token == token.NEQ) && len(d.Args) == 2 && d.Result >= 0 {
+					a, okA := objSlot(d.Args[0])
+					b, okB := objSlot(d.Args[1])
+					dst, _, okD := scalarOff(d.Result)
+					if !okA || !okB || !okD || kinds[d.Result] != reflect.TypeFor[bool]() {
+						return false
+					}
+					cmpIdx := int32(len(plan.Comparators))
+					plan.Comparators = append(plan.Comparators, d.Compare)
+					flags := uint8(0)
+					if d.Token == token.NEQ {
+						flags |= ex.ObjectCompareNotEqual
+					}
+					if d.CompareDeref {
+						flags |= ex.ObjectCompareDeref
+					}
+					idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: a, Src2: b, Cmp: cmpIdx, Flags: flags})
+					n.Op, n.Obj = ex.NumberObjectCompare, idx
+					continue
+				}
 				if d.Op != obj.OpUnOp || d.Token != token.ILLEGAL || d.Result < 0 || len(d.Args) != 1 {
 					return false
 				}
-				ptr, ok := layout.ptrs[d.Args[0]]
-				if !ok || written[d.Args[0]] || kinds[d.Result] != ptr.elem || offsets[d.Result] < 0 {
+				if ptr, ok := layout.ptrs[d.Args[0]]; ok {
+					if written[d.Args[0]] || kinds[d.Result] != ptr.elem || offsets[d.Result] < 0 {
+						return false
+					}
+					n.Op, n.Dst, n.X = ex.NumberLoadScalar, offsets[d.Result], obj.Register(ptr.index)
+					continue
+				}
+				if d.Type != nil && ex.NumericType(d.Type) {
+					src, okS := objSlot(d.Args[0])
+					dst, _, okD := scalarOff(d.Result)
+					if !okS || !okD || kinds[d.Result] != d.Type || d.Type.Kind() == reflect.Complex64 || d.Type.Kind() == reflect.Complex128 {
+						return false
+					}
+					idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Type: d.Type})
+					n.Op, n.Obj = ex.NumberObjectDerefScalar, idx
+					continue
+				}
+				src, okS := objSlot(d.Args[0])
+				dst, okD := objSlot(d.Result)
+				if !okS || !okD {
 					return false
 				}
-				n.Op, n.Dst, n.X = ex.NumberLoadScalar, offsets[d.Result], obj.Register(ptr.index)
+				idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src})
+				n.Op, n.Obj = ex.NumberObjectDeref, idx
 				continue
 			}
 			if kinds[d.Args[0]] != d.ScalarTypes[0] || kinds[d.Result] != d.ScalarResult {
@@ -450,12 +626,42 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 			if len(d.Args) != 2 || d.Args[1] < 0 {
 				return false
 			}
-			ptr, ok := layout.ptrs[d.Args[0]]
-			if !ok || written[d.Args[0]] || kinds[d.Args[1]] != ptr.elem || offsets[d.Args[1]] < 0 {
+			if ptr, ok := layout.ptrs[d.Args[0]]; ok {
+				if written[d.Args[0]] || kinds[d.Args[1]] != ptr.elem || offsets[d.Args[1]] < 0 {
+					return false
+				}
+				n.Op, n.X, n.Y = ex.NumberStoreScalar, obj.Register(ptr.index), offsets[d.Args[1]]
+				continue
+			}
+			addr, okA := objSlot(d.Args[0])
+			if !okA {
 				return false
 			}
-			n.Op, n.X, n.Y = ex.NumberStoreScalar, obj.Register(ptr.index), offsets[d.Args[1]]
+			op := ex.NumberObjectOp{PC: int32(pc), Src: addr}
+			if off, kind, ok := scalarOff(d.Args[1]); ok {
+				op.Src2, op.Kind1 = off, uint8(kind)
+			} else if slot, ok := objSlot(d.Args[1]); ok {
+				op.Src2 = slot
+				op.Flags |= ex.ObjectSrc2IsObject
+			} else {
+				return false
+			}
+			idx := appendObj(op)
+			n.Op, n.Obj = ex.NumberStore, idx
 		case obj.OpCall:
+			if d.Direct == nil && d.Body == nil && !d.Host.IsValid() && d.Call != nil && d.Call.Builtin != nil {
+				if d.Call.Builtin.Name() != "len" || len(d.Args) != 1 || d.Result < 0 || d.Dests != nil {
+					return false
+				}
+				src, okS := objSlot(d.Args[0])
+				dst, _, okD := scalarOff(d.Result)
+				if !okS || !okD || kinds[d.Result] == nil || kinds[d.Result].Kind() != reflect.Int {
+					return false
+				}
+				idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src})
+				n.Op, n.Obj = ex.NumberObjectLen, idx
+				continue
+			}
 			if d.Direct != nil || (d.Body == nil && d.Host.IsValid() && d.Call == nil) {
 				if d.Dests != nil {
 					return false
@@ -565,6 +771,154 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				plan.Scratch = max(plan.Scratch, len(callee.Initial))
 				plan.ComplexScratch = max(plan.ComplexScratch, len(callee.InitialComplex))
 			}
+		case obj.OpMakeMap:
+			dst, okD := objSlot(d.Result)
+			if !okD || d.Type == nil || d.Type.Kind() != reflect.Map || len(d.Args) > 1 {
+				return false
+			}
+			op := ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: -1, Type: d.Type}
+			if len(d.Args) == 1 {
+				off, kind, ok := scalarOff(d.Args[0])
+				if !ok || kind != reflect.Int {
+					return false
+				}
+				op.Src = off
+			}
+			idx := appendObj(op)
+			n.Op, n.Obj = ex.NumberMakeMap, idx
+		case obj.OpMapUpdate:
+			if len(d.Args) != 3 || d.Type == nil || d.Type.Kind() != reflect.Map {
+				return false
+			}
+			m, okM := objSlot(d.Args[0])
+			if !okM {
+				return false
+			}
+			op := ex.NumberObjectOp{PC: int32(pc), Src: m, Type: d.Type}
+			if off, kind, ok := scalarOff(d.Args[1]); ok {
+				op.Key, op.Kind1 = off, uint8(kind)
+			} else if slot, ok := objSlot(d.Args[1]); ok {
+				op.Key = slot
+				op.Flags |= ex.ObjectKeyIsObject
+			} else {
+				return false
+			}
+			if off, kind, ok := scalarOff(d.Args[2]); ok {
+				op.Val, op.Kind2 = off, uint8(kind)
+			} else if slot, ok := objSlot(d.Args[2]); ok {
+				op.Val = slot
+				op.Flags |= ex.ObjectValIsObject
+			} else {
+				return false
+			}
+			idx := appendObj(op)
+			n.Op, n.Obj = ex.NumberMapUpdate, idx
+		case obj.OpRange:
+			desc, okR := rangeByReg[d.Result]
+			src, okS := objSlot(d.Args[0])
+			if !okR || !okS {
+				return false
+			}
+			idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Src: src, Iter: desc.iter, Type: desc.typ})
+			n.Op, n.Obj = ex.NumberRange, idx
+		case obj.OpNext:
+			if d.Next == nil || len(d.Args) != 1 {
+				return false
+			}
+			desc, okR := rangeByReg[d.Args[0]]
+			if !okR {
+				return false
+			}
+			op := ex.NumberObjectOp{PC: int32(pc), Iter: desc.iter, OK: -1, Key: -1, Val: -1, KeyBox: desc.keyBox, ValBox: desc.valBox}
+			if d.Next.OK >= 0 {
+				off, kind, ok := scalarOff(d.Next.OK)
+				if !ok || kind != reflect.Bool {
+					return false
+				}
+				op.OK = off
+			}
+			if d.Next.Key >= 0 {
+				if off, kind, ok := scalarOff(d.Next.Key); ok {
+					op.Key, op.Kind1 = off, uint8(kind)
+				} else if slot, ok := objSlot(d.Next.Key); ok {
+					op.Key = slot
+					op.Flags |= ex.ObjectKeyIsObject
+				} else {
+					return false
+				}
+			}
+			if d.Next.Value >= 0 {
+				if off, kind, ok := scalarOff(d.Next.Value); ok {
+					op.Val, op.Kind2 = off, uint8(kind)
+				} else if slot, ok := objSlot(d.Next.Value); ok {
+					op.Val = slot
+					op.Flags |= ex.ObjectValIsObject
+				} else {
+					return false
+				}
+			}
+			idx := appendObj(op)
+			n.Op, n.Obj = ex.NumberNext, idx
+		case obj.OpAlloc:
+			dst, okD := objSlot(d.Result)
+			if !okD || d.Type == nil || d.Type.Kind() != reflect.Pointer {
+				return false
+			}
+			idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Type: d.Type})
+			n.Op, n.Obj = ex.NumberAlloc, idx
+		case obj.OpFieldAddr:
+			if d.ZeroField || d.OperandType == nil || d.OperandType.Kind() != reflect.Pointer || len(d.Args) != 1 {
+				return false
+			}
+			src, okS := objSlot(d.Args[0])
+			dst, okD := objSlot(d.Result)
+			if !okS || !okD {
+				return false
+			}
+			idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Index: int32(d.Index)})
+			n.Op, n.Obj = ex.NumberFieldAddr, idx
+		case obj.OpSlice:
+			if len(d.Args) != 4 || d.Args[1] != -1 || d.Args[2] != -1 || d.Args[3] != -1 {
+				return false
+			}
+			src, okS := objSlot(d.Args[0])
+			dst, okD := objSlot(d.Result)
+			if !okS || !okD || d.Type == nil || d.Type.Kind() != reflect.Slice {
+				return false
+			}
+			idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Type: d.Type})
+			n.Op, n.Obj = ex.NumberSlice, idx
+		case obj.OpIndexAddr:
+			if len(d.Args) != 2 {
+				return false
+			}
+			src, okS := objSlot(d.Args[0])
+			off, kind, okI := scalarOff(d.Args[1])
+			if !okS || !okI || kind != reflect.Int {
+				return false
+			}
+			if pc+1 < len(plan.Fallback) && !handled[pc+1] && !blockStart[pc+1] && !plan.Fallback[pc+1].Skip {
+				d2 := &plan.Fallback[pc+1]
+				if d2.Op == obj.OpUnOp && d2.Token == token.ILLEGAL && d2.Scalar == nil &&
+					d2.Type != nil && ex.NumericType(d2.Type) &&
+					d2.Type.Kind() != reflect.Complex64 && d2.Type.Kind() != reflect.Complex128 &&
+					len(d2.Args) == 1 && d2.Args[0] == d.Result && d2.Result >= 0 &&
+					int(d.Result) < len(fallbackReads) && fallbackReads[d.Result] == 1 {
+					if dst, _, okD := scalarOff(d2.Result); okD && kinds[d2.Result] == d2.Type {
+						idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Src2: off, Type: d2.Type, Kind1: uint8(kind)})
+						n.Op, n.Obj = ex.NumberSliceLoad, idx
+						handled[pc+1] = true
+						plan.Code[pc+1].Op = ex.NumberNop
+						continue
+					}
+				}
+			}
+			dst, okD := objSlot(d.Result)
+			if !okD {
+				return false
+			}
+			idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Src2: off, Kind1: uint8(kind)})
+			n.Op, n.Obj = ex.NumberIndexAddr, idx
 		default:
 			return false
 		}
@@ -672,7 +1026,11 @@ func buildNumberFast(plan *ex.NumericCode) {
 			}
 		case ex.NumberHostAddFloat64, ex.NumberHostAddInt:
 			plan.HasFastHost = true
-		case ex.NumberScalar, ex.NumberReturn, ex.NumberCall, ex.NumberCallLeaf:
+		case ex.NumberScalar, ex.NumberReturn, ex.NumberCall, ex.NumberCallLeaf,
+			ex.NumberObjectDeref, ex.NumberObjectLen, ex.NumberMakeMap,
+			ex.NumberStore, ex.NumberMapUpdate, ex.NumberRange, ex.NumberNext,
+			ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice, ex.NumberIndexAddr,
+			ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad:
 			f.Op, f.X = ex.NumberFastSlow, int32(i)
 		}
 		fastIdx[i] = int32(len(fast))

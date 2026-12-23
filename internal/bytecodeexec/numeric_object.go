@@ -1,0 +1,286 @@
+package bytecodeexec
+
+import (
+	"math"
+	"reflect"
+	"unsafe"
+
+	"github.com/goplus/ixgo/internal/interp"
+	"github.com/visualfc/xtype"
+)
+
+func reflectScalarValue(t reflect.Type, kind reflect.Kind, bits uint64) reflect.Value {
+	v := reflect.New(t).Elem()
+	switch kind {
+	case reflect.Bool:
+		v.SetBool(bits != 0)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(int64(bits))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(bits)
+	case reflect.Float32:
+		v.SetFloat(float64(math.Float32frombits(uint32(bits))))
+	case reflect.Float64:
+		v.SetFloat(math.Float64frombits(bits))
+	}
+	return v
+}
+
+func reflectScalarBits(v reflect.Value, kind reflect.Kind) uint64 {
+	switch kind {
+	case reflect.Bool:
+		if v.Bool() {
+			return 1
+		}
+		return 0
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return uint64(v.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return v.Uint()
+	case reflect.Float32:
+		return uint64(math.Float32bits(float32(v.Float())))
+	case reflect.Float64:
+		return math.Float64bits(v.Float())
+	}
+	return 0
+}
+
+func readScalarBits(p unsafe.Pointer, t reflect.Type) uint64 {
+	switch t.Kind() {
+	case reflect.Bool:
+		if *(*bool)(p) {
+			return 1
+		}
+		return 0
+	case reflect.Int:
+		return uint64(int64(*(*int)(p)))
+	case reflect.Int8:
+		return uint64(int64(*(*int8)(p)))
+	case reflect.Int16:
+		return uint64(int64(*(*int16)(p)))
+	case reflect.Int32:
+		return uint64(int64(*(*int32)(p)))
+	case reflect.Int64:
+		return uint64(*(*int64)(p))
+	case reflect.Uint:
+		return uint64(*(*uint)(p))
+	case reflect.Uint8:
+		return uint64(*(*uint8)(p))
+	case reflect.Uint16:
+		return uint64(*(*uint16)(p))
+	case reflect.Uint32:
+		return uint64(*(*uint32)(p))
+	case reflect.Uint64:
+		return *(*uint64)(p)
+	case reflect.Uintptr:
+		return uint64(*(*uintptr)(p))
+	case reflect.Float32:
+		return uint64(math.Float32bits(*(*float32)(p)))
+	case reflect.Float64:
+		return math.Float64bits(*(*float64)(p))
+	}
+	return 0
+}
+
+func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs []uint64, objs []any, iters []numericIter) {
+	op := &p.ObjectOps[d.Obj]
+	src := p.Fallback[op.PC].Source
+	raiseNil := func() {
+		if fr != nil {
+			fr.RaiseRuntimeError(src, "invalid memory address or nil pointer dereference")
+		}
+		panic("invalid memory address or nil pointer dereference")
+	}
+	switch d.Op {
+	case NumberObjectDeref:
+		v := reflect.ValueOf(objs[op.Src])
+		if !v.IsValid() || (v.Kind() == reflect.Pointer && v.IsNil()) {
+			raiseNil()
+		}
+		objs[op.Dst] = v.Elem().Interface()
+	case NumberObjectLen:
+		v := reflect.ValueOf(objs[op.Src])
+		if !v.IsValid() {
+			raiseNil()
+		}
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				raiseNil()
+			}
+			v = v.Elem()
+		}
+		regs[op.Dst] = uint64(v.Len())
+	case NumberMakeMap:
+		n := 0
+		if op.Src >= 0 {
+			n = int(regs[op.Src])
+			if n < 0 {
+				n = 0
+			}
+		}
+		objs[op.Dst] = reflect.MakeMapWithSize(op.Type, n).Interface()
+	case NumberStore:
+		addr := reflect.ValueOf(objs[op.Src])
+		if !addr.IsValid() || addr.Kind() != reflect.Pointer || addr.IsNil() {
+			raiseNil()
+		}
+		elem := addr.Elem()
+		if op.Flags&ObjectSrc2IsObject != 0 {
+			elem.Set(reflect.ValueOf(objs[op.Src2]))
+		} else {
+			elem.Set(reflectScalarValue(elem.Type(), reflect.Kind(op.Kind1), regs[op.Src2]))
+		}
+	case NumberMapUpdate:
+		m := reflect.ValueOf(objs[op.Src])
+		var key, val reflect.Value
+		if op.Flags&ObjectKeyIsObject != 0 {
+			key = reflect.ValueOf(objs[op.Key])
+		} else {
+			key = reflectScalarValue(op.Type.Key(), reflect.Kind(op.Kind1), regs[op.Key])
+		}
+		if op.Flags&ObjectValIsObject != 0 {
+			val = reflect.ValueOf(objs[op.Val])
+		} else {
+			val = reflectScalarValue(op.Type.Elem(), reflect.Kind(op.Kind2), regs[op.Val])
+		}
+		m.SetMapIndex(key, val)
+	case NumberRange:
+		m := reflect.ValueOf(objs[op.Src])
+		if !m.IsValid() {
+			m = reflect.Zero(op.Type)
+		}
+		it := &iters[op.Iter]
+		it.iter.Reset(m)
+		it.done = false
+		if !it.key.IsValid() {
+			it.key = reflect.New(op.Type.Key()).Elem()
+			it.val = reflect.New(op.Type.Elem()).Elem()
+		}
+	case NumberNext:
+		it := &iters[op.Iter]
+		ok := false
+		if !it.done && it.iter.Next() {
+			ok = true
+			it.key.SetIterKey(&it.iter)
+			it.val.SetIterValue(&it.iter)
+		} else {
+			it.done = true
+		}
+		if op.OK >= 0 {
+			regs[op.OK] = bit(ok)
+		}
+		if ok {
+			if op.Key >= 0 {
+				if op.Flags&ObjectKeyIsObject != 0 {
+					objs[op.Key] = op.KeyBox(it.key)
+				} else {
+					regs[op.Key] = reflectScalarBits(it.key, reflect.Kind(op.Kind1))
+				}
+			}
+			if op.Val >= 0 {
+				if op.Flags&ObjectValIsObject != 0 {
+					objs[op.Val] = op.ValBox(it.val)
+				} else {
+					regs[op.Val] = reflectScalarBits(it.val, reflect.Kind(op.Kind2))
+				}
+			}
+		} else {
+			if op.Key >= 0 {
+				if op.Flags&ObjectKeyIsObject != 0 {
+					objs[op.Key] = nil
+				} else {
+					regs[op.Key] = 0
+				}
+			}
+			if op.Val >= 0 {
+				if op.Flags&ObjectValIsObject != 0 {
+					objs[op.Val] = nil
+				} else {
+					regs[op.Val] = 0
+				}
+			}
+		}
+	case NumberAlloc:
+		objs[op.Dst] = xtype.New(xtype.TypeOfType(op.Type.Elem()), xtype.TypeOfType(op.Type))
+	case NumberFieldAddr:
+		base := reflect.ValueOf(objs[op.Src])
+		if !base.IsValid() || base.Kind() != reflect.Pointer || base.IsNil() {
+			raiseNil()
+		}
+		objs[op.Dst] = base.Elem().Field(int(op.Index)).Addr().Interface()
+	case NumberSlice:
+		base := reflect.ValueOf(objs[op.Src])
+		if !base.IsValid() {
+			raiseNil()
+		}
+		if base.Kind() == reflect.Pointer {
+			if base.IsNil() {
+				raiseNil()
+			}
+			base = base.Elem()
+		}
+		var out reflect.Value
+		switch base.Kind() {
+		case reflect.String:
+			out = base.Slice(0, base.Len())
+		case reflect.Slice:
+			out = base.Slice3(0, base.Len(), base.Cap())
+		case reflect.Array:
+			out = base.Slice3(0, base.Len(), base.Cap())
+		default:
+			panic("bytecodeexec: invalid numeric slice operand")
+		}
+		if out.Type() != op.Type {
+			out = out.Convert(op.Type)
+		}
+		objs[op.Dst] = out.Interface()
+	case NumberIndexAddr:
+		base := reflect.ValueOf(objs[op.Src])
+		if !base.IsValid() {
+			raiseNil()
+		}
+		if base.Kind() == reflect.Pointer {
+			if base.IsNil() {
+				raiseNil()
+			}
+			base = base.Elem()
+		}
+		idx := int(int64(regs[op.Src2]))
+		if idx < 0 || idx >= base.Len() {
+			idx = interp.CheckedIndex(fr, src, idx, base.Len())
+		}
+		objs[op.Dst] = base.Index(idx).Addr().Interface()
+	case NumberObjectDerefScalar:
+		ptr := xtype.Pointer(objs[op.Src])
+		if ptr == nil {
+			raiseNil()
+		}
+		regs[op.Dst] = readScalarBits(ptr, op.Type)
+	case NumberObjectCompare:
+		p1, p2 := xtype.Pointer(objs[op.Src]), xtype.Pointer(objs[op.Src2])
+		if op.Flags&ObjectCompareDeref != 0 && (p1 == nil || p2 == nil) {
+			raiseNil()
+		}
+		same := p.Comparators[op.Cmp](p1, p2)
+		if op.Flags&ObjectCompareNotEqual != 0 {
+			same = !same
+		}
+		regs[op.Dst] = bit(same)
+	case NumberSliceLoad:
+		base := reflect.ValueOf(objs[op.Src])
+		if !base.IsValid() {
+			raiseNil()
+		}
+		if base.Kind() == reflect.Pointer {
+			if base.IsNil() {
+				raiseNil()
+			}
+			base = base.Elem()
+		}
+		idx := int(int64(regs[op.Src2]))
+		if idx < 0 || idx >= base.Len() {
+			idx = interp.CheckedIndex(fr, src, idx, base.Len())
+		}
+		regs[op.Dst] = reflectScalarBits(base.Index(idx), op.Type.Kind())
+	}
+}

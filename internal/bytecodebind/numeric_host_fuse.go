@@ -54,6 +54,27 @@ func fuseNumericHost(plan *ex.NumericCode) {
 				addUse(m.Src)
 			}
 		case ex.NumberHostAddFloat64, ex.NumberHostAddInt:
+		case ex.NumberObjectDeref, ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice,
+			ex.NumberRange, ex.NumberObjectLen, ex.NumberNext, ex.NumberObjectDerefScalar,
+			ex.NumberObjectCompare, ex.NumberSliceLoad:
+		case ex.NumberMakeMap:
+			if op := &plan.ObjectOps[d.Obj]; op.Src >= 0 {
+				addUse(obj.Register(op.Src))
+			}
+		case ex.NumberStore:
+			if op := &plan.ObjectOps[d.Obj]; op.Flags&ex.ObjectSrc2IsObject == 0 {
+				addUse(obj.Register(op.Src2))
+			}
+		case ex.NumberMapUpdate:
+			op := &plan.ObjectOps[d.Obj]
+			if op.Flags&ex.ObjectKeyIsObject == 0 {
+				addUse(obj.Register(op.Key))
+			}
+			if op.Flags&ex.ObjectValIsObject == 0 {
+				addUse(obj.Register(op.Val))
+			}
+		case ex.NumberIndexAddr:
+			addUse(obj.Register(plan.ObjectOps[d.Obj].Src2))
 		default:
 			addUse(d.X)
 			addUse(d.Y)

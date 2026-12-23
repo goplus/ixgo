@@ -6,6 +6,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/backend/bytecode"
+	"github.com/goplus/ixgo/internal/bytecodeexec"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/reg"
 )
@@ -330,5 +331,16 @@ func BenchmarkPerfComposite(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestPerfCompositesUseNumeric(t *testing.T) {
+	for _, tc := range perfComposites {
+		i := compilePerfFrame(t, tc.Source)
+		sym, _ := i.GetSymbol("Frame")
+		fn, _, _ := i.LookupFunctionValue(sym)
+		if _, ok := fn.Dispatch.(*bytecodeexec.NumericCode); !ok {
+			t.Errorf("%s dispatch = %T, want *bytecodeexec.NumericCode", tc.Name, fn.Dispatch)
+		}
 	}
 }

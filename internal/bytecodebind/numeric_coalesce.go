@@ -162,6 +162,40 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			for _, m := range d.CallResults.Complex {
 				addDef(pc, narrow+int(m.Dst))
 			}
+		case ex.NumberObjectDeref, ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice, ex.NumberRange:
+		case ex.NumberObjectLen:
+			addDef(pc, int(plan.ObjectOps[d.Obj].Dst))
+		case ex.NumberMakeMap:
+			if op := &plan.ObjectOps[d.Obj]; op.Src >= 0 {
+				addUse(pc, int(op.Src))
+			}
+		case ex.NumberStore:
+			if op := &plan.ObjectOps[d.Obj]; op.Flags&ex.ObjectSrc2IsObject == 0 {
+				addUse(pc, int(op.Src2))
+			}
+		case ex.NumberMapUpdate:
+			op := &plan.ObjectOps[d.Obj]
+			if op.Flags&ex.ObjectKeyIsObject == 0 {
+				addUse(pc, int(op.Key))
+			}
+			if op.Flags&ex.ObjectValIsObject == 0 {
+				addUse(pc, int(op.Val))
+			}
+		case ex.NumberNext:
+			op := &plan.ObjectOps[d.Obj]
+			if op.OK >= 0 {
+				addDef(pc, int(op.OK))
+			}
+			if op.Key >= 0 && op.Flags&ex.ObjectKeyIsObject == 0 {
+				addDef(pc, int(op.Key))
+			}
+			if op.Val >= 0 && op.Flags&ex.ObjectValIsObject == 0 {
+				addDef(pc, int(op.Val))
+			}
+		case ex.NumberIndexAddr:
+			addUse(pc, int(plan.ObjectOps[d.Obj].Src2))
+		case ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad:
+			addDef(pc, int(plan.ObjectOps[d.Obj].Dst))
 		default:
 			return
 		}
@@ -744,6 +778,43 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		case ex.NumberComplexEqual, ex.NumberComplexNotEqual:
 			d.Dst = mapNarrow(d.Dst)
 			d.X, d.Y = mapWide(d.X), mapWide(d.Y)
+		case ex.NumberObjectDeref, ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice, ex.NumberRange:
+		case ex.NumberObjectLen:
+			op := &plan.ObjectOps[d.Obj]
+			op.Dst = int32(mapNarrow(obj.Register(op.Dst)))
+		case ex.NumberMakeMap:
+			if op := &plan.ObjectOps[d.Obj]; op.Src >= 0 {
+				op.Src = int32(mapNarrow(obj.Register(op.Src)))
+			}
+		case ex.NumberStore:
+			if op := &plan.ObjectOps[d.Obj]; op.Flags&ex.ObjectSrc2IsObject == 0 {
+				op.Src2 = int32(mapNarrow(obj.Register(op.Src2)))
+			}
+		case ex.NumberMapUpdate:
+			op := &plan.ObjectOps[d.Obj]
+			if op.Flags&ex.ObjectKeyIsObject == 0 {
+				op.Key = int32(mapNarrow(obj.Register(op.Key)))
+			}
+			if op.Flags&ex.ObjectValIsObject == 0 {
+				op.Val = int32(mapNarrow(obj.Register(op.Val)))
+			}
+		case ex.NumberNext:
+			op := &plan.ObjectOps[d.Obj]
+			if op.OK >= 0 {
+				op.OK = int32(mapNarrow(obj.Register(op.OK)))
+			}
+			if op.Key >= 0 && op.Flags&ex.ObjectKeyIsObject == 0 {
+				op.Key = int32(mapNarrow(obj.Register(op.Key)))
+			}
+			if op.Val >= 0 && op.Flags&ex.ObjectValIsObject == 0 {
+				op.Val = int32(mapNarrow(obj.Register(op.Val)))
+			}
+		case ex.NumberIndexAddr:
+			op := &plan.ObjectOps[d.Obj]
+			op.Src2 = int32(mapNarrow(obj.Register(op.Src2)))
+		case ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad:
+			op := &plan.ObjectOps[d.Obj]
+			op.Dst = int32(mapNarrow(obj.Register(op.Dst)))
 		default:
 			if complexNumberOp(d.Op) {
 				d.Dst, d.X, d.Y = mapWide(d.Dst), mapWide(d.X), mapWide(d.Y)

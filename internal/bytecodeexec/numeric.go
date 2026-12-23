@@ -171,6 +171,7 @@ type NumberInstruction struct {
 	ReturnDests           []NumberMove // destination register and callee result index
 	Callee                *NumericCode
 	Scalar                ScalarOp
+	Obj                   int32
 }
 
 // NumberFast is the compact execution form of a numeric instruction. Cold
@@ -186,6 +187,60 @@ const (
 	NumberFastSlow NumberOp = NumberHost + 3
 	NumberFastHost NumberOp = NumberHost + 4
 )
+
+// Object operation flags stored in NumberObjectOp.Flags.
+const (
+	ObjectSrc2IsObject uint8 = 1 << iota
+	ObjectKeyIsObject
+	ObjectValIsObject
+	ObjectCompareNotEqual
+	ObjectCompareDeref
+)
+
+const (
+	NumberObjectDeref NumberOp = NumberFastHost + 1 + iota
+	NumberObjectLen
+	NumberMakeMap
+	NumberStore
+	NumberMapUpdate
+	NumberRange
+	NumberNext
+	NumberAlloc
+	NumberFieldAddr
+	NumberSlice
+	NumberIndexAddr
+	NumberObjectDerefScalar
+	NumberObjectCompare
+	NumberSliceLoad
+)
+
+// NumberObjectOp holds the operands of a numeric object operation. Object
+// operands are indices into the activation's object slots; scalar operands are
+// narrow register offsets.
+type NumberObjectOp struct {
+	PC     int32
+	Dst    int32
+	Src    int32
+	Src2   int32
+	Key    int32
+	Val    int32
+	OK     int32
+	Iter   int32
+	Index  int32
+	Cmp    int32
+	Flags  uint8
+	Kind1  uint8
+	Kind2  uint8
+	Type   reflect.Type
+	KeyBox func(reflect.Value) interp.Value
+	ValBox func(reflect.Value) interp.Value
+}
+
+type numericIter struct {
+	iter     reflect.MapIter
+	key, val reflect.Value
+	done     bool
+}
 
 // NumberMoves transfers values between caller and callee storage.
 type NumberMoves struct{ Narrow, Complex []NumberMove }
@@ -336,6 +391,11 @@ type NumericCode struct {
 	Fast                    []NumberFast
 	FastCode                []int32 // fast index to code PC
 	Scratch, ComplexScratch int
+	InitialObjects          []any
+	ObjectCount             int
+	Iterators               int
+	ObjectOps               []NumberObjectOp
+	Comparators             []Comparer
 	scalarMemo              *MemoCode
 	HasFastHost             bool
 }
@@ -396,7 +456,26 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	if p.scalarMemo != nil && !fr.Function.Interp.Exited() && !fr.Cancellation().Canceled() {
 		cache = make(numericMemo)
 	}
-	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, regs, scratch, wide, wideScratch, cache)
+	var localObjs [16]any
+	var objs []any
+	if p.ObjectCount > 0 {
+		if p.ObjectCount <= len(localObjs) {
+			objs = localObjs[:p.ObjectCount]
+		} else {
+			objs = make([]any, p.ObjectCount)
+		}
+		copy(objs, p.InitialObjects)
+	}
+	var localIters [4]numericIter
+	var iters []numericIter
+	if p.Iterators > 0 {
+		if p.Iterators <= len(localIters) {
+			iters = localIters[:p.Iterators]
+		} else {
+			iters = make([]numericIter, p.Iterators)
+		}
+	}
+	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, regs, scratch, wide, wideScratch, cache, objs, iters)
 	if fr.RawResult {
 		fr.ScalarBits = 0
 		if ret != nil && len(ret.ReturnRegs) == 1 && ret.ReturnRegs[0] >= 0 {
@@ -463,7 +542,7 @@ type numberHostEnv struct {
 
 // run starts a fresh activation. Only the outer activation has an interpreter
 // frame; nested activations can only execute non-panicking numeric operations.
-func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128, cache numericMemo) *NumberInstruction {
+func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128, cache numericMemo, objs []any, iters []numericIter) *NumberInstruction {
 	if i.Exited() || cancel.Canceled() {
 		return nil
 	}
@@ -536,6 +615,14 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			if i.Exited() || cancel.Canceled() {
 				return nil
 			}
+		case NumberObjectDeref, NumberObjectLen, NumberMakeMap,
+			NumberStore, NumberMapUpdate, NumberRange, NumberNext,
+			NumberAlloc, NumberFieldAddr, NumberSlice, NumberIndexAddr,
+			NumberObjectDerefScalar, NumberObjectCompare, NumberSliceLoad:
+			if fr != nil {
+				fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
+			}
+			p.runObjectOp(fr, d, regs, objs, iters)
 		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch)
 		case NumberCall:
@@ -1021,7 +1108,7 @@ func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberIn
 	for _, m := range call.CallArgs.Complex {
 		wide[m.Dst] = callerWide[m.Src]
 	}
-	ret := p.run(i, cancel, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):], cache)
+	ret := p.run(i, cancel, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):], cache, nil, nil)
 	if ret == nil {
 		return false
 	}
