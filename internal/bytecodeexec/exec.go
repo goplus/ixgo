@@ -57,6 +57,8 @@ type Instruction struct {
 	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
 	Convert            func(interp.Value) interp.Value
+	Compare            Comparer
+	CompareDeref       bool
 	Trace              *interp.TracePoint
 }
 

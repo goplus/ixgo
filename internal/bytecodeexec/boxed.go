@@ -28,6 +28,22 @@ func SupportsBoxedBinary(op token.Token, left, right reflect.Type) bool {
 
 func (d *Instruction) runBoxedBinary(fr *interp.Frame, s []interp.Value) {
 	x, y := s[d.Args[0]], s[d.Args[1]]
+	if d.Compare != nil && (d.Token == token.EQL || d.Token == token.NEQ) {
+		if d.CompareDeref {
+			px, py := xtype.Pointer(x), xtype.Pointer(y)
+			if px == nil || py == nil {
+				fr.RaiseRuntimeError(d.Source, "invalid memory address or nil pointer dereference")
+			}
+			same := d.Compare(px, py)
+			s[d.Result] = same == (d.Token == token.EQL)
+			return
+		}
+		if x != nil && y != nil {
+			same := d.Compare(xtype.Pointer(x), xtype.Pointer(y))
+			s[d.Result] = same == (d.Token == token.EQL)
+			return
+		}
+	}
 	if (d.Token == token.EQL || d.Token == token.NEQ) && x != nil && y != nil && d.ScalarTypes[0] == d.ScalarTypes[1] {
 		switch d.ScalarTypes[0].Kind() {
 		case reflect.Pointer, reflect.Chan, reflect.Struct, reflect.Array:

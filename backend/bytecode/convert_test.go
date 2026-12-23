@@ -1,6 +1,7 @@
 package bytecode_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -125,5 +126,45 @@ func Check() bool {
 	got, err := vm.RunFunc("Check")
 	if err != nil || got != true {
 		t.Fatalf("Check = %v, %v", got, err)
+	}
+}
+
+func TestDerefCompareFusion(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	ctx.Backend = "bytecode"
+	vm, err := ctx.LoadInterp("compare.go", `package main
+type Point struct{ X, Y float64 }
+
+func Check() bool {
+	a := &Point{1, 2}
+	b := &Point{1, 2}
+	c := &Point{1, 3}
+	return *a == *b && *a != *c
+}
+
+func CheckReuse() bool {
+	a := &Point{1, 2}
+	b := &Point{1, 2}
+	x := *a
+	return x == *b && x.X == 1 && x.Y == 2
+}
+
+func CheckNil() bool {
+	var a *Point
+	b := &Point{}
+	return *a == *b
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vm.UnsafeRelease()
+	for _, name := range []string{"Check", "CheckReuse"} {
+		got, err := vm.RunFunc(name)
+		if err != nil || got != true {
+			t.Fatalf("%s = %v, %v", name, got, err)
+		}
+	}
+	if _, err := vm.RunFunc("CheckNil"); err == nil || !strings.Contains(err.Error(), "invalid memory address or nil pointer dereference") {
+		t.Fatalf("CheckNil error = %v", err)
 	}
 }
