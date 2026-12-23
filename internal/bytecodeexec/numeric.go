@@ -17,12 +17,76 @@
 package bytecodeexec
 
 import (
+	"math"
 	"reflect"
+	"unsafe"
 
-	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/reg"
 )
+
+func regLoad(base unsafe.Pointer, i obj.Register) uint64 {
+	return *(*uint64)(unsafe.Add(base, uintptr(i)<<3))
+}
+
+func regStore(base unsafe.Pointer, i obj.Register, v uint64) {
+	*(*uint64)(unsafe.Add(base, uintptr(i)<<3)) = v
+}
+
+func regLoad32(base unsafe.Pointer, i int32) uint64 {
+	return *(*uint64)(unsafe.Add(base, uintptr(i)<<3))
+}
+
+func regStore32(base unsafe.Pointer, i int32, v uint64) {
+	*(*uint64)(unsafe.Add(base, uintptr(i)<<3)) = v
+}
+
+func wideLoad32(base unsafe.Pointer, i int32) complex128 {
+	return *(*complex128)(unsafe.Add(base, uintptr(i)<<4))
+}
+
+func wideStore32(base unsafe.Pointer, i int32, v complex128) {
+	*(*complex128)(unsafe.Add(base, uintptr(i)<<4)) = v
+}
+
+func wideLoad(base unsafe.Pointer, i obj.Register) complex128 {
+	return *(*complex128)(unsafe.Add(base, uintptr(i)<<4))
+}
+
+func wideStore(base unsafe.Pointer, i obj.Register, v complex128) {
+	*(*complex128)(unsafe.Add(base, uintptr(i)<<4)) = v
+}
+
+func movePhi64(base, scratch unsafe.Pointer, moves []NumberMove, parallel bool) {
+	if parallel {
+		for j, m := range moves {
+			*(*uint64)(unsafe.Add(scratch, uintptr(j)<<3)) = regLoad(base, m.Src)
+		}
+		for j, m := range moves {
+			regStore(base, m.Dst, *(*uint64)(unsafe.Add(scratch, uintptr(j)<<3)))
+		}
+		return
+	}
+	for _, m := range moves {
+		regStore(base, m.Dst, regLoad(base, m.Src))
+	}
+}
+
+func movePhi128(base, scratch unsafe.Pointer, moves []NumberMove, parallel bool) {
+	if parallel {
+		for j, m := range moves {
+			*(*complex128)(unsafe.Add(scratch, uintptr(j)<<4)) = wideLoad(base, m.Src)
+		}
+		for j, m := range moves {
+			wideStore(base, m.Dst, *(*complex128)(unsafe.Add(scratch, uintptr(j)<<4)))
+		}
+		return
+	}
+	for _, m := range moves {
+		wideStore(base, m.Dst, wideLoad(base, m.Src))
+	}
+}
 
 // NumberOp encodes a resolved operation with fixed register operands.
 type NumberOp uint8
@@ -34,6 +98,39 @@ const (
 	NumberLess
 	NumberEqual
 	NumberScalar
+	NumberFloat64Add
+	NumberFloat64Sub
+	NumberFloat64Mul
+	NumberFloat64Div
+	NumberFloat64Less
+	NumberFloat64Leq
+	NumberFloat64Gtr
+	NumberFloat64Geq
+	NumberFloat64Equal
+	NumberFloat64NotEqual
+	NumberFloat64Neg
+	NumberFloat64Pos
+	NumberIntToFloat64
+	NumberFloat64ToInt
+	NumberLoadScalar
+	NumberStoreScalar
+	NumberBranchLess
+	NumberBranchEqual
+	NumberBranchFloat64Less
+	NumberBranchFloat64Leq
+	NumberBranchFloat64Gtr
+	NumberBranchFloat64Geq
+	NumberBranchFloat64Equal
+	NumberBranchFloat64NotEqual
+	NumberBranchLessAdd
+	NumberBranchEqualAdd
+	NumberBranchFloat64LessAdd
+	NumberBranchFloat64LeqAdd
+	NumberBranchFloat64GtrAdd
+	NumberBranchFloat64GeqAdd
+	NumberBranchFloat64EqualAdd
+	NumberBranchFloat64NotEqualAdd
+	NumberNop
 	NumberComplexAdd
 	NumberComplexSub
 	NumberComplexMul
@@ -49,6 +146,8 @@ const (
 	NumberCall
 	NumberCallLeaf
 	NumberHost
+	NumberHostAddFloat64
+	NumberHostAddInt
 )
 
 type NumberMove struct {
@@ -63,7 +162,7 @@ type NumberEdge struct {
 
 type NumberInstruction struct {
 	Op                    NumberOp
-	Dst, X, Y             obj.Register
+	Dst, X, Y, Z          obj.Register
 	Blocks                [2]int32
 	PCs                   [2]obj.PC
 	Edges                 []NumberEdge
@@ -74,17 +173,153 @@ type NumberInstruction struct {
 	Scalar                ScalarOp
 }
 
+// NumberFast is the compact execution form of a numeric instruction. Cold
+// operations store their NumberInstruction index in X and use NumberFastSlow.
+type NumberFast struct {
+	Op               NumberOp
+	Dst, X, Y, Z     int32
+	Target0, Target1 int32
+	Block0, Block1   int32
+}
+
+const (
+	NumberFastSlow NumberOp = NumberHost + 3
+	NumberFastHost NumberOp = NumberHost + 4
+)
+
 // NumberMoves transfers values between caller and callee storage.
 type NumberMoves struct{ Narrow, Complex []NumberMove }
 
 type NumericHostArg struct {
 	Type         reflect.Type
 	Offset, Slot obj.Register
+	Index        int32
+	Const        bool
+	Bits         uint64
 }
 
+// NumericHostCall invokes a bound host function with unboxed scalar arguments.
+type NumericHostCall func(a0, a1 uint64) uint64
+
 type NumericHostSite struct {
-	Args   []NumericHostArg
-	Result reflect.Type
+	Args      []NumericHostArg
+	Fast      NumericHostCall
+	FastOff   [2]int32
+	ConstArgs [8]uint64
+	HasConst  bool
+	Result    reflect.Type
+	Kind      reflect.Kind
+	Direct    reg.DirectCallAdapter
+	ArgRegs   []obj.Register
+	ResultReg obj.Register
+	PC        obj.PC
+}
+
+// numericInterface builds an empty interface from a runtime type descriptor
+// and a data pointer.
+func numericInterface(typ reflect.Type, ptr unsafe.Pointer) any {
+	rtype := *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(&typ), unsafe.Sizeof(uintptr(0))))
+	eface := [2]unsafe.Pointer{rtype, ptr}
+	return *(*any)(unsafe.Pointer(&eface))
+}
+
+// numericArgBits converts a boxed argument using its statically known kind,
+// avoiding reflection on every numeric activation.
+func numericArgBits(v any, typ reflect.Type) (uint64, bool) {
+	switch typ.Kind() {
+	case reflect.Int:
+		x, ok := v.(int)
+		return uint64(x), ok
+	case reflect.Int64:
+		x, ok := v.(int64)
+		return uint64(x), ok
+	case reflect.Int32:
+		x, ok := v.(int32)
+		return uint64(int64(x)), ok
+	case reflect.Int16:
+		x, ok := v.(int16)
+		return uint64(int64(x)), ok
+	case reflect.Int8:
+		x, ok := v.(int8)
+		return uint64(int64(x)), ok
+	case reflect.Uint:
+		x, ok := v.(uint)
+		return uint64(x), ok
+	case reflect.Uint64:
+		x, ok := v.(uint64)
+		return x, ok
+	case reflect.Uint32:
+		x, ok := v.(uint32)
+		return uint64(x), ok
+	case reflect.Uint16:
+		x, ok := v.(uint16)
+		return uint64(x), ok
+	case reflect.Uint8:
+		x, ok := v.(uint8)
+		return uint64(x), ok
+	case reflect.Uintptr:
+		x, ok := v.(uintptr)
+		return uint64(x), ok
+	case reflect.Float64:
+		x, ok := v.(float64)
+		return math.Float64bits(x), ok
+	case reflect.Float32:
+		x, ok := v.(float32)
+		return uint64(math.Float32bits(x)), ok
+	case reflect.Bool:
+		x, ok := v.(bool)
+		if x {
+			return 1, ok
+		}
+		return 0, ok
+	case reflect.Complex64:
+		x, ok := v.(complex64)
+		if !ok {
+			return 0, false
+		}
+		return uint64(math.Float32bits(real(x))) | uint64(math.Float32bits(imag(x)))<<32, true
+	}
+	return 0, false
+}
+
+func numericHostBits(v any, site *NumericHostSite) uint64 {
+	switch site.Kind {
+	case reflect.Float64:
+		return math.Float64bits(v.(float64))
+	case reflect.Float32:
+		return uint64(math.Float32bits(v.(float32)))
+	case reflect.Int:
+		return uint64(v.(int))
+	case reflect.Int64:
+		return uint64(v.(int64))
+	case reflect.Int32:
+		return uint64(v.(int32))
+	case reflect.Int16:
+		return uint64(v.(int16))
+	case reflect.Int8:
+		return uint64(v.(int8))
+	case reflect.Uint:
+		return uint64(v.(uint))
+	case reflect.Uint64:
+		return v.(uint64)
+	case reflect.Uint32:
+		return uint64(v.(uint32))
+	case reflect.Uint16:
+		return uint64(v.(uint16))
+	case reflect.Uint8:
+		return uint64(v.(uint8))
+	case reflect.Uintptr:
+		return uint64(v.(uintptr))
+	case reflect.Bool:
+		if v.(bool) {
+			return 1
+		}
+		return 0
+	}
+	if reflect.TypeOf(v) != site.Result {
+		panic("bytecodeexec: invalid numeric host result")
+	}
+	return NumericBits(v)[0]
 }
 
 // NumericCode contains unboxed scalar operations and resolved numeric calls.
@@ -94,15 +329,22 @@ type NumericCode struct {
 	Fallback                Code
 	Initial                 []uint64
 	InitialComplex          []complex128
+	Memory                  []unsafe.Pointer
 	Args, Results           []reflect.Type
 	ArgRegs                 []obj.Register
 	Code                    []NumberInstruction
+	Fast                    []NumberFast
+	FastCode                []int32 // fast index to code PC
 	Scratch, ComplexScratch int
 	scalarMemo              *MemoCode
+	HasFastHost             bool
 }
 
 func (p *NumericCode) Run(fr *interp.Frame) {
 	if fr.PC != 0 || fr.Block != 0 || fr.Pred != 0 {
+		if fr.RawResult {
+			return
+		}
 		p.runFallback(fr)
 		return
 	}
@@ -128,14 +370,26 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	copy(wide, p.InitialComplex)
 	for j, typ := range p.Args {
 		v := fr.Stack[len(p.Results)+j]
-		if reflect.TypeOf(v) != typ {
-			p.runFallback(fr)
-			return
-		}
 		if r := p.ArgRegs[j]; r < 0 {
-			wide[^r] = v.(complex128)
+			x, ok := v.(complex128)
+			if !ok {
+				if fr.RawResult {
+					return
+				}
+				p.runFallback(fr)
+				return
+			}
+			wide[^r] = x
 		} else {
-			regs[r] = NumericBits(v)[0]
+			bits, ok := numericArgBits(v, typ)
+			if !ok {
+				if fr.RawResult {
+					return
+				}
+				p.runFallback(fr)
+				return
+			}
+			regs[r] = bits
 		}
 	}
 	var cache numericMemo
@@ -143,6 +397,15 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 		cache = make(numericMemo)
 	}
 	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, regs, scratch, wide, wideScratch, cache)
+	if fr.RawResult {
+		fr.ScalarBits = 0
+		if ret != nil && len(ret.ReturnRegs) == 1 && ret.ReturnRegs[0] >= 0 {
+			fr.ScalarBits = regs[ret.ReturnRegs[0]]
+		}
+		fr.ScalarDone = true
+		fr.PC = obj.InvalidPC
+		return
+	}
 	if ret == nil {
 		return
 	}
@@ -156,75 +419,123 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	fr.PC = obj.InvalidPC
 }
 
+// RunScalar executes a single-result scalar function and returns its result
+// bits without boxing the result into an interface value.
+func (p *NumericCode) RunScalar(fr *interp.Frame) (uint64, bool) {
+	if len(p.Results) != 1 || fr.PC != 0 || fr.Block != 0 || fr.Pred != 0 {
+		return 0, false
+	}
+	switch p.Results[0].Kind() {
+	case reflect.Complex64, reflect.Complex128:
+		return 0, false
+	}
+	fr.RawResult = true
+	fr.ScalarDone = false
+	p.Run(fr)
+	fr.RawResult = false
+	if !fr.ScalarDone {
+		return 0, false
+	}
+	fr.ScalarDone = false
+	return fr.ScalarBits, true
+}
+
+// numericTickLimit bounds backward branches between cancellation checks so the
+// hot dispatch loop stays free of function calls and register spills.
+const numericTickLimit = 1024
+
+// codePC maps a fast instruction index back to its bytecode PC.
+func (p *NumericCode) codePC(fastPC int32) obj.PC {
+	if int(fastPC) < len(p.FastCode) {
+		return obj.PC(p.FastCode[fastPC])
+	}
+	return obj.PC(len(p.Code))
+}
+
+// numberHostEnv carries the outer activation state needed by inline fast host
+// calls in the hot loop.
+type numberHostEnv struct {
+	i      *interp.Interp
+	cancel interp.Cancellation
+	fr     *interp.Frame
+	hosts  []NumericHostSite
+}
+
 // run starts a fresh activation. Only the outer activation has an interpreter
 // frame; nested activations can only execute non-panicking numeric operations.
 func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128, cache numericMemo) *NumberInstruction {
-	var pc obj.PC
-	var block, pred int32
-	for !i.Exited() && !cancel.Canceled() {
-		d := &p.Code[pc]
-		pc++
+	if i.Exited() || cancel.Canceled() {
+		return nil
+	}
+	regsBase := unsafe.Pointer(unsafe.SliceData(regs))
+	scratchBase := unsafe.Pointer(unsafe.SliceData(scratch))
+	wideBase := unsafe.Pointer(unsafe.SliceData(wide))
+	wideScratchBase := unsafe.Pointer(unsafe.SliceData(wideScratch))
+	fastBase := unsafe.Pointer(unsafe.SliceData(p.Fast))
+	codeBase := unsafe.Pointer(unsafe.SliceData(p.Code))
+	memBase := unsafe.Pointer(unsafe.SliceData(p.Memory))
+	codeSize := unsafe.Sizeof(NumberInstruction{})
+	var pc int32
+	var block, pred, ticks int32
+	var hostEnv *numberHostEnv
+	if p.HasFastHost {
+		hostEnv = &numberHostEnv{i: i, cancel: cancel, fr: fr, hosts: p.Hosts}
+	}
+	for {
+		var slow int32
+		pc, block, pred, ticks, slow = runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase, memBase, hostEnv, pc, block, pred, ticks)
+		if slow < 0 {
+			ticks = 0
+			if i.Exited() || cancel.Canceled() {
+				if fr != nil {
+					fr.PC, fr.Block, fr.Pred = p.codePC(pc), block, pred
+				}
+				return nil
+			}
+			continue
+		}
+		d := (*NumberInstruction)(unsafe.Add(codeBase, uintptr(slow)*codeSize))
 		switch d.Op {
-		case NumberAdd:
-			regs[d.Dst] = uint64(int(regs[d.X]) + int(regs[d.Y]))
-		case NumberSub:
-			regs[d.Dst] = uint64(int(regs[d.X]) - int(regs[d.Y]))
-		case NumberMul:
-			regs[d.Dst] = uint64(int(regs[d.X]) * int(regs[d.Y]))
-		case NumberLess:
-			regs[d.Dst] = bit(int(regs[d.X]) < int(regs[d.Y]))
-		case NumberEqual:
-			regs[d.Dst] = bit(regs[d.X] == regs[d.Y])
 		case NumberScalar:
 			if fr != nil {
-				fr.PC, fr.Block, fr.Pred = pc, block, pred
+				fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
 			}
-			regs[d.Dst] = d.Scalar([2]uint64{regs[d.X]}, [2]uint64{regs[d.Y]})[0]
-		case NumberComplexAdd:
-			wide[d.Dst] = wide[d.X] + wide[d.Y]
-		case NumberComplexSub:
-			wide[d.Dst] = wide[d.X] - wide[d.Y]
-		case NumberComplexMul:
-			wide[d.Dst] = wide[d.X] * wide[d.Y]
-		case NumberComplexDiv:
-			wide[d.Dst] = wide[d.X] / wide[d.Y]
-		case NumberComplexNeg:
-			wide[d.Dst] = -wide[d.X]
-		case NumberComplexPos:
-			wide[d.Dst] = wide[d.X]
-		case NumberComplexEqual:
-			regs[d.Dst] = bit(wide[d.X] == wide[d.Y])
-		case NumberComplexNotEqual:
-			regs[d.Dst] = bit(wide[d.X] != wide[d.Y])
-		case NumberJump:
-			pc, block, pred = d.PCs[0], d.Blocks[0], block
-		case NumberIf:
-			edge := bit(regs[d.X] == 0)
-			pc, block, pred = d.PCs[edge], d.Blocks[edge], block
-		case NumberPhi:
-			for _, edge := range d.Edges {
-				if edge.Pred != pred {
-					continue
-				}
-				movePhi(regs, scratch, edge.Narrow, edge.Parallel)
-				if len(edge.Complex) != 0 {
-					movePhi(wide, wideScratch, edge.Complex, edge.Parallel)
-				}
-				break
-			}
+			regStore(regsBase, d.Dst, d.Scalar([2]uint64{regLoad(regsBase, d.X)}, [2]uint64{regLoad(regsBase, d.Y)})[0])
 		case NumberHost:
 			site := &p.Hosts[d.X]
-			call := &p.Fallback[pc-1]
-			fr.PC, fr.Block, fr.Pred = pc, block, pred
-			for _, arg := range site.Args {
-				fr.Stack[arg.Slot] = NumericValue(arg.Type, regs[arg.Offset:])
+			fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
+			if fr.DeferID != 0 {
+				fr.TrackHostCaller()
 			}
-			hostbind.InvokeDirect(fr, call.Direct, call.Result, call.Args, nil)
-			v := fr.Stack[call.Result]
-			if reflect.TypeOf(v) != site.Result {
-				panic("bytecodeexec: invalid numeric host result")
+			if site.Fast != nil {
+				a0, a1 := site.ConstArgs[0], site.ConstArgs[1]
+				if off := site.FastOff[0]; off >= 0 {
+					a0 = regLoad(regsBase, obj.Register(off))
+				}
+				if off := site.FastOff[1]; off >= 0 {
+					a1 = regLoad(regsBase, obj.Register(off))
+				}
+				if res := site.Fast(a0, a1); site.Result != nil {
+					regStore(regsBase, d.Dst, res)
+				}
+			} else {
+				for j, arg := range site.Args {
+					if j < len(fr.HostNumeric) {
+						ptr := unsafe.Pointer(&fr.HostNumeric[j])
+						*(*uint64)(ptr) = regLoad(regsBase, arg.Offset)
+						fr.Stack[arg.Slot] = numericInterface(arg.Type, ptr)
+					} else {
+						fr.Stack[arg.Slot] = NumericValue(arg.Type, regs[arg.Offset:])
+					}
+				}
+				site.Direct(reg.NewDirectCallContext(&fr.Stack, site.ResultReg, site.ArgRegs))
+				if site.Result != nil {
+					regStore(regsBase, d.Dst, numericHostBits(fr.Stack[site.ResultReg], site))
+				}
 			}
-			regs[d.Dst] = NumericBits(v)[0]
+			if i.Exited() || cancel.Canceled() {
+				return nil
+			}
 		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch)
 		case NumberCall:
@@ -234,7 +545,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			}
 			if !runNumericCall(i, cancel, d, regs, wide, shared) {
 				if fr != nil {
-					fr.PC, fr.Block, fr.Pred = pc, block, pred
+					fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
 				}
 				return nil
 			}
@@ -245,12 +556,428 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			return d
 		}
 	}
-	if fr != nil {
-		fr.PC, fr.Block, fr.Pred = pc, block, pred
-	}
-	return nil
 }
 
+// runHot executes fast numeric instructions. It contains no calls so the hot
+// loop keeps its instruction state in registers and performs cancellation
+// checks only at the outer boundary.
+func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase, memBase unsafe.Pointer, host *numberHostEnv, pc int32, block, pred, ticks int32) (int32, int32, int32, int32, int32) {
+	fastSize := unsafe.Sizeof(NumberFast{})
+	codeSize := unsafe.Sizeof(NumberInstruction{})
+	for {
+		f := (*NumberFast)(unsafe.Add(fastBase, uintptr(pc)*fastSize))
+		pc++
+		switch f.Op {
+		case NumberAdd:
+			regStore32(regsBase, f.Dst, uint64(int(regLoad32(regsBase, f.X))+int(regLoad32(regsBase, f.Y))))
+		case NumberSub:
+			regStore32(regsBase, f.Dst, uint64(int(regLoad32(regsBase, f.X))-int(regLoad32(regsBase, f.Y))))
+		case NumberMul:
+			regStore32(regsBase, f.Dst, uint64(int(regLoad32(regsBase, f.X))*int(regLoad32(regsBase, f.Y))))
+		case NumberLess:
+			regStore32(regsBase, f.Dst, bit(int(regLoad32(regsBase, f.X)) < int(regLoad32(regsBase, f.Y))))
+		case NumberEqual:
+			regStore32(regsBase, f.Dst, bit(regLoad32(regsBase, f.X) == regLoad32(regsBase, f.Y)))
+		case NumberFloat64Add:
+			regStore32(regsBase, f.Dst, math.Float64bits(math.Float64frombits(regLoad32(regsBase, f.X))+math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Sub:
+			regStore32(regsBase, f.Dst, math.Float64bits(math.Float64frombits(regLoad32(regsBase, f.X))-math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Mul:
+			regStore32(regsBase, f.Dst, math.Float64bits(math.Float64frombits(regLoad32(regsBase, f.X))*math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Div:
+			regStore32(regsBase, f.Dst, math.Float64bits(math.Float64frombits(regLoad32(regsBase, f.X))/math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Less:
+			regStore32(regsBase, f.Dst, bit(math.Float64frombits(regLoad32(regsBase, f.X)) < math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Leq:
+			regStore32(regsBase, f.Dst, bit(math.Float64frombits(regLoad32(regsBase, f.X)) <= math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Gtr:
+			regStore32(regsBase, f.Dst, bit(math.Float64frombits(regLoad32(regsBase, f.X)) > math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Geq:
+			regStore32(regsBase, f.Dst, bit(math.Float64frombits(regLoad32(regsBase, f.X)) >= math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Equal:
+			regStore32(regsBase, f.Dst, bit(math.Float64frombits(regLoad32(regsBase, f.X)) == math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64NotEqual:
+			regStore32(regsBase, f.Dst, bit(math.Float64frombits(regLoad32(regsBase, f.X)) != math.Float64frombits(regLoad32(regsBase, f.Y))))
+		case NumberFloat64Neg:
+			regStore32(regsBase, f.Dst, math.Float64bits(-math.Float64frombits(regLoad32(regsBase, f.X))))
+		case NumberFloat64Pos:
+			regStore32(regsBase, f.Dst, regLoad32(regsBase, f.X))
+		case NumberIntToFloat64:
+			regStore32(regsBase, f.Dst, math.Float64bits(float64(int(regLoad32(regsBase, f.X)))))
+		case NumberFloat64ToInt:
+			regStore32(regsBase, f.Dst, uint64(int(math.Float64frombits(regLoad32(regsBase, f.X)))))
+		case NumberLoadScalar:
+			regStore32(regsBase, f.Dst, *(*(**uint64)(unsafe.Add(memBase, uintptr(f.X)<<3))))
+		case NumberStoreScalar:
+			*(*(**uint64)(unsafe.Add(memBase, uintptr(f.X)<<3))) = regLoad32(regsBase, f.Y)
+		case NumberBranchLess:
+			target, blockTarget := f.Target1, f.Block1
+			if int(regLoad32(regsBase, f.X)) < int(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchEqual:
+			target, blockTarget := f.Target1, f.Block1
+			if regLoad32(regsBase, f.X) == regLoad32(regsBase, f.Y) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64Less:
+			target, blockTarget := f.Target1, f.Block1
+			if math.Float64frombits(regLoad32(regsBase, f.X)) < math.Float64frombits(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64Leq:
+			target, blockTarget := f.Target1, f.Block1
+			if math.Float64frombits(regLoad32(regsBase, f.X)) <= math.Float64frombits(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64Gtr:
+			target, blockTarget := f.Target1, f.Block1
+			if math.Float64frombits(regLoad32(regsBase, f.X)) > math.Float64frombits(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64Geq:
+			target, blockTarget := f.Target1, f.Block1
+			if math.Float64frombits(regLoad32(regsBase, f.X)) >= math.Float64frombits(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64Equal:
+			target, blockTarget := f.Target1, f.Block1
+			if math.Float64frombits(regLoad32(regsBase, f.X)) == math.Float64frombits(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64NotEqual:
+			target, blockTarget := f.Target1, f.Block1
+			if math.Float64frombits(regLoad32(regsBase, f.X)) != math.Float64frombits(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchLessAdd:
+			sum := int(regLoad32(regsBase, f.X)) + int(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, uint64(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum < int(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchEqualAdd:
+			sum := int(regLoad32(regsBase, f.X)) + int(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, uint64(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum == int(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64LessAdd:
+			sum := math.Float64frombits(regLoad32(regsBase, f.X)) + math.Float64frombits(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, math.Float64bits(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum < math.Float64frombits(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64LeqAdd:
+			sum := math.Float64frombits(regLoad32(regsBase, f.X)) + math.Float64frombits(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, math.Float64bits(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum <= math.Float64frombits(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64GtrAdd:
+			sum := math.Float64frombits(regLoad32(regsBase, f.X)) + math.Float64frombits(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, math.Float64bits(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum > math.Float64frombits(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64GeqAdd:
+			sum := math.Float64frombits(regLoad32(regsBase, f.X)) + math.Float64frombits(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, math.Float64bits(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum >= math.Float64frombits(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64EqualAdd:
+			sum := math.Float64frombits(regLoad32(regsBase, f.X)) + math.Float64frombits(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, math.Float64bits(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum == math.Float64frombits(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchFloat64NotEqualAdd:
+			sum := math.Float64frombits(regLoad32(regsBase, f.X)) + math.Float64frombits(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, math.Float64bits(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum != math.Float64frombits(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberNop:
+		case NumberComplexAdd:
+			wideStore32(wideBase, f.Dst, wideLoad32(wideBase, f.X)+wideLoad32(wideBase, f.Y))
+		case NumberComplexSub:
+			wideStore32(wideBase, f.Dst, wideLoad32(wideBase, f.X)-wideLoad32(wideBase, f.Y))
+		case NumberComplexMul:
+			wideStore32(wideBase, f.Dst, wideLoad32(wideBase, f.X)*wideLoad32(wideBase, f.Y))
+		case NumberComplexDiv:
+			wideStore32(wideBase, f.Dst, wideLoad32(wideBase, f.X)/wideLoad32(wideBase, f.Y))
+		case NumberComplexNeg:
+			wideStore32(wideBase, f.Dst, -wideLoad32(wideBase, f.X))
+		case NumberComplexPos:
+			wideStore32(wideBase, f.Dst, wideLoad32(wideBase, f.X))
+		case NumberComplexEqual:
+			regStore32(regsBase, f.Dst, bit(wideLoad32(wideBase, f.X) == wideLoad32(wideBase, f.Y)))
+		case NumberComplexNotEqual:
+			regStore32(regsBase, f.Dst, bit(wideLoad32(wideBase, f.X) != wideLoad32(wideBase, f.Y)))
+		case NumberJump:
+			target, blockTarget := f.Target0, f.Block0
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberIf:
+			target, blockTarget := f.Target1, f.Block1
+			if regLoad32(regsBase, f.X) != 0 {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberPhi:
+			d := (*NumberInstruction)(unsafe.Add(codeBase, uintptr(f.X)*codeSize))
+			for j := range d.Edges {
+				edge := &d.Edges[j]
+				if edge.Pred != pred {
+					continue
+				}
+				if edge.Parallel {
+					for k := range edge.Narrow {
+						m := &edge.Narrow[k]
+						*(*uint64)(unsafe.Add(scratchBase, uintptr(k)<<3)) = regLoad(regsBase, m.Src)
+					}
+					for k := range edge.Narrow {
+						m := &edge.Narrow[k]
+						regStore(regsBase, m.Dst, *(*uint64)(unsafe.Add(scratchBase, uintptr(k)<<3)))
+					}
+				} else {
+					for k := range edge.Narrow {
+						m := &edge.Narrow[k]
+						regStore(regsBase, m.Dst, regLoad(regsBase, m.Src))
+					}
+				}
+				if len(edge.Complex) != 0 {
+					if edge.Parallel {
+						for k := range edge.Complex {
+							m := &edge.Complex[k]
+							*(*complex128)(unsafe.Add(wideScratchBase, uintptr(k)<<4)) = wideLoad(wideBase, m.Src)
+						}
+						for k := range edge.Complex {
+							m := &edge.Complex[k]
+							wideStore(wideBase, m.Dst, *(*complex128)(unsafe.Add(wideScratchBase, uintptr(k)<<4)))
+						}
+					} else {
+						for k := range edge.Complex {
+							m := &edge.Complex[k]
+							wideStore(wideBase, m.Dst, wideLoad(wideBase, m.Src))
+						}
+					}
+				}
+				break
+			}
+		case NumberFastHost:
+			site := &host.hosts[f.X]
+			fr := host.fr
+			fr.PC, fr.Block, fr.Pred = site.PC, block, pred
+			if fr.DeferID != 0 {
+				fr.TrackHostCaller()
+			}
+			a0, a1 := site.ConstArgs[0], site.ConstArgs[1]
+			if off := site.FastOff[0]; off >= 0 {
+				a0 = regLoad32(regsBase, off)
+			}
+			if off := site.FastOff[1]; off >= 0 {
+				a1 = regLoad32(regsBase, off)
+			}
+			if res := site.Fast(a0, a1); site.Result != nil {
+				regStore32(regsBase, f.Dst, res)
+			}
+			if host.i.Exited() || host.cancel.Canceled() {
+				return pc, block, pred, ticks, -2
+			}
+		case NumberHostAddFloat64:
+			site := &host.hosts[f.X]
+			fr := host.fr
+			fr.PC, fr.Block, fr.Pred = site.PC, block, pred
+			if fr.DeferID != 0 {
+				fr.TrackHostCaller()
+			}
+			a0, a1 := site.ConstArgs[0], site.ConstArgs[1]
+			if off := site.FastOff[0]; off >= 0 {
+				a0 = regLoad32(regsBase, off)
+			}
+			if off := site.FastOff[1]; off >= 0 {
+				a1 = regLoad32(regsBase, off)
+			}
+			res := site.Fast(a0, a1)
+			regStore32(regsBase, f.Dst, math.Float64bits(math.Float64frombits(regLoad32(regsBase, f.Y))+math.Float64frombits(res)))
+			if host.i.Exited() || host.cancel.Canceled() {
+				return pc - 1, block, pred, ticks, -2
+			}
+		case NumberHostAddInt:
+			site := &host.hosts[f.X]
+			fr := host.fr
+			fr.PC, fr.Block, fr.Pred = site.PC, block, pred
+			if fr.DeferID != 0 {
+				fr.TrackHostCaller()
+			}
+			a0, a1 := site.ConstArgs[0], site.ConstArgs[1]
+			if off := site.FastOff[0]; off >= 0 {
+				a0 = regLoad32(regsBase, off)
+			}
+			if off := site.FastOff[1]; off >= 0 {
+				a1 = regLoad32(regsBase, off)
+			}
+			res := site.Fast(a0, a1)
+			regStore32(regsBase, f.Dst, uint64(int(regLoad32(regsBase, f.Y))+int(res)))
+			if host.i.Exited() || host.cancel.Canceled() {
+				return pc - 1, block, pred, ticks, -2
+			}
+		case NumberFastSlow:
+			return pc, block, pred, ticks, f.X
+		}
+	}
+}
 func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberInstruction, caller []uint64, callerWide []complex128, cache numericMemo) bool {
 	p := call.Callee
 	var key uint64

@@ -1,0 +1,762 @@
+package bytecodebind
+
+import (
+	"math/bits"
+	"sort"
+
+	ex "github.com/goplus/ixgo/internal/bytecodeexec"
+	"github.com/goplus/ixgo/internal/obj"
+)
+
+// regSet is a fixed-size bitset over numeric registers. Narrow and complex
+// registers share one index space with complex indices offset by numNarrow.
+type regSet []uint64
+
+func newRegSet(n int) regSet { return make(regSet, (n+63)/64) }
+
+func (s regSet) add(i int)           { s[i>>6] |= 1 << (uint(i) & 63) }
+func (s regSet) remove(i int)        { s[i>>6] &^= 1 << (uint(i) & 63) }
+func (s regSet) contains(i int) bool { return s[i>>6]&(1<<(uint(i)&63)) != 0 }
+
+func (s regSet) clone() regSet { return append(regSet(nil), s...) }
+
+func (s regSet) equal(o regSet) bool {
+	for i := range s {
+		if s[i] != o[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (s regSet) or(o regSet) {
+	for i := range s {
+		s[i] |= o[i]
+	}
+}
+
+func (s regSet) forEach(fn func(int)) {
+	for wi, w := range s {
+		for w != 0 {
+			b := bits.TrailingZeros64(w)
+			fn(wi<<6 + b)
+			w &= w - 1
+		}
+	}
+}
+
+func complexNumberOp(op ex.NumberOp) bool {
+	return op >= ex.NumberComplexAdd && op <= ex.NumberComplexNotEqual
+}
+
+// coalesceNumeric merges phi destinations with their incoming registers when
+// their live ranges do not interfere, removing loop-carried register copies.
+// The register indices are purely internal to NumericCode, so remapping them
+// keeps the boxed fallback and all execution PCs unchanged.
+func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
+	narrow := len(plan.Initial)
+	wide := len(plan.InitialComplex)
+	total := narrow + wide
+	if total == 0 || len(plan.Code) == 0 {
+		return
+	}
+	n := len(plan.Code)
+
+	defs := make([][]int, n)
+	uses := make([][]int, n)
+	addDef := func(pc, id int) { defs[pc] = append(defs[pc], id) }
+	addUse := func(pc, id int) { uses[pc] = append(uses[pc], id) }
+
+	for pc := range plan.Code {
+		d := &plan.Code[pc]
+		switch d.Op {
+		case ex.NumberPhi:
+		case ex.NumberAdd, ex.NumberSub, ex.NumberMul, ex.NumberLess, ex.NumberEqual:
+			addDef(pc, int(d.Dst))
+			addUse(pc, int(d.X))
+			addUse(pc, int(d.Y))
+		case ex.NumberFloat64Add, ex.NumberFloat64Sub, ex.NumberFloat64Mul, ex.NumberFloat64Div,
+			ex.NumberFloat64Less, ex.NumberFloat64Leq, ex.NumberFloat64Gtr, ex.NumberFloat64Geq,
+			ex.NumberFloat64Equal, ex.NumberFloat64NotEqual:
+			addDef(pc, int(d.Dst))
+			addUse(pc, int(d.X))
+			addUse(pc, int(d.Y))
+		case ex.NumberFloat64Neg, ex.NumberFloat64Pos, ex.NumberIntToFloat64, ex.NumberFloat64ToInt:
+			addDef(pc, int(d.Dst))
+			addUse(pc, int(d.X))
+		case ex.NumberLoadScalar:
+			addDef(pc, int(d.Dst))
+		case ex.NumberStoreScalar:
+			addUse(pc, int(d.Y))
+		case ex.NumberScalar:
+			addDef(pc, int(d.Dst))
+			addUse(pc, int(d.X))
+			if plan.Fallback[pc].Op == obj.OpBinOp {
+				addUse(pc, int(d.Y))
+			}
+		case ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
+			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual:
+			addUse(pc, int(d.X))
+			addUse(pc, int(d.Y))
+		case ex.NumberIf:
+			addUse(pc, int(d.X))
+		case ex.NumberJump, ex.NumberNop:
+		case ex.NumberComplexAdd, ex.NumberComplexSub, ex.NumberComplexMul, ex.NumberComplexDiv:
+			addDef(pc, narrow+int(d.Dst))
+			addUse(pc, narrow+int(d.X))
+			addUse(pc, narrow+int(d.Y))
+		case ex.NumberComplexNeg, ex.NumberComplexPos:
+			addDef(pc, narrow+int(d.Dst))
+			addUse(pc, narrow+int(d.X))
+		case ex.NumberComplexEqual, ex.NumberComplexNotEqual:
+			addDef(pc, int(d.Dst))
+			addUse(pc, narrow+int(d.X))
+			addUse(pc, narrow+int(d.Y))
+		case ex.NumberReturn:
+			for _, r := range d.ReturnRegs {
+				if r < 0 {
+					addUse(pc, narrow+int(^r))
+				} else {
+					addUse(pc, int(r))
+				}
+			}
+		case ex.NumberHost:
+			site := &plan.Hosts[d.X]
+			for _, arg := range site.Args {
+				addUse(pc, int(arg.Offset))
+			}
+			if d.Dst >= 0 {
+				addDef(pc, int(d.Dst))
+			}
+		case ex.NumberCall:
+			for _, m := range d.CallArgs.Narrow {
+				addUse(pc, int(m.Src))
+			}
+			for _, m := range d.CallArgs.Complex {
+				addUse(pc, narrow+int(m.Src))
+			}
+			for _, m := range d.ReturnDests {
+				if m.Dst < 0 {
+					addDef(pc, narrow+int(^m.Dst))
+				} else {
+					addDef(pc, int(m.Dst))
+				}
+			}
+			for _, m := range d.CallResults.Narrow {
+				addDef(pc, int(m.Dst))
+			}
+			for _, m := range d.CallResults.Complex {
+				addDef(pc, narrow+int(m.Dst))
+			}
+		case ex.NumberCallLeaf:
+			for _, m := range d.CallArgs.Narrow {
+				addUse(pc, int(m.Src))
+			}
+			for _, m := range d.CallArgs.Complex {
+				addUse(pc, narrow+int(m.Src))
+			}
+			for _, m := range d.CallResults.Narrow {
+				addDef(pc, int(m.Dst))
+			}
+			for _, m := range d.CallResults.Complex {
+				addDef(pc, narrow+int(m.Dst))
+			}
+		default:
+			return
+		}
+	}
+
+	// Map PCs to blocks and find each block's terminator successors.
+	nb := len(blocks)
+	if nb == 0 {
+		return
+	}
+	order := make([]int, nb)
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(i, j int) bool { return blocks[order[i]] < blocks[order[j]] })
+	blockStart := make([]int, nb)
+	blockEnd := make([]int, nb)
+	for idx, b := range order {
+		start := int(blocks[b])
+		end := n
+		if idx+1 < nb {
+			if next := int(blocks[order[idx+1]]); next < end {
+				end = next
+			}
+		}
+		if start < 0 || start > n || end < start {
+			return
+		}
+		blockStart[b], blockEnd[b] = start, end
+	}
+	pcBlock := make([]int, n)
+	for i := range pcBlock {
+		pcBlock[i] = -1
+	}
+	for b := 0; b < nb; b++ {
+		for pc := blockStart[b]; pc < blockEnd[b]; pc++ {
+			pcBlock[pc] = b
+		}
+	}
+
+	phiDefs := make([]regSet, nb)
+	phiUses := make([]map[int]regSet, nb)
+	for b := 0; b < nb; b++ {
+		phiDefs[b] = newRegSet(total)
+		phiUses[b] = make(map[int]regSet)
+	}
+	phiDests := make([]int, total)
+	for i := range phiDests {
+		phiDests[i] = -1
+	}
+	type phiMoveGroup struct {
+		pc   int
+		dst  int
+		srcs []int
+		wide bool
+	}
+	var groups []phiMoveGroup
+	for pc := range plan.Code {
+		d := &plan.Code[pc]
+		if d.Op != ex.NumberPhi {
+			continue
+		}
+		b := pcBlock[pc]
+		if b < 0 {
+			continue
+		}
+		byDst := make(map[int][]int)
+		for _, e := range d.Edges {
+			pred := int(e.Pred)
+			if pred < 0 || pred >= nb {
+				return
+			}
+			if e.Pred == int32(b) {
+				// A self-loop phi would need special handling; skip coalescing.
+				return
+			}
+			for _, m := range e.Narrow {
+				dst, src := int(m.Dst), int(m.Src)
+				phiDefs[b].add(dst)
+				phiDests[dst] = pc
+				u := phiUses[b][pred]
+				if u == nil {
+					u = newRegSet(total)
+					phiUses[b][pred] = u
+				}
+				u.add(src)
+				if dst != src {
+					byDst[dst] = append(byDst[dst], src)
+				}
+			}
+			for _, m := range e.Complex {
+				dst, src := narrow+int(m.Dst), narrow+int(m.Src)
+				phiDefs[b].add(dst)
+				phiDests[dst] = pc
+				u := phiUses[b][pred]
+				if u == nil {
+					u = newRegSet(total)
+					phiUses[b][pred] = u
+				}
+				u.add(src)
+				if dst != src {
+					byDst[dst] = append(byDst[dst], src)
+				}
+			}
+		}
+		for dst, srcs := range byDst {
+			groups = append(groups, phiMoveGroup{pc: pc, dst: dst, srcs: srcs, wide: dst >= narrow})
+		}
+	}
+	if len(groups) == 0 {
+		return
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		if groups[i].pc != groups[j].pc {
+			return groups[i].pc < groups[j].pc
+		}
+		return groups[i].dst < groups[j].dst
+	})
+
+	succs := make([][]int, nb)
+	for b := 0; b < nb; b++ {
+		var term *ex.NumberInstruction
+		for pc := blockEnd[b] - 1; pc >= blockStart[b]; pc-- {
+			d := &plan.Code[pc]
+			if d.Op == ex.NumberPhi || d.Op == ex.NumberNop {
+				continue
+			}
+			term = d
+			break
+		}
+		if term == nil {
+			continue
+		}
+		switch term.Op {
+		case ex.NumberReturn:
+		case ex.NumberJump:
+			succs[b] = append(succs[b], int(term.Blocks[0]))
+		case ex.NumberIf,
+			ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
+			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual:
+			succs[b] = append(succs[b], int(term.Blocks[0]), int(term.Blocks[1]))
+		default:
+			if end := blockEnd[b]; end < n && pcBlock[end] >= 0 {
+				succs[b] = append(succs[b], pcBlock[end])
+			}
+		}
+		// Deduplicate successors.
+		if len(succs[b]) == 2 && succs[b][0] == succs[b][1] {
+			succs[b] = succs[b][:1]
+		}
+		for _, s := range succs[b] {
+			if s < 0 || s >= nb {
+				return
+			}
+		}
+	}
+
+	blockLiveIn := func(b int, liveOut regSet) regSet {
+		live := liveOut.clone()
+		for pc := blockEnd[b] - 1; pc >= blockStart[b]; pc-- {
+			if plan.Code[pc].Op == ex.NumberPhi {
+				continue
+			}
+			for _, d := range defs[pc] {
+				live.remove(d)
+			}
+			for _, u := range uses[pc] {
+				live.add(u)
+			}
+		}
+		return live
+	}
+
+	liveOut := make([]regSet, nb)
+	liveAfter := make([]regSet, nb)
+	for b := 0; b < nb; b++ {
+		liveOut[b] = newRegSet(total)
+		liveAfter[b] = newRegSet(total)
+	}
+	for b := 0; b < nb; b++ {
+		liveAfter[b] = blockLiveIn(b, liveOut[b])
+	}
+	for changed := true; changed; {
+		changed = false
+		for idx := nb - 1; idx >= 0; idx-- {
+			b := order[idx]
+			out := newRegSet(total)
+			for _, s := range succs[b] {
+				liveAfter[s].forEach(func(v int) {
+					if !phiDefs[s].contains(v) {
+						out.add(v)
+					}
+				})
+				if u, ok := phiUses[s][b]; ok {
+					out.or(u)
+				}
+			}
+			if !out.equal(liveOut[b]) {
+				liveOut[b] = out
+				liveAfter[b] = blockLiveIn(b, out)
+				changed = true
+			}
+		}
+	}
+
+	interf := make([]regSet, total)
+	for i := range interf {
+		interf[i] = newRegSet(total)
+	}
+	addInterf := func(a, b int) {
+		if a == b {
+			return
+		}
+		interf[a].add(b)
+		interf[b].add(a)
+	}
+	for b := 0; b < nb; b++ {
+		live := liveOut[b].clone()
+		for pc := blockEnd[b] - 1; pc >= blockStart[b]; pc-- {
+			d := &plan.Code[pc]
+			if d.Op == ex.NumberPhi {
+				continue
+			}
+			for _, def := range defs[pc] {
+				live.forEach(func(v int) { addInterf(def, v) })
+			}
+			for _, def := range defs[pc] {
+				live.remove(def)
+			}
+			for _, u := range uses[pc] {
+				live.add(u)
+			}
+		}
+		for pc := blockStart[b]; pc < blockEnd[b]; pc++ {
+			d := &plan.Code[pc]
+			if d.Op != ex.NumberPhi {
+				continue
+			}
+			dests := make(map[int]bool)
+			for _, e := range d.Edges {
+				for _, m := range e.Narrow {
+					dests[int(m.Dst)] = true
+				}
+				for _, m := range e.Complex {
+					dests[narrow+int(m.Dst)] = true
+				}
+			}
+			for dst := range dests {
+				live.forEach(func(v int) { addInterf(dst, v) })
+			}
+		}
+	}
+
+	// Def counts ensure each merged register has a single SSA definition.
+	defCount := make([]int, total)
+	for pc := range plan.Code {
+		if plan.Code[pc].Op == ex.NumberPhi {
+			continue
+		}
+		for _, def := range defs[pc] {
+			if def >= 0 && def < total {
+				defCount[def]++
+			}
+		}
+	}
+	for pc := range plan.Code {
+		d := &plan.Code[pc]
+		if d.Op != ex.NumberPhi {
+			continue
+		}
+		seen := make(map[int]bool)
+		for _, e := range d.Edges {
+			for _, m := range e.Narrow {
+				seen[int(m.Dst)] = true
+			}
+			for _, m := range e.Complex {
+				seen[narrow+int(m.Dst)] = true
+			}
+		}
+		for dst := range seen {
+			defCount[dst]++
+		}
+	}
+	for _, r := range plan.ArgRegs {
+		if r < 0 {
+			defCount[narrow+int(^r)]++
+		} else if int(r) < total {
+			defCount[int(r)]++
+		}
+	}
+
+	parent := make([]int, total)
+	members := make([][]int, total)
+	for i := range parent {
+		parent[i] = i
+		members[i] = []int{i}
+	}
+	find := func(x int) int {
+		for parent[x] != x {
+			parent[x] = parent[parent[x]]
+			x = parent[x]
+		}
+		return x
+	}
+
+	entryLive := liveAfter[0]
+	initialOf := func(id int) (uint64, complex128) {
+		if id < narrow {
+			if id < len(plan.Initial) {
+				return plan.Initial[id], 0
+			}
+			return 0, 0
+		}
+		wi := id - narrow
+		if wi < len(plan.InitialComplex) {
+			return 0, plan.InitialComplex[wi]
+		}
+		return 0, 0
+	}
+
+	for _, g := range groups {
+		if g.dst < 0 || g.dst >= total || defCount[g.dst] != 1 {
+			continue
+		}
+		ok := true
+		cand := []int{g.dst}
+		seen := map[int]bool{g.dst: true}
+		for _, s := range g.srcs {
+			if s < 0 || s >= total || defCount[s] > 1 {
+				ok = false
+				break
+			}
+			if !seen[s] {
+				seen[s] = true
+				cand = append(cand, s)
+			}
+		}
+		if !ok {
+			continue
+		}
+		roots := make([]int, 0, len(cand))
+		rootSeen := make(map[int]bool)
+		for _, id := range cand {
+			r := find(id)
+			if !rootSeen[r] {
+				rootSeen[r] = true
+				roots = append(roots, r)
+			}
+		}
+		if len(roots) <= 1 {
+			continue
+		}
+		// Check interference and phi-destination conflicts across roots.
+		var all []int
+		for _, r := range roots {
+			all = append(all, members[r]...)
+		}
+		for i := 0; i < len(all) && ok; i++ {
+			for j := i + 1; j < len(all); j++ {
+				if interf[all[i]].contains(all[j]) {
+					ok = false
+					break
+				}
+			}
+		}
+		if !ok {
+			continue
+		}
+		phiSeen := make(map[int]bool)
+		for _, id := range all {
+			if pc := phiDests[id]; pc >= 0 {
+				if phiSeen[pc] {
+					ok = false
+					break
+				}
+				phiSeen[pc] = true
+			}
+		}
+		if !ok {
+			continue
+		}
+		var initBits uint64
+		var initComplex complex128
+		haveInit := false
+		for _, id := range all {
+			if !entryLive.contains(id) {
+				continue
+			}
+			bitsVal, complexVal := initialOf(id)
+			if !haveInit {
+				initBits, initComplex, haveInit = bitsVal, complexVal, true
+			} else if bitsVal != initBits || complexVal != initComplex {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		root := roots[0]
+		for _, r := range roots[1:] {
+			parent[r] = root
+			members[root] = append(members[root], members[r]...)
+			members[r] = nil
+		}
+	}
+
+	// Build final remapping tables and pick canonical initial values.
+	narrowMap := make([]int, narrow)
+	wideMap := make([]int, wide)
+	for i := range narrowMap {
+		narrowMap[i] = i
+	}
+	for i := range wideMap {
+		wideMap[i] = i
+	}
+	for i := 0; i < total; i++ {
+		if parent[i] != i {
+			continue
+		}
+		ms := members[i]
+		if len(ms) <= 1 {
+			continue
+		}
+		canonical := ms[0]
+		for _, m := range ms[1:] {
+			if m < canonical {
+				canonical = m
+			}
+		}
+		// Choose the initial value of an entry-live member, if any.
+		var initBits uint64
+		var initComplex complex128
+		haveInit := false
+		conflict := false
+		for _, m := range ms {
+			if !entryLive.contains(m) {
+				continue
+			}
+			bitsVal, complexVal := initialOf(m)
+			if !haveInit {
+				initBits, initComplex, haveInit = bitsVal, complexVal, true
+			} else if bitsVal != initBits || complexVal != initComplex {
+				conflict = true
+				break
+			}
+		}
+		if conflict {
+			continue
+		}
+		for _, m := range ms {
+			if m < narrow {
+				narrowMap[m] = canonical
+			} else {
+				wideMap[m-narrow] = canonical - narrow
+			}
+		}
+		if haveInit {
+			if canonical < narrow {
+				plan.Initial[canonical] = initBits
+			} else if wi := canonical - narrow; wi < len(plan.InitialComplex) {
+				plan.InitialComplex[wi] = initComplex
+			}
+		}
+	}
+
+	mapNarrow := func(r obj.Register) obj.Register {
+		if r >= 0 && int(r) < narrow {
+			return obj.Register(narrowMap[int(r)])
+		}
+		return r
+	}
+	mapWide := func(r obj.Register) obj.Register {
+		if r >= 0 && int(r) < wide {
+			return obj.Register(wideMap[int(r)])
+		}
+		return r
+	}
+	remapMoves := func(moves []ex.NumberMove, mapReg func(obj.Register) obj.Register) []ex.NumberMove {
+		out := moves[:0]
+		for _, m := range moves {
+			dst, src := mapReg(m.Dst), mapReg(m.Src)
+			if dst != src {
+				out = append(out, ex.NumberMove{Dst: dst, Src: src})
+			}
+		}
+		return out
+	}
+	hasCycle := func(moves []ex.NumberMove) bool {
+		for i, m := range moves {
+			for j, n := range moves {
+				if i != j && m.Dst == n.Src {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	for pc := range plan.Code {
+		d := &plan.Code[pc]
+		switch d.Op {
+		case ex.NumberPhi:
+			edges := d.Edges[:0]
+			for _, e := range d.Edges {
+				e.Narrow = remapMoves(e.Narrow, mapNarrow)
+				e.Complex = remapMoves(e.Complex, mapWide)
+				if len(e.Narrow) == 0 && len(e.Complex) == 0 {
+					continue
+				}
+				e.Parallel = hasCycle(e.Narrow) || hasCycle(e.Complex)
+				edges = append(edges, e)
+			}
+			d.Edges = edges
+			if len(d.Edges) == 0 {
+				d.Op = ex.NumberNop
+			}
+		case ex.NumberReturn:
+			for j, r := range d.ReturnRegs {
+				if r < 0 {
+					d.ReturnRegs[j] = ^mapWide(^r)
+				} else {
+					d.ReturnRegs[j] = mapNarrow(r)
+				}
+			}
+		case ex.NumberHost:
+			d.Dst = mapNarrow(d.Dst)
+			site := &plan.Hosts[d.X]
+			for j := range site.Args {
+				site.Args[j].Offset = mapNarrow(site.Args[j].Offset)
+			}
+		case ex.NumberCall:
+			for j := range d.CallArgs.Narrow {
+				d.CallArgs.Narrow[j].Src = mapNarrow(d.CallArgs.Narrow[j].Src)
+			}
+			for j := range d.CallArgs.Complex {
+				d.CallArgs.Complex[j].Src = mapWide(d.CallArgs.Complex[j].Src)
+			}
+			for j := range d.ReturnDests {
+				m := &d.ReturnDests[j]
+				if m.Dst < 0 {
+					m.Dst = ^mapWide(^m.Dst)
+				} else {
+					m.Dst = mapNarrow(m.Dst)
+				}
+			}
+			for j := range d.CallResults.Narrow {
+				d.CallResults.Narrow[j].Dst = mapNarrow(d.CallResults.Narrow[j].Dst)
+			}
+			for j := range d.CallResults.Complex {
+				d.CallResults.Complex[j].Dst = mapWide(d.CallResults.Complex[j].Dst)
+			}
+		case ex.NumberCallLeaf:
+			for j := range d.CallArgs.Narrow {
+				d.CallArgs.Narrow[j].Src = mapNarrow(d.CallArgs.Narrow[j].Src)
+			}
+			for j := range d.CallArgs.Complex {
+				d.CallArgs.Complex[j].Src = mapWide(d.CallArgs.Complex[j].Src)
+			}
+			for j := range d.CallResults.Narrow {
+				d.CallResults.Narrow[j].Dst = mapNarrow(d.CallResults.Narrow[j].Dst)
+			}
+			for j := range d.CallResults.Complex {
+				d.CallResults.Complex[j].Dst = mapWide(d.CallResults.Complex[j].Dst)
+			}
+		case ex.NumberLoadScalar:
+			d.Dst = mapNarrow(d.Dst)
+		case ex.NumberStoreScalar:
+			d.Y = mapNarrow(d.Y)
+		case ex.NumberScalar, ex.NumberIf, ex.NumberJump, ex.NumberNop,
+			ex.NumberIntToFloat64, ex.NumberFloat64ToInt,
+			ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
+			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual:
+			d.Dst, d.X, d.Y = mapNarrow(d.Dst), mapNarrow(d.X), mapNarrow(d.Y)
+		case ex.NumberComplexAdd, ex.NumberComplexSub, ex.NumberComplexMul, ex.NumberComplexDiv,
+			ex.NumberComplexNeg, ex.NumberComplexPos:
+			d.Dst, d.X, d.Y = mapWide(d.Dst), mapWide(d.X), mapWide(d.Y)
+		case ex.NumberComplexEqual, ex.NumberComplexNotEqual:
+			d.Dst = mapNarrow(d.Dst)
+			d.X, d.Y = mapWide(d.X), mapWide(d.Y)
+		default:
+			if complexNumberOp(d.Op) {
+				d.Dst, d.X, d.Y = mapWide(d.Dst), mapWide(d.X), mapWide(d.Y)
+			} else {
+				d.Dst, d.X, d.Y = mapNarrow(d.Dst), mapNarrow(d.X), mapNarrow(d.Y)
+			}
+		}
+	}
+	for j, r := range plan.ArgRegs {
+		if r < 0 {
+			plan.ArgRegs[j] = ^mapWide(^r)
+		} else {
+			plan.ArgRegs[j] = mapNarrow(r)
+		}
+	}
+}

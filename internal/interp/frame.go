@@ -128,6 +128,8 @@ type Frame struct {
 	DeferID  uint64
 	cancel   Cancellation
 	shared   bool
+	// HostNumeric backs unboxed scalar arguments passed to host adapters.
+	HostNumeric [8]uint64
 	// Raw scalar result handoff for typed directfunc callbacks.
 	RawResult  bool
 	ScalarDone bool
