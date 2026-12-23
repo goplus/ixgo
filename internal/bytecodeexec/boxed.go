@@ -7,6 +7,7 @@ import (
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/visualfc/xtype"
 )
 
 // SupportsBoxedBinary covers non-numeric operators whose operands already have
@@ -96,22 +97,40 @@ func reflectedNumber(t reflect.Type, bits [2]uint64) any {
 	if t.PkgPath() == "" {
 		return NumericValue(t, bits[:])
 	}
-	v := reflect.New(t).Elem()
+	xt := xtype.TypeOfType(t)
 	switch t.Kind() {
 	case reflect.Bool:
-		v.SetBool(bits[0] != 0)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		v.SetInt(int64(bits[0]))
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		v.SetUint(bits[0])
+		return xtype.MakeBool(xt, bits[0] != 0)
+	case reflect.Int:
+		return xtype.MakeInt(xt, int(bits[0]))
+	case reflect.Int8:
+		return xtype.MakeInt8(xt, int8(bits[0]))
+	case reflect.Int16:
+		return xtype.MakeInt16(xt, int16(bits[0]))
+	case reflect.Int32:
+		return xtype.MakeInt32(xt, int32(bits[0]))
+	case reflect.Int64:
+		return xtype.MakeInt64(xt, int64(bits[0]))
+	case reflect.Uint:
+		return xtype.MakeUint(xt, uint(bits[0]))
+	case reflect.Uint8:
+		return xtype.MakeUint8(xt, uint8(bits[0]))
+	case reflect.Uint16:
+		return xtype.MakeUint16(xt, uint16(bits[0]))
+	case reflect.Uint32:
+		return xtype.MakeUint32(xt, uint32(bits[0]))
+	case reflect.Uint64:
+		return xtype.MakeUint64(xt, bits[0])
+	case reflect.Uintptr:
+		return xtype.MakeUintptr(xt, uintptr(bits[0]))
 	case reflect.Float32:
-		v.SetFloat(float64(math.Float32frombits(uint32(bits[0]))))
+		return xtype.MakeFloat32(xt, math.Float32frombits(uint32(bits[0])))
 	case reflect.Float64:
-		v.SetFloat(math.Float64frombits(bits[0]))
+		return xtype.MakeFloat64(xt, math.Float64frombits(bits[0]))
 	case reflect.Complex64:
-		v.SetComplex(complex(float64(math.Float32frombits(uint32(bits[0]))), float64(math.Float32frombits(uint32(bits[0]>>32)))))
+		return xtype.MakeComplex64(xt, complex(math.Float32frombits(uint32(bits[0])), math.Float32frombits(uint32(bits[0]>>32))))
 	case reflect.Complex128:
-		v.SetComplex(complex(math.Float64frombits(bits[0]), math.Float64frombits(bits[1])))
+		return xtype.MakeComplex128(xt, complex(math.Float64frombits(bits[0]), math.Float64frombits(bits[1])))
 	}
-	return v.Interface()
+	panic("bytecodeexec: unsupported numeric type")
 }
