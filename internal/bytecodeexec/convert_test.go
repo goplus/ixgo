@@ -174,3 +174,23 @@ func TestConvertPointer(t *testing.T) {
 		t.Fatalf("*int -> uintptr = %v", got)
 	}
 }
+
+func TestConvertEdgeBranches(t *testing.T) {
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("floatToIntValue unsupported target did not panic")
+			}
+		}()
+		floatToIntValue(1.5, reflect.TypeFor[string]())
+	}()
+	if v, ok := convertNumber(reflect.TypeFor[string](), reflect.TypeFor[int](), "x"); v != nil || ok {
+		t.Fatalf("convertNumber(string, int) = %v, %v", v, ok)
+	}
+	if fn := BindConvert(reflect.TypeFor[[]byte](), reflect.TypeFor[*[4]byte]()); fn != nil {
+		t.Fatal("BindConvert([]byte, *[4]byte) = non-nil")
+	}
+	if convertibleNumber(reflect.TypeFor[string](), reflect.TypeFor[string]()) {
+		t.Fatal("convertibleNumber(string, string) = true")
+	}
+}

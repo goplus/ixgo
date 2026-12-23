@@ -58,36 +58,6 @@ func wideStore(base unsafe.Pointer, i obj.Register, v complex128) {
 	*(*complex128)(unsafe.Add(base, uintptr(i)<<4)) = v
 }
 
-func movePhi64(base, scratch unsafe.Pointer, moves []NumberMove, parallel bool) {
-	if parallel {
-		for j, m := range moves {
-			*(*uint64)(unsafe.Add(scratch, uintptr(j)<<3)) = regLoad(base, m.Src)
-		}
-		for j, m := range moves {
-			regStore(base, m.Dst, *(*uint64)(unsafe.Add(scratch, uintptr(j)<<3)))
-		}
-		return
-	}
-	for _, m := range moves {
-		regStore(base, m.Dst, regLoad(base, m.Src))
-	}
-}
-
-func movePhi128(base, scratch unsafe.Pointer, moves []NumberMove, parallel bool) {
-	if parallel {
-		for j, m := range moves {
-			*(*complex128)(unsafe.Add(scratch, uintptr(j)<<4)) = wideLoad(base, m.Src)
-		}
-		for j, m := range moves {
-			wideStore(base, m.Dst, *(*complex128)(unsafe.Add(scratch, uintptr(j)<<4)))
-		}
-		return
-	}
-	for _, m := range moves {
-		wideStore(base, m.Dst, wideLoad(base, m.Src))
-	}
-}
-
 // NumberOp encodes a resolved operation with fixed register operands.
 type NumberOp uint8
 
@@ -596,31 +566,18 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			if fr.DeferID != 0 {
 				fr.TrackHostCaller()
 			}
-			if site.Fast != nil {
-				a0, a1 := site.ConstArgs[0], site.ConstArgs[1]
-				if off := site.FastOff[0]; off >= 0 {
-					a0 = regLoad(regsBase, obj.Register(off))
+			for j, arg := range site.Args {
+				if j < len(fr.HostNumeric) {
+					ptr := unsafe.Pointer(&fr.HostNumeric[j])
+					*(*uint64)(ptr) = regLoad(regsBase, arg.Offset)
+					fr.Stack[arg.Slot] = numericInterface(arg.Type, ptr)
+				} else {
+					fr.Stack[arg.Slot] = NumericValue(arg.Type, regs[arg.Offset:])
 				}
-				if off := site.FastOff[1]; off >= 0 {
-					a1 = regLoad(regsBase, obj.Register(off))
-				}
-				if res := site.Fast(a0, a1); site.Result != nil {
-					regStore(regsBase, d.Dst, res)
-				}
-			} else {
-				for j, arg := range site.Args {
-					if j < len(fr.HostNumeric) {
-						ptr := unsafe.Pointer(&fr.HostNumeric[j])
-						*(*uint64)(ptr) = regLoad(regsBase, arg.Offset)
-						fr.Stack[arg.Slot] = numericInterface(arg.Type, ptr)
-					} else {
-						fr.Stack[arg.Slot] = NumericValue(arg.Type, regs[arg.Offset:])
-					}
-				}
-				site.Direct(reg.NewDirectCallContext(&fr.Stack, site.ResultReg, site.ArgRegs))
-				if site.Result != nil {
-					regStore(regsBase, d.Dst, numericHostBits(fr.Stack[site.ResultReg], site))
-				}
+			}
+			site.Direct(reg.NewDirectCallContext(&fr.Stack, site.ResultReg, site.ArgRegs))
+			if site.Result != nil {
+				regStore(regsBase, d.Dst, numericHostBits(fr.Stack[site.ResultReg], site))
 			}
 			if i.Exited() || cancel.Canceled() {
 				return nil
@@ -636,7 +593,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 		case NumberPhi:
 			p.runObjectPhi(d, pred, regs, scratch, wide, wideScratch, objs)
 		case NumberCallLeaf:
-			runNumericLeaf(d, regs, scratch, wide, wideScratch)
+			runNumericLeaf(d, regs, scratch, wide, wideScratch, unsafe.Pointer(unsafe.SliceData(d.Callee.Memory)))
 		case NumberCall:
 			var shared numericMemo
 			if d.Callee == p {
@@ -933,7 +890,6 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 					return pc, block, pred, ticks, -2
 				}
 			}
-		case NumberNop:
 		case NumberComplexAdd:
 			wideStore32(wideBase, f.Dst, wideLoad32(wideBase, f.X)+wideLoad32(wideBase, f.Y))
 		case NumberComplexSub:
@@ -1214,7 +1170,7 @@ func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberIn
 
 // A straight-line leaf runs in caller-owned scratch. Results are copied from
 // that separate region, so they may safely overlap the caller's arguments.
-func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, wide []complex128) {
+func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, wide []complex128, memBase unsafe.Pointer) {
 	leaf := call.Callee
 	copy(regs, leaf.Initial)
 	copy(wide, leaf.InitialComplex)
@@ -1239,14 +1195,36 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 			regs[d.Dst] = bit(regs[d.X] == regs[d.Y])
 		case NumberScalar:
 			regs[d.Dst] = d.Scalar([2]uint64{regs[d.X]}, [2]uint64{regs[d.Y]})[0]
+		case NumberFloat64Add:
+			regs[d.Dst] = math.Float64bits(math.Float64frombits(regs[d.X]) + math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Sub:
+			regs[d.Dst] = math.Float64bits(math.Float64frombits(regs[d.X]) - math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Mul:
+			regs[d.Dst] = math.Float64bits(math.Float64frombits(regs[d.X]) * math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Less:
+			regs[d.Dst] = bit(math.Float64frombits(regs[d.X]) < math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Leq:
+			regs[d.Dst] = bit(math.Float64frombits(regs[d.X]) <= math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Gtr:
+			regs[d.Dst] = bit(math.Float64frombits(regs[d.X]) > math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Geq:
+			regs[d.Dst] = bit(math.Float64frombits(regs[d.X]) >= math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Equal:
+			regs[d.Dst] = bit(math.Float64frombits(regs[d.X]) == math.Float64frombits(regs[d.Y]))
+		case NumberFloat64NotEqual:
+			regs[d.Dst] = bit(math.Float64frombits(regs[d.X]) != math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Neg:
+			regs[d.Dst] = math.Float64bits(-math.Float64frombits(regs[d.X]))
+		case NumberFloat64Pos:
+			regs[d.Dst] = regs[d.X]
+		case NumberLoadScalar:
+			regs[d.Dst] = *(*(**uint64)(unsafe.Add(memBase, uintptr(d.X)<<3)))
 		case NumberComplexAdd:
 			wide[d.Dst] = wide[d.X] + wide[d.Y]
 		case NumberComplexSub:
 			wide[d.Dst] = wide[d.X] - wide[d.Y]
 		case NumberComplexMul:
 			wide[d.Dst] = wide[d.X] * wide[d.Y]
-		case NumberComplexDiv:
-			wide[d.Dst] = wide[d.X] / wide[d.Y]
 		case NumberComplexNeg:
 			wide[d.Dst] = -wide[d.X]
 		case NumberComplexPos:
@@ -1262,21 +1240,6 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 	}
 	for _, m := range call.CallResults.Complex {
 		callerWide[m.Dst] = wide[m.Src]
-	}
-}
-
-func movePhi[T uint64 | complex128](regs, scratch []T, moves []NumberMove, parallel bool) {
-	if parallel {
-		for j, m := range moves {
-			scratch[j] = regs[m.Src]
-		}
-		for j, m := range moves {
-			regs[m.Dst] = scratch[j]
-		}
-	} else {
-		for _, m := range moves {
-			regs[m.Dst] = regs[m.Src]
-		}
 	}
 }
 

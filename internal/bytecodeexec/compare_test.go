@@ -109,3 +109,107 @@ func TestBindComparer(t *testing.T) {
 		t.Fatal("BindComparer(int) = non-nil, want nil")
 	}
 }
+
+type cmpBlank struct {
+	A int8
+	_ int8
+	B int64
+}
+
+type cmpKinds struct {
+	B    bool
+	I8   int8
+	U16  uint16
+	F32  float32
+	F64  float64
+	Z64  complex64
+	Z128 complex128
+	S    string
+	P    *int
+	C    chan int
+	UP   unsafe.Pointer
+}
+
+func TestBindComparerKinds(t *testing.T) {
+	x := 1
+	ch := make(chan int)
+	var word int64 = 9
+	k0 := cmpKinds{
+		B: true, I8: -2, U16: 3, F32: 1.5, F64: 2.5,
+		Z64: complex(1.5, 2.5), Z128: complex(3.5, 4.5),
+		S: string([]byte("hello")), P: &x, C: ch, UP: unsafe.Pointer(&word),
+	}
+	k1 := k0
+	compareValues(t, k0, k1, true)
+	for _, mutate := range []func(*cmpKinds){
+		func(k *cmpKinds) { k.B = false },
+		func(k *cmpKinds) { k.I8 = 7 },
+		func(k *cmpKinds) { k.U16 = 9 },
+		func(k *cmpKinds) { k.F32 = 9.5 },
+		func(k *cmpKinds) { k.F64 = 9.5 },
+		func(k *cmpKinds) { k.Z64 = complex(9, 9) },
+		func(k *cmpKinds) { k.Z128 = complex(9, 9) },
+		func(k *cmpKinds) { k.S = string([]byte("world")) },
+		func(k *cmpKinds) { k.P = nil },
+		func(k *cmpKinds) { k.C = make(chan int) },
+		func(k *cmpKinds) { k.UP = unsafe.Pointer(&ch) },
+	} {
+		k := k0
+		mutate(&k)
+		compareValues(t, k0, k, false)
+	}
+	// NaN and signed zero for float32/complex64.
+	kNaN := k0
+	kNaN.F32 = float32(math.NaN())
+	compareValues(t, kNaN, kNaN, false)
+	kNegZero := k0
+	kNegZero.F32 = float32(math.Copysign(0, -1))
+	kPosZero := k0
+	kPosZero.F32 = 0
+	compareValues(t, kNegZero, kPosZero, true)
+	kZNaN := k0
+	kZNaN.Z64 = complex64(complex(float32(math.NaN()), 1))
+	compareValues(t, kZNaN, kZNaN, false)
+
+	// Arrays and strings.
+	sa0 := [3]string{"a", "b", "c"}
+	sa1 := [3]string{string([]byte("a")), string([]byte("b")), string([]byte("c"))}
+	compareValues(t, sa0, sa1, true)
+	sa1[1] = "x"
+	compareValues(t, sa0, sa1, false)
+
+	za0 := [2]complex64{complex(1, 2), complex(3, 4)}
+	za1 := za0
+	compareValues(t, za0, za1, true)
+	za1[1] = complex(3, 5)
+	compareValues(t, za0, za1, false)
+
+	ba0 := [3]int8{-1, 0, 1}
+	ba1 := ba0
+	compareValues(t, ba0, ba1, true)
+	ba1[0] = 2
+	compareValues(t, ba0, ba1, false)
+
+	// Blank fields are ignored by Go equality.
+	var b0, b1 cmpBlank
+	b0.A, b0.B = 1, 2
+	b1.A, b1.B = 1, 2
+	blankOff := reflect.TypeFor[cmpBlank]().Field(1).Offset
+	*(*int8)(unsafe.Add(unsafe.Pointer(&b0), blankOff)) = 7
+	*(*int8)(unsafe.Add(unsafe.Pointer(&b1), blankOff)) = 9
+	cmp := BindComparer(reflect.TypeFor[cmpBlank]())
+	if cmp == nil || !cmp(unsafe.Pointer(&b0), unsafe.Pointer(&b1)) {
+		t.Fatal("blank field was compared")
+	}
+
+	// Unsupported and non-comparable types.
+	if cmp := BindComparer(reflect.TypeFor[[]int]()); cmp != nil {
+		t.Fatal("slice comparer = non-nil")
+	}
+	if cmp := BindComparer(reflect.TypeFor[struct{ V any }]()); cmp != nil {
+		t.Fatal("interface comparer = non-nil")
+	}
+	if cmp := BindComparer(nil); cmp != nil {
+		t.Fatal("nil comparer = non-nil")
+	}
+}

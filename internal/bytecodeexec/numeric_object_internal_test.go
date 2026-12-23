@@ -1,0 +1,288 @@
+package bytecodeexec
+
+import (
+	"reflect"
+	"testing"
+	"unsafe"
+
+	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
+)
+
+func newObjectOpTestFrame() *interp.Frame {
+	fn := interp.New(interp.Config{}).ReserveFunction(0, 0, 0, 0)
+	return fn.NewFrame()
+}
+
+func callObjectOp(t *testing.T, fr *interp.Frame, op NumberOp, desc NumberObjectOp, regs []uint64, objs []any, iters []numericIter) (panicked any) {
+	t.Helper()
+	p := &NumericCode{
+		ObjectOps: []NumberObjectOp{desc},
+		Fallback:  Code{{}},
+	}
+	d := &NumberInstruction{Op: op, Obj: 0}
+	defer func() { panicked = recover() }()
+	p.runObjectOp(fr, d, regs, objs, iters)
+	return nil
+}
+
+func TestScalarBitsUnsupportedFallbacks(t *testing.T) {
+	if got := reflectScalarBits(reflect.ValueOf("x"), reflect.String); got != 0 {
+		t.Fatalf("reflectScalarBits(string) = %d, want 0", got)
+	}
+	v := false
+	if got := readScalarBits(unsafe.Pointer(&v), reflect.TypeFor[bool]()); got != 0 {
+		t.Fatalf("readScalarBits(false) = %d, want 0", got)
+	}
+	if got := readScalarBits(unsafe.Pointer(&v), reflect.TypeFor[string]()); got != 0 {
+		t.Fatalf("readScalarBits(string) = %d, want 0", got)
+	}
+}
+
+func TestRunObjectOpNilAndBounds(t *testing.T) {
+	fr := newObjectOpTestFrame()
+	panicNil := func(name string, fr *interp.Frame, op NumberOp, desc NumberObjectOp, regs []uint64, objs []any) {
+		t.Helper()
+		if p := callObjectOp(t, fr, op, desc, regs, objs, nil); p == nil {
+			t.Fatalf("%s did not panic", name)
+		}
+	}
+	panicNil("deref nil", nil, NumberObjectDeref, NumberObjectOp{Dst: 0, Src: 0}, []uint64{0}, []any{nil})
+	panicNil("deref nil frame", fr, NumberObjectDeref, NumberObjectOp{Dst: 0, Src: 0}, []uint64{0}, []any{nil})
+	panicNil("len invalid", fr, NumberObjectLen, NumberObjectOp{Dst: 0, Src: 0}, []uint64{0}, []any{nil})
+	panicNil("len nil pointer", fr, NumberObjectLen, NumberObjectOp{Dst: 0, Src: 0}, []uint64{0}, []any{(*[]int)(nil)})
+	panicNil("store nil", fr, NumberStore, NumberObjectOp{Src: 0, Src2: 1, Kind1: uint8(reflect.Int)}, []uint64{0, 1}, []any{nil})
+	panicNil("field addr nil", fr, NumberFieldAddr, NumberObjectOp{Dst: 0, Src: 0, Type: reflect.TypeFor[int]()}, []uint64{0}, []any{(*struct{ X int })(nil)})
+	panicNil("slice invalid", fr, NumberSlice, NumberObjectOp{Dst: 0, Src: 0, Type: reflect.TypeFor[[]int]()}, []uint64{0}, []any{nil})
+	panicNil("slice nil pointer", fr, NumberSlice, NumberObjectOp{Dst: 0, Src: 0, Type: reflect.TypeFor[[]int]()}, []uint64{0}, []any{(*[]int)(nil)})
+	panicNil("slice bad kind", fr, NumberSlice, NumberObjectOp{Dst: 0, Src: 0, Type: reflect.TypeFor[[]int]()}, []uint64{0}, []any{42})
+	panicNil("index addr invalid", fr, NumberIndexAddr, NumberObjectOp{Dst: 1, Src: 0, Src2: 1}, []uint64{0, 0}, []any{nil})
+	panicNil("index addr nil pointer", fr, NumberIndexAddr, NumberObjectOp{Dst: 1, Src: 0, Src2: 1}, []uint64{0, 0}, []any{(*[]int)(nil)})
+	panicNil("index addr bounds", fr, NumberIndexAddr, NumberObjectOp{Dst: 1, Src: 0, Src2: 1}, []uint64{0, 5}, []any{[]int{1, 2}})
+	panicNil("deref scalar nil", fr, NumberObjectDerefScalar, NumberObjectOp{Dst: 0, Src: 0, Type: reflect.TypeFor[int]()}, []uint64{0}, []any{(*int)(nil)})
+	panicNil("compare deref nil", fr, NumberObjectCompare, NumberObjectOp{Dst: 0, Src: 0, Src2: 1, Cmp: 0, Flags: ObjectCompareDeref}, []uint64{0}, []any{nil, nil})
+	panicNil("slice load invalid", fr, NumberSliceLoad, NumberObjectOp{Dst: 1, Src: 0, Src2: 1, Type: reflect.TypeFor[int]()}, []uint64{0, 0}, []any{nil})
+	panicNil("slice load nil pointer", fr, NumberSliceLoad, NumberObjectOp{Dst: 1, Src: 0, Src2: 1, Type: reflect.TypeFor[int]()}, []uint64{0, 0}, []any{(*[]int)(nil)})
+	panicNil("slice load bounds", fr, NumberSliceLoad, NumberObjectOp{Dst: 1, Src: 0, Src2: 1, Type: reflect.TypeFor[int]()}, []uint64{0, negBits(-1)}, []any{[]int{1, 2}})
+	panicNil("field load nil", fr, NumberFieldLoadScalar, NumberObjectOp{Dst: 0, Src: 0, Type: reflect.TypeFor[float64]()}, []uint64{0}, []any{(*struct{ F float64 })(nil)})
+
+	// Valid slice forms.
+	regs := make([]uint64, 2)
+	objs := make([]any, 2)
+	if p := callObjectOp(t, fr, NumberSlice, NumberObjectOp{Dst: 1, Src: 0, Type: reflect.TypeFor[[]byte]()}, regs, []any{"abc", nil}, nil); p != nil {
+		t.Fatalf("string slice panicked: %v", p)
+	}
+	// Re-run to inspect the result object.
+	p := &NumericCode{ObjectOps: []NumberObjectOp{{Dst: 1, Src: 0, Type: reflect.TypeFor[[]byte]()}}, Fallback: Code{{}}}
+	d := &NumberInstruction{Op: NumberSlice, Obj: 0}
+	objs = []any{"abc", nil}
+	p.runObjectOp(fr, d, regs, objs, nil)
+	if got, ok := objs[1].([]byte); !ok || string(got) != "abc" {
+		t.Fatalf("string slice = %#v, want []byte(abc)", objs[1])
+	}
+	objs = []any{[]int{1, 2}, nil}
+	p.ObjectOps[0].Type = reflect.TypeFor[[]int]()
+	p.runObjectOp(fr, d, regs, objs, nil)
+	if got, ok := objs[1].([]int); !ok || len(got) != 2 {
+		t.Fatalf("slice slice = %#v, want []int len 2", objs[1])
+	}
+	objs = []any{&[2]int{1, 2}, nil}
+	p.runObjectOp(fr, d, regs, objs, nil)
+	if got, ok := objs[1].([]int); !ok || len(got) != 2 {
+		t.Fatalf("array slice = %#v, want []int len 2", objs[1])
+	}
+	// Pointer to slice length.
+	p.ObjectOps[0] = NumberObjectOp{Dst: 1, Src: 0}
+	d.Op = NumberObjectLen
+	objs = []any{&[]int{1, 2}, nil}
+	p.runObjectOp(fr, d, regs, objs, nil)
+	if regs[1] != 2 {
+		t.Fatalf("len pointer slice = %d, want 2", regs[1])
+	}
+	// Invalid range map falls back to a zero map.
+	iters := make([]numericIter, 1)
+	p.ObjectOps[0] = NumberObjectOp{Src: 0, Iter: 0, Type: reflect.TypeFor[map[int]int]()}
+	d.Op = NumberRange
+	objs = []any{nil}
+	p.runObjectOp(fr, d, regs, objs, iters)
+	if iters[0].done {
+		t.Fatal("invalid range iterator done")
+	}
+}
+
+func TestNumericRunScalarAndFallbackEdges(t *testing.T) {
+	i := interp.New(interp.Config{})
+	fn := i.ReserveFunction(1, 1, 0, 2)
+
+	if _, ok := (&NumericCode{}).RunScalar(fn.NewFrame()); ok {
+		t.Fatal("RunScalar with no results succeeded")
+	}
+	complexCode := &NumericCode{Results: []reflect.Type{reflect.TypeFor[complex128]()}}
+	if _, ok := complexCode.RunScalar(fn.NewFrame()); ok {
+		t.Fatal("RunScalar with complex result succeeded")
+	}
+	nilResult := &NumericCode{Results: []reflect.Type{nil}}
+	if _, ok := nilResult.RunScalar(fn.NewFrame()); ok {
+		t.Fatal("RunScalar with nil result succeeded")
+	}
+	intCode := &NumericCode{
+		Results: []reflect.Type{reflect.TypeFor[int]()},
+		Args:    []reflect.Type{reflect.TypeFor[int]()},
+		ArgRegs: []obj.Register{0},
+		ArgObjs: []int32{-1},
+	}
+	fr := fn.NewFrame()
+	fr.PC = 1
+	if _, ok := intCode.RunScalar(fr); ok {
+		t.Fatal("RunScalar with nonzero PC succeeded")
+	}
+	fr = fn.NewFrame()
+	fr.Stack[1] = "bad"
+	if _, ok := intCode.RunScalar(fr); ok {
+		t.Fatal("RunScalar with mismatched arg succeeded")
+	}
+	complexArg := &NumericCode{
+		Results: []reflect.Type{reflect.TypeFor[int]()},
+		Args:    []reflect.Type{reflect.TypeFor[complex128]()},
+		ArgRegs: []obj.Register{-1},
+		ArgObjs: []int32{-1},
+	}
+	fr = fn.NewFrame()
+	fr.Stack[1] = "bad"
+	if _, ok := complexArg.RunScalar(fr); ok {
+		t.Fatal("RunScalar with mismatched complex arg succeeded")
+	}
+
+	// Non-raw mismatches execute the boxed fallback.
+	fallback := &NumericCode{
+		Results:  []reflect.Type{reflect.TypeFor[int]()},
+		Args:     []reflect.Type{reflect.TypeFor[int]()},
+		ArgRegs:  []obj.Register{0},
+		ArgObjs:  []int32{-1},
+		Fallback: Code{{Op: obj.OpReturn}},
+	}
+	fr = fn.NewFrame()
+	fr.Stack[1] = "bad"
+	fallback.Run(fr)
+	if fr.PC != obj.InvalidPC {
+		t.Fatalf("fallback numeric mismatch PC = %v", fr.PC)
+	}
+	complexFallback := &NumericCode{
+		Results:  []reflect.Type{reflect.TypeFor[int]()},
+		Args:     []reflect.Type{reflect.TypeFor[complex128]()},
+		ArgRegs:  []obj.Register{-1},
+		ArgObjs:  []int32{-1},
+		Fallback: Code{{Op: obj.OpReturn}},
+	}
+	fr = fn.NewFrame()
+	fr.Stack[1] = "bad"
+	complexFallback.Run(fr)
+	if fr.PC != obj.InvalidPC {
+		t.Fatalf("fallback complex mismatch PC = %v", fr.PC)
+	}
+
+	// Raw fallback entry is a no-op.
+	rawFallback := &NumericCode{Fallback: Code{{Op: obj.OpReturn}, {Op: obj.OpReturn}}}
+	fr = fn.NewFrame()
+	fr.PC = 1
+	fr.RawResult = true
+	rawFallback.Run(fr)
+	if fr.PC != 1 {
+		t.Fatalf("raw fallback PC = %v, want 1", fr.PC)
+	}
+	fr.RawResult = false
+	rawFallback.Run(fr)
+	if fr.PC != obj.InvalidPC {
+		t.Fatalf("fallback PC = %v", fr.PC)
+	}
+
+	// codePC maps both in-range and end indices.
+	pcCode := &NumericCode{FastCode: []int32{3}, Code: make([]NumberInstruction, 5)}
+	if got := pcCode.codePC(0); got != 3 {
+		t.Fatalf("codePC(0) = %d, want 3", got)
+	}
+	if got := pcCode.codePC(1); got != 5 {
+		t.Fatalf("codePC(1) = %d, want 5", got)
+	}
+
+	// run exits immediately when the interpreter is aborted or canceled.
+	empty := &NumericCode{}
+	i.Abort()
+	if ret := empty.run(i, nil, nil, nil, nil, nil, nil, nil, nil, nil); ret != nil {
+		t.Fatal("run after abort returned non-nil")
+	}
+	ch := make(chan struct{})
+	close(ch)
+	if ret := empty.run(interp.New(interp.Config{}), interp.Cancellation(ch), nil, nil, nil, nil, nil, nil, nil, nil); ret != nil {
+		t.Fatal("run after cancel returned non-nil")
+	}
+}
+
+func TestRunHotBranchTickLimit(t *testing.T) {
+	ops := []NumberOp{
+		NumberBranchLess, NumberBranchEqual,
+		NumberBranchFloat64Less, NumberBranchFloat64Leq, NumberBranchFloat64Gtr,
+		NumberBranchFloat64Geq, NumberBranchFloat64Equal, NumberBranchFloat64NotEqual,
+		NumberBranchLessAdd, NumberBranchEqualAdd,
+		NumberBranchFloat64LessAdd, NumberBranchFloat64LeqAdd, NumberBranchFloat64GtrAdd,
+		NumberBranchFloat64GeqAdd, NumberBranchFloat64EqualAdd, NumberBranchFloat64NotEqualAdd,
+		NumberJump, NumberIf,
+	}
+	for _, op := range ops {
+		fast := make([]NumberFast, 2)
+		fast[1] = NumberFast{Op: op}
+		regs := make([]uint64, 4)
+		code := make([]NumberInstruction, 1)
+		pc, _, _, ticks, slow := runHot(
+			unsafe.Pointer(unsafe.SliceData(fast)),
+			unsafe.Pointer(unsafe.SliceData(code)),
+			unsafe.Pointer(unsafe.SliceData(regs)),
+			unsafe.Pointer(unsafe.SliceData(regs)),
+			unsafe.Pointer(unsafe.SliceData(regs)),
+			unsafe.Pointer(unsafe.SliceData(regs)),
+			nil, nil, 1, 0, 0, numericTickLimit-1,
+		)
+		if slow != -2 || pc != 0 || ticks != numericTickLimit {
+			t.Fatalf("op %d: pc=%d ticks=%d slow=%d", op, pc, ticks, slow)
+		}
+	}
+}
+
+func TestRunObjectPhiMoves(t *testing.T) {
+	regs := []uint64{11, 0, 0, 0}
+	scratch := make([]uint64, 4)
+	wide := []complex128{complex(1, 2), 0}
+	wideScratch := make([]complex128, 2)
+	objs := []any{"a", "b", nil, nil}
+	d := &NumberInstruction{
+		Op: NumberPhi,
+		Edges: []NumberEdge{
+			{
+				Pred:     0,
+				Parallel: true,
+				Narrow:   []NumberMove{{Dst: 1, Src: 0}},
+				Complex:  []NumberMove{{Dst: 1, Src: 0}},
+				Objects:  []NumberMove{{Dst: 2, Src: 1}},
+			},
+			{
+				Pred:     1,
+				Parallel: false,
+				Narrow:   []NumberMove{{Dst: 2, Src: 0}},
+				Complex:  []NumberMove{{Dst: 0, Src: 1}},
+				Objects:  []NumberMove{{Dst: 3, Src: 1}},
+			},
+		},
+	}
+	p := &NumericCode{}
+	p.runObjectPhi(d, 0, regs, scratch, wide, wideScratch, objs)
+	if regs[1] != 11 || wide[1] != complex(1, 2) || objs[2] != "b" {
+		t.Fatalf("parallel phi: regs=%v wide=%v objs=%v", regs, wide, objs)
+	}
+	regs = []uint64{11, 0, 0, 0}
+	wide = []complex128{complex(1, 2), 0}
+	objs = []any{"a", "b", nil, nil}
+	p.runObjectPhi(d, 1, regs, scratch, wide, wideScratch, objs)
+	if regs[2] != 11 || wide[0] != 0 || objs[3] != "b" {
+		t.Fatalf("sequential phi: regs=%v wide=%v objs=%v", regs, wide, objs)
+	}
+}
