@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/printany"
 	foo "github.com/goplus/ixgo/testdata/foo/v2"
 	"github.com/goplus/ixgo/testdata/getpkg"
 	"github.com/goplus/ixgo/testdata/namedmap"
@@ -231,35 +232,35 @@ func TestFieldXAndErrors(t *testing.T) {
 
 func TestWritevalueNamed(t *testing.T) {
 	var buf bytes.Buffer
-	writevalue(&buf, namedFloat(1.5), true)
-	writevalue(&buf, namedComplex(1+2i), true)
-	writeany(&buf, namedInt(3))
-	writeany(&buf, namedFloat(1.25))
-	writeany(&buf, namedComplex(3+4i))
-	writeany(&buf, namedString("s"))
-	writevalue(&buf, complex128(1+2i), true)
-	writevalue(&buf, complex64(1+2i), true)
-	writevalue(&buf, float32(1.5), true)
-	writevalue(&buf, float64(1.5), true)
+	printany.WriteValue(&buf, namedFloat(1.5), true)
+	printany.WriteValue(&buf, namedComplex(1+2i), true)
+	printany.WriteAny(&buf, namedInt(3))
+	printany.WriteAny(&buf, namedFloat(1.25))
+	printany.WriteAny(&buf, namedComplex(3+4i))
+	printany.WriteAny(&buf, namedString("s"))
+	printany.WriteValue(&buf, complex128(1+2i), true)
+	printany.WriteValue(&buf, complex64(1+2i), true)
+	printany.WriteValue(&buf, float32(1.5), true)
+	printany.WriteValue(&buf, float64(1.5), true)
 	var inner interface{ M() }
 	var outer interface{} = inner
-	writevalue(&buf, outer, true)
+	printany.WriteValue(&buf, outer, true)
 	type namedUintptr uintptr
-	writevalue(&buf, namedUintptr(1), true)
-	writeany(&buf, error(PlainError("e")))
-	writeinterface(&buf, 1)
-	writevalue(&buf, []int{1}, false)
-	writevalue(&buf, map[int]int{1: 1}, false)
-	writevalue(&buf, (func())(nil), true)
-	writevalue(&buf, (chan int)(nil), true)
-	writevalue(&buf, unsafe.Pointer(nil), true)
-	writevalue(&buf, [2]int{1, 2}, true)
-	writevalue(&buf, namedString("s"), true)
+	printany.WriteValue(&buf, namedUintptr(1), true)
+	printany.WriteAny(&buf, error(PlainError("e")))
+	printany.WriteInterface(&buf, 1)
+	printany.WriteValue(&buf, []int{1}, false)
+	printany.WriteValue(&buf, map[int]int{1: 1}, false)
+	printany.WriteValue(&buf, (func())(nil), true)
+	printany.WriteValue(&buf, (chan int)(nil), true)
+	printany.WriteValue(&buf, unsafe.Pointer(nil), true)
+	printany.WriteValue(&buf, [2]int{1, 2}, true)
+	printany.WriteValue(&buf, namedString("s"), true)
 	mustPanic(t, func() {
 		var b bytes.Buffer
-		writevalue(&b, struct{ A int }{1}, false)
+		printany.WriteValue(&b, struct{ A int }{1}, false)
 	})
-	writevalue(&buf, struct{ A int }{1}, true)
+	printany.WriteValue(&buf, struct{ A int }{1}, true)
 }
 
 func mustPanic(t *testing.T, fn func()) {

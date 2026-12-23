@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package ixgo
+package printany
 
 import (
 	"bytes"
@@ -24,8 +24,8 @@ import (
 	"unsafe"
 )
 
-// writevalue for write argument pass to print
-func writevalue(buf *bytes.Buffer, v interface{}, enableAny bool) {
+// WriteValue writes an argument passed to print.
+func WriteValue(buf *bytes.Buffer, v interface{}, enableAny bool) {
 	switch v := v.(type) {
 	case float64:
 		writefloat64(buf, v)
@@ -77,19 +77,20 @@ type emptyInterface struct {
 	word unsafe.Pointer
 }
 
-func writeinterface(out *bytes.Buffer, i interface{}) {
+// WriteInterface writes an interface value passed to print.
+func WriteInterface(out *bytes.Buffer, i interface{}) {
 	eface := *(*emptyInterface)(unsafe.Pointer(&i))
 	fmt.Fprintf(out, "(%p,%p)", eface.typ, eface.word)
 }
 
-// writeany for write argument pass to panic
-func writeany(buf *bytes.Buffer, v interface{}) {
+// WriteAny writes an argument passed to panic.
+func WriteAny(buf *bytes.Buffer, v interface{}) {
 	switch v := v.(type) {
 	case nil, bool, int, int8, int16, int32, int64,
 		float32, float64, complex64, complex128,
 		uint, uint8, uint16, uint32, uint64, uintptr,
 		string:
-		writevalue(buf, v, true)
+		WriteValue(buf, v, true)
 	case error:
 		fmt.Fprintf(buf, "%v", v)
 	default:
@@ -147,37 +148,6 @@ func writecomplex64(out *bytes.Buffer, c complex64) {
 	var buf [44]byte
 	out.Write(appendComplex(buf[:0], complex128(c), 'g', -1, 64))
 }
-
-/*
-func writeuint(out *bytes.Buffer, v uint64) {
-	// Note: Avoiding strconv.AppendUint so that it's clearer
-	// that there are no allocations in this routine.
-	// cmd/link/internal/ld.TestAbstractOriginSanity
-	// sees the append and doesn't realize it doesn't allocate.
-	var buf [20]byte
-	i := strconv.RuntimeFormatBase10(buf[:], v)
-	out.Write(buf[i:])
-}
-
-func writeint(out *bytes.Buffer, v int64) {
-	// Note: Avoiding strconv.AppendUint so that it's clearer
-	// that there are no allocations in this routine.
-	// cmd/link/internal/ld.TestAbstractOriginSanity
-	// sees the append and doesn't realize it doesn't allocate.
-	neg := v < 0
-	u := uint64(v)
-	if neg {
-		u = -u
-	}
-	var buf [20]byte
-	i := strconv.RuntimeFormatBase10(buf[:], u)
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	out.Write(buf[i:])
-}
-*/
 
 // appendComplex appends the result of FormatComplex to dst.
 // It is here for the runtime.
