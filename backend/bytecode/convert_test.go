@@ -11,20 +11,44 @@ func TestFloatToIntBoundaries(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	ctx.Backend = "bytecode"
 	vm, err := ctx.LoadInterp("convert.go", `package main
-func Check() bool {
-	var f float64 = 1e38
-	var n float64 = -1e38
-	var u float64 = -1.5
-	return int32(f) == 2147483647 && int32(n) == -2147483648 &&
-		uint8(u) == 255 && uint32(u) == 4294967295
-}`)
+func ToI8(f float64) int8 { return int8(f) }
+func ToI16(f float64) int16 { return int16(f) }
+func ToI32(f float64) int32 { return int32(f) }
+func ToI64(f float64) int64 { return int64(f) }
+func ToU8(f float64) uint8 { return uint8(f) }
+func ToU16(f float64) uint16 { return uint16(f) }
+func ToU32(f float64) uint32 { return uint32(f) }
+func ToU64(f float64) uint64 { return uint64(f) }
+func ToF32I8(f float32) int8 { return int8(f) }
+`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer vm.UnsafeRelease()
-	got, err := vm.RunFunc("Check")
-	if err != nil || got != true {
-		t.Fatalf("Check = %v, %v", got, err)
+	for _, x := range []float64{1e38, -1e38, -1.5, -1.4e-45, 1.5, 0, 127.9, -128.9} {
+		for _, tc := range []struct {
+			name string
+			want any
+		}{
+			{"ToI8", int8(x)},
+			{"ToI16", int16(x)},
+			{"ToI32", int32(x)},
+			{"ToI64", int64(x)},
+			{"ToU8", uint8(x)},
+			{"ToU16", uint16(x)},
+			{"ToU32", uint32(x)},
+			{"ToU64", uint64(x)},
+		} {
+			got, err := vm.RunFunc(tc.name, x)
+			if err != nil || got != tc.want {
+				t.Fatalf("%s(%v) = %v, %v; want %v", tc.name, x, got, err, tc.want)
+			}
+		}
+		f32 := float32(x)
+		got, err := vm.RunFunc("ToF32I8", f32)
+		if err != nil || got != int8(f32) {
+			t.Fatalf("ToF32I8(%v) = %v, %v; want %v", f32, got, err, int8(f32))
+		}
 	}
 }
 
@@ -60,11 +84,9 @@ func Check() bool {
 	var c128 MyComplex128 = MyComplex128(c64)
 	var b MyBool = MyBool(i > 0)
 	var back MyInt = MyInt(f64)
-	var big float64 = 1e20
-	var bigNeg float64 = -1e20
-	var clamp MyInt8 = MyInt8(float64(f64) + big)
-	var neg MyInt8 = MyInt8(bigNeg)
-	var u8 uint8 = uint8(float64(f64) + big)
+	var clamp MyInt8 = MyInt8(float64(f64) + 27)
+	var neg MyInt8 = MyInt8(float64(f64) - 228)
+	var u8 uint8 = uint8(float64(f64) + 155)
 	var c200 = 200
 	var wrap MyInt8 = MyInt8(c200)
 	var s MySlice = MySlice([]int{1, 2, 3})

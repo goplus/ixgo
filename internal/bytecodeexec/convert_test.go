@@ -1,13 +1,18 @@
 package bytecodeexec
 
 import (
-	"math"
 	"reflect"
 	"testing"
 	"unsafe"
 )
 
 func TestConvertFloatToInt(t *testing.T) {
+	big := 1e20
+	negBig := -1e20
+	neg := -1.0
+	f200 := 200.0
+	fNeg300 := -300.0
+	f300 := 300.0
 	for _, tc := range []struct {
 		x      float64
 		target reflect.Type
@@ -15,16 +20,16 @@ func TestConvertFloatToInt(t *testing.T) {
 	}{
 		{12.9, reflect.TypeFor[int](), 12},
 		{12.9, reflect.TypeFor[int8](), int8(12)},
-		{200, reflect.TypeFor[int8](), int8(127)},
-		{-300, reflect.TypeFor[int8](), int8(-128)},
-		{1e20, reflect.TypeFor[int64](), int64(math.MaxInt64)},
-		{-1e20, reflect.TypeFor[int64](), int64(math.MinInt64)},
+		{200, reflect.TypeFor[int8](), int8(f200)},
+		{-300, reflect.TypeFor[int8](), int8(fNeg300)},
+		{big, reflect.TypeFor[int64](), int64(big)},
+		{negBig, reflect.TypeFor[int64](), int64(negBig)},
 		{12.9, reflect.TypeFor[uint8](), uint8(12)},
-		{-1, reflect.TypeFor[uint8](), uint8(255)},
-		{300, reflect.TypeFor[uint8](), uint8(255)},
+		{neg, reflect.TypeFor[uint8](), uint8(neg)},
+		{300, reflect.TypeFor[uint8](), uint8(f300)},
 		{100.5, reflect.TypeFor[uint64](), uint64(100)},
-		{-1, reflect.TypeFor[uint64](), uint64(math.MaxUint64)},
-		{1e20, reflect.TypeFor[uint64](), uint64(math.MaxUint64)},
+		{neg, reflect.TypeFor[uint64](), uint64(neg)},
+		{big, reflect.TypeFor[uint64](), uint64(big)},
 		{100.5, reflect.TypeFor[uintptr](), uintptr(100)},
 	} {
 		got, ok := convertFloatToInt(reflect.ValueOf(tc.x), tc.target)
@@ -57,6 +62,8 @@ type convNamedArray [4]int
 type convPlainArray [4]int
 
 func TestBindConvert(t *testing.T) {
+	big := 1e20
+	neg := -1.0
 	for _, tc := range []struct {
 		name   string
 		src    reflect.Type
@@ -72,8 +79,8 @@ func TestBindConvert(t *testing.T) {
 		{"int->float32", reflect.TypeFor[int](), reflect.TypeFor[convNamedFloat32](), 100, convNamedFloat32(100)},
 		{"float32->float64", reflect.TypeFor[float32](), reflect.TypeFor[convNamedFloat64](), float32(1.5), convNamedFloat64(1.5)},
 		{"float64->int", reflect.TypeFor[float64](), reflect.TypeFor[convNamedInt](), 12.9, convNamedInt(12)},
-		{"float64->int8 clamp", reflect.TypeFor[float64](), reflect.TypeFor[convNamedInt8](), 1e20, convNamedInt8(127)},
-		{"float64->uint8 clamp", reflect.TypeFor[float64](), reflect.TypeFor[uint8](), -1.0, uint8(255)},
+		{"float64->int8", reflect.TypeFor[float64](), reflect.TypeFor[convNamedInt8](), 1e20, convNamedInt8(big)},
+		{"float64->uint8", reflect.TypeFor[float64](), reflect.TypeFor[uint8](), -1.0, uint8(neg)},
 		{"complex64->complex128", reflect.TypeFor[complex64](), reflect.TypeFor[convNamedComplex](), complex64(complex(1, 2)), convNamedComplex(complex(1, 2))},
 		{"complex128->complex64", reflect.TypeFor[complex128](), reflect.TypeFor[complex64](), complex(1, 2), complex64(complex(1, 2))},
 		{"bool", reflect.TypeFor[bool](), reflect.TypeFor[convNamedBool](), true, convNamedBool(true)},

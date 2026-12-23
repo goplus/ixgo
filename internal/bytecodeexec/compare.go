@@ -56,6 +56,9 @@ func collectCompareRuns(t reflect.Type, base uintptr, runs *[]cmpRun) bool {
 	case reflect.Struct:
 		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
+			if f.Name == "_" {
+				continue
+			}
 			if !collectCompareRuns(f.Type, base+f.Offset, runs) {
 				return false
 			}

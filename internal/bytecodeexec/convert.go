@@ -1,7 +1,6 @@
 package bytecodeexec
 
 import (
-	"math"
 	"reflect"
 	"unsafe"
 
@@ -182,45 +181,34 @@ func boxComplex128(t reflect.Type, v complex128) interp.Value {
 	return xtype.MakeComplex128(xtype.TypeOfType(t), v)
 }
 
-// floatToIntValue converts a float to an integer with the saturating boundary
-// behavior used by bytecode conversions.
+// floatToIntValue converts a float to an integer using the host Go
+// conversion semantics for the target type.
 func floatToIntValue(x float64, target reflect.Type) interp.Value {
-	if isSignedIntKind(target.Kind()) {
-		bits := target.Bits()
-		if bits == 64 {
-			const min, limit = -9223372036854775808.0, 9223372036854775808.0
-			switch {
-			case x < min:
-				return boxInt(target, math.MinInt64)
-			case x >= limit:
-				return boxInt(target, math.MaxInt64)
-			default:
-				return boxInt(target, int64(x))
-			}
-		}
-		limit := uint64(1) << (bits - 1)
-		switch {
-		case x < -float64(limit):
-			return boxInt(target, -int64(limit))
-		case x >= float64(limit):
-			return boxInt(target, int64(limit-1))
-		default:
-			return boxInt(target, int64(x))
-		}
-	}
-	bits := target.Bits()
-	if bits == 64 {
-		const limit = 18446744073709551616.0
-		if x < 0 || x >= limit {
-			return boxUint(target, math.MaxUint64)
-		}
+	switch target.Kind() {
+	case reflect.Int:
+		return boxInt(target, int64(int(x)))
+	case reflect.Int8:
+		return boxInt(target, int64(int8(x)))
+	case reflect.Int16:
+		return boxInt(target, int64(int16(x)))
+	case reflect.Int32:
+		return boxInt(target, int64(int32(x)))
+	case reflect.Int64:
+		return boxInt(target, int64(x))
+	case reflect.Uint:
+		return boxUint(target, uint64(uint(x)))
+	case reflect.Uint8:
+		return boxUint(target, uint64(uint8(x)))
+	case reflect.Uint16:
+		return boxUint(target, uint64(uint16(x)))
+	case reflect.Uint32:
+		return boxUint(target, uint64(uint32(x)))
+	case reflect.Uint64:
 		return boxUint(target, uint64(x))
+	case reflect.Uintptr:
+		return boxUint(target, uint64(uintptr(x)))
 	}
-	limit := uint64(1) << bits
-	if x < 0 || x >= float64(limit) {
-		return boxUint(target, limit-1)
-	}
-	return boxUint(target, uint64(x))
+	panic("bytecodeexec: unsupported float-to-int target")
 }
 
 func convertNumber(src, target reflect.Type, x interp.Value) (interp.Value, bool) {
