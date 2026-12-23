@@ -196,7 +196,7 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 		}
 		return nil, fmt.Errorf("unsupported value %s (type %d)", v.Kind, v.Type)
 	}
-	optimizeCompare := opts.Config.ExecutionTracker == nil && !opts.Config.EnableTracing &&
+	optimizeCode := opts.Config.ExecutionTracker == nil && !opts.Config.EnableTracing &&
 		opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil
 	for j, f := range p.Functions {
 		if len(f.Code) > math.MaxInt32 || f.Memo != nil || len(f.InjectReturns) != 0 {
@@ -269,8 +269,9 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			d.GC = p.GC
 			code[pc] = d
 		}
-		if optimizeCompare {
+		if optimizeCode {
 			fuseCompareDeref(code, f.Blocks)
+			fuseNextExtract(code)
 		}
 		if p.GC {
 			bindGC(f, target)

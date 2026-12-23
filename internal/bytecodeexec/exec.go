@@ -59,6 +59,8 @@ type Instruction struct {
 	Convert            func(interp.Value) interp.Value
 	Compare            Comparer
 	CompareDeref       bool
+	Next               *NextPlan
+	KeyBox, ElemBox    func(reflect.Value) interp.Value
 	Trace              *interp.TracePoint
 }
 

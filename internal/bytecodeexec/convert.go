@@ -399,3 +399,102 @@ func derefScalar(p unsafe.Pointer, t reflect.Type) interp.Value {
 	}
 	return nil
 }
+
+// BindReflectBox builds a fast boxing function for values read from a reflect
+// iterator. Predeclared scalar kinds use Go conversions so small integers can
+// reuse the runtime's static boxes; named scalar kinds use xtype.Make*.
+func BindReflectBox(t reflect.Type) func(reflect.Value) interp.Value {
+	if t == nil {
+		return func(v reflect.Value) interp.Value { return v.Interface() }
+	}
+	named := t.PkgPath() != ""
+	xt := xtype.TypeOfType(t)
+	switch t.Kind() {
+	case reflect.Bool:
+		if !named {
+			return func(v reflect.Value) interp.Value { return v.Bool() }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeBool(xt, v.Bool()) }
+	case reflect.Int:
+		if !named {
+			return func(v reflect.Value) interp.Value { return int(v.Int()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeInt(xt, int(v.Int())) }
+	case reflect.Int8:
+		if !named {
+			return func(v reflect.Value) interp.Value { return int8(v.Int()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeInt8(xt, int8(v.Int())) }
+	case reflect.Int16:
+		if !named {
+			return func(v reflect.Value) interp.Value { return int16(v.Int()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeInt16(xt, int16(v.Int())) }
+	case reflect.Int32:
+		if !named {
+			return func(v reflect.Value) interp.Value { return int32(v.Int()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeInt32(xt, int32(v.Int())) }
+	case reflect.Int64:
+		if !named {
+			return func(v reflect.Value) interp.Value { return v.Int() }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeInt64(xt, v.Int()) }
+	case reflect.Uint:
+		if !named {
+			return func(v reflect.Value) interp.Value { return uint(v.Uint()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeUint(xt, uint(v.Uint())) }
+	case reflect.Uint8:
+		if !named {
+			return func(v reflect.Value) interp.Value { return uint8(v.Uint()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeUint8(xt, uint8(v.Uint())) }
+	case reflect.Uint16:
+		if !named {
+			return func(v reflect.Value) interp.Value { return uint16(v.Uint()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeUint16(xt, uint16(v.Uint())) }
+	case reflect.Uint32:
+		if !named {
+			return func(v reflect.Value) interp.Value { return uint32(v.Uint()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeUint32(xt, uint32(v.Uint())) }
+	case reflect.Uint64:
+		if !named {
+			return func(v reflect.Value) interp.Value { return v.Uint() }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeUint64(xt, v.Uint()) }
+	case reflect.Uintptr:
+		if !named {
+			return func(v reflect.Value) interp.Value { return uintptr(v.Uint()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeUintptr(xt, uintptr(v.Uint())) }
+	case reflect.Float32:
+		if !named {
+			return func(v reflect.Value) interp.Value { return float32(v.Float()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeFloat32(xt, float32(v.Float())) }
+	case reflect.Float64:
+		if !named {
+			return func(v reflect.Value) interp.Value { return v.Float() }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeFloat64(xt, v.Float()) }
+	case reflect.Complex64:
+		if !named {
+			return func(v reflect.Value) interp.Value { return complex64(v.Complex()) }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeComplex64(xt, complex64(v.Complex())) }
+	case reflect.Complex128:
+		if !named {
+			return func(v reflect.Value) interp.Value { return v.Complex() }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeComplex128(xt, v.Complex()) }
+	case reflect.String:
+		if !named {
+			return func(v reflect.Value) interp.Value { return v.String() }
+		}
+		return func(v reflect.Value) interp.Value { return xtype.MakeString(xt, v.String()) }
+	}
+	return func(v reflect.Value) interp.Value { return v.Interface() }
+}

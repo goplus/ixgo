@@ -23,7 +23,17 @@ type collectionStringIter struct {
 	pos  int
 }
 
-type collectionMapIter struct{ iter *reflect.MapIter }
+type collectionMapIter struct {
+	iter           reflect.MapIter
+	key, val       reflect.Value
+	keyBox, valBox func(reflect.Value) interp.Value
+	done           bool
+}
+
+// NextPlan holds the direct destinations of a fused range iteration.
+type NextPlan struct {
+	OK, Key, Value obj.Register
+}
 
 func (d *Instruction) runCollection(fr *interp.Frame) {
 	s := fr.Stack
@@ -89,9 +99,21 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if d.Type.Kind() == reflect.String {
 			s[d.Result] = &collectionStringIter{text: x.String()}
 		} else {
-			s[d.Result] = &collectionMapIter{iter: x.MapRange()}
+			mt := d.Type
+			it := &collectionMapIter{
+				key:    reflect.New(mt.Key()).Elem(),
+				val:    reflect.New(mt.Elem()).Elem(),
+				keyBox: d.KeyBox,
+				valBox: d.ElemBox,
+			}
+			it.iter.Reset(x)
+			s[d.Result] = it
 		}
 	case obj.OpNext:
+		if d.Next != nil {
+			d.runNextFused(fr, s)
+			return
+		}
 		result := interp.Tuple{false, nil, nil}
 		if d.Flags&CollectionStringIter != 0 {
 			it := s[d.Args[0]].(*collectionStringIter)
@@ -102,12 +124,12 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 			}
 		} else {
 			it := s[d.Args[0]].(*collectionMapIter)
-			if it.iter != nil {
-				if it.iter.Next() {
-					result[0], result[1], result[2] = true, it.iter.Key().Interface(), it.iter.Value().Interface()
-				} else {
-					it.iter = nil
-				}
+			if !it.done && it.iter.Next() {
+				it.key.SetIterKey(&it.iter)
+				it.val.SetIterValue(&it.iter)
+				result[0], result[1], result[2] = true, it.keyBox(it.key), it.valBox(it.val)
+			} else {
+				it.done = true
 			}
 		}
 		s[d.Result] = result
@@ -135,6 +157,64 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		}
 	default:
 		panic("bytecodeexec: unbound collection opcode")
+	}
+}
+
+func (d *Instruction) runNextFused(fr *interp.Frame, s []interp.Value) {
+	p := d.Next
+	if d.Flags&CollectionStringIter != 0 {
+		it := s[d.Args[0]].(*collectionStringIter)
+		if it.pos < len(it.text) {
+			r, width := utf8.DecodeRuneInString(it.text[it.pos:])
+			if p.OK >= 0 {
+				s[p.OK] = true
+			}
+			if p.Key >= 0 {
+				s[p.Key] = it.pos
+			}
+			if p.Value >= 0 {
+				s[p.Value] = r
+			}
+			it.pos += width
+		} else {
+			if p.OK >= 0 {
+				s[p.OK] = false
+			}
+			if p.Key >= 0 {
+				s[p.Key] = nil
+			}
+			if p.Value >= 0 {
+				s[p.Value] = nil
+			}
+		}
+		return
+	}
+	it := s[d.Args[0]].(*collectionMapIter)
+	ok := false
+	if !it.done && it.iter.Next() {
+		ok = true
+		it.key.SetIterKey(&it.iter)
+		it.val.SetIterValue(&it.iter)
+	} else {
+		it.done = true
+	}
+	if p.OK >= 0 {
+		s[p.OK] = ok
+	}
+	if ok {
+		if p.Key >= 0 {
+			s[p.Key] = it.keyBox(it.key)
+		}
+		if p.Value >= 0 {
+			s[p.Value] = it.valBox(it.val)
+		}
+	} else {
+		if p.Key >= 0 {
+			s[p.Key] = nil
+		}
+		if p.Value >= 0 {
+			s[p.Value] = nil
+		}
 	}
 }
 

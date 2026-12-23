@@ -107,6 +107,10 @@ func bindCollection(d *bytecodeexec.Instruction, a bc.Aux, rt func(bc.TypeID) (r
 		}
 	}
 	d.Type = t
+	if d.Op == obj.OpRange && t.Kind() == reflect.Map {
+		d.KeyBox = bytecodeexec.BindReflectBox(t.Key())
+		d.ElemBox = bytecodeexec.BindReflectBox(t.Elem())
+	}
 	return nil
 }
 
