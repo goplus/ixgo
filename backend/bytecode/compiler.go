@@ -561,14 +561,8 @@ func (f *functionCompiler) appendSynthetic(d bc.Instruction, pos token.Pos) {
 }
 
 func (f *functionCompiler) numeric() {
-	if f.fn.Signature.Recv() != nil || f.fn.Signature.Results() == nil || f.code.Env != 0 || f.code.Recover {
+	if f.fn.Signature.Results() == nil || f.code.Env != 0 || f.code.Recover {
 		return
-	}
-	// The numeric dispatcher needs a numeric slot for every argument.
-	for _, p := range f.fn.Params {
-		if !isNumericType(p.Type()) {
-			return
-		}
 	}
 	n := &bc.NumericInput{Types: make(map[obj.Register]bc.TypeID), Results: make([]bc.TypeID, f.code.Results)}
 	for v, r := range f.regs {
@@ -579,7 +573,7 @@ func (f *functionCompiler) numeric() {
 	for i := 0; i < f.code.Results; i++ {
 		t := f.fn.Signature.Results().At(i).Type()
 		if !isNumericType(t) {
-			return
+			continue
 		}
 		id := f.typ(t)
 		n.Results[i] = id

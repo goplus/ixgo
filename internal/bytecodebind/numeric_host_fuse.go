@@ -56,7 +56,7 @@ func fuseNumericHost(plan *ex.NumericCode) {
 		case ex.NumberHostAddFloat64, ex.NumberHostAddInt:
 		case ex.NumberObjectDeref, ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice,
 			ex.NumberRange, ex.NumberObjectLen, ex.NumberNext, ex.NumberObjectDerefScalar,
-			ex.NumberObjectCompare, ex.NumberSliceLoad:
+			ex.NumberObjectCompare, ex.NumberSliceLoad, ex.NumberFieldLoadScalar:
 		case ex.NumberMakeMap:
 			if op := &plan.ObjectOps[d.Obj]; op.Src >= 0 {
 				addUse(obj.Register(op.Src))

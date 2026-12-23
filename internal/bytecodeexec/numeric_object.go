@@ -203,11 +203,11 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 	case NumberAlloc:
 		objs[op.Dst] = xtype.New(xtype.TypeOfType(op.Type.Elem()), xtype.TypeOfType(op.Type))
 	case NumberFieldAddr:
-		base := reflect.ValueOf(objs[op.Src])
-		if !base.IsValid() || base.Kind() != reflect.Pointer || base.IsNil() {
+		p := xtype.Pointer(objs[op.Src])
+		if p == nil {
 			raiseNil()
 		}
-		objs[op.Dst] = base.Elem().Field(int(op.Index)).Addr().Interface()
+		objs[op.Dst] = reflect.NewAt(op.Type, unsafe.Add(p, uintptr(op.Index))).Interface()
 	case NumberSlice:
 		base := reflect.ValueOf(objs[op.Src])
 		if !base.IsValid() {
@@ -282,5 +282,11 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 			idx = interp.CheckedIndex(fr, src, idx, base.Len())
 		}
 		regs[op.Dst] = reflectScalarBits(base.Index(idx), op.Type.Kind())
+	case NumberFieldLoadScalar:
+		p := xtype.Pointer(objs[op.Src])
+		if p == nil {
+			raiseNil()
+		}
+		regs[op.Dst] = readScalarBits(unsafe.Add(p, uintptr(op.Index)), op.Type)
 	}
 }

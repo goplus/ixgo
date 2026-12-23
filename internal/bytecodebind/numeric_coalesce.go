@@ -114,7 +114,10 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			addUse(pc, narrow+int(d.X))
 			addUse(pc, narrow+int(d.Y))
 		case ex.NumberReturn:
-			for _, r := range d.ReturnRegs {
+			for j, r := range d.ReturnRegs {
+				if j < len(d.ReturnObjs) && d.ReturnObjs[j] >= 0 {
+					continue
+				}
 				if r < 0 {
 					addUse(pc, narrow+int(^r))
 				} else {
@@ -194,7 +197,11 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			}
 		case ex.NumberIndexAddr:
 			addUse(pc, int(plan.ObjectOps[d.Obj].Src2))
-		case ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad:
+		case ex.NumberSliceLoad:
+			op := &plan.ObjectOps[d.Obj]
+			addDef(pc, int(op.Dst))
+			addUse(pc, int(op.Src2))
+		case ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberFieldLoadScalar:
 			addDef(pc, int(plan.ObjectOps[d.Obj].Dst))
 		default:
 			return
@@ -480,7 +487,10 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			defCount[dst]++
 		}
 	}
-	for _, r := range plan.ArgRegs {
+	for j, r := range plan.ArgRegs {
+		if j < len(plan.ArgObjs) && plan.ArgObjs[j] >= 0 {
+			continue
+		}
 		if r < 0 {
 			defCount[narrow+int(^r)]++
 		} else if int(r) < total {
@@ -704,10 +714,22 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			for _, e := range d.Edges {
 				e.Narrow = remapMoves(e.Narrow, mapNarrow)
 				e.Complex = remapMoves(e.Complex, mapWide)
-				if len(e.Narrow) == 0 && len(e.Complex) == 0 {
+				if len(e.Narrow) == 0 && len(e.Complex) == 0 && len(e.Objects) == 0 {
 					continue
 				}
-				e.Parallel = hasCycle(e.Narrow) || hasCycle(e.Complex)
+				objCycle := false
+				for i, m := range e.Objects {
+					for j, n := range e.Objects {
+						if i != j && m.Dst == n.Src {
+							objCycle = true
+							break
+						}
+					}
+					if objCycle {
+						break
+					}
+				}
+				e.Parallel = hasCycle(e.Narrow) || hasCycle(e.Complex) || objCycle
 				edges = append(edges, e)
 			}
 			d.Edges = edges
@@ -716,6 +738,9 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			}
 		case ex.NumberReturn:
 			for j, r := range d.ReturnRegs {
+				if j < len(d.ReturnObjs) && d.ReturnObjs[j] >= 0 {
+					continue
+				}
 				if r < 0 {
 					d.ReturnRegs[j] = ^mapWide(^r)
 				} else {
@@ -812,7 +837,11 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		case ex.NumberIndexAddr:
 			op := &plan.ObjectOps[d.Obj]
 			op.Src2 = int32(mapNarrow(obj.Register(op.Src2)))
-		case ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad:
+		case ex.NumberSliceLoad:
+			op := &plan.ObjectOps[d.Obj]
+			op.Dst = int32(mapNarrow(obj.Register(op.Dst)))
+			op.Src2 = int32(mapNarrow(obj.Register(op.Src2)))
+		case ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberFieldLoadScalar:
 			op := &plan.ObjectOps[d.Obj]
 			op.Dst = int32(mapNarrow(obj.Register(op.Dst)))
 		default:
@@ -824,6 +853,9 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		}
 	}
 	for j, r := range plan.ArgRegs {
+		if j < len(plan.ArgObjs) && plan.ArgObjs[j] >= 0 {
+			continue
+		}
 		if r < 0 {
 			plan.ArgRegs[j] = ^mapWide(^r)
 		} else {

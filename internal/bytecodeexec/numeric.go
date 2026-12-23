@@ -155,9 +155,9 @@ type NumberMove struct {
 }
 
 type NumberEdge struct {
-	Pred            int32
-	Narrow, Complex []NumberMove
-	Parallel        bool
+	Pred                     int32
+	Narrow, Complex, Objects []NumberMove
+	Parallel                 bool
 }
 
 type NumberInstruction struct {
@@ -167,6 +167,7 @@ type NumberInstruction struct {
 	PCs                   [2]obj.PC
 	Edges                 []NumberEdge
 	ReturnRegs            []obj.Register // return operands; complement encodes a complex index
+	ReturnObjs            []int32
 	CallArgs, CallResults NumberMoves
 	ReturnDests           []NumberMove // destination register and callee result index
 	Callee                *NumericCode
@@ -212,6 +213,7 @@ const (
 	NumberObjectDerefScalar
 	NumberObjectCompare
 	NumberSliceLoad
+	NumberFieldLoadScalar
 )
 
 // NumberObjectOp holds the operands of a numeric object operation. Object
@@ -243,7 +245,7 @@ type numericIter struct {
 }
 
 // NumberMoves transfers values between caller and callee storage.
-type NumberMoves struct{ Narrow, Complex []NumberMove }
+type NumberMoves struct{ Narrow, Complex, Objects []NumberMove }
 
 type NumericHostArg struct {
 	Type         reflect.Type
@@ -387,12 +389,14 @@ type NumericCode struct {
 	Memory                  []unsafe.Pointer
 	Args, Results           []reflect.Type
 	ArgRegs                 []obj.Register
+	ArgObjs                 []int32
 	Code                    []NumberInstruction
 	Fast                    []NumberFast
 	FastCode                []int32 // fast index to code PC
 	Scratch, ComplexScratch int
 	InitialObjects          []any
 	ObjectCount             int
+	ObjectScratch           int
 	Iterators               int
 	ObjectOps               []NumberObjectOp
 	Comparators             []Comparer
@@ -428,8 +432,31 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	}
 	wide, wideScratch := complexStorage[:len(p.InitialComplex)], complexStorage[len(p.InitialComplex):]
 	copy(wide, p.InitialComplex)
+	var objs []any
+	if objTotal := p.ObjectCount + p.ObjectScratch; objTotal > 0 {
+		var localObjs [16]any
+		if objTotal <= len(localObjs) {
+			objs = localObjs[:objTotal]
+		} else {
+			objs = make([]any, objTotal)
+		}
+		copy(objs, p.InitialObjects)
+	}
+	var iters []numericIter
+	if p.Iterators > 0 {
+		var localIters [4]numericIter
+		if p.Iterators <= len(localIters) {
+			iters = localIters[:p.Iterators]
+		} else {
+			iters = make([]numericIter, p.Iterators)
+		}
+	}
 	for j, typ := range p.Args {
 		v := fr.Stack[len(p.Results)+j]
+		if j < len(p.ArgObjs) && p.ArgObjs[j] >= 0 {
+			objs[p.ArgObjs[j]] = v
+			continue
+		}
 		if r := p.ArgRegs[j]; r < 0 {
 			x, ok := v.(complex128)
 			if !ok {
@@ -456,25 +483,6 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	if p.scalarMemo != nil && !fr.Function.Interp.Exited() && !fr.Cancellation().Canceled() {
 		cache = make(numericMemo)
 	}
-	var localObjs [16]any
-	var objs []any
-	if p.ObjectCount > 0 {
-		if p.ObjectCount <= len(localObjs) {
-			objs = localObjs[:p.ObjectCount]
-		} else {
-			objs = make([]any, p.ObjectCount)
-		}
-		copy(objs, p.InitialObjects)
-	}
-	var localIters [4]numericIter
-	var iters []numericIter
-	if p.Iterators > 0 {
-		if p.Iterators <= len(localIters) {
-			iters = localIters[:p.Iterators]
-		} else {
-			iters = make([]numericIter, p.Iterators)
-		}
-	}
 	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, regs, scratch, wide, wideScratch, cache, objs, iters)
 	if fr.RawResult {
 		fr.ScalarBits = 0
@@ -489,7 +497,9 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 		return
 	}
 	for j, r := range ret.ReturnRegs {
-		if r < 0 {
+		if j < len(p.Results) && p.Results[j] == nil {
+			fr.Stack[j] = objs[ret.ReturnObjs[j]]
+		} else if r < 0 {
 			fr.Stack[j] = wide[^r]
 		} else {
 			fr.Stack[j] = NumericValue(p.Results[j], regs[r:])
@@ -501,7 +511,7 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 // RunScalar executes a single-result scalar function and returns its result
 // bits without boxing the result into an interface value.
 func (p *NumericCode) RunScalar(fr *interp.Frame) (uint64, bool) {
-	if len(p.Results) != 1 || fr.PC != 0 || fr.Block != 0 || fr.Pred != 0 {
+	if len(p.Results) != 1 || p.Results[0] == nil || fr.PC != 0 || fr.Block != 0 || fr.Pred != 0 {
 		return 0, false
 	}
 	switch p.Results[0].Kind() {
@@ -618,11 +628,13 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 		case NumberObjectDeref, NumberObjectLen, NumberMakeMap,
 			NumberStore, NumberMapUpdate, NumberRange, NumberNext,
 			NumberAlloc, NumberFieldAddr, NumberSlice, NumberIndexAddr,
-			NumberObjectDerefScalar, NumberObjectCompare, NumberSliceLoad:
+			NumberObjectDerefScalar, NumberObjectCompare, NumberSliceLoad, NumberFieldLoadScalar:
 			if fr != nil {
 				fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
 			}
 			p.runObjectOp(fr, d, regs, objs, iters)
+		case NumberPhi:
+			p.runObjectPhi(d, pred, regs, scratch, wide, wideScratch, objs)
 		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch)
 		case NumberCall:
@@ -630,7 +642,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			if d.Callee == p {
 				shared = cache
 			}
-			if !runNumericCall(i, cancel, d, regs, wide, shared) {
+			if !runNumericCall(i, cancel, d, regs, wide, shared, objs) {
 				if fr != nil {
 					fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
 				}
@@ -1065,7 +1077,57 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 		}
 	}
 }
-func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberInstruction, caller []uint64, callerWide []complex128, cache numericMemo) bool {
+func (p *NumericCode) runObjectPhi(d *NumberInstruction, pred int32, regs, scratch []uint64, wide, wideScratch []complex128, objs []any) {
+	for j := range d.Edges {
+		edge := &d.Edges[j]
+		if edge.Pred != pred {
+			continue
+		}
+		if edge.Parallel {
+			for k := range edge.Narrow {
+				m := &edge.Narrow[k]
+				scratch[k] = regs[m.Src]
+			}
+			for k := range edge.Narrow {
+				m := &edge.Narrow[k]
+				regs[m.Dst] = scratch[k]
+			}
+			for k := range edge.Complex {
+				m := &edge.Complex[k]
+				wideScratch[k] = wide[m.Src]
+			}
+			for k := range edge.Complex {
+				m := &edge.Complex[k]
+				wide[m.Dst] = wideScratch[k]
+			}
+			base := int(d.Z)
+			for k := range edge.Objects {
+				m := &edge.Objects[k]
+				objs[base+k] = objs[m.Src]
+			}
+			for k := range edge.Objects {
+				m := &edge.Objects[k]
+				objs[m.Dst] = objs[base+k]
+			}
+		} else {
+			for k := range edge.Narrow {
+				m := &edge.Narrow[k]
+				regs[m.Dst] = regs[m.Src]
+			}
+			for k := range edge.Complex {
+				m := &edge.Complex[k]
+				wide[m.Dst] = wide[m.Src]
+			}
+			for k := range edge.Objects {
+				m := &edge.Objects[k]
+				objs[m.Dst] = objs[m.Src]
+			}
+		}
+		return
+	}
+}
+
+func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberInstruction, caller []uint64, callerWide []complex128, cache numericMemo, callerObjs []any) bool {
 	p := call.Callee
 	var key uint64
 	if p.scalarMemo != nil {
@@ -1108,7 +1170,31 @@ func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberIn
 	for _, m := range call.CallArgs.Complex {
 		wide[m.Dst] = callerWide[m.Src]
 	}
-	ret := p.run(i, cancel, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):], cache, nil, nil)
+	var objs []any
+	var iters []numericIter
+	if p.ObjectCount|p.ObjectScratch|p.Iterators != 0 {
+		if objTotal := p.ObjectCount + p.ObjectScratch; objTotal > 0 {
+			var localObjs [16]any
+			if objTotal <= len(localObjs) {
+				objs = localObjs[:objTotal]
+			} else {
+				objs = make([]any, objTotal)
+			}
+			copy(objs, p.InitialObjects)
+			for _, m := range call.CallArgs.Objects {
+				objs[m.Dst] = callerObjs[m.Src]
+			}
+		}
+		if p.Iterators > 0 {
+			var localIters [4]numericIter
+			if p.Iterators <= len(localIters) {
+				iters = localIters[:p.Iterators]
+			} else {
+				iters = make([]numericIter, p.Iterators)
+			}
+		}
+	}
+	ret := p.run(i, cancel, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):], cache, objs, iters)
 	if ret == nil {
 		return false
 	}

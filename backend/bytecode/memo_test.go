@@ -54,7 +54,11 @@ func TestCompileScalarMemo(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkDispatch(t, i, "Pair", tc.pair)
-			checkDispatch(t, i, "Forward", reflect.TypeFor[*bytecodeexec.MemoCode]())
+			forward := reflect.TypeFor[*bytecodeexec.NumericCode]()
+			if tc.mode != 0 {
+				forward = reflect.TypeFor[*bytecodeexec.MemoCode]()
+			}
+			checkDispatch(t, i, "Forward", forward)
 			if tc.mode == 0 {
 				checkDispatch(t, i, "Sum", tc.pair)
 			}
@@ -87,7 +91,7 @@ func TestBytecodeMemoSourceOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkDispatch(t, i, "Forward", reflect.TypeFor[bytecodeexec.Code]())
+	checkDispatch(t, i, "Forward", reflect.TypeFor[*bytecodeexec.NumericCode]())
 
 	ctx.Mode &^= ixgo.DisableMemo
 	p, err := bytecode.ExportBytecode(c, pkg)
@@ -102,7 +106,7 @@ func TestBytecodeMemoSourceOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkDispatch(t, i, "Forward", reflect.TypeFor[bytecodeexec.Code]())
+	checkDispatch(t, i, "Forward", reflect.TypeFor[*bytecodeexec.NumericCode]())
 	checkDispatch(t, i, "Pair", reflect.TypeFor[*bytecodeexec.NumericCode]())
 }
 

@@ -286,7 +286,7 @@ func Wide(n int, c complex128) (complex128, int) {
 	z, count := Wide(n-1, c+1i)
 	return z+2, count+1
 }
-var items = []int{7}
+var items = map[int]int{0: 7}
 func FallbackA(n int) int { if n == 0 { return 1 }; return FallbackB(n-1) }
 func FallbackB(n int) int { if n == 0 { return items[0] }; return FallbackA(n-1) }
 func Divide(n int) int { return 1/n }

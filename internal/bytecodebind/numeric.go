@@ -20,7 +20,6 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
-	"slices"
 	"unsafe"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
@@ -223,6 +222,12 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 		}
 	}
 	objectCount := markObjectRegisters(code, kinds, ptrs, objOffsets)
+	for r := f.Results; r < f.Results+f.Args; r++ {
+		if kinds[r] == nil && objOffsets[r] < 0 {
+			objOffsets[r] = int32(objectCount)
+			objectCount++
+		}
+	}
 	if objectCount > 0 {
 		plan.ObjectCount = objectCount
 		plan.InitialObjects = make([]any, objectCount)
@@ -232,7 +237,13 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 			}
 		}
 	}
+	hasObjectResult := false
 	for j, id := range f.Numeric.Results {
+		if kinds[j] == nil {
+			plan.Results = append(plan.Results, nil)
+			hasObjectResult = true
+			continue
+		}
 		t, err := dec.Type(id)
 		if err != nil {
 			return nil
@@ -244,11 +255,20 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 		plan.Results = append(plan.Results, k)
 	}
 	plan.Args = kinds[f.Results : f.Results+f.Args]
+	plan.ArgRegs = make([]obj.Register, len(plan.Args))
+	plan.ArgObjs = make([]int32, len(plan.Args))
 	for j, k := range plan.Args {
+		r := obj.Register(f.Results + j)
 		if k == nil {
-			return nil
+			slot := objOffsets[r]
+			if slot < 0 {
+				return nil
+			}
+			plan.ArgObjs[j] = slot
+			continue
 		}
-		plan.ArgRegs = append(plan.ArgRegs, offsets[f.Results+j])
+		plan.ArgObjs[j] = -1
+		plan.ArgRegs[j] = offsets[r]
 	}
 	canCall := true
 	leaf := len(fn.Blocks) == 1 && len(code) <= 8 && code[len(code)-1].Op == obj.OpReturn
@@ -268,8 +288,11 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 		}
 	}
 	if objectCount > 0 {
-		canCall = false
 		leaf = false
+	}
+	if hasObjectResult {
+		leaf = false
+		canCall = false
 	}
 	return &numberLayout{plan: plan, kinds: kinds, offsets: offsets, objOffsets: objOffsets, ptrs: ptrs, leaf: leaf && canCall, canCall: canCall}
 }
@@ -404,9 +427,110 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 			blockStart[pc] = true
 		}
 	}
+	entryEnd := len(plan.Fallback)
+	for _, pc := range fn.Blocks {
+		if p := int(pc); p > 0 && p < entryEnd {
+			entryEnd = p
+		}
+	}
+	type fieldFuseInfo struct {
+		base obj.Register
+		off  int32
+		typ  reflect.Type
+	}
+	allocSkip := make([]bool, len(plan.Fallback))
+	storeSkip := make([]bool, len(plan.Fallback))
+	fieldFuse := make(map[int]fieldFuseInfo)
+	for pc := 0; pc < entryEnd; pc++ {
+		ad := &plan.Fallback[pc]
+		if ad.Skip || ad.Op != obj.OpAlloc || ad.Result < 0 || ad.Type == nil ||
+			ad.Type.Kind() != reflect.Pointer || ad.Type.Elem().Kind() != reflect.Struct {
+			continue
+		}
+		preg := ad.Result
+		storePC := -1
+		var storeVal obj.Register = -1
+		var fieldPCs []int
+		ok := true
+		for j := range plan.Fallback {
+			dj := &plan.Fallback[j]
+			if dj.Skip {
+				continue
+			}
+			if j != pc && dj.Op == obj.OpStore && len(dj.Args) == 2 && dj.Args[0] == preg {
+				if storePC >= 0 || j >= entryEnd || dj.Args[1] == preg {
+					ok = false
+					break
+				}
+				storePC = j
+				storeVal = dj.Args[1]
+				continue
+			}
+			if dj.Op == obj.OpFieldAddr && len(dj.Args) == 1 && dj.Args[0] == preg {
+				fieldPCs = append(fieldPCs, j)
+			}
+		}
+		if !ok || storePC < 0 || storeVal < 0 || len(fieldPCs) == 0 {
+			continue
+		}
+		if _, ok := objSlot(storeVal); !ok {
+			continue
+		}
+		if int(preg) >= len(fallbackReads) || fallbackReads[preg] != 1+len(fieldPCs) {
+			continue
+		}
+		fuses := make([]fieldFuseInfo, len(fieldPCs))
+		valid := true
+		for idx, fpc := range fieldPCs {
+			if fpc <= storePC || fpc+1 >= len(plan.Fallback) || blockStart[fpc+1] || plan.Fallback[fpc+1].Skip {
+				valid = false
+				break
+			}
+			fa := &plan.Fallback[fpc]
+			if fa.OperandType == nil || fa.OperandType.Kind() != reflect.Pointer ||
+				fa.OperandType.Elem().Kind() != reflect.Struct || fa.Result < 0 {
+				valid = false
+				break
+			}
+			un := &plan.Fallback[fpc+1]
+			if un.Op != obj.OpUnOp || un.Token != token.ILLEGAL || un.Scalar != nil ||
+				un.Type == nil || !ex.NumericType(un.Type) ||
+				un.Type.Kind() == reflect.Complex64 || un.Type.Kind() == reflect.Complex128 ||
+				len(un.Args) != 1 || un.Args[0] != fa.Result || un.Result < 0 {
+				valid = false
+				break
+			}
+			if int(fa.Result) >= len(fallbackReads) || fallbackReads[fa.Result] != 1 {
+				valid = false
+				break
+			}
+			if int(fa.Index) < 0 || int(fa.Index) >= fa.OperandType.Elem().NumField() {
+				valid = false
+				break
+			}
+			field := fa.OperandType.Elem().Field(int(fa.Index))
+			if field.Type != un.Type {
+				valid = false
+				break
+			}
+			if _, _, okD := scalarOff(un.Result); !okD || kinds[un.Result] != un.Type {
+				valid = false
+				break
+			}
+			fuses[idx] = fieldFuseInfo{base: storeVal, off: int32(field.Offset), typ: field.Type}
+		}
+		if !valid {
+			continue
+		}
+		allocSkip[pc] = true
+		storeSkip[storePC] = true
+		for idx, fpc := range fieldPCs {
+			fieldFuse[fpc] = fuses[idx]
+		}
+	}
 	for pc, d := range plan.Fallback {
 		n := &plan.Code[pc]
-		if d.Skip || handled[pc] {
+		if d.Skip || handled[pc] || allocSkip[pc] || storeSkip[pc] {
 			n.Op = ex.NumberNop
 			continue
 		}
@@ -573,7 +697,28 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				row := d.Phi.Row(j, len(d.Dests))
 				for k, dst := range d.Dests {
 					src := row[k]
-					if kinds[dst] == nil || kinds[dst] != kinds[src] {
+					if kinds[dst] == nil {
+						if kinds[src] != nil {
+							return false
+						}
+						if dst == src {
+							continue
+						}
+						dstSlot, okD := objSlot(dst)
+						srcSlot, okS := objSlot(src)
+						if !okD || !okS {
+							return false
+						}
+						for _, m := range e.Objects {
+							if m.Dst == obj.Register(srcSlot) {
+								e.Parallel = true
+								break
+							}
+						}
+						e.Objects = append(e.Objects, ex.NumberMove{Dst: obj.Register(dstSlot), Src: obj.Register(srcSlot)})
+						continue
+					}
+					if kinds[dst] != kinds[src] {
 						return false
 					}
 					if dst == src {
@@ -596,16 +741,38 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				if e.Parallel {
 					plan.Scratch = max(plan.Scratch, len(e.Narrow))
 					plan.ComplexScratch = max(plan.ComplexScratch, len(e.Complex))
+					if len(e.Objects) != 0 {
+						plan.ObjectScratch = max(plan.ObjectScratch, len(e.Objects))
+					}
 				}
 				n.Edges = append(n.Edges, e)
 			}
+			n.Z = obj.Register(plan.ObjectCount)
 		case obj.OpReturn:
-			n.Op, n.ReturnRegs = ex.NumberReturn, slices.Clone(d.Args)
-			for j, r := range n.ReturnRegs {
+			if len(d.Args) != len(plan.Results) {
+				return false
+			}
+			n.Op = ex.NumberReturn
+			n.ReturnRegs = make([]obj.Register, len(d.Args))
+			n.ReturnObjs = make([]int32, len(d.Args))
+			for j, r := range d.Args {
+				if plan.Results[j] == nil {
+					if kinds[r] != nil {
+						return false
+					}
+					slot, ok := objSlot(r)
+					if !ok {
+						return false
+					}
+					n.ReturnRegs[j] = 0
+					n.ReturnObjs[j] = slot
+					continue
+				}
 				if plan.Results[j] != kinds[r] {
 					return false
 				}
 				n.ReturnRegs[j] = offsets[r]
+				n.ReturnObjs[j] = -1
 			}
 		case obj.OpConvert:
 			if len(d.Args) != 1 || d.Result < 0 || d.OperandType == nil || d.Type == nil ||
@@ -745,6 +912,14 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				if kinds[r] != callee.Args[j] {
 					return false
 				}
+				if kinds[r] == nil {
+					srcSlot, okS := objSlot(r)
+					if !okS || j >= len(callee.ArgObjs) || callee.ArgObjs[j] < 0 {
+						return false
+					}
+					n.CallArgs.Objects = append(n.CallArgs.Objects, ex.NumberMove{Dst: obj.Register(callee.ArgObjs[j]), Src: obj.Register(srcSlot)})
+					continue
+				}
 				appendNumberMove(&n.CallArgs, callee.ArgRegs[j], offsets[r])
 			}
 			for j, r := range dests {
@@ -870,12 +1045,48 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 			if d.ZeroField || d.OperandType == nil || d.OperandType.Kind() != reflect.Pointer || len(d.Args) != 1 {
 				return false
 			}
+			if info, ok := fieldFuse[pc]; ok {
+				un := &plan.Fallback[pc+1]
+				dst, _, okD := scalarOff(un.Result)
+				base, okB := objSlot(info.base)
+				if !okD || !okB {
+					return false
+				}
+				idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: base, Index: info.off, Type: info.typ})
+				n.Op, n.Obj = ex.NumberFieldLoadScalar, idx
+				handled[pc+1] = true
+				plan.Code[pc+1].Op = ex.NumberNop
+				continue
+			}
+			if pc+1 < len(plan.Fallback) && !handled[pc+1] && !blockStart[pc+1] && !plan.Fallback[pc+1].Skip &&
+				d.OperandType.Elem().Kind() == reflect.Struct && d.Result >= 0 {
+				un := &plan.Fallback[pc+1]
+				if un.Op == obj.OpUnOp && un.Token == token.ILLEGAL && un.Scalar == nil &&
+					un.Type != nil && ex.NumericType(un.Type) &&
+					un.Type.Kind() != reflect.Complex64 && un.Type.Kind() != reflect.Complex128 &&
+					len(un.Args) == 1 && un.Args[0] == d.Result && un.Result >= 0 &&
+					int(d.Result) < len(fallbackReads) && fallbackReads[d.Result] == 1 {
+					if dst, _, okD := scalarOff(un.Result); okD && kinds[un.Result] == un.Type {
+						if base, okB := objSlot(d.Args[0]); okB && int(d.Index) >= 0 && int(d.Index) < d.OperandType.Elem().NumField() {
+							field := d.OperandType.Elem().Field(int(d.Index))
+							if field.Type == un.Type {
+								idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: base, Index: int32(field.Offset), Type: field.Type})
+								n.Op, n.Obj = ex.NumberFieldLoadScalar, idx
+								handled[pc+1] = true
+								plan.Code[pc+1].Op = ex.NumberNop
+								continue
+							}
+						}
+					}
+				}
+			}
 			src, okS := objSlot(d.Args[0])
 			dst, okD := objSlot(d.Result)
-			if !okS || !okD {
+			if !okS || !okD || int(d.Index) < 0 || int(d.Index) >= d.OperandType.Elem().NumField() {
 				return false
 			}
-			idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Index: int32(d.Index)})
+			field := d.OperandType.Elem().Field(int(d.Index))
+			idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Index: int32(field.Offset), Type: field.Type})
 			n.Op, n.Obj = ex.NumberFieldAddr, idx
 		case obj.OpSlice:
 			if len(d.Args) != 4 || d.Args[1] != -1 || d.Args[2] != -1 || d.Args[3] != -1 {
@@ -1017,6 +1228,12 @@ func buildNumberFast(plan *ex.NumericCode) {
 		switch d.Op {
 		case ex.NumberPhi:
 			f.Op, f.X = ex.NumberPhi, int32(i)
+			for j := range d.Edges {
+				if len(d.Edges[j].Objects) != 0 {
+					f.Op, f.X = ex.NumberFastSlow, int32(i)
+					break
+				}
+			}
 		case ex.NumberHost:
 			if site := &plan.Hosts[d.X]; site.Fast != nil {
 				f.Op, f.X = ex.NumberFastHost, int32(d.X)
@@ -1030,7 +1247,7 @@ func buildNumberFast(plan *ex.NumericCode) {
 			ex.NumberObjectDeref, ex.NumberObjectLen, ex.NumberMakeMap,
 			ex.NumberStore, ex.NumberMapUpdate, ex.NumberRange, ex.NumberNext,
 			ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice, ex.NumberIndexAddr,
-			ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad:
+			ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad, ex.NumberFieldLoadScalar:
 			f.Op, f.X = ex.NumberFastSlow, int32(i)
 		}
 		fastIdx[i] = int32(len(fast))
