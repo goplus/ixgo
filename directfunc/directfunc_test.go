@@ -54,7 +54,7 @@ func main() {}
 	}
 	values := v.([]interface{})
 	if funcval.IsSupport {
-		wantBridges := []int{0, 0, 0, 0, 0, 0, 1}
+		wantBridges := []int{0, 0, 0, 0, 0, 0, 0}
 		for i, fn := range values {
 			_, n := funcval.Get(fn)
 			if n != wantBridges[i] {

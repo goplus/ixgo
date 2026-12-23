@@ -44,6 +44,13 @@ type RuntimeHooks interface {
 // BytecodeDispatch runs a bound instruction stream in a shared frame.
 type BytecodeDispatch interface{ Run(*Frame) }
 
+// RawScalarDispatch optionally executes a dispatcher and returns its single
+// scalar result as unboxed bits. It reports false without side effects when a
+// raw result is unavailable.
+type RawScalarDispatch interface {
+	RunScalar(*Frame) (uint64, bool)
+}
+
 // CleanupMode controls register and local object cleanup when recycling a frame.
 type CleanupMode uint8
 
@@ -120,10 +127,19 @@ type Frame struct {
 	Phi      []Value
 	DeferID  uint64
 	cancel   Cancellation
+	shared   bool
+	// Raw scalar result handoff for typed directfunc callbacks.
+	RawResult  bool
+	ScalarDone bool
+	ScalarBits uint64
 }
 
 // rootFrame creates a root frame. A root frame has no executable block.
 func rootFrame() *Frame { return &Frame{Block: -1} }
+
+// callbackRoot is an immutable root frame shared by callback entries that do
+// not need a linked caller chain.
+var callbackRoot = &Frame{Block: -1, shared: true}
 
 // RunReturn0 ends a frame without copying results.
 func RunReturn0(fr *Frame) { fr.PC = obj.InvalidPC }

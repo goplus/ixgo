@@ -21,14 +21,16 @@ type snapshot struct {
 	pcs    map[uintptr]int
 }
 
-var registry struct {
+type registryState struct {
 	sync.Mutex
 	current atomic.Pointer[snapshot]
 }
 
-func init() {
-	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
-}
+var registry = func() *registryState {
+	r := &registryState{}
+	r.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
+	return r
+}()
 
 func loadSnapshot() *snapshot { return registry.current.Load() }
 
