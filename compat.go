@@ -16,7 +16,39 @@
 
 package ixgo
 
-import "github.com/goplus/ixgo/reg"
+import (
+	"reflect"
+
+	"github.com/goplus/ixgo/reg"
+)
+
+type DirectCallAdapter = reg.DirectCallAdapter
+type DirectCallContext = reg.DirectCallContext
+
+// DirectCallArg returns the argument at index using its generated static type.
+// A nil interface value is converted to the zero value of T.
+//
+// Deprecated: use reg.DirectCallArg instead.
+func DirectCallArg[T any](ctx DirectCallContext, index int) T {
+	return reg.DirectCallArg[T](ctx, index)
+}
+
+type DirectFuncMaker = reg.DirectFuncMaker
+type DirectFuncVal = reg.DirectFuncVal
+
+// RegisterDirectFunc registers a maker for functions of type typ.
+//
+// Deprecated: use reg.RegisterDirectFunc instead.
+func RegisterDirectFunc(typ reflect.Type, maker DirectFuncMaker) {
+	reg.RegisterDirectFunc(typ, maker)
+}
+
+// RegisterDirectFuncFor registers a DirectFunc for signature F.
+//
+// Deprecated: use reg.RegisterDirectFuncFor instead.
+func RegisterDirectFuncFor[F any](bind func(DirectFuncVal) F) {
+	reg.RegisterDirectFuncFor(bind)
+}
 
 // PackageList returns the paths of registered packages.
 //

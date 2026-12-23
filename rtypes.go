@@ -18,6 +18,7 @@ package ixgo
 
 import (
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -655,4 +656,78 @@ func (r *TypesLoader) ToType(rt reflect.Type) types.Type {
 		}
 	}
 	return typ
+}
+
+func hasTypeParam(typ types.Type) bool {
+	switch t := typ.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Named:
+		return t.TypeParams() != nil
+	case *types.Signature:
+		return t.TypeParams() != nil
+	case *types.Alias:
+		return t.TypeParams() != nil
+	}
+	return false
+}
+
+func (r *TypesLoader) hasTypeArgs(rt reflect.Type) bool {
+	switch rt.Kind() {
+	case reflect.Pointer:
+		return r.hasTypeArgs(rt.Elem())
+	case reflect.Slice:
+		return r.hasTypeArgs(rt.Elem())
+	case reflect.Array:
+		return r.hasTypeArgs(rt.Elem())
+	case reflect.Chan:
+		return r.hasTypeArgs(rt.Elem())
+	case reflect.Map:
+		return r.hasTypeArgs(rt.Key()) || r.hasTypeArgs(rt.Elem())
+	case reflect.Struct:
+		if pkgPath := rt.PkgPath(); pkgPath != "" {
+			if pkg, ok := r.packages[pkgPath]; ok && pkg.Complete() {
+				name := rt.Name()
+				var typeArgs string
+				if n := strings.Index(name, "["); n != -1 {
+					if end := strings.LastIndex(name, "]"); end != -1 {
+						typeArgs = name[n+1 : end]
+						name = name[:n]
+					}
+				}
+				if obj := pkg.Scope().Lookup(name); obj != nil && len(typeArgs) > 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func newTypesInfo() *types.Info {
+	return &types.Info{
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Implicits:  make(map[ast.Node]types.Object),
+		Scopes:     make(map[ast.Node]*types.Scope),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Instances:  make(map[*ast.Ident]types.Instance),
+	}
+}
+
+const (
+	errDeclaredNotUsed = "declared and not used"
+	errImportedNotUsed = "imported and not used"
+)
+
+func hasTypesNotUsedError(msg string) bool {
+	return strings.HasPrefix(msg, errDeclaredNotUsed+":") || strings.HasSuffix(msg, errImportedNotUsed)
+}
+
+func isTypesDeclaredNotUsed(msg string) (string, bool) {
+	if strings.HasPrefix(msg, errDeclaredNotUsed+":") {
+		return msg[len(errDeclaredNotUsed)+2:], true
+	}
+	return "", false
 }

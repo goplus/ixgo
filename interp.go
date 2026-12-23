@@ -2,11 +2,78 @@ package ixgo
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	core "github.com/goplus/ixgo/internal/interp"
 	"golang.org/x/tools/go/ssa"
 )
+
+// Compiler is the common facade for the interpreter backend selected by Context.Backend.
+type Compiler interface {
+	MainPkg() *ssa.Package
+	GetSymbol(string) (ssa.Member, bool)
+	NewInterp() (*Interp, error)
+	NewInterpWithConfig(InterpConfig) (*Interp, error)
+}
+
+type compiler struct {
+	ctx *Context
+	pkg *ssa.Package
+}
+
+func NewCompiler(ctx *Context, pkg *ssa.Package) Compiler {
+	return &compiler{ctx: ctx, pkg: pkg}
+}
+
+func (c *compiler) MainPkg() *ssa.Package { return c.pkg }
+
+func (c *compiler) GetSymbol(key string) (ssa.Member, bool) {
+	pkg := c.pkg
+	if pkg == nil {
+		return nil, false
+	}
+	if dot := strings.LastIndexByte(key, '.'); dot >= 0 {
+		qualifier := key[:dot]
+		key = key[dot+1:]
+		pkg = c.symbolPackage(qualifier)
+		if pkg == nil {
+			return nil, false
+		}
+	}
+	m, ok := pkg.Members[key]
+	return m, ok
+}
+
+func (c *compiler) symbolPackage(qualifier string) *ssa.Package {
+	pkg := c.pkg
+	if qualifier == pkg.Pkg.Path() || qualifier == pkg.Pkg.Name() {
+		return pkg
+	}
+	var byName *ssa.Package
+	ambiguous := false
+	for _, p := range pkg.Prog.AllPackages() {
+		if p.Pkg.Path() == qualifier {
+			return p
+		}
+		if p.Pkg.Name() == qualifier {
+			ambiguous = byName != nil
+			byName = p
+		}
+	}
+	if ambiguous {
+		return nil
+	}
+	return byName
+}
+
+func (c *compiler) NewInterp() (*Interp, error) {
+	return newInterp(c.ctx, c.pkg, nil)
+}
+
+func (c *compiler) NewInterpWithConfig(cfg InterpConfig) (*Interp, error) {
+	return newInterp(c.ctx, c.pkg, &cfg)
+}
 
 type Value = core.Value
 type Tuple = core.Tuple
@@ -78,4 +145,24 @@ type ExecutionFrame = core.ExecutionFrame
 
 func NewExecutionTracker(hook func(ExecutionPosition), options ...ExecutionOptions) *ExecutionTracker {
 	return core.NewExecutionTracker(hook, options...)
+}
+
+func (ctx *Context) compileOptions(config InterpConfig, resolve func(string) (reflect.Value, bool)) CompileOptions {
+	opts := CompileOptions{Config: config, ResolveHost: resolve}
+	entry, leave := ctx.entryFunc, ctx.leaveFunc
+	if entry != nil || leave != nil {
+		opts.FuncHook = func(fn *ssa.Function) (onEntry, onLeave core.Instruction) {
+			bind := func(hook func(*FuncInfo)) core.Instruction {
+				return func(fr *Frame) { hook(&FuncInfo{Function: fn, Frame: fr, fset: fn.Prog.Fset}) }
+			}
+			if entry != nil {
+				onEntry = bind(entry)
+			}
+			if leave != nil {
+				onLeave = bind(leave)
+			}
+			return
+		}
+	}
+	return opts
 }

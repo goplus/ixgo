@@ -92,9 +92,9 @@ func TestModeFlags(t *testing.T) {
 		name string
 		mode ixgo.Mode
 	}{
-		{"dynamic", ixgo.DisableMemo | ixgo.EnableGCExecutionPlan},
+		{"dynamic", ixgo.DisableMemo},
 		{"static", StaticLoad | NormalizeExport},
-		{"combined", StaticLoad | NormalizeExport | ixgo.DisableMemo | ixgo.EnableGCExecutionPlan},
+		{"combined", StaticLoad | NormalizeExport | ixgo.DisableMemo},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := NewContext(ixgo.NewContext(tc.mode))

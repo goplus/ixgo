@@ -76,32 +76,21 @@ func BenchmarkExecutionDescriptionLoad(b *testing.B) {
 		source.WriteString("runtime.GC(); return p }\n")
 		code := source.String()
 		for _, gc := range []bool{false, true} {
-			for _, plan := range []bool{false, true} {
-				if plan && !gc {
-					continue
+			name := fmt.Sprintf("%s/gc=%t", size.name, gc)
+			b.Run(name, func(b *testing.B) {
+				mode := DisableMemo
+				if gc {
+					mode |= ExperimentalSupportGC
 				}
-				name := fmt.Sprintf("%s/gc=%t", size.name, gc)
-				if plan {
-					name += "/execution_plan"
+				b.ReportAllocs()
+				for b.Loop() {
+					interp, err := NewContext(mode).LoadInterp("load_bench.go", code)
+					if err != nil {
+						b.Fatal(err)
+					}
+					interp.UnsafeRelease()
 				}
-				b.Run(name, func(b *testing.B) {
-					mode := DisableMemo
-					if gc {
-						mode |= ExperimentalSupportGC
-					}
-					if plan {
-						mode |= EnableGCExecutionPlan
-					}
-					b.ReportAllocs()
-					for b.Loop() {
-						interp, err := NewContext(mode).LoadInterp("load_bench.go", code)
-						if err != nil {
-							b.Fatal(err)
-						}
-						interp.UnsafeRelease()
-					}
-				})
-			}
+			})
 		}
 	}
 }
