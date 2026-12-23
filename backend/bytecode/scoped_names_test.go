@@ -17,7 +17,7 @@ func one() any { type T[_ any] int; return T[int](0) }
 func two() any { type T[_ any] int; return T[int](0) }
 func inner[A any]() any { type Local[B any] int; return Local[bool](0) }
 func check() bool {
- a,b:=one(),two(); return a!=b && reflect.TypeOf(a).String()=="main.T[int]" && reflect.TypeOf(b).String()=="main.T[int]" && reflect.TypeOf(inner[string]()).String()=="main.Local[string;bool]"
+	a,b:=one(),two(); return a!=b && reflect.TypeOf(a).String()=="main.T[int]" && reflect.TypeOf(b).String()=="main.T[int]" && reflect.TypeOf(inner[string]()).String()=="main.Local[string;bool]"
 }`)
 	if err != nil {
 		t.Fatal(err)

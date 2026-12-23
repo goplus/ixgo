@@ -6,6 +6,7 @@ import (
 	"github.com/goplus/ixgo/xgobuild"
 
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/backend/stack"
 	"github.com/goplus/ixgo/fsys"
 	"github.com/goplus/ixgo/fsys/txtar"
 	"github.com/goplus/ixgo/fsys/xgofsys"

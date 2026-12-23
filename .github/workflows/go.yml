@@ -27,12 +27,6 @@ jobs:
     - name: Test interpreter backends
       run: go test -race ./backend/stack ./backend/bytecode ./internal/stackbind ./internal/bytecodebind ./internal/bytecodeexec
 
-    - name: Test legacy Stack compatibility
-      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x'
-      env:
-        GOWORK: 'off'
-      run: go test -mod=readonly -tags ixgo_legacy_stack ./...
-
     - name: Test backend runtime
       run: go test ./backend/runtime
 
@@ -41,6 +35,12 @@ jobs:
 
     - name: Test transform
       run: go test -race -v -coverprofile="coverage.transform.txt" -covermode=atomic ./transform/...
+
+    - name: Test remaining packages
+      run: go test -race ./backend/bytecode/runner ./cmd/... ./directfunc ./fsys/... ./internal/... ./load/... ./reg
+
+    - name: Smoke test stack benchmarks
+      run: go test -run '^$' -bench '^BenchmarkRecursive' -benchtime=1x ./backend/stack
 
     - name: Codecov
       uses: codecov/codecov-action@v7
@@ -74,6 +74,25 @@ jobs:
 
     - name: Test pkg patch
       run: go test -v ./test/patch/...
+
+  Test-Bytecode:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: 1.27.x
+
+    - name: Test ixgo with bytecode backend
+      run: go test -race -tags ixgo_test_bytecode "-coverpkg=.,./backend/bytecode,./internal/bytecode,./internal/bytecodebind,./internal/bytecodeexec" -coverprofile="coverage.bytecode.txt" -covermode=atomic . ./backend/bytecode ./internal/bytecodebind ./internal/bytecodeexec
+
+    - name: Codecov
+      uses: codecov/codecov-action@v7
+      with:
+        slug: goplus/ixgo
+        files: coverage.bytecode.txt
 
   Test-Wasm:
     strategy:

@@ -1,5 +1,3 @@
-//go:build !ixgo_legacy_stack
-
 package bytecode_test
 
 import (
@@ -17,8 +15,8 @@ import (
 func TestBytecodeFacade(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	i, err := ctx.LoadInterp("main.go", `package main
- func answer() int { return 42 }
- func main() {}`)
+func answer() int { return 42 }
+func main() {}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,28 +28,28 @@ func TestBytecodeFacade(t *testing.T) {
 func TestExternalLinkRoundTrip(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	if err := ctx.AddImportFile("example.org/lib", "lib.go", `package lib
- var N=3
- func inc(n int) int {return n+1}`); err != nil {
+var N=3
+func inc(n int) int {return n+1}`); err != nil {
 		t.Fatal(err)
 	}
 	pkg, err := ctx.LoadFile("main.go", `package main
- import (_ "unsafe"; _ "example.org/lib"; _ "strings")
- //go:linkname n example.org/lib.N
- var n int
- //go:linkname inc example.org/lib.inc
- func inc(int) int
- //go:linkname join strings.Join
- func join([]string,string) string
- var V int
- func work() int {return 0}
- func result() int {
-   if join([]string{"a", "b"}, "-") != "a-b" { panic("join") }
-   n=inc(n)
-   f:=work
-   V=n+f()
-   return V+work()
- }
- func main() {}`)
+import (_ "unsafe"; _ "example.org/lib"; _ "strings")
+//go:linkname n example.org/lib.N
+var n int
+//go:linkname inc example.org/lib.inc
+func inc(int) int
+//go:linkname join strings.Join
+func join([]string,string) string
+var V int
+func work() int {return 0}
+func result() int {
+	if join([]string{"a", "b"}, "-") != "a-b" { panic("join") }
+	n=inc(n)
+	f:=work
+	V=n+f()
+	return V+work()
+}
+func main() {}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,12 +93,12 @@ func TestBytecodeDirectCall(t *testing.T) {
 	})
 	ctx := ixgo.NewContext(0)
 	i, err := ctx.LoadInterp("main.go", `package main
- import ("strings"; "example.org/direct")
- func static()int {return direct.Sum(1,2)}
- func method()int {return strings.NewReader("abc").Len()}
- func invoke(r interface{Len() int}) int {return r.Len()}
- func iface()int {return invoke(strings.NewReader("abc"))}
- func main(){}`)
+import ("strings"; "example.org/direct")
+func static()int {return direct.Sum(1,2)}
+func method()int {return strings.NewReader("abc").Len()}
+func invoke(r interface{Len() int}) int {return r.Len()}
+func iface()int {return invoke(strings.NewReader("abc"))}
+func main(){}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,20 +125,20 @@ func TestBytecodeInvokeCacheUpdates(t *testing.T) {
 	})
 	ctx := ixgo.NewContext(0)
 	i, err := ctx.LoadInterp("main.go", `package main
- import "strings"
- type sized interface { Len() int }
- type local int
- func (v local) Len() int { return int(v) }
- func invoke(v sized) int { return v.Len() }
- func reader() int { return invoke(strings.NewReader("abc")) }
- func source() int { return invoke(local(42)) }
- func nilReceiver() int { return invoke(nil) }
- func deferred() (out int) {
-   var v sized = strings.NewReader("abc")
-   defer v.Len()
-   return 10
- }
- func main() {}`)
+import "strings"
+type sized interface { Len() int }
+type local int
+func (v local) Len() int { return int(v) }
+func invoke(v sized) int { return v.Len() }
+func reader() int { return invoke(strings.NewReader("abc")) }
+func source() int { return invoke(local(42)) }
+func nilReceiver() int { return invoke(nil) }
+func deferred() (out int) {
+	var v sized = strings.NewReader("abc")
+	defer v.Len()
+	return 10
+}
+func main() {}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,11 +189,11 @@ func TestBytecodeInvokeCacheUpdates(t *testing.T) {
 
 func TestUnnamedReceiverPromotedMethod(t *testing.T) {
 	const src = `package main
- type N int
- func(n N) value() int { return int(n) }
- type V interface { value() int }
- func call(v V) int {return v.value()}
- func Run() int { v:=struct{N}{21}; return call(v)+call(&v) }`
+type N int
+func(n N) value() int { return int(n) }
+type V interface { value() int }
+func call(v V) int {return v.value()}
+func Run() int { v:=struct{N}{21}; return call(v)+call(&v) }`
 	ctx, _, data := compactProgram(t, src)
 	pkg, err := ctx.LoadFile("methods.go", src)
 	if err != nil {
@@ -204,7 +202,7 @@ func TestUnnamedReceiverPromotedMethod(t *testing.T) {
 	for _, format := range []string{"source", "compact"} {
 		t.Run(format, func(t *testing.T) {
 			c := bytecode.NewCompiler(ixgo.NewContext(0))
-			var i *ixgo.BackendRuntime
+			var i *ixgo.Interp
 			var err error
 			if format == "source" {
 				i, err = bytecode.NewCompiler(ctx).Compile(pkg)

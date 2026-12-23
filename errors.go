@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+
+	"github.com/goplus/ixgo/internal/printany"
 )
 
 var (
@@ -62,7 +64,7 @@ type PanicError struct {
 
 func (p PanicError) Error() string {
 	var buf bytes.Buffer
-	writeany(&buf, p.Value)
+	printany.WriteAny(&buf, p.Value)
 	return buf.String()
 }
 
@@ -81,7 +83,7 @@ type FatalError struct {
 
 func (p FatalError) Error() string {
 	var buf bytes.Buffer
-	writeany(&buf, p.Value)
+	printany.WriteAny(&buf, p.Value)
 	return buf.String()
 }
 

@@ -114,6 +114,7 @@ func TestFunctionMetadataValidationFailures(t *testing.T) {
 		{"local", func(p *Program, f *Function) { f.LocalRefs = []obj.Register{2} }},
 		{"named result", func(p *Program, f *Function) { f.NamedResults = []obj.Register{2} }},
 		{"block", func(p *Program, f *Function) { f.Blocks = []int{1} }},
+		{"trace", func(p *Program, f *Function) { f.Trace = []TracePoint{{}, {}} }},
 		{"recover", func(p *Program, f *Function) { f.Recover = true; f.RecoverPC = 1 }},
 		{"cleanup", func(p *Program, f *Function) { f.ClearRanges = [][2]obj.Register{{1, 0}} }},
 		{"gc count", func(p *Program, f *Function) { p.GC = true; f.HasGC = true }},

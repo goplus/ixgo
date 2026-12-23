@@ -113,9 +113,6 @@ ixgo run -backend=bytecode main.go arg1
 ixgo -backend=bytecode repl
 ```
 
-Build with `go build -tags ixgo_legacy_stack ./cmd/ixgo` to use the legacy
-Stack interpreter. That build supports `-backend=stack`.
-
 ### Inspect and run bytecode files with ixbc
 
 ```shell
@@ -124,12 +121,24 @@ ixgo build -o program.ixbc ./main.go
 ixbc program.ixbc
 ixgo info program.ixbc
 ixbc run program.ixbc arg1 arg2
+ixbc run -ssa-trace program.ixbc arg1 arg2
 ixgo run program.ixbc arg1 arg2
 ```
 
 `ixgo build -o` exports standard bytecode. Add `-compact` for the compressed
-format. `ixgo run` selects the Bytecode runtime for `.ixbc` input; with an
-`ixgo_legacy_stack` build, use `ixbc run` to execute the exported file.
+format. `ixgo run` selects the Bytecode runtime for `.ixbc` input. `ixgo build`
+enables runtime.GC support by default, matching `ixgo run` and `ixgo test`; pass
+`-exp-gc=false` to omit GC metadata and reduce artifact size.
+`ixgo build -ssa-trace -o program.ixbc` embeds trace metadata in the artifact,
+and `ixgo run -ssa-trace program.ixbc` (or `ixbc run -ssa-trace program.ixbc`)
+traces artifact execution. Trace output is written through the standard `log`
+package (stderr by default); set `TraceOutput` on `runner.Config` (or
+`ixgo.InterpConfig`) to send trace output to another writer. `ixbc program.ixbc`
+and `ixgo info program.ixbc` report whether embedded SSA trace metadata is
+present, along with the recover and GC control status. CLI-built artifacts keep
+recover support enabled; `GC` reflects `-exp-gc`. Trace metadata is an optional
+v1 extension field, so older v1 readers reject traced artifacts as an unknown
+field.
 
 The commands above auto-detect standard and compact artifacts when reading files.
 `ixbc program.ixbc` and `ixgo info program.ixbc` validate the file and list
@@ -149,7 +158,9 @@ configure and obtain an interpreter backed by registered host packages, and
 `Run` to execute a command with arguments. The file API, runner, and `ixbc`
 all build without SSA. The standalone `ixbc` registers standard library, XGo,
 and interpreter-specific bindings. Applications embedding `runner` can choose
-which bindings to register.
+which bindings to register. `runner.Run` and its config variants derive
+`DisableRecover` from the artifact structural mode; use `Link` or
+`LinkWithTypes` when a caller-supplied mode must be validated strictly.
 
 For example, given a decoded `program` and a writer `output` (the `DisableRecover` value must match the artifact mode):
 
@@ -169,15 +180,15 @@ return err
 ```
 Usage: ixgo run [build flags] [package or .ixbc file] [arguments...]
   -backend value
-        interpreter backend: stack, bytecode (default stack)
+    	interpreter backend: stack, bytecode (default stack)
   -exp-gc
-    	experimental support runtime.GC
+    	experimental support runtime.GC (default true)
   -mod value
     	module download mode to use: readonly, vendor, or mod.
   -ssa
     	print SSA instruction code
   -ssa-trace
-    	trace SSA interpreter code
+    	record SSA trace metadata when building, trace interpreter code when running
   -tags value
     	a comma-separated list of build tags to consider satisfied during the build
   -v	print the names of packages as they are compiled.
@@ -191,6 +202,8 @@ ixgo                       # run repl mode, support Go/XGo
 ixgo repl                  # run repl mode, support Go/XGo
 ixgo repl -go              # run repl mode, disable XGo syntax
 ```
+
+The REPL enables runtime.GC support by default; use `-exp-gc=false` to disable it.
 
 ### ixgo test unsupported features
 

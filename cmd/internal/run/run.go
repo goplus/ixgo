@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/backend/bytecode/runner"
 	"github.com/goplus/ixgo/cmd/internal/base"
 	"github.com/goplus/ixgo/cmd/internal/bytecode"
 	"github.com/goplus/ixgo/cmd/internal/flags"
@@ -65,23 +66,20 @@ func runCmd(cmd *base.Command, args []string) {
 	if err != nil {
 		log.Fatalln("input arg check failed:", err)
 	}
-	if !isDir && filepath.Ext(path) == ".ixbc" {
-		if !flags.SupportsBytecodeRun {
-			fmt.Fprintln(os.Stderr, "ixgo run: use ixbc run for bytecode with an ixgo_legacy_stack build")
-			os.Exit(2)
-		}
-		code, err := bytecode.Run(paths[0], args, os.Stdout)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
-		os.Exit(code)
-	}
 	var mode ixgo.Mode
 	if flags.BuildSSA {
 		mode |= ixgo.EnableDumpInstr
 	}
 	if flags.DebugSSATrace {
 		mode |= ixgo.EnableTracing
+	}
+	if !isDir && filepath.Ext(path) == ".ixbc" {
+		config := runner.Config{EnableTracing: mode&ixgo.EnableTracing != 0, TraceOutput: os.Stderr}
+		code, err := bytecode.RunWithConfig(paths[0], args, os.Stdout, config)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		os.Exit(code)
 	}
 	if flags.BuildX {
 		mode |= ixgo.EnableDumpImports

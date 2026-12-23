@@ -45,12 +45,12 @@ func TestNumericHostCall(t *testing.T) {
 		}
 		return x + y
 	}, `package main
- import "example.org/hostloop"
- func Inner(n int, x float64) float64 {
-  for i:=0;i<n;i++ { x=sprite.Move(x,1.25) };return x
- }
- func Frame(n int, x float64) float64 { return Inner(n,x)+1 }
- func Recover() (r any) { defer func(){ r=recover() }(); Frame(1,-1); return }
+import "example.org/hostloop"
+func Inner(n int, x float64) float64 {
+	for i:=0;i<n;i++ { x=sprite.Move(x,1.25) };return x
+}
+func Frame(n int, x float64) float64 { return Inner(n,x)+1 }
+func Recover() (r any) { defer func(){ r=recover() }(); Frame(1,-1); return }
  `)
 	sym, _ := i.GetSymbol("Inner")
 	fn, _, ok := i.LookupFunctionValue(sym)
@@ -75,8 +75,8 @@ func TestNumericHostCall(t *testing.T) {
 // Same call and arithmetic workload as ixgo2's Host benchmark.
 func BenchmarkHostLoop(b *testing.B) {
 	i := compileHostLoop(b, func(x, y float64) float64 { return x + y }, `package main
- import "example.org/hostloop"
- func Frame(n int) float64 {total:=0.0;for i:=0;i<n;i++ { total+=sprite.Move(1.25,2.5) };return total}`)
+import "example.org/hostloop"
+func Frame(n int) float64 {total:=0.0;for i:=0;i<n;i++ { total+=sprite.Move(1.25,2.5) };return total}`)
 	v, ok := i.GetSymbol("Frame")
 	if !ok {
 		b.Fatal("missing Frame")

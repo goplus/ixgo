@@ -108,12 +108,6 @@ func compileBackendCase(tb testing.TB, backend string, c backendCompareCase) bac
 		tb.Fatal(err)
 	}
 	switch backend {
-	case "legacy":
-		i, err := ctx.NewInterp(pkg)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		return i
 	case "stack":
 		compiler := stack.NewCompiler(ctx)
 		compiler.Config.CallForPool = 0
@@ -142,15 +136,15 @@ func TestBackendFrameCallCacheSlots(t *testing.T) {
 func add(n int) int { return n + 1 }
 func pair(n int) (int, int) { return n, n + 1 }
 func singleLoop(n int) int {
- s := 0
- for i := 0; i < n; i++ { s += add(i) }
- a, b := pair(s)
- return a + b - s - 1
+	s := 0
+	for i := 0; i < n; i++ { s += add(i) }
+	a, b := pair(s)
+	return a + b - s - 1
 }
 func singleLoopNoCache(n int) int {
- s := 0
- for i := 0; i < n; i++ { s += add(i) }
- return s
+	s := 0
+	for i := 0; i < n; i++ { s += add(i) }
+	return s
 }
 `
 	for _, backend := range []string{"stack", "bytecode"} {
@@ -192,7 +186,7 @@ func checkBackendCase(tb testing.TB, i backendRunnable, c backendCompareCase) {
 func BenchmarkBackendComparison(b *testing.B) {
 	for _, c := range backendCompareCases {
 		b.Run(c.name, func(b *testing.B) {
-			for _, backend := range []string{"legacy", "stack", "bytecode"} {
+			for _, backend := range []string{"stack", "bytecode"} {
 				b.Run(backend+"/load", func(b *testing.B) {
 					b.ReportAllocs()
 					for b.Loop() {
@@ -215,8 +209,6 @@ func BenchmarkBackendComparison(b *testing.B) {
 					for b.Loop() {
 						var i backendRunnable
 						switch backend {
-						case "legacy":
-							i, err = ctx.NewInterp(pkg)
 						case "stack":
 							i, err = stack.NewCompiler(ctx).Compile(pkg)
 						case "bytecode":
@@ -260,7 +252,7 @@ func BenchmarkBackendComparison(b *testing.B) {
 func TestBackendComparisonCases(t *testing.T) {
 	for _, c := range backendCompareCases {
 		t.Run(c.name, func(t *testing.T) {
-			for _, backend := range []string{"legacy", "stack", "bytecode"} {
+			for _, backend := range []string{"stack", "bytecode"} {
 				t.Run(backend, func(t *testing.T) {
 					i := compileBackendCase(t, backend, c)
 					t.Cleanup(func() {

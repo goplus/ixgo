@@ -292,10 +292,10 @@ func TestTypeHasLocalScope(t *testing.T) {
 
 func TestBytecodeAdditionalTypeRoundTrips(t *testing.T) {
 	pkg := bytecodeTypesPackage(t, `package wire
- type N int
- func (N) M(int) string{return ""}
- type I interface{M(int) string}
- type J interface{I}
+type N int
+func (N) M(int) string{return ""}
+type I interface{M(int) string}
+type J interface{I}
  `)
 	implicit := types.NewInterfaceType(nil, []types.Type{pkg.Scope().Lookup("I").Type()})
 	implicit.MarkImplicit()
@@ -359,8 +359,8 @@ func TestBytecodeTypeEncoderDeduplicatesEquivalentTypes(t *testing.T) {
 
 func TestBytecodeTypeEncoderDeduplicatesRecursiveMethodReceivers(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type Logger struct{}
- func (*Logger) Print(v ...int) {}
+type Logger struct{}
+func (*Logger) Print(v ...int) {}
  `)
 	named := p.Scope().Lookup("Logger").Type().(*types.Named)
 	e := NewTypeEncoder()
@@ -393,10 +393,10 @@ func TestBytecodeTypeEncoderDeduplicatesRecursiveMethodReceivers(t *testing.T) {
 
 func TestBytecodeTypeEncoderDeduplicatesReentrantSignatures(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type A struct{}
- type B struct{}
- func (*A) M() *B { return nil }
- func (*B) N() *B { return nil }
+type A struct{}
+type B struct{}
+func (*A) M() *B { return nil }
+func (*B) N() *B { return nil }
  `)
 	e := NewTypeEncoder()
 	a := p.Scope().Lookup("A").Type().(*types.Named)
@@ -472,9 +472,9 @@ func TestBytecodeEncoderResourceFailures(t *testing.T) {
 
 func TestBytecodeInterfaceMethodSignaturesAreCopied(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type A interface{ M() }
- type B interface{ N() }
- func F() {}
+type A interface{ M() }
+type B interface{ N() }
+func F() {}
  `)
 	e := NewTypeEncoder()
 	aid := e.Add(p.Scope().Lookup("A").Type())
@@ -670,10 +670,10 @@ func TestBytecodeAdditionalMalformedTypes(t *testing.T) {
 
 func TestSourceTypeIndex(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type Node struct { Next *Node }
- func (*Node) Visit() {}
- type Box[T any] struct { Value T }
- var Boxed Box[int]`)
+type Node struct { Next *Node }
+func (*Node) Visit() {}
+type Box[T any] struct { Value T }
+var Boxed Box[int]`)
 	e := NewTypeEncoder()
 	node := p.Scope().Lookup("Node").Type().(*types.Named)
 	sig := node.Method(0).Signature()
@@ -696,5 +696,47 @@ func TestSourceTypeIndex(t *testing.T) {
 	}
 	if e.SourceIndex() != nil {
 		t.Fatal("expected reconstructed graph for instantiated name")
+	}
+}
+
+func TestTypeArgName(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire
+type N int
+type Box[T any] struct{}
+`)
+	origin := p.Scope().Lookup("Box").Type()
+	instance := func(arg types.Type) types.Type {
+		t.Helper()
+		v, err := types.Instantiate(types.NewContext(), origin, []types.Type{arg}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	mainPkg := types.NewPackage("main", "main")
+	mainObj := types.NewTypeName(token.NoPos, mainPkg, "M", nil)
+	mainPkg.Scope().Insert(mainObj)
+	mainNamed := types.NewNamed(mainObj, types.Typ[types.Int], nil)
+	otherPkg := types.NewPackage("example.com/other", "other")
+	otherObj := types.NewTypeName(token.NoPos, otherPkg, "O", nil)
+	otherPkg.Scope().Insert(otherObj)
+	otherNamed := types.NewNamed(otherObj, types.Typ[types.Int], nil)
+	nType := p.Scope().Lookup("N").Type()
+	for _, tc := range []struct {
+		typ  types.Type
+		want string
+	}{
+		{instance(nType), "test/wire.Box[test/wire.N]"},
+		{instance(types.Typ[types.String]), "test/wire.Box[string]"},
+		{instance(types.Universe.Lookup("error").Type()), "test/wire.Box[error]"},
+		{instance(types.NewSlice(nType)), "test/wire.Box[[]test/wire.N]"},
+		{instance(mainNamed), "test/wire.Box[main.M]"},
+		{instance(types.NewSlice(mainNamed)), "test/wire.Box[[]main.M]"},
+		{instance(otherNamed), "test/wire.Box[example.com/other.O]"},
+		{instance(types.NewSlice(otherNamed)), "test/wire.Box[[]example.com/other.O]"},
+	} {
+		if got := typeArgName(tc.typ); got != tc.want {
+			t.Errorf("typeArgName(%v) = %q; want %q", tc.typ, got, tc.want)
+		}
 	}
 }

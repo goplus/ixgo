@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
+	"log"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,7 @@ import (
 type Interp struct {
 	icall           IcallContext
 	config          Config
+	traceLog        *log.Logger
 	entries         map[string]*Function
 	symbols         map[string]Value
 	entryTypes      map[string]reflect.Type
@@ -62,6 +64,8 @@ type Config struct {
 	LookupExternalMethod           func(reflect.Type, string) (reflect.Value, bool)
 	Output                         io.Writer
 	EnablePrintAny                 bool
+	EnableTracing                  bool      // Trace instructions to TraceOutput, or through the standard log package (stderr by default) when TraceOutput is nil.
+	TraceOutput                    io.Writer // Destination for EnableTracing output; nil uses the standard log package (stderr by default).
 	PanicFunc                      func(*Frame, Source, error) error
 	NewPanic                       func(*Frame, Value) error
 	ExecutionTracker               *ExecutionTracker
@@ -72,6 +76,9 @@ type Config struct {
 
 func New(config Config) *Interp {
 	i := &Interp{config: config, entries: make(map[string]*Function), chexit: make(chan int), nextBase: 100}
+	if config.TraceOutput != nil {
+		i.traceLog = log.New(config.TraceOutput, "", log.LstdFlags)
+	}
 	i.mainID.Store(gid.Get())
 	return i
 }

@@ -58,17 +58,37 @@ func LinkWithTypes(p *file.Program, config Config, dec *file.Decoder) (*Interp, 
 // Run links p against the registered host packages and runs init and main.
 // It temporarily sets os.Args. Callers must coordinate other access to it.
 func Run(ctx context.Context, p *file.Program, name string, args []string, output io.Writer) (int, error) {
-	return RunWithTypes(ctx, p, nil, name, args, output)
+	return RunWithConfig(ctx, p, name, args, output, Config{})
+}
+
+// RunWithConfig is Run with additional interpreter settings. DisableRecover is
+// derived from the artifact structural mode and ignored in config; use Link or
+// LinkWithTypes to enforce a matching caller-supplied mode.
+func RunWithConfig(ctx context.Context, p *file.Program, name string, args []string, output io.Writer, config Config) (int, error) {
+	return RunWithTypesConfig(ctx, p, nil, name, args, output, config)
 }
 
 // RunWithTypes runs an artifact using a previously validated type decoder.
 func RunWithTypes(ctx context.Context, p *file.Program, dec *file.Decoder, name string, args []string, output io.Writer) (int, error) {
+	return RunWithTypesConfig(ctx, p, dec, name, args, output, Config{})
+}
+
+// RunWithTypesConfig runs an artifact using a previously validated type decoder
+// and additional interpreter settings. DisableRecover is derived from the
+// artifact structural mode and ignored in config.
+func RunWithTypesConfig(ctx context.Context, p *file.Program, dec *file.Decoder, name string, args []string, output io.Writer, config Config) (int, error) {
 	if p == nil {
 		return 2, fmt.Errorf("bytecode: nil program")
 	}
+	if config.CallForPool == 0 {
+		config.CallForPool = 64
+	}
+	if config.Output == nil {
+		config.Output = output
+	}
+	config.DisableRecover = p.Mode&bc.ModeDisableRecover != 0
 	var i *Interp
 	var err error
-	config := Config{CallForPool: 64, Output: output, DisableRecover: p.Mode&bc.ModeDisableRecover != 0}
 	if dec == nil {
 		i, err = Link(p, config)
 	} else {

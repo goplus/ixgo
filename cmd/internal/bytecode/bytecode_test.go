@@ -10,7 +10,31 @@ import (
 	"github.com/goplus/ixgo/backend/bytecode/file"
 )
 
+func TestInfoControlStatus(t *testing.T) {
+	p := &file.Program{
+		Version: file.Version,
+		Main:    "example.com/hello",
+		GOOS:    "linux",
+		GOARCH:  "arm64",
+		Mode:    file.ModeDisableRecover,
+		GC:      true,
+		Packages: []file.Package{
+			{Path: "example.com/hello", Name: "main"},
+		},
+	}
+	path := filepath.Join(t.TempDir(), "control.ixbc")
+	if err := Write(path, p, false); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Main([]string{path}, &stdout, &stderr); code != 0 || stderr.Len() != 0 ||
+		!strings.Contains(stdout.String(), "\nRecover: disabled\nGC: enabled\n") {
+		t.Fatalf("info = %d, stdout = %q, stderr = %q", code, &stdout, &stderr)
+	}
+}
+
 func TestQuoteControl(t *testing.T) {
+
 	got := quoteControl("name\x00\x1b\a\x7f")
 	if got != `name\x00\x1b\a\x7f` {
 		t.Fatalf("quoteControl = %q", got)
@@ -47,6 +71,7 @@ func TestRun(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			if code := Main([]string{path}, &stdout, &stderr); code != 0 || stderr.Len() != 0 ||
 				!strings.Contains(stdout.String(), "Main package: \"example.com/hello\"\nTarget: \"linux\"/\"arm64\"\n") ||
+				!strings.Contains(stdout.String(), "\nEmbedded SSA trace: no\nRecover: enabled\nGC: disabled\n") ||
 				!strings.Contains(stdout.String(), "\nImports: 0\n") {
 				t.Fatalf("run = %d, stdout = %q, stderr = %q", code, &stdout, &stderr)
 			}
@@ -67,6 +92,10 @@ func TestRun(t *testing.T) {
 		{[]string{"-help"}, 0, "Usage:"},
 		{nil, 2, "Usage:"},
 		{[]string{"one", "two"}, 2, "Usage:"},
+		{[]string{"run"}, 2, "Usage:"},
+		{[]string{"run", "-h"}, 0, "Usage:"},
+		{[]string{"run", "-ssa-trace"}, 2, "Usage:"},
+		{[]string{"run", "-ssa-trace", filepath.Join(dir, "missing")}, 1, "missing"},
 		{[]string{filepath.Join(dir, "missing")}, 1, "missing"},
 	} {
 		var stdout, stderr bytes.Buffer

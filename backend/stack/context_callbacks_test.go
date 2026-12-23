@@ -1,5 +1,3 @@
-//go:build !ixgo_legacy_stack
-
 package stack_test
 
 import (
@@ -42,8 +40,8 @@ func main() { if helper() != 42 { panic("result") } }`,
 			source: `package main
 func each(yield func(int) bool) { yield(2) }
 func helper() (n int) {
- for v := range each { defer func() { n += v }() }
- return 40
+	for v := range each { defer func() { n += v }() }
+	return 40
 }
 func main() { if helper() != 42 { panic("result") } }`,
 			want: []string{
@@ -95,8 +93,8 @@ func main() { _ = helper(0) }`,
 			name: "recovered_named_result",
 			source: `package main
 func helper() (n int) {
- defer func() { recover(); n = 42 }()
- panic("boom")
+	defer func() { recover(); n = 42 }()
+	panic("boom")
 }
 func main() { if helper() != 42 { panic("result") } }`,
 			want: []string{"entry:main", "entry:helper", "entry:helper$1", "leave:helper$1", "leave:helper", "leave:main"},

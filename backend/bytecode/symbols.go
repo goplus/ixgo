@@ -10,7 +10,13 @@ import (
 )
 
 func (s *sourceCompiler) lowerMainMembers() {
-	pkg := s.pkg
+	s.lowerPackageMembers(s.pkg, true)
+}
+
+// lowerPackageMembers lowers callable members and package state. The main
+// package also records importable members for binding; imported source
+// packages only need their definitions present for REPL inspection.
+func (s *sourceCompiler) lowerPackageMembers(pkg *ssa.Package, record bool) {
 	for _, name := range slices.Sorted(maps.Keys(pkg.Members)) {
 		member := pkg.Members[name]
 		out := bc.Member{Package: pkg.Pkg.Path(), Name: name}
@@ -19,7 +25,7 @@ func (s *sourceCompiler) lowerMainMembers() {
 				if len(fn.Blocks) != 0 {
 					s.body(fn)
 					s.types.Add(fn.Signature)
-				} else if pkg.Pkg.Scope().Lookup(name) != nil {
+				} else if record && pkg.Pkg.Scope().Lookup(name) != nil {
 					s.external(fn)
 				}
 			}
@@ -51,10 +57,15 @@ func (s *sourceCompiler) lowerMainMembers() {
 			}
 			out.Kind = bc.MemberType
 			out.Type = s.types.Add(t)
+			if s.compiler.recordType != nil {
+				s.compiler.recordType(m, out.Type)
+			}
 		default:
 			continue
 		}
-		s.program.Members = append(s.program.Members, out)
+		if record {
+			s.program.Members = append(s.program.Members, out)
+		}
 	}
 }
 

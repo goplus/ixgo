@@ -14,16 +14,16 @@ import (
 func BenchmarkSSABBytecodeLifecycle(b *testing.B) {
 	ctx := ixgo.NewContext(ixgo.DisableMemo)
 	pkg, err := ctx.LoadFile("lifecycle.go", `package main
- type counter struct { n int }
- func (c counter) Add(x int) int { return c.n+x }
- func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
- func Run(n int) int {
-  c := counter{n}
-  total := 0
-  for i := 0; i < n; i++ { total += c.Add(i) }
-  return total + fib(10)
- }
- func main() { Run(8) }
+type counter struct { n int }
+func (c counter) Add(x int) int { return c.n+x }
+func fib(n int) int { if n < 2 { return n }; return fib(n-1)+fib(n-2) }
+func Run(n int) int {
+	c := counter{n}
+	total := 0
+	for i := 0; i < n; i++ { total += c.Add(i) }
+	return total + fib(10)
+}
+func main() { Run(8) }
 `)
 	if err != nil {
 		b.Fatal(err)
@@ -155,9 +155,9 @@ func BenchmarkBranchPhi(b *testing.B) {
 	ctx := ixgo.NewContext(0)
 	pkg, err := ctx.LoadFile("branches.go", `package main
 func Run(n int, m map[int]int) int {
- total:=0
- for j:=0; j<n; j++ { if v,ok:=m[j&3]; ok {total+=v} else {total--} }
- return total
+	total:=0
+	for j:=0; j<n; j++ { if v,ok:=m[j&3]; ok {total+=v} else {total--} }
+	return total
 }`)
 	if err != nil {
 		b.Fatal(err)

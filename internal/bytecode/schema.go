@@ -69,6 +69,16 @@ type Function struct {
 	Numeric               *NumericInput
 	GCPlan                *GCPlan                // Large functions materialize GCRegs on demand.
 	CallRoots             map[int][]obj.Register // Pointer roots to capture at a call, go or defer instruction PC.
+	Trace                 []TracePoint           // Optional v1 extension for per-instruction trace data; older v1 readers reject it as an unknown field.
+}
+
+// TracePoint describes the trace output for one function instruction PC.
+type TracePoint struct {
+	Text        string
+	Instruction string
+	Comment     string
+	Block       int32 // SSA block index, or -1 when not a block entry.
+	Returns     bool
 }
 
 // GCPlan describes SSA-free liveness transfers and their mapping to execution PCs.

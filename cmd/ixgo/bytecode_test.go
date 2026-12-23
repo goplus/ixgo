@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/goplus/ixgo/cmd/internal/flags"
 )
 
 func TestBytecodeCLI(t *testing.T) {
@@ -33,22 +31,15 @@ func TestBytecodeCLI(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	var buildFlags []string
-	if !flags.SupportsBytecodeRun {
-		buildFlags = []string{"-tags", "ixgo_legacy_stack"}
-	}
-	check(0, "go", append([]string{"build", "-o", ixgo}, append(buildFlags, ".")...)...)
-	check(0, "go", append([]string{"build", "-o", ixbc}, append(buildFlags, "../ixbc")...)...)
-	deps := check(0, "go", append([]string{"list", "-deps"}, append(buildFlags, "../ixbc")...)...)
+	check(0, "go", "build", "-o", ixgo, ".")
+	check(0, "go", "build", "-o", ixbc, "../ixbc")
+	deps := check(0, "go", "list", "-deps", "../ixbc")
 	for _, dep := range strings.Fields(deps) {
 		if dep == "github.com/goplus/ixgo" || dep == "golang.org/x/tools/go/ssa" || strings.HasPrefix(dep, "golang.org/x/tools/go/ssa/") {
 			t.Fatalf("ixbc depends on %s", dep)
 		}
 	}
-	bins := []string{ixbc}
-	if flags.SupportsBytecodeRun {
-		bins = append(bins, ixgo)
-	}
+	bins := []string{ixbc, ixgo}
 	checkStreams := func(wantCode int, name string, args ...string) (string, string) {
 		t.Helper()
 		cmd := exec.Command(name, args...)
@@ -112,6 +103,9 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 			if strings.Contains(metadata, "[host package=") {
 				t.Fatalf("ixbc metadata contains redundant host labels:\n%s", metadata)
 			}
+			if !strings.Contains(metadata, "\nEmbedded SSA trace: no\nRecover: enabled\nGC: enabled\n") {
+				t.Fatalf("ixbc metadata missing control status:\n%s", metadata)
+			}
 			wantEntries := []string{"Main package: \"main\"", "Packages:", "\n  \"main\" <bytecode>\n", "Types:", "Functions:", "\"main.main\":", "Globals:", "\"main.init$guard\":", "Externals:"}
 			if source.minimal {
 				wantEntries = append(wantEntries, "\n  \"fmt\"\n", "\n  \"errors\"\n", "\nImports: 1\n  \"github.com/goplus/ixgo/pkg/fmt\"\n\nTypes:", "\"fmt.Println\":")
@@ -125,12 +119,9 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 				t.Fatalf("ixgo info: got %q, want %q", got, metadata)
 			}
 			// The standalone CLI may be built with a minimal set of host bindings.
-			var runners []string
+			runners := []string{ixgo}
 			if source.minimal {
-				runners = append(runners, ixbc)
-			}
-			if flags.SupportsBytecodeRun {
-				runners = append(runners, ixgo)
+				runners = append([]string{ixbc}, runners...)
 			}
 			for _, bin := range runners {
 				if got := check(source.exit, bin, "run", path, "-argument"); got != source.output {
@@ -152,18 +143,41 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 	printPath := filepath.Join(dir, "print.ixbc")
 	check(0, ixgo, "build", "-o", printPath, printSource)
 	for _, bin := range []string{ixbc, ixgo} {
-		if bin == ixgo && !flags.SupportsBytecodeRun {
-			continue
-		}
 		stdout, stderr := checkStreams(0, bin, "run", printPath)
 		if strings.TrimSpace(stdout) != "builtin output" || stderr != "" {
 			t.Fatalf("%s builtin print streams: stdout=%q stderr=%q", bin, stdout, stderr)
 		}
 	}
-	if !flags.SupportsBytecodeRun {
-		path := filepath.Join(dir, "program.ixbc")
-		if got := check(2, ixgo, "run", path); !strings.Contains(got, "use ixbc run") {
-			t.Fatalf("legacy ixgo run: %q", got)
+	traceSource := filepath.Join(dir, "trace.go")
+	if err := os.WriteFile(traceSource, []byte(`package main
+func helper(n int) int { return n + 1 }
+func main() { println(helper(41)) }
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tracePath := filepath.Join(dir, "trace.ixbc")
+	check(0, ixgo, "build", "-o", tracePath, traceSource)
+	tracedPath := filepath.Join(dir, "traced.ixbc")
+	check(0, ixgo, "build", "-ssa-trace", "-o", tracedPath, traceSource)
+	if got := check(0, ixbc, tracePath); !strings.Contains(got, "\nEmbedded SSA trace: no\nRecover: enabled\nGC: enabled\n") {
+		t.Fatalf("untraced artifact metadata missing trace/control status:\n%s", got)
+	}
+	noGCPath := filepath.Join(dir, "nogc.ixbc")
+	check(0, ixgo, "build", "-exp-gc=false", "-o", noGCPath, traceSource)
+	if got := check(0, ixbc, noGCPath); !strings.Contains(got, "\nRecover: enabled\nGC: disabled\n") {
+		t.Fatalf("no-GC artifact metadata missing control status:\n%s", got)
+	}
+	tracedInfo := check(0, ixbc, tracedPath)
+	if !strings.Contains(tracedInfo, "\nEmbedded SSA trace: yes") {
+		t.Fatalf("traced artifact metadata missing trace status:\n%s", tracedInfo)
+	}
+	if got := check(0, ixgo, "info", tracedPath); got != tracedInfo {
+		t.Fatalf("ixgo info traced artifact: got %q, want %q", got, tracedInfo)
+	}
+	for _, path := range []string{tracePath, tracedPath} {
+		stdout, stderr := checkStreams(0, ixbc, "run", "-ssa-trace", path)
+		if strings.TrimSpace(stdout) != "42" || !strings.Contains(stderr, "Entering main.helper") {
+			t.Fatalf("ixbc -ssa-trace %s: stdout=%q stderr=%q", path, stdout, stderr)
 		}
 	}
 	bad := filepath.Join(dir, "invalid.ixbc")

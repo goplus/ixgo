@@ -55,6 +55,7 @@ type Instruction struct {
 	Host               reflect.Value
 	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
+	Trace              *interp.TracePoint
 }
 
 // PhiInputs stores one contiguous row of source registers per predecessor.
@@ -72,11 +73,19 @@ type Code []Instruction
 
 func (code Code) Run(fr *interp.Frame) {
 	cancel := fr.Cancellation()
+	// Metadata.Trace is the per-function tracing gate and doubles as the
+	// caller-resume text in TraceReturn. bytecodebind sets it together with
+	// Instruction.Trace for every PC when tracing is enabled; keep the pair in
+	// sync so a non-nil gate always has trace points to print.
+	traced := fr.Function.Metadata.Trace != nil
 	for fr.PC != obj.InvalidPC && !fr.Function.Interp.Exited() && !cancel.Canceled() {
 		d := &code[fr.PC]
 		fr.PC++
 		if d.Skip {
 			continue
+		}
+		if traced && d.Trace != nil {
+			interp.TraceBefore(fr, *d.Trace)
 		}
 		s := fr.Stack
 		switch d.Op {
@@ -136,6 +145,9 @@ func (code Code) Run(fr *interp.Frame) {
 				clear(fr.Phi)
 			}
 			interp.RunReturn0(fr)
+			if traced && d.Trace != nil {
+				interp.TraceReturn(fr, *d.Trace)
+			}
 			return
 		case obj.OpBinOp:
 			if d.ScalarTypes[0] == reflect.TypeFor[int]() && d.ScalarTypes[1] == d.ScalarTypes[0] {

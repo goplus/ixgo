@@ -1,5 +1,3 @@
-//go:build !ixgo_legacy_stack
-
 package bytecode
 
 import (
@@ -11,7 +9,7 @@ type registeredBackend struct{}
 
 func init() { ixgo.RegisterBackend("bytecode", registeredBackend{}) }
 
-func (registeredBackend) Compile(ctx *ixgo.Context, pkg *ssa.Package, opts ixgo.CompileOptions) (*ixgo.BackendRuntime, error) {
+func (registeredBackend) Compile(ctx *ixgo.Context, pkg *ssa.Package, opts ixgo.CompileOptions) (*ixgo.Interp, error) {
 	c := &Compiler{ctx: ctx, Config: opts.Config, ResolveHost: opts.ResolveHost, funcHook: opts.FuncHook}
 	return c.Compile(pkg)
 }
@@ -25,7 +23,7 @@ type replSession struct {
 	state *replRevision
 }
 
-func (s *replSession) RunRevision(pkg *ssa.Package, opts ixgo.REPLOptions) (*ixgo.BackendRuntime, error) {
+func (s *replSession) RunRevision(pkg *ssa.Package, opts ixgo.REPLOptions) (*ixgo.Interp, error) {
 	i, next, err := runREPL(s.ctx, pkg, s.state, opts.Config, opts.ResolveHost, opts.FuncHook, opts.Capture)
 	if err != nil {
 		return nil, err
