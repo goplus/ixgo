@@ -12,6 +12,10 @@ import (
 const Supported = true
 const NeedsMap = true
 
+// DirectMakers is false because llgo drops the receiver environment when a
+// bound method value is copied through reflection (for example, a channel).
+const DirectMakers = false
+
 func validate(reflect.Value, *int) uintptr { return 0 }
 
 type Values struct{ entries sync.Map }

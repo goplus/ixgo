@@ -143,6 +143,9 @@ func registerZeroResult[T any](eval func(Val) T) {
 }
 
 func init() {
+	if !intdirect.DirectMakers {
+		return
+	}
 	registerZeroResult[bool](zeroBool)
 	registerZeroResult[int](zeroInt)
 	registerZeroResult[int64](zeroValue[int64])

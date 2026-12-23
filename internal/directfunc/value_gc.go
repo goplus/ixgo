@@ -12,6 +12,10 @@ import (
 const Supported = funcval.IsSupport
 const NeedsMap = false
 
+// DirectMakers reports whether bound method value makers keep their receiver
+// state across reflection boundaries.
+const DirectMakers = Supported
+
 func receiverState(fv *funcval.FuncVal) any {
 	// The maker contract places Val at the start of the method receiver.
 	return (*struct {
