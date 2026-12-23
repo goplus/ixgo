@@ -969,7 +969,9 @@ func (ctx *Context) RunPkg(mainPkg *ssa.Package, input string, args []string) (e
 // It temporarily changes process-wide command-line state; callers must avoid
 // overlapping runs and coordinate other access to that state.
 func (ctx *Context) RunInterp(interp *Interp, input string, args []string) (exitCode int, err error) {
-	return interp.runProgram(ctx.RunContext, input, args)
+	return interp.RunProgram(ctx.RunContext, func() func() {
+		return installCommandState(input, args, false).restore
+	})
 }
 
 func (ctx *Context) RunFunc(mainPkg *ssa.Package, fnname string, args ...Value) (ret Value, err error) {

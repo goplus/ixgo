@@ -11,9 +11,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// BackendRuntime is the shared execution core returned by registered backends.
-type BackendRuntime = core.Interp
-
 // CompileOptions configures the runtime and an optional host symbol resolver.
 type CompileOptions struct {
 	Config      InterpConfig
@@ -25,7 +22,7 @@ type CompileOptions struct {
 // Backend compiles SSA for a Context. A registered backend may be used by
 // multiple contexts; compilation-specific state belongs to each call.
 type Backend interface {
-	Compile(ctx *Context, pkg *ssa.Package, opts CompileOptions) (*BackendRuntime, error)
+	Compile(ctx *Context, pkg *ssa.Package, opts CompileOptions) (*Interp, error)
 }
 
 // REPLBackend is a Backend that supports incremental REPL sessions.
@@ -43,7 +40,7 @@ type REPLOptions struct {
 // REPLSession owns a backend's incremental state. Failed or exited revisions
 // leave the previous revision installed.
 type REPLSession interface {
-	RunRevision(pkg *ssa.Package, opts REPLOptions) (*BackendRuntime, error)
+	RunRevision(pkg *ssa.Package, opts REPLOptions) (*Interp, error)
 	LookupSymbol(member ssa.Member) (Value, bool)
 }
 

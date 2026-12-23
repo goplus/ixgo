@@ -1,7 +1,6 @@
 package ixgo
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -15,37 +14,15 @@ type Function = core.Function
 type value = core.Value
 type register = core.Register
 
-// InterpConfig is the configuration shared by the root facade and core Interp.
+// InterpConfig is the configuration shared by the root package and core Interp.
 type InterpConfig = core.Config
 
-type Interp struct {
-	*core.Interp
-	ctx     *Context
-	mainpkg *ssa.Package
-	symbols map[string]Value
+type Interp = core.Interp
+
+func NewInterp(ctx *Context, pkg *ssa.Package) (*Interp, error) {
+	return newInterp(ctx, pkg, nil)
 }
 
-func newInterpFacade(ctx *Context, pkg *ssa.Package, coreInterp *core.Interp) *Interp {
-	return &Interp{Interp: coreInterp, ctx: ctx, mainpkg: pkg}
-}
-func (i *Interp) GetSymbol(name string) (Value, bool) {
-	if v, ok := i.symbols[name]; ok {
-		return v, true
-	}
-	return i.Interp.GetSymbol(name)
-}
-func (i *Interp) SetSymbol(name string, v Value) {
-	if i.symbols == nil {
-		i.symbols = make(map[string]Value)
-	}
-	i.symbols[name] = v
-}
-func (i *Interp) runProgram(ctx context.Context, input string, args []string) (int, error) {
-	return i.Interp.RunProgram(ctx, func() func() {
-		return installCommandState(input, args, false).restore
-	})
-}
-func NewInterp(ctx *Context, pkg *ssa.Package) (*Interp, error) { return newInterp(ctx, pkg, nil) }
 func newInterp(ctx *Context, pkg *ssa.Package, settings *InterpConfig) (*Interp, error) {
 	_, backend, err := registeredBackends.selectBackend(ctx.Backend)
 	if err != nil {
@@ -72,7 +49,7 @@ func newInterp(ctx *Context, pkg *ssa.Package, settings *InterpConfig) (*Interp,
 	if err != nil {
 		return nil, err
 	}
-	return newInterpFacade(ctx, pkg, r), nil
+	return r, nil
 }
 
 type frame = core.Frame
@@ -92,4 +69,13 @@ func newScriptPanic(fr *core.Frame, value Value) error {
 		fmt.Fprintf(&stack, "%s()\n\t%s:%d\n", fn.Metadata.RuntimeName, pos.Filename, pos.Line)
 	}
 	return PanicError{Value: value, stack: []byte(stack.String())}
+}
+
+type ExecutionTracker = core.ExecutionTracker
+type ExecutionPosition = core.ExecutionPosition
+type ExecutionOptions = core.ExecutionOptions
+type ExecutionFrame = core.ExecutionFrame
+
+func NewExecutionTracker(hook func(ExecutionPosition), options ...ExecutionOptions) *ExecutionTracker {
+	return core.NewExecutionTracker(hook, options...)
 }

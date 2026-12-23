@@ -261,7 +261,7 @@ func (r *Repl) runRevision(pkg *ssa.Package) (Compiler, *Interp, error) {
 	if i.Exited() {
 		return nil, nil, ExitError(i.ExitCode())
 	}
-	return NewCompiler(r.ctx, pkg), newInterpFacade(r.ctx, pkg, i), nil
+	return NewCompiler(r.ctx, pkg), i, nil
 }
 
 func (r *Repl) buildSource(expr string, tok token.Token) string {

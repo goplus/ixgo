@@ -202,7 +202,7 @@ func Run() int { v:=struct{N}{21}; return call(v)+call(&v) }`
 	for _, format := range []string{"source", "compact"} {
 		t.Run(format, func(t *testing.T) {
 			c := bytecode.NewCompiler(ixgo.NewContext(0))
-			var i *ixgo.BackendRuntime
+			var i *ixgo.Interp
 			var err error
 			if format == "source" {
 				i, err = bytecode.NewCompiler(ctx).Compile(pkg)
