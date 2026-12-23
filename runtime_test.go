@@ -13,6 +13,9 @@ import (
 )
 
 func TestGC15281(t *testing.T) {
+	if buildtag.LLGo {
+		t.Skip("LLGo runtime.GC/ReadMemStats behavior differs from Go")
+	}
 	// $GOROOT/test/fixedbugs/issue15281.go
 	src := `// run
 
