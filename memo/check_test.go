@@ -81,14 +81,14 @@ func convert(x int,p *float64) {*p *= float64(x)}
 
 func TestReceiverMemoNeedsRecursiveGraph(t *testing.T) {
 	pkg, err := ixgo.NewContext(0).LoadFile("receiver_profit.go", `package main
- type T struct{}
- func(T)Next(x int)int{return x+1}
- func(t T)Chain(x int)int{return t.Next(x)}
- func(t T)Wrap(n int)int{return t.Rec(n)}
- func(t T)Help(n int)int{return n+2}
- func(t T)Rec(n int)int{if n<2{return t.Help(n)-2};return t.Rec(n-1)+t.Rec(n-2)}
- func(t T)A(n int)int{if n==0{return 1};return t.B(n-1)}
- func(t T)B(n int)int{return t.A(n)}`)
+type T struct{}
+func(T)Next(x int)int{return x+1}
+func(t T)Chain(x int)int{return t.Next(x)}
+func(t T)Wrap(n int)int{return t.Rec(n)}
+func(t T)Help(n int)int{return n+2}
+func(t T)Rec(n int)int{if n<2{return t.Help(n)-2};return t.Rec(n-1)+t.Rec(n-2)}
+func(t T)A(n int)int{if n==0{return 1};return t.B(n-1)}
+func(t T)B(n int)int{return t.A(n)}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,16 +149,16 @@ func TestReceiverEligibilityGuards(t *testing.T) {
 
 func TestReceiverHelperCache(t *testing.T) {
 	pkg, err := ixgo.NewContext(0).LoadFile("helper_cache.go", `package main
- type Base struct{}
- func(Base)Value(x int)int{return x}
- type S struct{Base;V int;W int}
- func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
- func(p *S)g(x int){p.h(x)}
- func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
- func(p *S)B(n int)int{p.g(n);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
- func(p *S)Wrap(n int)int{return p.A(n)}
- type Other struct{}
- func(Other)Next(x int)int{return x+1}`)
+type Base struct{}
+func(Base)Value(x int)int{return x}
+type S struct{Base;V int;W int}
+func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
+func(p *S)g(x int){p.h(x)}
+func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
+func(p *S)B(n int)int{p.g(n);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
+func(p *S)Wrap(n int)int{return p.A(n)}
+type Other struct{}
+func(Other)Next(x int)int{return x+1}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,9 +212,9 @@ func buildReceiverPackage(t *testing.T) *ssa.Package {
 	t.Helper()
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "cache.go", `package cache
- type S struct{V int}
- func(p *S)Helper(x int){p.V=p.V*3+x}
- func(p *S)Rec(n int){p.Helper(n);if n>0{p.Rec(n-1);p.Rec(n-1)}}`, 0)
+type S struct{V int}
+func(p *S)Helper(x int){p.V=p.V*3+x}
+func(p *S)Rec(n int){p.Helper(n);if n>0{p.Rec(n-1);p.Rec(n-1)}}`, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,13 +290,13 @@ func TestReceiverGenericAliasExecution(t *testing.T) {
 	for _, variant := range []string{"ordinary", "generic", "alias"} {
 		t.Run(variant, func(t *testing.T) {
 			src := `package main
- type S struct{V int;W int}
- func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
- func(p *S)g(x int){p.h(x)}
- func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
- func(p *S)B(n int)int{p.g(n+1);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
- func(p *S)Wrap(n int)int{return p.A(n)}
- func Run(n int)int{p:=&S{V:2,W:7};r:=p.Wrap(n);return r+p.V*13+p.W}`
+type S struct{V int;W int}
+func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
+func(p *S)g(x int){p.h(x)}
+func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
+func(p *S)B(n int)int{p.g(n+1);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
+func(p *S)Wrap(n int)int{return p.A(n)}
+func Run(n int)int{p:=&S{V:2,W:7};r:=p.Wrap(n);return r+p.V*13+p.W}`
 			if variant == "generic" {
 				src = strings.ReplaceAll(src, "type S struct", "type S[T ~int] struct")
 				src = strings.ReplaceAll(src, "*S)", "*S[T])")
@@ -351,10 +351,10 @@ func TestReceiverGenericAliasExecution(t *testing.T) {
 
 func TestScalarForwardedParameterSafety(t *testing.T) {
 	pkg, err := ixgo.NewContext(0).LoadFile("scalar_edges.go", `package main
- func forward(n,k int)int{if n==0{return 0};return forward(n-1,k)}
- func changed(n,k int)int{if n==0{return 0};return changed(n-1,k+1)}
- func observed(n,k int)int{if n==0{return k};return observed(n-1,k)}
- func wrongResult(n int)float64{if n==0{return 0};return wrongResult(n-1)}
+func forward(n,k int)int{if n==0{return 0};return forward(n-1,k)}
+func changed(n,k int)int{if n==0{return 0};return changed(n-1,k+1)}
+func observed(n,k int)int{if n==0{return k};return observed(n-1,k)}
+func wrongResult(n int)float64{if n==0{return 0};return wrongResult(n-1)}
  `)
 	if err != nil {
 		t.Fatal(err)
@@ -371,20 +371,20 @@ func TestScalarForwardedParameterSafety(t *testing.T) {
 
 func TestOutputAnalysisSafetyEdges(t *testing.T) {
 	pkg, err := ixgo.NewContext(0).LoadFile("output_edges.go", `package main
- var global int
- var globalArray [2]int
- type P *int
- func loop(n int,p *int){for j:=0;j<n;j++{*p+=j}}
- func localBad(n int,p *int){a:=[1]string{};a[0]="bad";if n>0{localBad(n-1,p)};*p+=len(a[0])}
- func remoteIndex(n int,p *int){*p+=globalArray[n]}
- func channel(n int,p *int){c:=make(chan int);*p+= <-c}
- func writeInput(n int,p,q *int){*p+=n;*q=n}
- func pointerPhi(n int,p,q,s *int){r:=q;if n>0{r=s};*p+=*r}
- func pointerCompare(n int,p,q,s *int){if q==s{*p+=n}}
- func convertPointer(n int,p,q *int){r:=P(q);*p+=*r}
- func duplicate(n int,p *int){callee(n,p,p)}
- func callee(n int,p,q *int){*p+=n;*q+=n}
- func result(n int,p *int)int{*p+=n;return n}
+var global int
+var globalArray [2]int
+type P *int
+func loop(n int,p *int){for j:=0;j<n;j++{*p+=j}}
+func localBad(n int,p *int){a:=[1]string{};a[0]="bad";if n>0{localBad(n-1,p)};*p+=len(a[0])}
+func remoteIndex(n int,p *int){*p+=globalArray[n]}
+func channel(n int,p *int){c:=make(chan int);*p+= <-c}
+func writeInput(n int,p,q *int){*p+=n;*q=n}
+func pointerPhi(n int,p,q,s *int){r:=q;if n>0{r=s};*p+=*r}
+func pointerCompare(n int,p,q,s *int){if q==s{*p+=n}}
+func convertPointer(n int,p,q *int){r:=P(q);*p+=*r}
+func duplicate(n int,p *int){callee(n,p,p)}
+func callee(n int,p,q *int){*p+=n;*q+=n}
+func result(n int,p *int)int{*p+=n;return n}
  `)
 	if err != nil {
 		t.Fatal(err)
@@ -406,29 +406,29 @@ func TestOutputAnalysisSafetyEdges(t *testing.T) {
 
 func TestReceiverAnalysisSafetyEdges(t *testing.T) {
 	pkg, err := ixgo.NewContext(0).LoadFile("receiver_edges.go", `package main
- var global int
- var globalArray [2]int
- type Number int
- func(p *Number)Bad()int{return int(*p)}
- type Value struct{V int}
- func(v Value)Bad()int{return v.V}
- type S struct{V int;Flag bool;Text string}
- func(p *S)Loop(n int){for j:=0;j<n;j++{p.V+=j}}
- func(p *S)LocalBad(n int){a:=[1]string{};a[0]="bad";p.V+=len(a[0])}
- func(p *S)RemoteIndex(n int){p.V+=globalArray[n]}
- func(p *S)ChannelParameter(c chan int){p.V+= <-c}
- func(p *S)ReadGlobal(n int){p.V+=global+n}
- func(p *S)WriteInput(n int,q *int){*q=n;p.V+=n}
- func(p *S)ReadInput(n int,q *int){p.V+=*q+n}
- func(p *S)BoolResult(n int)bool{return p.Flag}
- func(p *S)StringField(n int)int{return len(p.Text)+n}
- func(p *S)BoolStore(n int){p.Flag=n>0}
- func(p *S)OtherReceiver(n int){(*S)(nil).ReadInput(n,nil)}
- func(p *S)FieldPointer(n int){p.ReadInput(n,&p.V)}
- func(p *S)Convert(n int)float64{return float64(n)}
- func(p *S)StringResult(n int)string{return string(rune(n))}
- func(p *S)Phi(n int)int{x:=1;if n>0{x=2};return x}
- func(p *S)Escape(n int)*S{return p}
+var global int
+var globalArray [2]int
+type Number int
+func(p *Number)Bad()int{return int(*p)}
+type Value struct{V int}
+func(v Value)Bad()int{return v.V}
+type S struct{V int;Flag bool;Text string}
+func(p *S)Loop(n int){for j:=0;j<n;j++{p.V+=j}}
+func(p *S)LocalBad(n int){a:=[1]string{};a[0]="bad";p.V+=len(a[0])}
+func(p *S)RemoteIndex(n int){p.V+=globalArray[n]}
+func(p *S)ChannelParameter(c chan int){p.V+= <-c}
+func(p *S)ReadGlobal(n int){p.V+=global+n}
+func(p *S)WriteInput(n int,q *int){*q=n;p.V+=n}
+func(p *S)ReadInput(n int,q *int){p.V+=*q+n}
+func(p *S)BoolResult(n int)bool{return p.Flag}
+func(p *S)StringField(n int)int{return len(p.Text)+n}
+func(p *S)BoolStore(n int){p.Flag=n>0}
+func(p *S)OtherReceiver(n int){(*S)(nil).ReadInput(n,nil)}
+func(p *S)FieldPointer(n int){p.ReadInput(n,&p.V)}
+func(p *S)Convert(n int)float64{return float64(n)}
+func(p *S)StringResult(n int)string{return string(rune(n))}
+func(p *S)Phi(n int)int{x:=1;if n>0{x=2};return x}
+func(p *S)Escape(n int)*S{return p}
  `)
 	if err != nil {
 		t.Fatal(err)
@@ -464,14 +464,14 @@ func TestReceiverDebugTransformAnalysis(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	ctx.BuilderMode = ssa.GlobalDebug
 	pkg, err := ctx.LoadFile("receiver_debug.go", `package main
- type S struct{V int}
- func(p *S)Add(n int){p.V+=n}
- func(p *S)Neg(n int){p.V= -p.V}
- func(p *S)Invert(n int){p.V= ^p.V}
- func(p *S)Double(n int){p.V=p.V+p.V}
- func(p *S)Assign(n int){p.V=n}
- func(p *S)Reverse(n int){p.V=n-p.V}
- func(p *S)Float(n int)float64{return float64(p.V)}
+type S struct{V int}
+func(p *S)Add(n int){p.V+=n}
+func(p *S)Neg(n int){p.V= -p.V}
+func(p *S)Invert(n int){p.V= ^p.V}
+func(p *S)Double(n int){p.V=p.V+p.V}
+func(p *S)Assign(n int){p.V=n}
+func(p *S)Reverse(n int){p.V=n-p.V}
+func(p *S)Float(n int)float64{return float64(p.V)}
  `)
 	if err != nil {
 		t.Fatal(err)

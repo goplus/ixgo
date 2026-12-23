@@ -171,23 +171,23 @@ func Result() string { return newFormatter[int](strconv.Itoa).format(42) }
 func TestCompileSSA(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	pkg, err := ctx.LoadFile("main.go", `package main
- type counter struct { n int }
- func (c counter) Get(x int) int { return c.n+x }
- type getter interface { Get(int) int }
- func invoke(g getter, n int) int { return g.Get(n) }
- func generic[T any](x T) T { return x }
- func fact(n int) int { if n == 0 { return 1 }; return n*fact(n-1) }
- func recoverValue() (n int) { defer func(){ n = recover().(int) }(); panic(7) }
- func Run() int {
-  vals := map[string]int{"a": 1, "b": 2}
-  sum := 0
-  for _, n := range vals { sum += n }
-  c := make(chan int, 1)
-  go func() { c <- fact(4) }()
-  select { case n := <-c: sum += n }
-  f := func(x int) int { return invoke(counter{sum},x) }
-  return generic(f(recoverValue()))
- }
+type counter struct { n int }
+func (c counter) Get(x int) int { return c.n+x }
+type getter interface { Get(int) int }
+func invoke(g getter, n int) int { return g.Get(n) }
+func generic[T any](x T) T { return x }
+func fact(n int) int { if n == 0 { return 1 }; return n*fact(n-1) }
+func recoverValue() (n int) { defer func(){ n = recover().(int) }(); panic(7) }
+func Run() int {
+	vals := map[string]int{"a": 1, "b": 2}
+	sum := 0
+	for _, n := range vals { sum += n }
+	c := make(chan int, 1)
+	go func() { c <- fact(4) }()
+	select { case n := <-c: sum += n }
+	f := func(x int) int { return invoke(counter{sum},x) }
+	return generic(f(recoverValue()))
+}
  `)
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +342,7 @@ func TestLinkedSourcePositions(t *testing.T) {
 	pkg, err := ctx.LoadFile("input.go", `package main
 //line mapped.go:70
 func Run(x int) int {
- return x+1
+	return x+1
 }`)
 	if err != nil {
 		t.Fatal(err)

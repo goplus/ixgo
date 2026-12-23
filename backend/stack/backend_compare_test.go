@@ -136,15 +136,15 @@ func TestBackendFrameCallCacheSlots(t *testing.T) {
 func add(n int) int { return n + 1 }
 func pair(n int) (int, int) { return n, n + 1 }
 func singleLoop(n int) int {
- s := 0
- for i := 0; i < n; i++ { s += add(i) }
- a, b := pair(s)
- return a + b - s - 1
+	s := 0
+	for i := 0; i < n; i++ { s += add(i) }
+	a, b := pair(s)
+	return a + b - s - 1
 }
 func singleLoopNoCache(n int) int {
- s := 0
- for i := 0; i < n; i++ { s += add(i) }
- return s
+	s := 0
+	for i := 0; i < n; i++ { s += add(i) }
+	return s
 }
 `
 	for _, backend := range []string{"stack", "bytecode"} {

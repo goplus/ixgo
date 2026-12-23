@@ -109,11 +109,11 @@ func TestCompactDeclaredSize(t *testing.T) {
 func mediumCompactSource() string {
 	var s strings.Builder
 	s.WriteString(`package main
- type counter struct { value int }
- func (c counter) Add(x int) int { return c.value+x }
+type counter struct { value int }
+func (c counter) Add(x int) int { return c.value+x }
  `)
 	for j := 0; j < 64; j++ {
-		fmt.Fprintf(&s, "func step%d(c counter) int {\n return c.Add(%d)\n}\n", j, j)
+		fmt.Fprintf(&s, "func step%d(c counter) int {\n\treturn c.Add(%d)\n}\n", j, j)
 	}
 	s.WriteString("func main() {}")
 	return s.String()

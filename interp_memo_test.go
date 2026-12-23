@@ -82,9 +82,9 @@ func TestInterpreterReceiverConcurrent(t *testing.T) {
 	var interps []*Interp
 	for j := 0; j < 4; j++ {
 		interps = append(interps, loadMainMemo(t, []byte(`package main
- type S struct{v int}
- func(p *S) f(n int)int{if n<2{return n+p.v};return p.f(n-1)+p.f(n-2)}
- func run(n int)int{return (&S{}).f(n)}
+type S struct{v int}
+func(p *S) f(n int)int{if n<2{return n+p.v};return p.f(n-1)+p.f(n-2)}
+func run(n int)int{return (&S{}).f(n)}
  `)))
 	}
 	var wg sync.WaitGroup

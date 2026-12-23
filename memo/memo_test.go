@@ -106,13 +106,13 @@ func Interface(n int)int{var i I=T{};x:=0;for j:=0;j<n;j++{x=i.Next(x)};return x
 
 func TestReceiverHelperTransforms(t *testing.T) {
 	const src = `package main
- type S struct{V int;W int}
- func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
- func(p *S)g(x int){p.h(x)}
- func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
- func(p *S)B(n int)int{p.g(n+1);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
- func(p *S)Wrap(n int)int{return p.A(n)}
- func Run(n int)int{p:=&S{V:2,W:7};r:=p.Wrap(n);return r+p.V*13+p.W}`
+type S struct{V int;W int}
+func(p *S)h(x int){p.V=p.V*3+x;p.W^=x}
+func(p *S)g(x int){p.h(x)}
+func(p *S)A(n int)int{p.g(n);if n==0{return p.W};return p.B(n-1)+p.B(n-1)}
+func(p *S)B(n int)int{p.g(n+1);if n==0{return p.W};return p.A(n-1)+p.A(n-1)}
+func(p *S)Wrap(n int)int{return p.A(n)}
+func Run(n int)int{p:=&S{V:2,W:7};r:=p.Wrap(n);return r+p.V*13+p.W}`
 	baseline, err := ixgo.NewContext(ixgo.DisableMemo).LoadInterp("transforms.go", src)
 	if err != nil {
 		t.Fatal(err)

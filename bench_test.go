@@ -39,25 +39,25 @@ const executionDescriptionSource = `package main
 type counter int
 func (c counter) Value() int { return int(c) }
 func phi() int {
- a, b := 0, 1
- for i := 0; i < 10; i++ { a, b = b, a+b }
- return a-13
+	a, b := 0, 1
+	for i := 0; i < 10; i++ { a, b = b, a+b }
+	return a-13
 }
 func closure() int {
- n := 41
- f := func() int { return n+1 }
- return f()
+	n := 41
+	f := func() int { return n+1 }
+	return f()
 }
 func interfaceCall() int {
- var v interface { Value() int } = counter(42)
- return v.Value()
+	var v interface { Value() int } = counter(42)
+	return v.Value()
 }
 func deferred() (n int) { defer func() { n++ }(); return 41 }
 func recovered() (n int) { defer func() { recover(); n = 42 }(); panic("bench") }
 func goroutine() int {
- ch := make(chan int, 1)
- go func(n int) { defer close(ch); ch <- n }(42)
- return <-ch
+	ch := make(chan int, 1)
+	go func(n int) { defer close(ch); ch <- n }(42)
+	return <-ch
 }
 `
 
@@ -153,10 +153,10 @@ func arithmetic(n int) int {
 	return s
 }
 func singleLoop(n int) int {
- s := 0
- for i := 0; i < n; i++ { s += add(i) }
- a, b := pair(s) // Reserve the caller's shared frame slot for the add calls.
- return a + b - s - 1
+	s := 0
+	for i := 0; i < n; i++ { s += add(i) }
+	a, b := pair(s) // Reserve the caller's shared frame slot for the add calls.
+	return a + b - s - 1
 }
 func singleLoopNoCache(n int) int {
 	s := 0
@@ -194,10 +194,10 @@ func fibish(x int) (int, int) {
 func BenchmarkStackCompile(b *testing.B) {
 	ctx := NewContext(0)
 	pkg, err := ctx.LoadFile("bench.go", `package main
- type T int
- func(t T) Add(n int) int{return int(t)+n}
- func Work()func(int)int{t:=T(3); return t.Add}
- func main(){_ = Work()(1)}`)
+type T int
+func(t T) Add(n int) int{return int(t)+n}
+func Work()func(int)int{t:=T(3); return t.Add}
+func main(){_ = Work()(1)}`)
 	if err != nil {
 		b.Fatal(err)
 	}

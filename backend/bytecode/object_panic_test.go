@@ -11,10 +11,10 @@ func TestObjectRuntimePanic(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	pkg, err := ctx.LoadFile("panic.go", `package main
 func check(convert bool) (msg string) {
- defer func() { msg = recover().(interface{ RuntimeError(); Error() string }).Error() }()
- s := make([]int, 1, 2)
- if convert { _ = (*[2]int)(s) } else { _ = s[1] }
- return
+	defer func() { msg = recover().(interface{ RuntimeError(); Error() string }).Error() }()
+	s := make([]int, 1, 2)
+	if convert { _ = (*[2]int)(s) } else { _ = s[1] }
+	return
 }`)
 	if err != nil {
 		t.Fatal(err)

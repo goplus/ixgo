@@ -63,11 +63,11 @@ func TestGCPlanBinding(t *testing.T) {
 	pkg, err := ctx.LoadFile("gc.go", `package main
 func checkpoint()
 func Run(dead, a, b *int, left bool) int {
- n := *dead
- checkpoint()
- p := a
- if !left { p = b }
- return n + *p
+	n := *dead
+	checkpoint()
+	p := a
+	if !left { p = b }
+	return n + *p
 }
 `)
 	if err != nil {

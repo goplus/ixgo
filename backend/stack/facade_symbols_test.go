@@ -14,15 +14,15 @@ func TestFacadeMainSymbols(t *testing.T) {
 	ctx.Backend = "stack"
 	ctx.RegisterExternal("main.host", func() int { return 5 })
 	i, err := ctx.LoadInterp("symbols.go", `package main
- const large = 1 << 100
- var value = 1
- type number int
- func (n number) Double() int { return int(n)*2 }
- type Box[T any] struct{ X T }
- type Alias = Box[int]
- func identity[T any](v T) T { return v }
- func add(x int) int {value += x; return value}
- func host() int
+const large = 1 << 100
+var value = 1
+type number int
+func (n number) Double() int { return int(n)*2 }
+type Box[T any] struct{ X T }
+type Alias = Box[int]
+func identity[T any](v T) T { return v }
+func add(x int) int {value += x; return value}
+func host() int
  `)
 	if err != nil {
 		t.Fatal(err)

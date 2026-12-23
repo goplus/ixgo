@@ -457,15 +457,15 @@ func main() {
 func TestErrorWrap(t *testing.T) {
 	gopClTest(t, `
 import (
-    "strconv"
+	"strconv"
 )
 
 func add(x, y string) (int, error) {
-    return strconv.Atoi(x)? + strconv.Atoi(y)?, nil
+	return strconv.Atoi(x)? + strconv.Atoi(y)?, nil
 }
 
 func addSafe(x, y string) int {
-    return strconv.Atoi(x)?:0 + strconv.Atoi(y)?:0
+	return strconv.Atoi(x)?:0 + strconv.Atoi(y)?:0
 }
 
 echo add("100", "23")!
@@ -898,9 +898,9 @@ var (
 
 cl := tpl` + "`" + `
 expr = INT % "," => {
-    return tpl.ListOp[int](self, v => {
-        return v.(*tpl.Token).Lit.int!
-    })
+	return tpl.ListOp[int](self, v => {
+		return v.(*tpl.Token).Lit.int!
+	})
 }
 ` + "`" + `!
 
@@ -923,9 +923,9 @@ func main() {
 //line main.xgo:3:1
 		_xgo_ret, _xgo_err = tpl.NewEx(` + "`" + `
 expr = INT % "," => {
-    return tpl.ListOp[int](self, v => {
-        return v.(*tpl.Token).Lit.int!
-    })
+	return tpl.ListOp[int](self, v => {
+		return v.(*tpl.Token).Lit.int!
+	})
 }
 ` + "`" + `, "main.xgo", 3, 10, "expr", func(self []interface{}) interface{} {
 //line main.xgo:5:1
@@ -951,7 +951,7 @@ expr = INT % "," => {
 //line main.xgo:3:1
 		if _xgo_err != nil {
 //line main.xgo:3:1
-			_xgo_err = errors.NewFrame(_xgo_err, "tpl` + "`" + `\nexpr = INT % \",\" => {\n    return tpl.ListOp[int](self, v => {\n        return v.(*tpl.Token).Lit.int!\n    })\n}\n` + "`" + `", "main.xgo", 3, "main.main")
+			_xgo_err = errors.NewFrame(_xgo_err, "tpl` + "`" + `\nexpr = INT % \",\" => {\n\treturn tpl.ListOp[int](self, v => {\n\t\treturn v.(*tpl.Token).Lit.int!\n\t})\n}\n` + "`" + `", "main.xgo", 3, "main.main")
 //line main.xgo:3:1
 			panic(_xgo_err)
 		}

@@ -45,8 +45,8 @@ func TestBytecodeReplResumesOnce(t *testing.T) {
 func TestBytecodeReplInitAndSymbols(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	if err := ctx.AddImportFile("example.org/repldep", "dep.go", `package dep
- var N int
- func init(){N++}`); err != nil {
+var N int
+func init(){N++}`); err != nil {
 		t.Fatal(err)
 	}
 	r := ixgo.NewRepl(ctx)

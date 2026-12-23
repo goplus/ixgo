@@ -292,10 +292,10 @@ func TestTypeHasLocalScope(t *testing.T) {
 
 func TestBytecodeAdditionalTypeRoundTrips(t *testing.T) {
 	pkg := bytecodeTypesPackage(t, `package wire
- type N int
- func (N) M(int) string{return ""}
- type I interface{M(int) string}
- type J interface{I}
+type N int
+func (N) M(int) string{return ""}
+type I interface{M(int) string}
+type J interface{I}
  `)
 	implicit := types.NewInterfaceType(nil, []types.Type{pkg.Scope().Lookup("I").Type()})
 	implicit.MarkImplicit()
@@ -359,8 +359,8 @@ func TestBytecodeTypeEncoderDeduplicatesEquivalentTypes(t *testing.T) {
 
 func TestBytecodeTypeEncoderDeduplicatesRecursiveMethodReceivers(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type Logger struct{}
- func (*Logger) Print(v ...int) {}
+type Logger struct{}
+func (*Logger) Print(v ...int) {}
  `)
 	named := p.Scope().Lookup("Logger").Type().(*types.Named)
 	e := NewTypeEncoder()
@@ -393,10 +393,10 @@ func TestBytecodeTypeEncoderDeduplicatesRecursiveMethodReceivers(t *testing.T) {
 
 func TestBytecodeTypeEncoderDeduplicatesReentrantSignatures(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type A struct{}
- type B struct{}
- func (*A) M() *B { return nil }
- func (*B) N() *B { return nil }
+type A struct{}
+type B struct{}
+func (*A) M() *B { return nil }
+func (*B) N() *B { return nil }
  `)
 	e := NewTypeEncoder()
 	a := p.Scope().Lookup("A").Type().(*types.Named)
@@ -472,9 +472,9 @@ func TestBytecodeEncoderResourceFailures(t *testing.T) {
 
 func TestBytecodeInterfaceMethodSignaturesAreCopied(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type A interface{ M() }
- type B interface{ N() }
- func F() {}
+type A interface{ M() }
+type B interface{ N() }
+func F() {}
  `)
 	e := NewTypeEncoder()
 	aid := e.Add(p.Scope().Lookup("A").Type())
@@ -670,10 +670,10 @@ func TestBytecodeAdditionalMalformedTypes(t *testing.T) {
 
 func TestSourceTypeIndex(t *testing.T) {
 	p := bytecodeTypesPackage(t, `package wire
- type Node struct { Next *Node }
- func (*Node) Visit() {}
- type Box[T any] struct { Value T }
- var Boxed Box[int]`)
+type Node struct { Next *Node }
+func (*Node) Visit() {}
+type Box[T any] struct { Value T }
+var Boxed Box[int]`)
 	e := NewTypeEncoder()
 	node := p.Scope().Lookup("Node").Type().(*types.Named)
 	sig := node.Method(0).Signature()
