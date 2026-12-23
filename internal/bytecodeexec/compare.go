@@ -91,6 +91,23 @@ func collectCompareRuns(t reflect.Type, base uintptr, runs *[]cmpRun) bool {
 // BindComparer builds a direct comparator for concrete comparable struct and
 // array types, avoiding the generic equality routines of runtime-created
 // types. It returns nil for types that need the generic reflect path.
+// isDirectIface reports whether a value of t is stored directly in an
+// interface data word. Struct and array types that reduce to a single
+// pointer-like element are direct; xtype.Pointer returns that element instead
+// of the address of the value for such interfaces, so they cannot be compared
+// through an unsafe pointer.
+func isDirectIface(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Chan, reflect.Map, reflect.Func, reflect.UnsafePointer:
+		return true
+	case reflect.Array:
+		return t.Len() == 1 && isDirectIface(t.Elem())
+	case reflect.Struct:
+		return t.NumField() == 1 && isDirectIface(t.Field(0).Type)
+	}
+	return false
+}
+
 func BindComparer(t reflect.Type) Comparer {
 	if t == nil || !t.Comparable() {
 		return nil
@@ -98,6 +115,9 @@ func BindComparer(t reflect.Type) Comparer {
 	switch t.Kind() {
 	case reflect.Struct, reflect.Array:
 	default:
+		return nil
+	}
+	if isDirectIface(t) {
 		return nil
 	}
 	var runs []cmpRun

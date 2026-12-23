@@ -1,6 +1,7 @@
 package bytecodebind
 
 import (
+	"reflect"
 	"testing"
 
 	ex "github.com/goplus/ixgo/internal/bytecodeexec"
@@ -67,4 +68,51 @@ func TestCoalesceNumericSuccessors(t *testing.T) {
 		}}},
 		ex.NumberInstruction{Op: ex.NumberIf, X: 0, Blocks: [2]int32{5, 0}},
 	), []obj.PC{0, 1})
+}
+
+func TestCoalesceHostRemap(t *testing.T) {
+	fast := ex.NumericHostCall(func(a0, a1 uint64) uint64 { return a0 })
+	plan := &ex.NumericCode{
+		Hosts: []ex.NumericHostSite{{
+			Args:      []ex.NumericHostArg{{Type: reflect.TypeFor[int](), Offset: 1, Slot: 0}},
+			Fast:      fast,
+			FastOff:   [2]int32{1, -1},
+			Result:    reflect.TypeFor[int](),
+			Kind:      reflect.Int,
+			ArgRegs:   []obj.Register{0},
+			ResultReg: 0,
+		}},
+		Initial:  make([]uint64, 3),
+		Fallback: make(ex.Code, 4),
+		Code: []ex.NumberInstruction{
+			{Op: ex.NumberPhi, Edges: []ex.NumberEdge{{Pred: 1, Narrow: []ex.NumberMove{{Dst: 0, Src: 1}}}}},
+			{Op: ex.NumberHost, Dst: 1, X: 0},
+			{Op: ex.NumberJump, Blocks: [2]int32{0, 0}, PCs: [2]obj.PC{0, 0}},
+			{Op: ex.NumberReturn, ReturnRegs: []obj.Register{0}},
+		},
+	}
+	coalesceNumeric(plan, []obj.PC{0, 1, 3})
+	site := &plan.Hosts[0]
+	if site.Args[0].Offset != 0 || site.FastOff[0] != 0 || plan.Code[1].Dst != 0 {
+		t.Fatalf("host remap = args %+v fastoff %v dst %d", site.Args, site.FastOff, plan.Code[1].Dst)
+	}
+}
+
+func TestFitPhiScratch(t *testing.T) {
+	plan := &ex.NumericCode{}
+	edge := ex.NumberEdge{
+		Narrow:   make([]ex.NumberMove, 3),
+		Complex:  make([]ex.NumberMove, 2),
+		Objects:  make([]ex.NumberMove, 4),
+		Parallel: false,
+	}
+	fitPhiScratch(plan, &edge)
+	if plan.Scratch != 0 || plan.ComplexScratch != 0 || plan.ObjectScratch != 0 {
+		t.Fatalf("non-parallel scratch grew: %+v", plan)
+	}
+	edge.Parallel = true
+	fitPhiScratch(plan, &edge)
+	if plan.Scratch != 3 || plan.ComplexScratch != 2 || plan.ObjectScratch != 4 {
+		t.Fatalf("parallel scratch = %d/%d/%d", plan.Scratch, plan.ComplexScratch, plan.ObjectScratch)
+	}
 }

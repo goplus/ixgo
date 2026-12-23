@@ -9,8 +9,7 @@ import (
 	"github.com/visualfc/xtype"
 )
 
-func reflectScalarValue(t reflect.Type, kind reflect.Kind, bits uint64) reflect.Value {
-	v := reflect.New(t).Elem()
+func setScalarReflect(v reflect.Value, kind reflect.Kind, bits uint64) {
 	switch kind {
 	case reflect.Bool:
 		v.SetBool(bits != 0)
@@ -23,7 +22,47 @@ func reflectScalarValue(t reflect.Type, kind reflect.Kind, bits uint64) reflect.
 	case reflect.Float64:
 		v.SetFloat(math.Float64frombits(bits))
 	}
+}
+
+func reflectScalarValue(t reflect.Type, kind reflect.Kind, bits uint64) reflect.Value {
+	v := reflect.New(t).Elem()
+	setScalarReflect(v, kind, bits)
 	return v
+}
+
+// numericObjectScratch holds reusable addressable values for map keys and
+// values so scalar updates avoid allocating a reflect.Value per iteration.
+type numericObjectScratch struct {
+	keyType, valType reflect.Type
+	key, val         reflect.Value
+}
+
+func (s *numericObjectScratch) mapKey(t reflect.Type, kind reflect.Kind, bits uint64) reflect.Value {
+	if s.keyType != t {
+		s.keyType = t
+		s.key = reflect.New(t).Elem()
+	}
+	setScalarReflect(s.key, kind, bits)
+	return s.key
+}
+
+func (s *numericObjectScratch) mapVal(t reflect.Type, kind reflect.Kind, bits uint64) reflect.Value {
+	if s.valType != t {
+		s.valType = t
+		s.val = reflect.New(t).Elem()
+	}
+	setScalarReflect(s.val, kind, bits)
+	return s.val
+}
+
+// objectReflectValue boxes an object slot into a reflect.Value assignable to t.
+// A nil slot represents the zero value of the target type, preserving nil map
+// entries and interface stores instead of producing an invalid Value.
+func objectReflectValue(v any, t reflect.Type) reflect.Value {
+	if v == nil {
+		return reflect.Zero(t)
+	}
+	return reflect.ValueOf(v)
 }
 
 func reflectScalarBits(v reflect.Value, kind reflect.Kind) uint64 {
@@ -82,7 +121,7 @@ func readScalarBits(p unsafe.Pointer, t reflect.Type) uint64 {
 	return 0
 }
 
-func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs []uint64, objs []any, iters []numericIter) {
+func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs []uint64, objs []any, iters []numericIter, scratch *numericObjectScratch) {
 	op := &p.ObjectOps[d.Obj]
 	src := p.Fallback[op.PC].Source
 	raiseNil := func() {
@@ -126,22 +165,22 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 		}
 		elem := addr.Elem()
 		if op.Flags&ObjectSrc2IsObject != 0 {
-			elem.Set(reflect.ValueOf(objs[op.Src2]))
+			elem.Set(objectReflectValue(objs[op.Src2], elem.Type()))
 		} else {
-			elem.Set(reflectScalarValue(elem.Type(), reflect.Kind(op.Kind1), regs[op.Src2]))
+			setScalarReflect(elem, reflect.Kind(op.Kind1), regs[op.Src2])
 		}
 	case NumberMapUpdate:
 		m := reflect.ValueOf(objs[op.Src])
 		var key, val reflect.Value
 		if op.Flags&ObjectKeyIsObject != 0 {
-			key = reflect.ValueOf(objs[op.Key])
+			key = objectReflectValue(objs[op.Key], op.Type.Key())
 		} else {
-			key = reflectScalarValue(op.Type.Key(), reflect.Kind(op.Kind1), regs[op.Key])
+			key = scratch.mapKey(op.Type.Key(), reflect.Kind(op.Kind1), regs[op.Key])
 		}
 		if op.Flags&ObjectValIsObject != 0 {
-			val = reflect.ValueOf(objs[op.Val])
+			val = objectReflectValue(objs[op.Val], op.Type.Elem())
 		} else {
-			val = reflectScalarValue(op.Type.Elem(), reflect.Kind(op.Kind2), regs[op.Val])
+			val = scratch.mapVal(op.Type.Elem(), reflect.Kind(op.Kind2), regs[op.Val])
 		}
 		m.SetMapIndex(key, val)
 	case NumberRange:

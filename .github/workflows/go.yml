@@ -37,7 +37,7 @@ jobs:
       run: go test -race -v -coverprofile="coverage.transform.txt" -covermode=atomic ./transform/...
 
     - name: Test remaining packages
-      run: go test -race ./backend/bytecode/runner ./cmd/... ./directfunc ./fsys/... ./internal/... ./load/... ./reg
+      run: go test -race ./backend/bytecode/runner ./cmd/... ./directfunc ./fsys/... ./internal/... ./load/... ./reg ./test/bench
 
     - name: Smoke test stack benchmarks
       run: go test -run '^$' -bench '^BenchmarkRecursive' -benchtime=1x ./backend/stack

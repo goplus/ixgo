@@ -1,39 +1,20 @@
+// Package directfunc registers ixgo's built-in DirectFunc callback makers.
+// The ixgo package imports this package by default. Hosts can customize
+// signatures and result types through github.com/goplus/ixgo/directfunc.
 package directfunc
 
-import "reflect"
+import (
+	"reflect"
+
+	intdirect "github.com/goplus/ixgo/internal/directfunc"
+)
+
+// Val is the payload embedded as the first field of a built-in DirectFunc
+// method receiver.
+type Val = intdirect.Val
 
 // Common callback signatures are built in so bound entries avoid reflect.MakeFunc
 // even when the host does not register a maker explicitly.
-
-type fVoidBool struct{ Val }
-
-func (f fVoidBool) call() bool { return f.Call0Bool() }
-
-type fVoidInt struct{ Val }
-
-func (f fVoidInt) call() int { return f.Call0Int() }
-
-type fVoidInt64 struct{ Val }
-
-func (f fVoidInt64) call() int64 { return f.Call().(int64) }
-
-type fVoidFloat64 struct{ Val }
-
-func (f fVoidFloat64) call() float64 { return f.Call0Float64() }
-
-type fVoidString struct{ Val }
-
-func (f fVoidString) call() string { return f.Call().(string) }
-
-type fVoidError struct{ Val }
-
-func (f fVoidError) call() error {
-	v := f.Call()
-	if v == nil {
-		return nil
-	}
-	return v.(error)
-}
 
 type fIntInt struct{ Val }
 
@@ -131,17 +112,53 @@ func (f fIntStringStringString) call(a int, b, c string) string {
 	return f.Call3(a, b, c).(string)
 }
 
+type fZeroResult[T any] struct {
+	Val
+	eval func(Val) T
+}
+
+func (f fZeroResult[T]) call() T { return f.eval(f.Val) }
+
+func zeroValue[T any](v Val) T {
+	r := v.Call()
+	if r == nil {
+		var zero T
+		return zero
+	}
+	return r.(T)
+}
+
+func zeroBool(v Val) bool       { return v.Call0Bool() }
+func zeroInt(v Val) int         { return v.Call0Int() }
+func zeroFloat64(v Val) float64 { return v.Call0Float64() }
+
 func registerMaker[F any](fn func(Val) reflect.Value) {
-	Register(reflect.TypeFor[F](), func(v Val) reflect.Value { return fn(v) })
+	intdirect.RegisterDefault(reflect.TypeFor[F](), func(v Val) reflect.Value { return fn(v) })
+}
+
+func registerZeroResult[T any](eval func(Val) T) {
+	registerMaker[func() T](func(v Val) reflect.Value {
+		return reflect.ValueOf(fZeroResult[T]{Val: v, eval: eval}.call)
+	})
 }
 
 func init() {
-	registerMaker[func() bool](func(v Val) reflect.Value { return reflect.ValueOf(fVoidBool{v}.call) })
-	registerMaker[func() int](func(v Val) reflect.Value { return reflect.ValueOf(fVoidInt{v}.call) })
-	registerMaker[func() int64](func(v Val) reflect.Value { return reflect.ValueOf(fVoidInt64{v}.call) })
-	registerMaker[func() float64](func(v Val) reflect.Value { return reflect.ValueOf(fVoidFloat64{v}.call) })
-	registerMaker[func() string](func(v Val) reflect.Value { return reflect.ValueOf(fVoidString{v}.call) })
-	registerMaker[func() error](func(v Val) reflect.Value { return reflect.ValueOf(fVoidError{v}.call) })
+	registerZeroResult[bool](zeroBool)
+	registerZeroResult[int](zeroInt)
+	registerZeroResult[int64](zeroValue[int64])
+	registerZeroResult[float64](zeroFloat64)
+	registerZeroResult[string](zeroValue[string])
+	registerZeroResult[error](zeroValue[error])
+	registerZeroResult[int8](zeroValue[int8])
+	registerZeroResult[int16](zeroValue[int16])
+	registerZeroResult[int32](zeroValue[int32])
+	registerZeroResult[uint](zeroValue[uint])
+	registerZeroResult[uint8](zeroValue[uint8])
+	registerZeroResult[uint16](zeroValue[uint16])
+	registerZeroResult[uint32](zeroValue[uint32])
+	registerZeroResult[uint64](zeroValue[uint64])
+	registerZeroResult[uintptr](zeroValue[uintptr])
+	registerZeroResult[float32](zeroValue[float32])
 	registerMaker[func(int) int](func(v Val) reflect.Value { return reflect.ValueOf(fIntInt{v}.call) })
 	registerMaker[func(int) float64](func(v Val) reflect.Value { return reflect.ValueOf(fIntFloat64{v}.call) })
 	registerMaker[func(int) bool](func(v Val) reflect.Value { return reflect.ValueOf(fIntBool{v}.call) })

@@ -242,14 +242,6 @@ type NumericHostSite struct {
 	PC        obj.PC
 }
 
-// numericInterface builds an empty interface from a runtime type descriptor
-// and a data pointer.
-func numericInterface(typ reflect.Type, ptr unsafe.Pointer) any {
-	rtype := *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(&typ), unsafe.Sizeof(uintptr(0))))
-	eface := [2]unsafe.Pointer{rtype, ptr}
-	return *(*any)(unsafe.Pointer(&eface))
-}
-
 // numericArgBits converts a boxed argument using its statically known kind,
 // avoiding reflection on every numeric activation.
 func numericArgBits(v any, typ reflect.Type) (uint64, bool) {
@@ -453,10 +445,13 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	if p.scalarMemo != nil && !fr.Function.Interp.Exited() && !fr.Cancellation().Canceled() {
 		cache = make(numericMemo)
 	}
-	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, regs, scratch, wide, wideScratch, cache, objs, iters)
+	ret := p.run(fr.Function.Interp, fr.Cancellation(), fr, fr, regs, scratch, wide, wideScratch, cache, objs, iters)
 	if fr.RawResult {
+		if ret == nil {
+			return
+		}
 		fr.ScalarBits = 0
-		if ret != nil && len(ret.ReturnRegs) == 1 && ret.ReturnRegs[0] >= 0 {
+		if len(ret.ReturnRegs) == 1 && ret.ReturnRegs[0] >= 0 {
 			fr.ScalarBits = regs[ret.ReturnRegs[0]]
 		}
 		fr.ScalarDone = true
@@ -499,8 +494,8 @@ func (p *NumericCode) RunScalar(fr *interp.Frame) (uint64, bool) {
 	return fr.ScalarBits, true
 }
 
-// numericTickLimit bounds backward branches between cancellation checks so the
-// hot dispatch loop stays free of function calls and register spills.
+// numericTickLimit bounds backward branches between cancellation checks so
+// long-running numeric loops poll for exit and cancellation periodically.
 const numericTickLimit = 1024
 
 // codePC maps a fast instruction index back to its bytecode PC.
@@ -522,7 +517,7 @@ type numberHostEnv struct {
 
 // run starts a fresh activation. Only the outer activation has an interpreter
 // frame; nested activations can only execute non-panicking numeric operations.
-func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128, cache numericMemo, objs []any, iters []numericIter) *NumberInstruction {
+func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr, errFrame *interp.Frame, regs, scratch []uint64, wide, wideScratch []complex128, cache numericMemo, objs []any, iters []numericIter) *NumberInstruction {
 	if i.Exited() || cancel.Canceled() {
 		return nil
 	}
@@ -536,6 +531,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 	codeSize := unsafe.Sizeof(NumberInstruction{})
 	var pc int32
 	var block, pred, ticks int32
+	var objScratch numericObjectScratch
 	var hostEnv *numberHostEnv
 	if p.HasFastHost {
 		hostEnv = &numberHostEnv{i: i, cancel: cancel, fr: fr, hosts: p.Hosts}
@@ -566,14 +562,8 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			if fr.DeferID != 0 {
 				fr.TrackHostCaller()
 			}
-			for j, arg := range site.Args {
-				if j < len(fr.HostNumeric) {
-					ptr := unsafe.Pointer(&fr.HostNumeric[j])
-					*(*uint64)(ptr) = regLoad(regsBase, arg.Offset)
-					fr.Stack[arg.Slot] = numericInterface(arg.Type, ptr)
-				} else {
-					fr.Stack[arg.Slot] = NumericValue(arg.Type, regs[arg.Offset:])
-				}
+			for _, arg := range site.Args {
+				fr.Stack[arg.Slot] = reflectedNumber(arg.Type, [2]uint64{regLoad(regsBase, arg.Offset)})
 			}
 			site.Direct(reg.NewDirectCallContext(&fr.Stack, site.ResultReg, site.ArgRegs))
 			if site.Result != nil {
@@ -589,7 +579,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			if fr != nil {
 				fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
 			}
-			p.runObjectOp(fr, d, regs, objs, iters)
+			p.runObjectOp(errFrame, d, regs, objs, iters, &objScratch)
 		case NumberPhi:
 			p.runObjectPhi(d, pred, regs, scratch, wide, wideScratch, objs)
 		case NumberCallLeaf:
@@ -599,7 +589,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 			if d.Callee == p {
 				shared = cache
 			}
-			if !runNumericCall(i, cancel, d, regs, wide, shared, objs) {
+			if !runNumericCall(i, cancel, errFrame, d, regs, wide, shared, objs) {
 				if fr != nil {
 					fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
 				}
@@ -614,9 +604,9 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr *inte
 	}
 }
 
-// runHot executes fast numeric instructions. It contains no calls so the hot
-// loop keeps its instruction state in registers and performs cancellation
-// checks only at the outer boundary.
+// runHot executes fast numeric instructions. Fast host calls run inline and
+// poll for exit or cancellation; backward branches poll every numericTickLimit
+// iterations while the rest of the hot loop keeps its state in registers.
 func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase, memBase unsafe.Pointer, host *numberHostEnv, pc int32, block, pred, ticks int32) (int32, int32, int32, int32, int32) {
 	fastSize := unsafe.Sizeof(NumberFast{})
 	codeSize := unsafe.Sizeof(NumberInstruction{})
@@ -1083,7 +1073,7 @@ func (p *NumericCode) runObjectPhi(d *NumberInstruction, pred int32, regs, scrat
 	}
 }
 
-func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberInstruction, caller []uint64, callerWide []complex128, cache numericMemo, callerObjs []any) bool {
+func runNumericCall(i *interp.Interp, cancel interp.Cancellation, errFrame *interp.Frame, call *NumberInstruction, caller []uint64, callerWide []complex128, cache numericMemo, callerObjs []any) bool {
 	p := call.Callee
 	var key uint64
 	if p.scalarMemo != nil {
@@ -1150,7 +1140,7 @@ func runNumericCall(i *interp.Interp, cancel interp.Cancellation, call *NumberIn
 			}
 		}
 	}
-	ret := p.run(i, cancel, nil, regs, storage[len(regs):], wide, complexStorage[len(wide):], cache, objs, iters)
+	ret := p.run(i, cancel, nil, errFrame, regs, storage[len(regs):], wide, complexStorage[len(wide):], cache, objs, iters)
 	if ret == nil {
 		return false
 	}
@@ -1201,6 +1191,8 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 			regs[d.Dst] = math.Float64bits(math.Float64frombits(regs[d.X]) - math.Float64frombits(regs[d.Y]))
 		case NumberFloat64Mul:
 			regs[d.Dst] = math.Float64bits(math.Float64frombits(regs[d.X]) * math.Float64frombits(regs[d.Y]))
+		case NumberFloat64Div:
+			regs[d.Dst] = math.Float64bits(math.Float64frombits(regs[d.X]) / math.Float64frombits(regs[d.Y]))
 		case NumberFloat64Less:
 			regs[d.Dst] = bit(math.Float64frombits(regs[d.X]) < math.Float64frombits(regs[d.Y]))
 		case NumberFloat64Leq:
@@ -1217,6 +1209,10 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 			regs[d.Dst] = math.Float64bits(-math.Float64frombits(regs[d.X]))
 		case NumberFloat64Pos:
 			regs[d.Dst] = regs[d.X]
+		case NumberIntToFloat64:
+			regs[d.Dst] = math.Float64bits(float64(int(regs[d.X])))
+		case NumberFloat64ToInt:
+			regs[d.Dst] = uint64(int(math.Float64frombits(regs[d.X])))
 		case NumberLoadScalar:
 			regs[d.Dst] = *(*(**uint64)(unsafe.Add(memBase, uintptr(d.X)<<3)))
 		case NumberComplexAdd:
@@ -1225,6 +1221,8 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 			wide[d.Dst] = wide[d.X] - wide[d.Y]
 		case NumberComplexMul:
 			wide[d.Dst] = wide[d.X] * wide[d.Y]
+		case NumberComplexDiv:
+			wide[d.Dst] = wide[d.X] / wide[d.Y]
 		case NumberComplexNeg:
 			wide[d.Dst] = -wide[d.X]
 		case NumberComplexPos:

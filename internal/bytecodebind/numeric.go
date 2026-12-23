@@ -738,13 +738,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					}
 					*moves = append(*moves, ex.NumberMove{Dst: dst, Src: src})
 				}
-				if e.Parallel {
-					plan.Scratch = max(plan.Scratch, len(e.Narrow))
-					plan.ComplexScratch = max(plan.ComplexScratch, len(e.Complex))
-					if len(e.Objects) != 0 {
-						plan.ObjectScratch = max(plan.ObjectScratch, len(e.Objects))
-					}
-				}
+				fitPhiScratch(plan, &e)
 				n.Edges = append(n.Edges, e)
 			}
 			n.Z = obj.Register(plan.ObjectCount)

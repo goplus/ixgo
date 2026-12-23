@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"testing"
 
+	_ "github.com/goplus/ixgo/backend/runtime/directfunc"
 	"github.com/goplus/ixgo/internal/directfunc"
 )
 

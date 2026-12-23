@@ -247,14 +247,15 @@ Optional optimization packages can be enabled with blank imports:
 | Package | Purpose |
 | --- | --- |
 | [directcall](directcall/README.md) | Speeds up calls to supported standard-library functions with direct-call adapters. Import `ixgo/pkg` or individual export packages separately as needed. |
-| [directfunc](directfunc/README.md) | Speeds up calls to interpreted closures and function values with supported signatures, including repeated calls inside loops. |
 | [memo](memo/README.md) | Caches results and supported state transformations for eligible recursive functions and receiver methods. Use `ixgo.DisableMemo` to disable installation for a Context. |
+
+Common DirectFunc callback signatures are built into ixgo. See
+[directfunc](directfunc/README.md) for registering custom signatures.
 
 ```go
 import (
 	_ "github.com/goplus/ixgo/backend/stack" // or backend/bytecode
 	_ "github.com/goplus/ixgo/directcall"
-	_ "github.com/goplus/ixgo/directfunc"
 	_ "github.com/goplus/ixgo/memo"
 )
 ```

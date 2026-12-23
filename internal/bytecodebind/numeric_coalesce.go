@@ -49,6 +49,20 @@ func complexNumberOp(op ex.NumberOp) bool {
 	return op >= ex.NumberComplexAdd && op <= ex.NumberComplexNotEqual
 }
 
+// fitPhiScratch grows the activation scratch regions needed by a parallel phi
+// edge. Coalescing can turn a formerly sequential edge into a parallel move,
+// so callers must apply this after recomputing Parallel.
+func fitPhiScratch(plan *ex.NumericCode, e *ex.NumberEdge) {
+	if !e.Parallel {
+		return
+	}
+	plan.Scratch = max(plan.Scratch, len(e.Narrow))
+	plan.ComplexScratch = max(plan.ComplexScratch, len(e.Complex))
+	if len(e.Objects) != 0 {
+		plan.ObjectScratch = max(plan.ObjectScratch, len(e.Objects))
+	}
+}
+
 // coalesceNumeric merges phi destinations with their incoming registers when
 // their live ranges do not interfere, removing loop-carried register copies.
 // The register indices are purely internal to NumericCode, so remapping them
@@ -730,6 +744,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 					}
 				}
 				e.Parallel = hasCycle(e.Narrow) || hasCycle(e.Complex) || objCycle
+				fitPhiScratch(plan, &e)
 				edges = append(edges, e)
 			}
 			d.Edges = edges
@@ -752,6 +767,11 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			site := &plan.Hosts[d.X]
 			for j := range site.Args {
 				site.Args[j].Offset = mapNarrow(site.Args[j].Offset)
+			}
+			for j, off := range site.FastOff {
+				if off >= 0 {
+					site.FastOff[j] = int32(mapNarrow(obj.Register(off)))
+				}
 			}
 		case ex.NumberCall:
 			for j := range d.CallArgs.Narrow {

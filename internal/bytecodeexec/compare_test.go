@@ -213,3 +213,31 @@ func TestBindComparerKinds(t *testing.T) {
 		t.Fatal("nil comparer = non-nil")
 	}
 }
+
+func TestBindComparerDirectIface(t *testing.T) {
+	type directPtr struct{ P *int }
+	type directArray [1]*int
+	type nestedDirect struct{ D directPtr }
+	type indirect struct {
+		P *int
+		N int
+	}
+	type plainInt struct{ N int }
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[directPtr](),
+		reflect.TypeFor[directArray](),
+		reflect.TypeFor[nestedDirect](),
+	} {
+		if cmp := BindComparer(typ); cmp != nil {
+			t.Errorf("BindComparer(%v) = non-nil for direct interface type", typ)
+		}
+	}
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[indirect](),
+		reflect.TypeFor[plainInt](),
+	} {
+		if cmp := BindComparer(typ); cmp == nil {
+			t.Errorf("BindComparer(%v) = nil for indirect type", typ)
+		}
+	}
+}

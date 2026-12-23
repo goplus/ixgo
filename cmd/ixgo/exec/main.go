@@ -31,7 +31,6 @@ import (
 	"github.com/goplus/ixgo/cmd/internal/version"
 
 	_ "github.com/goplus/ixgo/directcall"
-	_ "github.com/goplus/ixgo/directfunc"
 	_ "github.com/goplus/ixgo/memo"
 	_ "github.com/goplus/ixgo/pkg"
 	_ "github.com/goplus/ixgo/xgobuild/pkg"

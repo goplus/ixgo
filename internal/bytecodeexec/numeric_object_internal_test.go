@@ -1,6 +1,7 @@
 package bytecodeexec
 
 import (
+	"math"
 	"reflect"
 	"testing"
 	"unsafe"
@@ -22,7 +23,7 @@ func callObjectOp(t *testing.T, fr *interp.Frame, op NumberOp, desc NumberObject
 	}
 	d := &NumberInstruction{Op: op, Obj: 0}
 	defer func() { panicked = recover() }()
-	p.runObjectOp(fr, d, regs, objs, iters)
+	p.runObjectOp(fr, d, regs, objs, iters, &numericObjectScratch{})
 	return nil
 }
 
@@ -76,18 +77,18 @@ func TestRunObjectOpNilAndBounds(t *testing.T) {
 	p := &NumericCode{ObjectOps: []NumberObjectOp{{Dst: 1, Src: 0, Type: reflect.TypeFor[[]byte]()}}, Fallback: Code{{}}}
 	d := &NumberInstruction{Op: NumberSlice, Obj: 0}
 	objs = []any{"abc", nil}
-	p.runObjectOp(fr, d, regs, objs, nil)
+	p.runObjectOp(fr, d, regs, objs, nil, &numericObjectScratch{})
 	if got, ok := objs[1].([]byte); !ok || string(got) != "abc" {
 		t.Fatalf("string slice = %#v, want []byte(abc)", objs[1])
 	}
 	objs = []any{[]int{1, 2}, nil}
 	p.ObjectOps[0].Type = reflect.TypeFor[[]int]()
-	p.runObjectOp(fr, d, regs, objs, nil)
+	p.runObjectOp(fr, d, regs, objs, nil, &numericObjectScratch{})
 	if got, ok := objs[1].([]int); !ok || len(got) != 2 {
 		t.Fatalf("slice slice = %#v, want []int len 2", objs[1])
 	}
 	objs = []any{&[2]int{1, 2}, nil}
-	p.runObjectOp(fr, d, regs, objs, nil)
+	p.runObjectOp(fr, d, regs, objs, nil, &numericObjectScratch{})
 	if got, ok := objs[1].([]int); !ok || len(got) != 2 {
 		t.Fatalf("array slice = %#v, want []int len 2", objs[1])
 	}
@@ -95,16 +96,41 @@ func TestRunObjectOpNilAndBounds(t *testing.T) {
 	p.ObjectOps[0] = NumberObjectOp{Dst: 1, Src: 0}
 	d.Op = NumberObjectLen
 	objs = []any{&[]int{1, 2}, nil}
-	p.runObjectOp(fr, d, regs, objs, nil)
+	p.runObjectOp(fr, d, regs, objs, nil, &numericObjectScratch{})
 	if regs[1] != 2 {
 		t.Fatalf("len pointer slice = %d, want 2", regs[1])
 	}
+	// Nil object values store as typed zero values.
+	var out any = 1
+	p.ObjectOps[0] = NumberObjectOp{Src: 0, Src2: 1, Flags: ObjectSrc2IsObject}
+	d.Op = NumberStore
+	p.runObjectOp(fr, d, make([]uint64, 2), []any{&out, nil}, nil, &numericObjectScratch{})
+	if out != nil {
+		t.Fatalf("nil object store = %v, want nil", out)
+	}
+	nm := make(map[int]any, 1)
+	p.ObjectOps[0] = NumberObjectOp{Src: 0, Key: 1, Val: 2, Type: reflect.TypeFor[map[int]any](), Flags: ObjectValIsObject}
+	d.Op = NumberMapUpdate
+	regs2 := []uint64{0, 0, 0}
+	p.runObjectOp(fr, d, regs2, []any{nm, nil, nil}, nil, &numericObjectScratch{})
+	if v, ok := nm[0]; !ok || v != nil {
+		t.Fatalf("nil map value = %v, %v", v, ok)
+	}
+	nmk := make(map[any]int, 1)
+	p.ObjectOps[0] = NumberObjectOp{Src: 0, Key: 2, Val: 1, Type: reflect.TypeFor[map[any]int](), Flags: ObjectKeyIsObject, Kind2: uint8(reflect.Int)}
+	d.Op = NumberMapUpdate
+	regs2[1] = 7
+	p.runObjectOp(fr, d, regs2, []any{nmk, nil, nil}, nil, &numericObjectScratch{})
+	if v, ok := nmk[nil]; !ok || v != 7 {
+		t.Fatalf("nil map key = %v, %v", v, ok)
+	}
+
 	// Invalid range map falls back to a zero map.
 	iters := make([]numericIter, 1)
 	p.ObjectOps[0] = NumberObjectOp{Src: 0, Iter: 0, Type: reflect.TypeFor[map[int]int]()}
 	d.Op = NumberRange
 	objs = []any{nil}
-	p.runObjectOp(fr, d, regs, objs, iters)
+	p.runObjectOp(fr, d, regs, objs, iters, &numericObjectScratch{})
 	if iters[0].done {
 		t.Fatal("invalid range iterator done")
 	}
@@ -196,6 +222,19 @@ func TestNumericRunScalarAndFallbackEdges(t *testing.T) {
 		t.Fatalf("fallback PC = %v", fr.PC)
 	}
 
+	// Aborted raw execution leaves the frame at the interrupted instruction.
+	abortInterp := interp.New(interp.Config{})
+	abortInterp.Abort()
+	abortFn := abortInterp.ReserveFunction(1, 0, 0, 2)
+	abortCode := &NumericCode{Results: []reflect.Type{reflect.TypeFor[int]()}}
+	abortFrame := abortFn.NewFrame()
+	if _, ok := abortCode.RunScalar(abortFrame); ok {
+		t.Fatal("RunScalar after abort succeeded")
+	}
+	if abortFrame.ScalarDone || abortFrame.PC == obj.InvalidPC {
+		t.Fatalf("aborted raw frame state: done=%v pc=%v", abortFrame.ScalarDone, abortFrame.PC)
+	}
+
 	// codePC maps both in-range and end indices.
 	pcCode := &NumericCode{FastCode: []int32{3}, Code: make([]NumberInstruction, 5)}
 	if got := pcCode.codePC(0); got != 3 {
@@ -208,12 +247,12 @@ func TestNumericRunScalarAndFallbackEdges(t *testing.T) {
 	// run exits immediately when the interpreter is aborted or canceled.
 	empty := &NumericCode{}
 	i.Abort()
-	if ret := empty.run(i, nil, nil, nil, nil, nil, nil, nil, nil, nil); ret != nil {
+	if ret := empty.run(i, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil); ret != nil {
 		t.Fatal("run after abort returned non-nil")
 	}
 	ch := make(chan struct{})
 	close(ch)
-	if ret := empty.run(interp.New(interp.Config{}), interp.Cancellation(ch), nil, nil, nil, nil, nil, nil, nil, nil); ret != nil {
+	if ret := empty.run(interp.New(interp.Config{}), interp.Cancellation(ch), nil, nil, nil, nil, nil, nil, nil, nil, nil); ret != nil {
 		t.Fatal("run after cancel returned non-nil")
 	}
 }
@@ -284,5 +323,91 @@ func TestRunObjectPhiMoves(t *testing.T) {
 	p.runObjectPhi(d, 1, regs, scratch, wide, wideScratch, objs)
 	if regs[2] != 11 || wide[0] != 0 || objs[3] != "b" {
 		t.Fatalf("sequential phi: regs=%v wide=%v objs=%v", regs, wide, objs)
+	}
+}
+
+func TestMapUpdateNoAlloc(t *testing.T) {
+	m := make(map[int]int, 1)
+	m[1] = 0
+	p := &NumericCode{
+		ObjectOps: []NumberObjectOp{{
+			Src: 0, Key: 1, Val: 2,
+			Type:  reflect.TypeFor[map[int]int](),
+			Kind1: uint8(reflect.Int),
+			Kind2: uint8(reflect.Int),
+		}},
+		Fallback: Code{{}},
+	}
+	d := &NumberInstruction{Op: NumberMapUpdate, Obj: 0}
+	objs := []any{m}
+	regs := []uint64{0, 1, 2}
+	scratch := &numericObjectScratch{}
+	allocs := testing.AllocsPerRun(100, func() {
+		p.runObjectOp(nil, d, regs, objs, nil, scratch)
+	})
+	if allocs != 0 {
+		t.Fatalf("MapUpdate allocs = %v, want 0", allocs)
+	}
+	if m[1] != 2 {
+		t.Fatalf("m[1] = %d, want 2", m[1])
+	}
+	var out int
+	store := &NumericCode{
+		ObjectOps: []NumberObjectOp{{Src: 0, Src2: 1, Kind1: uint8(reflect.Int)}},
+		Fallback:  Code{{}},
+	}
+	storeIns := &NumberInstruction{Op: NumberStore, Obj: 0}
+	storeObjs := []any{&out}
+	storeRegs := []uint64{0, 9}
+	allocs = testing.AllocsPerRun(100, func() {
+		store.runObjectOp(nil, storeIns, storeRegs, storeObjs, nil, scratch)
+	})
+	if allocs != 0 {
+		t.Fatalf("Store allocs = %v, want 0", allocs)
+	}
+	if out != 9 {
+		t.Fatalf("out = %d, want 9", out)
+	}
+}
+
+func TestRunNumericLeafArithmeticOps(t *testing.T) {
+	leaf := &NumericCode{
+		Initial: []uint64{5, math.Float64bits(6.0), math.Float64bits(2.0), 0},
+		Code: []NumberInstruction{
+			{Op: NumberFloat64Div, Dst: 3, X: 1, Y: 2},
+			{Op: NumberIntToFloat64, Dst: 2, X: 0},
+			{Op: NumberFloat64ToInt, Dst: 1, X: 2},
+			{Op: NumberReturn},
+		},
+	}
+	call := &NumberInstruction{
+		Callee: leaf,
+		CallResults: NumberMoves{Narrow: []NumberMove{
+			{Dst: 0, Src: 3}, {Dst: 1, Src: 2}, {Dst: 2, Src: 1},
+		}},
+	}
+	caller := make([]uint64, 4)
+	regs := make([]uint64, 4)
+	runNumericLeaf(call, caller, regs, nil, nil, nil)
+	if caller[0] != math.Float64bits(3) || caller[1] != math.Float64bits(5) || caller[2] != 5 {
+		t.Fatalf("leaf arithmetic = %v", caller)
+	}
+
+	complexLeaf := &NumericCode{
+		InitialComplex: []complex128{6 + 2i, 2},
+		Code: []NumberInstruction{
+			{Op: NumberComplexDiv, Dst: 2, X: 0, Y: 1},
+			{Op: NumberReturn},
+		},
+	}
+	complexCall := &NumberInstruction{
+		Callee:      complexLeaf,
+		CallResults: NumberMoves{Complex: []NumberMove{{Dst: 0, Src: 2}}},
+	}
+	callerWide := make([]complex128, 1)
+	wide := make([]complex128, 3)
+	runNumericLeaf(complexCall, nil, make([]uint64, 1), callerWide, wide, nil)
+	if callerWide[0] != 3+1i {
+		t.Fatalf("leaf complex div = %v", callerWide[0])
 	}
 }

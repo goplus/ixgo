@@ -14,59 +14,63 @@
  * limitations under the License.
  */
 
-// Package directfunc registers DirectFunc wrappers for func() T with common result types.
+// Package directfunc provides helpers for registering custom DirectFunc
+// callback signatures.
 //
-//	import _ "github.com/goplus/ixgo/directfunc"
+// Common callback signatures, including scalar func() T results, are
+// registered by github.com/goplus/ixgo/backend/runtime/directfunc and are
+// imported by ixgo automatically. Use this package when adding signatures or
+// result types beyond the built-in set:
 //
-// func() is built into ixgo. Signatures with parameters are not registered
-// here. Register those from the host with reg.RegisterDirectFuncFor.
+//	directfunc.RegisterResult[MyResult]()
+//	directfunc.Register(func(c directfunc.Val) func(int) int {
+//		return myFunc{c}.call
+//	})
 package directfunc
 
-import "github.com/goplus/ixgo/reg"
+import (
+	"reflect"
 
-type result[T any] struct {
-	reg.DirectFuncVal
+	"github.com/goplus/ixgo/reg"
+)
+
+// Val is the payload embedded as the first field of a custom DirectFunc
+// method receiver.
+type Val = reg.DirectFuncVal
+
+// Maker builds a Go method value carrying a DirectFuncVal.
+type Maker = reg.DirectFuncMaker
+
+// Register registers bind for the callback signature F. A nil bind removes
+// the registration. Keep the registration while function values created by
+// it are still in use.
+func Register[F any](bind func(Val) F) {
+	reg.RegisterDirectFuncFor[F](bind)
 }
 
-func (c result[T]) get() T {
-	return c.Call().(T)
+// RegisterType registers maker for typ. A nil maker removes the registration.
+func RegisterType(typ reflect.Type, maker Maker) {
+	reg.RegisterDirectFunc(typ, maker)
 }
 
-type resultError struct {
-	reg.DirectFuncVal
-}
+// Result is a zero-argument DirectFunc receiver that converts the callback
+// result to T. Nil callback results produce the zero value of T.
+type Result[T any] struct{ Val }
 
-func (c resultError) get() error {
+// Get invokes the callback and returns its result as T.
+func (c Result[T]) Get() T {
 	v := c.Call()
 	if v == nil {
-		return nil
+		var zero T
+		return zero
 	}
-	return v.(error)
+	return v.(T)
 }
 
-func registerResult[T any]() {
-	reg.RegisterDirectFuncFor(func(c reg.DirectFuncVal) func() T {
-		return result[T]{c}.get
-	})
-}
-
-func init() {
-	registerResult[bool]()
-	registerResult[int]()
-	registerResult[int8]()
-	registerResult[int16]()
-	registerResult[int32]()
-	registerResult[int64]()
-	registerResult[uint]()
-	registerResult[uint8]()
-	registerResult[uint16]()
-	registerResult[uint32]()
-	registerResult[uint64]()
-	registerResult[uintptr]()
-	registerResult[float32]()
-	registerResult[float64]()
-	registerResult[string]()
-	reg.RegisterDirectFuncFor(func(c reg.DirectFuncVal) func() error {
-		return resultError{c}.get
+// RegisterResult registers a wrapper for func() T where T is a custom result
+// type. Common scalar result types are built into ixgo already.
+func RegisterResult[T any]() {
+	Register[func() T](func(c Val) func() T {
+		return Result[T]{c}.Get
 	})
 }

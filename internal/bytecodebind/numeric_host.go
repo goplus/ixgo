@@ -12,8 +12,9 @@ var (
 	hostFloat64Type = reflect.TypeFor[float64]()
 )
 
-// bindNumericHostCall builds an unboxed call for host functions with small
-// scalar signatures. Unsupported signatures fall back to the boxed call path.
+// bindNumericHostCall builds an unboxed call for host functions with zero, one,
+// or two int/float64 arguments and an int, float64, or void result. Unsupported
+// signatures return false, rejecting the enclosing numeric plan.
 func bindNumericHostCall(host reflect.Value, result reflect.Type, args []ex.NumericHostArg) (ex.NumericHostCall, bool) {
 	if len(args) > 8 {
 		return nil, false
