@@ -504,10 +504,14 @@ func main() {
 	want("slice3-lo-u", func() { _ = a[max:3:3] }, "runtime error: slice bounds out of range [18446744073709551615:3:]")
 	want("global-array3-max-u", func() { _ = ga[:0:max] }, "runtime error: slice bounds out of range [::18446744073709551615] with length 3")
 
-	want("alloc-hi-u", allocHiU, "runtime error: makeslice: len out of range")
-	want("alloc-max-u", allocMaxU, "runtime error: makeslice: cap out of range")
-	want("alloc-hi-neg", allocHiNeg, "runtime error: makeslice: len out of range")
-	want("alloc-max-neg", allocMaxNeg, "runtime error: makeslice: cap out of range")
+	want("alloc-hi-u", allocHiU, "runtime error: slice bounds out of range [:18446744073709551615] with length 3")
+	want("alloc-max-u", allocMaxU, "runtime error: slice bounds out of range [::18446744073709551615] with length 3")
+	want("alloc-hi-neg", allocHiNeg, "runtime error: slice bounds out of range [:-1]")
+	want("alloc-max-neg", allocMaxNeg, "runtime error: slice bounds out of range [::-1]")
+
+	want("make-len-u", func() { makeConstCap(int(max)) }, "runtime error: makeslice: len out of range")
+	want("make-cap", func() { makeConstCap(9) }, "runtime error: makeslice: cap out of range")
+	want("make-len-neg", func() { makeConstCap(neg) }, "runtime error: makeslice: len out of range")
 }
 
 func allocHiU() {
@@ -532,6 +536,10 @@ func allocMaxNeg() {
 	var loc [3]int
 	neg := -1
 	_ = loc[:0:neg]
+}
+
+func makeConstCap(n int) {
+	_ = make([]int, n, 8)
 }
 `
 	_, err := ixgo.RunFile("main.go", src, nil, 0)

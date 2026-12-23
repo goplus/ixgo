@@ -623,7 +623,8 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		bounds := sliceOperands{low: instr.Low != nil, high: instr.High != nil, max: instr.Max != nil}
 		typ := c.options.Type(instr.Type())
 		isNamed := typ.Kind() == reflect.Slice && typ != reflect.SliceOf(typ.Elem())
-		_, makesliceCheck := instr.X.(*ssa.Alloc)
+		alloc, ok := instr.X.(*ssa.Alloc)
+		makesliceCheck := ok && alloc.Comment == "makeslice" && instr.Low == nil && instr.High != nil && instr.Max == nil
 		ir := c.reg(instr)
 		ix := c.reg(instr.X)
 		ih := c.reg(instr.High)

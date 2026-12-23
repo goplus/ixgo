@@ -75,6 +75,25 @@ jobs:
     - name: Test pkg patch
       run: go test -v ./test/patch/...
 
+  Test-Bytecode:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: 1.27.x
+
+    - name: Test ixgo with bytecode backend
+      run: go test -race -tags ixgo_test_bytecode "-coverpkg=.,./backend/bytecode,./internal/bytecode,./internal/bytecodebind,./internal/bytecodeexec" -coverprofile="coverage.bytecode.txt" -covermode=atomic . ./backend/bytecode ./internal/bytecodebind ./internal/bytecodeexec
+
+    - name: Codecov
+      uses: codecov/codecov-action@v7
+      with:
+        slug: goplus/ixgo
+        files: coverage.bytecode.txt
+
   Test-Wasm:
     strategy:
       matrix:

@@ -44,8 +44,9 @@ func WriteBytecode(w io.Writer, p *Program) error {
 
 // Compiler compiles or loads bytecode using a context's host packages.
 type Compiler struct {
-	ctx      *ixgo.Context
-	funcHook func(*ssa.Function) (interp.Instruction, interp.Instruction)
+	ctx        *ixgo.Context
+	funcHook   func(*ssa.Function) (interp.Instruction, interp.Instruction)
+	recordType func(ssa.Member, bc.TypeID)
 	// Config controls execution in the resulting interpreter. Config.EnableTracing
 	// is also the sole switch for whether ExportBytecode embeds trace metadata in
 	// the artifact and takes precedence over Context.EnableTracing.
@@ -215,6 +216,16 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 		p.Packages = append(p.Packages, bc.Package{Path: dep.Pkg.Path(), Name: dep.Pkg.Name(), Host: installed && (init == nil || len(init.Blocks) == 0)})
 	}
 	s.lowerMainMembers()
+	if layout != nil {
+		for _, im := range pkg.Pkg.Imports() {
+			if c.ctx.SourcePackage(im.Path()) == nil {
+				continue
+			}
+			if sp := pkg.Prog.ImportedPackage(im.Path()); sp != nil {
+				s.lowerPackageMembers(sp, false)
+			}
+		}
+	}
 	s.lowerNewTypeMethods()
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]

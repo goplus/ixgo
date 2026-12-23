@@ -25,7 +25,6 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	_ "github.com/goplus/ixgo/backend/stack"
 	_ "github.com/goplus/ixgo/pkg/fmt"
 	_ "github.com/goplus/ixgo/pkg/log"
 	_ "github.com/goplus/ixgo/pkg/runtime"
@@ -152,6 +151,99 @@ func Host(n int) int
 		if m, v, ok := r.InspectSymbol(key); m == nil || v != nil || ok {
 			t.Errorf("InspectSymbol(%q) = %v, %v, %t; want source only", key, m, v, ok)
 		}
+	}
+}
+
+func TestReplInspectImportedTypeAliases(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	if err := ctx.AddImportFile("example.org/repltypes", "types.go", `package repltypes
+import "unsafe"
+type Base int
+type Named int
+type Int = int
+type Bool = bool
+type Int8 = int8
+type Int16 = int16
+type Int32 = int32
+type Int64 = int64
+type Uint = uint
+type Uint8 = uint8
+type Uint16 = uint16
+type Uint32 = uint32
+type Uint64 = uint64
+type Uintptr = uintptr
+type Float32 = float32
+type Float64 = float64
+type Complex64 = complex64
+type Complex128 = complex128
+type String = string
+type Slice = []Named
+type Array = [2]Named
+type Map = map[string]Named
+type Ptr = *Named
+type Chan = chan Named
+type Send = chan<- Named
+type Recv = <-chan Named
+type Any = any
+type Unsafe = unsafe.Pointer
+type Box[T any] struct{ Value T }
+type IntBox = Box[int]
+func Generic[T any](v T) T { return v }
+`); err != nil {
+		t.Fatal(err)
+	}
+	r := ixgo.NewRepl(ctx)
+	if _, _, err := r.Eval(`import "example.org/repltypes"`); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{`type Main int`, `type MainOuter struct{ N Main }`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatalf("Eval(%q): %v", src, err)
+		}
+	}
+	for _, tc := range []struct{ key, want string }{
+		{"repltypes.Base", "repltypes.Base"},
+		{"repltypes.Named", "repltypes.Named"},
+		{"repltypes.Int", "int"},
+		{"repltypes.Bool", "bool"},
+		{"repltypes.Int8", "int8"},
+		{"repltypes.Int16", "int16"},
+		{"repltypes.Int32", "int32"},
+		{"repltypes.Int64", "int64"},
+		{"repltypes.Uint", "uint"},
+		{"repltypes.Uint8", "uint8"},
+		{"repltypes.Uint16", "uint16"},
+		{"repltypes.Uint32", "uint32"},
+		{"repltypes.Uint64", "uint64"},
+		{"repltypes.Uintptr", "uintptr"},
+		{"repltypes.Float32", "float32"},
+		{"repltypes.Float64", "float64"},
+		{"repltypes.Complex64", "complex64"},
+		{"repltypes.Complex128", "complex128"},
+		{"repltypes.String", "string"},
+		{"repltypes.Slice", "[]repltypes.Named"},
+		{"repltypes.Array", "[2]repltypes.Named"},
+		{"repltypes.Map", "map[string]repltypes.Named"},
+		{"repltypes.Ptr", "*repltypes.Named"},
+		{"repltypes.Chan", "chan repltypes.Named"},
+		{"repltypes.Send", "chan<- repltypes.Named"},
+		{"repltypes.Recv", "<-chan repltypes.Named"},
+		{"repltypes.Any", "interface {}"},
+		{"repltypes.Unsafe", "unsafe.Pointer"},
+		{"repltypes.IntBox", "repltypes.Box[int]"},
+	} {
+		_, v, ok := r.InspectSymbol(tc.key)
+		if !ok {
+			t.Errorf("InspectSymbol(%q) missing", tc.key)
+			continue
+		}
+		rt, ok := v.(reflect.Type)
+		if !ok || rt.String() != tc.want {
+			t.Errorf("InspectSymbol(%q) = %v, want %s", tc.key, v, tc.want)
+		}
+	}
+	if _, v, ok := r.InspectSymbol("repltypes.Generic"); ok || v != nil {
+		t.Errorf("InspectSymbol(repltypes.Generic) = %v, %t; want source only", v, ok)
 	}
 }
 

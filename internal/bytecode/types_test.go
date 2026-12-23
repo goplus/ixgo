@@ -698,3 +698,45 @@ func TestSourceTypeIndex(t *testing.T) {
 		t.Fatal("expected reconstructed graph for instantiated name")
 	}
 }
+
+func TestTypeArgName(t *testing.T) {
+	p := bytecodeTypesPackage(t, `package wire
+type N int
+type Box[T any] struct{}
+`)
+	origin := p.Scope().Lookup("Box").Type()
+	instance := func(arg types.Type) types.Type {
+		t.Helper()
+		v, err := types.Instantiate(types.NewContext(), origin, []types.Type{arg}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	mainPkg := types.NewPackage("main", "main")
+	mainObj := types.NewTypeName(token.NoPos, mainPkg, "M", nil)
+	mainPkg.Scope().Insert(mainObj)
+	mainNamed := types.NewNamed(mainObj, types.Typ[types.Int], nil)
+	otherPkg := types.NewPackage("example.com/other", "other")
+	otherObj := types.NewTypeName(token.NoPos, otherPkg, "O", nil)
+	otherPkg.Scope().Insert(otherObj)
+	otherNamed := types.NewNamed(otherObj, types.Typ[types.Int], nil)
+	nType := p.Scope().Lookup("N").Type()
+	for _, tc := range []struct {
+		typ  types.Type
+		want string
+	}{
+		{instance(nType), "test/wire.Box[test/wire.N]"},
+		{instance(types.Typ[types.String]), "test/wire.Box[string]"},
+		{instance(types.Universe.Lookup("error").Type()), "test/wire.Box[error]"},
+		{instance(types.NewSlice(nType)), "test/wire.Box[[]test/wire.N]"},
+		{instance(mainNamed), "test/wire.Box[main.M]"},
+		{instance(types.NewSlice(mainNamed)), "test/wire.Box[[]main.M]"},
+		{instance(otherNamed), "test/wire.Box[example.com/other.O]"},
+		{instance(types.NewSlice(otherNamed)), "test/wire.Box[[]example.com/other.O]"},
+	} {
+		if got := typeArgName(tc.typ); got != tc.want {
+			t.Errorf("typeArgName(%v) = %q; want %q", tc.typ, got, tc.want)
+		}
+	}
+}

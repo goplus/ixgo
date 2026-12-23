@@ -50,6 +50,7 @@ type Options struct {
 	BoundGlobals   func(map[string]interp.Value)
 	ReuseNamedType func(*types.Named) reflect.Type
 	BoundNamedType func(*types.Named, reflect.Type)
+	ForceNamedType func(bc.TypeID) bool
 	// BoundCode may attach revision-local hooks before code is published.
 	BoundCode func(int, *interp.Function, bytecodeexec.Code, func(bc.TypeID) (reflect.Type, error)) error
 
@@ -313,10 +314,22 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			if err != nil {
 				return nil, err
 			}
-			if n, ok := t.(*types.Named); ok {
-				if rt, ok, _ := record.LookupCache(n); ok {
-					opts.BoundNamedType(n, rt)
-				}
+			n, ok := t.(*types.Named)
+			if !ok {
+				continue
+			}
+			if t, ok, _ := record.LookupCache(n); ok {
+				opts.BoundNamedType(n, t)
+				continue
+			}
+			if opts.ForceNamedType == nil || !opts.ForceNamedType(bc.TypeID(id+1)) {
+				continue
+			}
+			if _, err := rt(bc.TypeID(id + 1)); err != nil {
+				return nil, err
+			}
+			if t, ok, _ := record.LookupCache(n); ok {
+				opts.BoundNamedType(n, t)
 			}
 		}
 	}

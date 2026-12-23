@@ -3,6 +3,7 @@ package bytecodeexec
 import (
 	"fmt"
 	"go/token"
+	"math"
 	"reflect"
 	"unsafe"
 
@@ -203,27 +204,48 @@ func convertFloatToInt(v reflect.Value, target reflect.Type) (any, bool) {
 		return nil, false
 	}
 	x := v.Float()
+	out := reflect.New(target).Elem()
 	if target.Kind() >= reflect.Int && target.Kind() <= reflect.Int64 {
 		bits := target.Bits()
-		limit := uint64(1) << (bits - 1)
-		if x < -float64(limit) {
-			x = -float64(limit)
-		} else if x >= float64(limit) {
-			x = float64(limit - 1)
+		if bits == 64 {
+			const min, limit = -9223372036854775808.0, 9223372036854775808.0
+			switch {
+			case x < min:
+				out.SetInt(math.MinInt64)
+			case x >= limit:
+				out.SetInt(math.MaxInt64)
+			default:
+				out.SetInt(int64(x))
+			}
+			return out.Interface(), true
 		}
-		out := reflect.New(target).Elem()
-		out.SetInt(int64(x))
+		limit := uint64(1) << (bits - 1)
+		switch {
+		case x < -float64(limit):
+			out.SetInt(-int64(limit))
+		case x >= float64(limit):
+			out.SetInt(int64(limit - 1))
+		default:
+			out.SetInt(int64(x))
+		}
 		return out.Interface(), true
 	}
 	bits := target.Bits()
-	limit := uint64(1) << bits
-	if x < 0 {
-		x = float64(limit - 1)
-	} else if x >= float64(limit) {
-		x = float64(limit - 1)
+	if bits == 64 {
+		const limit = 18446744073709551616.0 // 2^64
+		if x < 0 || x >= limit {
+			out.SetUint(math.MaxUint64)
+		} else {
+			out.SetUint(uint64(x))
+		}
+		return out.Interface(), true
 	}
-	out := reflect.New(target).Elem()
-	out.SetUint(uint64(x))
+	limit := uint64(1) << bits
+	if x < 0 || x >= float64(limit) {
+		out.SetUint(limit - 1)
+	} else {
+		out.SetUint(uint64(x))
+	}
 	return out.Interface(), true
 }
 

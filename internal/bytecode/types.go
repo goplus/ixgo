@@ -234,7 +234,7 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 				local := false
 				for i := range args {
 					arg := t.TypeArgs().At(i)
-					args[i] = types.TypeString(arg, func(p *types.Package) string { return p.Path() })
+					args[i] = typeArgName(arg)
 					local = local || typeHasLocalScope(arg)
 				}
 				if local || n.Scope != 0 { // RuntimeTypeNames supplies the instantiated local spelling.
@@ -707,6 +707,41 @@ func ValidateTypes(p *Program) (*TypeDecoder, error) {
 
 // ValidateProgram checks the description and complete type graph.
 func ValidateProgram(p *Program) error { _, err := ValidateTypes(p); return err }
+
+// typeArgName spells a generic type argument the way runtime types record it:
+// named types include their package path recursively with no spaces.
+func typeArgName(t types.Type) string {
+	t = types.Unalias(t)
+	if named, ok := t.(*types.Named); ok {
+		obj := named.Obj()
+		var path string
+		if pkg := obj.Pkg(); pkg != nil {
+			if pkg.Name() == "main" {
+				path = "main"
+			} else {
+				path = pkg.Path()
+			}
+		}
+		name := obj.Name()
+		if args := named.TypeArgs(); args.Len() != 0 {
+			parts := make([]string, args.Len())
+			for i := range parts {
+				parts[i] = typeArgName(args.At(i))
+			}
+			name += "[" + strings.Join(parts, ",") + "]"
+		}
+		if path != "" {
+			return path + "." + name
+		}
+		return name
+	}
+	return types.TypeString(t, func(p *types.Package) string {
+		if p.Name() == "main" {
+			return "main"
+		}
+		return p.Path()
+	})
+}
 
 // Follow argument expressions, not named underlying types: a package-level
 // name retains its identity even when its implementation references locals.
