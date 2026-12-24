@@ -36,9 +36,28 @@ func New(state any, calls *Calls) Val {
 	return Val{state: state, calls: calls}
 }
 
-func (v Val) Call(args ...any) any { return v.calls.Call(v.state, args, false) }
+func (v Val) requireCalls() *Calls {
+	if v.calls == nil {
+		panic("directfunc: Val has no Calls")
+	}
+	return v.calls
+}
 
-func (v Val) CallDiscard(args ...any) { v.calls.Call(v.state, args, true) }
+func (v Val) Call(args ...any) any {
+	c := v.requireCalls()
+	if c.Call == nil {
+		panic("directfunc: Calls.Call is nil")
+	}
+	return c.Call(v.state, args, false)
+}
+
+func (v Val) CallDiscard(args ...any) {
+	c := v.requireCalls()
+	if c.Call == nil {
+		panic("directfunc: Calls.Call is nil")
+	}
+	c.Call(v.state, args, true)
+}
 
 func (v Val) Call1(a0 any) any {
 	if v.calls != nil && v.calls.Call1 != nil {

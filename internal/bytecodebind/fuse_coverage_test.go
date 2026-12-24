@@ -151,6 +151,16 @@ func TestOptimizeNumericBranchesEdges(t *testing.T) {
 	optimizeNumericBranches(&ex.NumericCode{Code: code})
 
 	code = []ex.NumberInstruction{
+		{Op: ex.NumberJump, Dst: 9, PCs: [2]obj.PC{1, 0}},
+		{Op: ex.NumberBranchLess, Dst: 7, X: 0, Y: 0, PCs: [2]obj.PC{2, 2}},
+		{Op: ex.NumberNop},
+	}
+	optimizeNumericBranches(&ex.NumericCode{Code: code})
+	if code[0].Op != ex.NumberBranchLess || code[0].Dst != 7 {
+		t.Fatalf("tail duplication did not copy Dst: %+v", code[0])
+	}
+
+	code = []ex.NumberInstruction{
 		{Op: ex.NumberFloat64Add, Dst: 1, X: 2, Y: 3},
 		{Op: ex.NumberIf, X: 1, Y: 4},
 	}

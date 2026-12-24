@@ -143,6 +143,118 @@ func TestRunObjectOpNilAndBounds(t *testing.T) {
 	}
 }
 
+func TestNumericObjectArgValidation(t *testing.T) {
+	type S struct{ X int }
+	sType := reflect.TypeFor[*S]()
+	if !numericObjectArgOK(nil, sType) || !numericObjectArgOK(&S{}, sType) {
+		t.Fatal("valid pointer object argument rejected")
+	}
+	if numericObjectArgOK(42, sType) || numericObjectArgOK(&S{}, reflect.TypeFor[*struct{ Y int }]()) {
+		t.Fatal("mismatched object argument accepted")
+	}
+	if numericObjectArgOK(nil, reflect.TypeFor[S]()) || !numericObjectArgOK(nil, reflect.TypeFor[error]()) {
+		t.Fatal("nilability check failed")
+	}
+	if !numericObjectArgOK(42, reflect.TypeFor[any]()) {
+		t.Fatal("interface object argument rejected")
+	}
+
+	fn := interp.New(interp.Config{}).ReserveFunction(1, 1, 0, 2)
+	fallback := &NumericCode{
+		Results:  []reflect.Type{reflect.TypeFor[int]()},
+		Args:     []reflect.Type{nil},
+		ArgTypes: []reflect.Type{sType},
+		ArgObjs:  []int32{0},
+		Fallback: Code{{Op: obj.OpReturn}},
+	}
+	fr := fn.NewFrame()
+	fr.Stack[1] = 42
+	fallback.Run(fr)
+	if fr.PC != obj.InvalidPC {
+		t.Fatalf("object argument mismatch did not use fallback, PC = %v", fr.PC)
+	}
+}
+
+func TestRunObjectOpCompareNil(t *testing.T) {
+	fr := newObjectOpTestFrame()
+	type pair struct{ A, B int }
+	typ := reflect.TypeFor[pair]()
+	cmp := BindComparer(typ)
+	if cmp == nil {
+		t.Fatal("BindComparer(pair) = nil")
+	}
+	p := &NumericCode{
+		ObjectOps:   []NumberObjectOp{{Dst: 0, Src: 0, Src2: 1, Cmp: 0, Type: typ}},
+		Comparators: []Comparer{cmp},
+		Fallback:    Code{{}},
+	}
+	d := &NumberInstruction{Op: NumberObjectCompare, Obj: 0}
+	run := func(objs []any, flags uint8) uint64 {
+		p.ObjectOps[0].Flags = flags
+		regs := make([]uint64, 1)
+		p.runObjectOp(fr, d, regs, objs, nil, &numericObjectScratch{})
+		return regs[0]
+	}
+	if got := run([]any{nil, nil}, 0); got != 1 {
+		t.Fatalf("nil == nil = %d, want 1", got)
+	}
+	if got := run([]any{nil, pair{}}, 0); got != 1 {
+		t.Fatalf("nil == zero = %d, want 1", got)
+	}
+	if got := run([]any{nil, pair{A: 1}}, 0); got != 0 {
+		t.Fatalf("nil == nonzero = %d, want 0", got)
+	}
+	if got := run([]any{pair{}, pair{}}, 0); got != 1 {
+		t.Fatalf("zero == zero = %d, want 1", got)
+	}
+	if got := run([]any{nil, pair{}}, ObjectCompareNotEqual); got != 0 {
+		t.Fatalf("nil != zero = %d, want 0", got)
+	}
+	if got := run([]any{nil, pair{A: 1}}, ObjectCompareNotEqual); got != 1 {
+		t.Fatalf("nil != nonzero = %d, want 1", got)
+	}
+}
+
+func TestRunObjectOpRangeLazyKeyVal(t *testing.T) {
+	fr := newObjectOpTestFrame()
+	mapType := reflect.TypeFor[map[int]string]()
+	p := &NumericCode{
+		ObjectOps: []NumberObjectOp{{Src: 0, Iter: 0, Type: mapType}},
+		Fallback:  Code{{}},
+	}
+	d := &NumberInstruction{Op: NumberRange, Obj: 0}
+	iters := make([]numericIter, 1)
+	objs := []any{map[int]string{1: "a"}, nil}
+	regs := make([]uint64, 2)
+	p.runObjectOp(fr, d, regs, objs, iters, &numericObjectScratch{})
+	if iters[0].key.IsValid() || iters[0].val.IsValid() {
+		t.Fatal("range allocated key/value before they were requested")
+	}
+
+	// Key-only iteration allocates and fills only the key.
+	p.ObjectOps[0] = NumberObjectOp{Iter: 0, OK: 0, Key: 1, Val: -1, Type: mapType, Kind1: uint8(reflect.Int)}
+	d.Op = NumberNext
+	p.runObjectOp(fr, d, regs, objs, iters, &numericObjectScratch{})
+	if regs[0] != 1 || regs[1] != 1 || !iters[0].key.IsValid() || iters[0].val.IsValid() {
+		t.Fatalf("key-only next = ok %d key %d keyValid %v valValid %v", regs[0], regs[1], iters[0].key.IsValid(), iters[0].val.IsValid())
+	}
+
+	// Value-only iteration allocates and fills only the value.
+	iters = make([]numericIter, 1)
+	p.ObjectOps[0] = NumberObjectOp{Src: 0, Iter: 0, Type: mapType}
+	d.Op = NumberRange
+	p.runObjectOp(fr, d, regs, objs, iters, &numericObjectScratch{})
+	p.ObjectOps[0] = NumberObjectOp{Iter: 0, OK: 0, Key: -1, Val: 1, Type: mapType, Flags: ObjectValIsObject, ValBox: func(v reflect.Value) interp.Value { return v.Interface() }}
+	d.Op = NumberNext
+	p.runObjectOp(fr, d, regs, objs, iters, &numericObjectScratch{})
+	if regs[0] != 1 || iters[0].key.IsValid() || !iters[0].val.IsValid() {
+		t.Fatalf("value-only next = ok %d keyValid %v valValid %v", regs[0], iters[0].key.IsValid(), iters[0].val.IsValid())
+	}
+	if got, ok := objs[1].(string); !ok || got != "a" {
+		t.Fatalf("value-only result = %#v, want a", objs[1])
+	}
+}
+
 func TestNumericRunScalarAndFallbackEdges(t *testing.T) {
 	i := interp.New(interp.Config{})
 	fn := i.ReserveFunction(1, 1, 0, 2)

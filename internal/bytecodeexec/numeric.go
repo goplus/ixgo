@@ -243,13 +243,15 @@ type NumericHostArg struct {
 type NumericHostCall func(a0, a1 uint64) uint64
 
 // NumericDirectHostCall invokes a direct-call adapter with unboxed scalar
-// arguments. It boxes arguments into the activation frame before calling the
-// adapter, so it still requires a real interpreter frame.
+// arguments. It boxes dynamic arguments into the activation frame before
+// calling the adapter, so it requires a real interpreter frame and may
+// allocate interface values for each dynamic argument.
 type NumericDirectHostCall func(fr *interp.Frame, a0, a1 uint64) uint64
 
 // BindDirectHostCall wraps a direct-call adapter as an unboxed fast host call.
 // dynamicMask marks the arguments loaded from numeric registers; constant
-// arguments are already materialized in the frame's stack slots.
+// arguments are already materialized in the frame's stack slots. Dynamic
+// arguments are boxed into the frame with reflectedNumber before each call.
 func BindDirectHostCall(adapter reg.DirectCallAdapter, argRegs []obj.Register, argTypes []reflect.Type, dynamicMask uint8, resultReg obj.Register, result reflect.Type, kind reflect.Kind) NumericDirectHostCall {
 	regs := append([]obj.Register(nil), argRegs...)
 	types := append([]reflect.Type(nil), argTypes...)
@@ -283,6 +285,27 @@ type NumericHostSite struct {
 	ArgRegs    []obj.Register
 	ResultReg  obj.Register
 	PC         obj.PC
+}
+
+// numericObjectArgOK reports whether a boxed object argument can be used as
+// the declared object type. A nil value is valid for nilable target types,
+// matching objectReflectValue's zero-value convention.
+func numericObjectArgOK(v any, typ reflect.Type) bool {
+	if typ == nil {
+		return true
+	}
+	if v == nil {
+		switch typ.Kind() {
+		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
+			return true
+		}
+		return false
+	}
+	vt := reflect.TypeOf(v)
+	if vt == typ {
+		return true
+	}
+	return typ.Kind() == reflect.Interface && vt.Implements(typ)
 }
 
 // numericArgBits converts a boxed argument using its statically known kind,
@@ -393,6 +416,7 @@ type NumericCode struct {
 	InitialComplex          []complex128
 	Memory                  []unsafe.Pointer
 	Args, Results           []reflect.Type
+	ArgTypes                []reflect.Type
 	ArgRegs                 []obj.Register
 	ArgObjs                 []int32
 	Code                    []NumberInstruction
@@ -459,6 +483,13 @@ func (p *NumericCode) Run(fr *interp.Frame) {
 	for j, typ := range p.Args {
 		v := fr.Stack[len(p.Results)+j]
 		if j < len(p.ArgObjs) && p.ArgObjs[j] >= 0 {
+			if j < len(p.ArgTypes) && !numericObjectArgOK(v, p.ArgTypes[j]) {
+				if fr.RawResult {
+					return
+				}
+				p.runFallback(fr)
+				return
+			}
 			objs[p.ArgObjs[j]] = v
 			continue
 		}

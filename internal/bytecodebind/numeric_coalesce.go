@@ -273,7 +273,6 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		pc   int
 		dst  int
 		srcs []int
-		wide bool
 	}
 	var groups []phiMoveGroup
 	for pc := range plan.Code {
@@ -286,14 +285,16 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			continue
 		}
 		byDst := make(map[int][]int)
+		skipGroups := false
 		for _, e := range d.Edges {
 			pred := int(e.Pred)
 			if pred < 0 || pred >= nb {
 				return
 			}
 			if e.Pred == int32(b) {
-				// A self-loop phi would need special handling; skip coalescing.
-				return
+				// Keep this phi's defs and uses for liveness, but do not
+				// coalesce a self-loop phi.
+				skipGroups = true
 			}
 			for _, m := range e.Narrow {
 				dst, src := int(m.Dst), int(m.Src)
@@ -324,8 +325,11 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 				}
 			}
 		}
+		if skipGroups {
+			continue
+		}
 		for dst, srcs := range byDst {
-			groups = append(groups, phiMoveGroup{pc: pc, dst: dst, srcs: srcs, wide: dst >= narrow})
+			groups = append(groups, phiMoveGroup{pc: pc, dst: dst, srcs: srcs})
 		}
 	}
 	if len(groups) == 0 {
@@ -509,9 +513,9 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			defCount[dst]++
 		}
 	}
-	// Argument registers are initialized from the caller and are not represented
-	// by plan.Initial, so they must never participate in coalescing. Keeping them
-	// fixed also lets callers bound earlier keep the ArgRegs offsets they captured.
+	// Argument registers are written from the caller after plan.Initial is
+	// copied, and callers captured their ArgRegs offsets at bind time, so they
+	// must never participate in coalescing.
 	argReg := make([]bool, total)
 	for j, r := range plan.ArgRegs {
 		if j < len(plan.ArgObjs) && plan.ArgObjs[j] >= 0 {

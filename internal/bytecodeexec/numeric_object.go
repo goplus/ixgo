@@ -210,10 +210,6 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 		it.iter.Reset(m)
 		it.isString = false
 		it.done = false
-		if !it.key.IsValid() {
-			it.key = reflect.New(op.Type.Key()).Elem()
-			it.val = reflect.New(op.Type.Elem()).Elem()
-		}
 	case NumberNext:
 		it := &iters[op.Iter]
 		if it.isString {
@@ -262,8 +258,18 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 		ok := false
 		if !it.done && it.iter.Next() {
 			ok = true
-			it.key.SetIterKey(&it.iter)
-			it.val.SetIterValue(&it.iter)
+			if op.Key >= 0 {
+				if !it.key.IsValid() {
+					it.key = reflect.New(op.Type.Key()).Elem()
+				}
+				it.key.SetIterKey(&it.iter)
+			}
+			if op.Val >= 0 {
+				if !it.val.IsValid() {
+					it.val = reflect.New(op.Type.Elem()).Elem()
+				}
+				it.val.SetIterValue(&it.iter)
+			}
 		} else {
 			it.done = true
 		}
@@ -359,8 +365,25 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 		regs[op.Dst] = readScalarBits(ptr, op.Type)
 	case NumberObjectCompare:
 		p1, p2 := xtype.Pointer(objs[op.Src]), xtype.Pointer(objs[op.Src2])
-		if op.Flags&ObjectCompareDeref != 0 && (p1 == nil || p2 == nil) {
-			raiseNil()
+		if p1 == nil || p2 == nil {
+			if op.Flags&ObjectCompareDeref != 0 {
+				raiseNil()
+			}
+			if p1 == nil && p2 == nil {
+				regs[op.Dst] = bit(op.Flags&ObjectCompareNotEqual == 0)
+				break
+			}
+			if op.Type == nil {
+				regs[op.Dst] = bit(op.Flags&ObjectCompareNotEqual != 0)
+				break
+			}
+			// A nil object slot is the zero value of the compared type.
+			zero := reflect.New(op.Type).Elem()
+			if p1 == nil {
+				p1 = unsafe.Pointer(zero.UnsafeAddr())
+			} else {
+				p2 = unsafe.Pointer(zero.UnsafeAddr())
+			}
 		}
 		same := p.Comparators[op.Cmp](p1, p2)
 		if op.Flags&ObjectCompareNotEqual != 0 {

@@ -17,10 +17,12 @@
 // Package directfunc provides helpers for registering custom DirectFunc
 // callback signatures.
 //
-// Common callback signatures, including scalar func() T results, are
-// registered by github.com/goplus/ixgo/backend/runtime/directfunc and are
-// imported by ixgo automatically. Use this package when adding signatures or
-// result types beyond the built-in set:
+// On the default gc build, common callback signatures, including scalar
+// func() T results, are registered by
+// github.com/goplus/ixgo/backend/runtime/directfunc, which the root ixgo
+// package imports automatically. Standalone backend embedders must import that
+// package themselves; LLGo builds disable its built-in makers. Use this package
+// when adding signatures or result types beyond the built-in set:
 //
 //	directfunc.RegisterResult[MyResult]()
 //	directfunc.Register(func(c directfunc.Val) func(int) int {

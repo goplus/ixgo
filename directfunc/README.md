@@ -1,13 +1,16 @@
 # Direct funcs
 
-On the default gc build, common callback signatures are built into ixgo through
-`github.com/goplus/ixgo/backend/runtime/directfunc` and need no import. The llgo
-build disables built-in direct makers because bound method values lose their
-receiver state when copied through reflection; there callbacks fall back to
-`reflect.MakeFunc` unless the host registers a maker explicitly. Use this
-package when registering a custom signature or result type by embedding
-`directfunc.Val` and binding a method. Custom registrations override built-ins
-regardless of package initialization order.
+On the default gc build, importing the root `github.com/goplus/ixgo` package
+registers common callback signatures automatically through
+`github.com/goplus/ixgo/backend/runtime/directfunc`, so callers using `ixgo`
+need no extra import. Standalone backend embedders such as
+`backend/bytecode/runner` must import `backend/runtime/directfunc` themselves
+(`cmd/ixbc` does this). The llgo build disables built-in direct makers because
+bound method values lose their receiver state when copied through reflection;
+there callbacks fall back to `reflect.MakeFunc` unless the host registers a
+maker explicitly. Use this package when registering a custom signature or
+result type by embedding `directfunc.Val` and binding a method. Custom
+registrations override built-ins regardless of package initialization order.
 
 Customize a signature with `Register`:
 

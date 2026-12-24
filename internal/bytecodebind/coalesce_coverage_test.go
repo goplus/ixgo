@@ -70,6 +70,26 @@ func TestCoalesceNumericSuccessors(t *testing.T) {
 	), []obj.PC{0, 1})
 }
 
+func TestCoalesceSkipsSelfLoopPhiOnly(t *testing.T) {
+	// A self-loop phi in block 1 must not disable coalescing of the ordinary
+	// phi in block 2.
+	plan := &ex.NumericCode{
+		Initial:  make([]uint64, 4),
+		Fallback: make(ex.Code, 5),
+		Code: []ex.NumberInstruction{
+			{Op: ex.NumberJump, Blocks: [2]int32{1, 0}, PCs: [2]obj.PC{1, 0}},
+			{Op: ex.NumberPhi, Edges: []ex.NumberEdge{{Pred: 1, Narrow: []ex.NumberMove{{Dst: 2, Src: 3}}}}},
+			{Op: ex.NumberIf, X: 0, Blocks: [2]int32{1, 2}},
+			{Op: ex.NumberPhi, Edges: []ex.NumberEdge{{Pred: 1, Narrow: []ex.NumberMove{{Dst: 0, Src: 1}}}}},
+			{Op: ex.NumberReturn, ReturnRegs: []obj.Register{0}},
+		},
+	}
+	coalesceNumeric(plan, []obj.PC{0, 1, 3})
+	if plan.Code[3].Op != ex.NumberNop {
+		t.Fatalf("ordinary phi was not coalesced: %+v", plan.Code[3])
+	}
+}
+
 func TestCoalesceHostRemap(t *testing.T) {
 	fast := ex.NumericHostCall(func(a0, a1 uint64) uint64 { return a0 })
 	plan := &ex.NumericCode{

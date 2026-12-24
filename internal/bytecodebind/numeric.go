@@ -72,12 +72,12 @@ func numericPointer(v any) (unsafe.Pointer, reflect.Type, bool) {
 	return nil, nil, false
 }
 
-func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex) {
+func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex, rt runtimeType) {
 	// Resolve register layouts before instructions so recursive edges can use
 	// their targets' layouts regardless of compilation order.
 	layouts := make(map[*interp.Function]*numberLayout)
 	for j, f := range funcs {
-		if layout := numericLayout(&p.Functions[j], f, dec); layout != nil {
+		if layout := numericLayout(&p.Functions[j], f, dec, rt); layout != nil {
 			layouts[f] = layout
 		}
 	}
@@ -167,7 +167,43 @@ func numericType(t types.Type) reflect.Type {
 	return nil
 }
 
-func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numberLayout {
+// numericArgTypes resolves the declared argument types, including the
+// receiver for method functions, so object arguments can be validated before
+// the numeric plan trusts bind-time offsets and types.
+func numericArgTypes(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex, rt runtimeType) ([]reflect.Type, bool) {
+	sig := fn.Metadata.Signature
+	if sig == nil || f.Signature == 0 {
+		return nil, false
+	}
+	ft, err := rt(f.Signature)
+	if err != nil || ft.Kind() != reflect.Func {
+		return nil, false
+	}
+	var out []reflect.Type
+	if sig.Recv() != nil {
+		recvID := dec.ReceiverType(f.Signature)
+		if recvID == 0 {
+			return nil, false
+		}
+		recv, err := rt(recvID)
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, recv)
+	}
+	if ft.NumIn() != fn.Args-len(out) {
+		return nil, false
+	}
+	for j := 0; j < ft.NumIn(); j++ {
+		out = append(out, ft.In(j))
+	}
+	if len(out) != fn.Args {
+		return nil, false
+	}
+	return out, true
+}
+
+func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex, rt runtimeType) *numberLayout {
 	if fn.HostBound || f.Numeric == nil || f.Recover || f.Env != 0 || len(f.Numeric.Results) != f.Results {
 		return nil
 	}
@@ -262,6 +298,7 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 	plan.Args = kinds[f.Results : f.Results+f.Args]
 	plan.ArgRegs = make([]obj.Register, len(plan.Args))
 	plan.ArgObjs = make([]int32, len(plan.Args))
+	hasObjectArg := false
 	for j, k := range plan.Args {
 		r := obj.Register(f.Results + j)
 		if k == nil {
@@ -270,10 +307,18 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex) *numb
 				return nil
 			}
 			plan.ArgObjs[j] = slot
+			hasObjectArg = true
 			continue
 		}
 		plan.ArgObjs[j] = -1
 		plan.ArgRegs[j] = offsets[r]
+	}
+	if hasObjectArg {
+		argTypes, ok := numericArgTypes(f, fn, dec, rt)
+		if !ok {
+			return nil
+		}
+		plan.ArgTypes = argTypes
 	}
 	canCall := true
 	leaf := len(fn.Blocks) == 1 && len(code) <= 8 && code[len(code)-1].Op == obj.OpReturn
@@ -559,7 +604,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					if d.CompareDeref {
 						flags |= ex.ObjectCompareDeref
 					}
-					idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: a, Src2: b, Cmp: cmpIdx, Flags: flags})
+					idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: a, Src2: b, Cmp: cmpIdx, Flags: flags, Type: d.ScalarTypes[0]})
 					n.Op, n.Obj = ex.NumberObjectCompare, idx
 					continue
 				}
@@ -1012,7 +1057,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 			if !okR {
 				return false
 			}
-			op := ex.NumberObjectOp{PC: int32(pc), Iter: desc.iter, OK: -1, Key: -1, Val: -1, KeyBox: desc.keyBox, ValBox: desc.valBox}
+			op := ex.NumberObjectOp{PC: int32(pc), Iter: desc.iter, OK: -1, Key: -1, Val: -1, KeyBox: desc.keyBox, ValBox: desc.valBox, Type: desc.typ}
 			if d.Next.OK >= 0 {
 				off, kind, ok := scalarOff(d.Next.OK)
 				if !ok || kind != reflect.Bool {

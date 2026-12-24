@@ -306,7 +306,7 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 		target.AssignPCs(len(code))
 	}
 	if !p.GC && opts.Config.ExecutionTracker == nil && !opts.Config.EnableTracing && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
-		bindNumeric(p, funcs, decoder)
+		bindNumeric(p, funcs, decoder, rt)
 	}
 	if opts.SourceMemo != nil && opts.Config.ExecutionTracker == nil && !opts.Config.EnableTracing && opts.Config.Hooks == nil && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
 		bindMemo(funcs, opts.SourceMemo)

@@ -1,6 +1,7 @@
 package bytecodeexec
 
 import (
+	"fmt"
 	"reflect"
 	"unsafe"
 
@@ -332,7 +333,7 @@ func BindConvert(src, target reflect.Type) func(interp.Value) interp.Value {
 		if v, ok := convertNumber(src, target, x); ok {
 			return v
 		}
-		return reflect.Zero(target).Interface()
+		panic(fmt.Sprintf("bytecodeexec: unsupported numeric conversion %v -> %v", src, target))
 	}
 }
 

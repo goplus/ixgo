@@ -39,7 +39,7 @@ func optimizeNumericBranches(plan *ex.NumericCode) {
 		if blockHasPhi(code, int(b.PCs[0])) || blockHasPhi(code, int(b.PCs[1])) {
 			continue
 		}
-		d.Op, d.X, d.Y, d.Z = b.Op, b.X, b.Y, b.Z
+		d.Op, d.Dst, d.X, d.Y, d.Z = b.Op, b.Dst, b.X, b.Y, b.Z
 		d.PCs, d.Blocks = b.PCs, b.Blocks
 	}
 	// Mark instructions reachable as branch targets.

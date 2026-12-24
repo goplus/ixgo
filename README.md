@@ -249,7 +249,10 @@ Optional optimization packages can be enabled with blank imports:
 | [directcall](directcall/README.md) | Speeds up calls to supported standard-library functions with direct-call adapters. Import `ixgo/pkg` or individual export packages separately as needed. |
 | [memo](memo/README.md) | Caches results and supported state transformations for eligible recursive functions and receiver methods. Use `ixgo.DisableMemo` to disable installation for a Context. |
 
-Common DirectFunc callback signatures are built into ixgo. See
+On the default gc build, importing the root `ixgo` package registers common
+DirectFunc callback signatures automatically. LLGo builds disable these
+built-in makers, and standalone backend embedders must import
+`backend/runtime/directfunc` themselves. See
 [directfunc](directfunc/README.md) for registering custom signatures.
 
 ```go

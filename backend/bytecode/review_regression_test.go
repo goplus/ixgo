@@ -508,6 +508,31 @@ func LenPtrArray(p *[4]int) int { return len(p) }
 	}
 }
 
+func TestNumericObjectArgTypeValidation(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+type S struct{ X int }
+func Make() *S { return &S{X: 7} }
+func Field(p *S) int { return p.X }
+`)
+	checkDispatch(t, i, "Field", reflect.TypeFor[*bytecodeexec.NumericCode]())
+	sym, _ := i.GetSymbol("Field")
+	fn, _, _ := i.LookupFunctionValue(sym)
+	plan := fn.Dispatch.(*bytecodeexec.NumericCode)
+	if len(plan.ArgTypes) != 1 || plan.ArgTypes[0] == nil || plan.ArgTypes[0].Kind() != reflect.Pointer {
+		t.Fatalf("Field ArgTypes = %v, want one pointer type", plan.ArgTypes)
+	}
+	p, err := i.RunFunc("Make")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := i.RunFunc("Field", p); err != nil || got != 7 {
+		t.Fatalf("Field(valid) = %v, %v; want 7", got, err)
+	}
+	if _, err := i.RunFunc("Field", 42); err == nil {
+		t.Fatal("Field(mismatched object arg) did not error")
+	}
+}
+
 func TestNumericScalarRunsInHotLoop(t *testing.T) {
 	i := compileNumericObjectTest(t, `package main
 func SumSquares(n int64) int64 {
