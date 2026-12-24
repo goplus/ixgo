@@ -213,11 +213,11 @@ var voidType = reflect.TypeFor[func()]()
 var voidPC = reflect.ValueOf(voidFunc{}.run).Pointer()
 
 func Make(typ reflect.Type, v Val) (reflect.Value, bool) {
-	if typ == voidType && DirectMakers {
-		return reflect.ValueOf(voidFunc{v}.run), true
-	}
 	if maker, ok := lookup(typ); ok {
 		return maker(v), true
+	}
+	if typ == voidType && DirectMakers {
+		return reflect.ValueOf(voidFunc{v}.run), true
 	}
 	return reflect.Value{}, false
 }

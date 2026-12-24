@@ -75,6 +75,7 @@ func compilePerfFrame(tb testing.TB, backend, src string) *interp.Interp {
 	tb.Helper()
 	registerPerfPlainHost()
 	registerPerfHost()
+	// Perf benchmarks use cached-register mode; see test/bench/README.md.
 	ctx := ixgo.NewContext(ixgo.EnableCachedReg | ixgo.SupportMultipleInterp)
 	pkg, err := ctx.LoadFile("frame.go", src)
 	if err != nil {

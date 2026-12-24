@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	_ "github.com/goplus/ixgo/pkg/runtime"
 )
 
 // Compare identical workloads with a baseline commit using GOMAXPROCS=1,

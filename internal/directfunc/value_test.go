@@ -1,6 +1,7 @@
 package directfunc
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -17,4 +18,28 @@ func TestValNilCallsPanicMessage(t *testing.T) {
 		}
 	}()
 	Val{}.Call1(1)
+}
+
+type customVoidFn struct{ Val }
+
+func (f customVoidFn) run() { f.CallDiscard() }
+
+func TestMakeCustomFuncOverridesVoidBuiltin(t *testing.T) {
+	t.Cleanup(IsolateForTest())
+	typ := reflect.TypeFor[func()]()
+	Register(typ, func(v Val) reflect.Value {
+		return reflect.ValueOf(customVoidFn{v}.run)
+	})
+	discarded := false
+	fn, ok := Make(typ, New(nil, &Calls{Call: func(any, []any, bool) any {
+		discarded = true
+		return nil
+	}}))
+	if !ok {
+		t.Fatal("Make(func()) did not find registration")
+	}
+	fn.Interface().(func())()
+	if !discarded {
+		t.Fatal("Make(func()) used the built-in void wrapper instead of the custom registration")
+	}
 }

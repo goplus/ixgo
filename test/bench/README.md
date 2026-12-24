@@ -28,3 +28,17 @@ compares the stack and bytecode backends. Select those with:
 ```bash
 go test -bench 'BenchmarkBackendComparison/.*/(stack|bytecode)/(compile|startup|run)' ./test/bench
 ```
+
+## Performance workload mode
+
+The `BenchmarkPerf*` workloads compile with
+`ixgo.EnableCachedReg | ixgo.SupportMultipleInterp`. `EnableCachedReg` is an
+opt-in mode that enables the stack backend's `CacheFieldAddr` path, while the
+CLI and embedding examples use `ixgo.NewContext(0)`. `SupportMultipleInterp`
+keeps multiple benchmark interpreters alive safely. Compare stack and bytecode
+numbers within this mode, and measure `NewContext(0)` separately before treating
+them as default-mode results.
+
+`BenchmarkPerfTick` invokes the interpreted `Frame` once per iteration from Go,
+so it primarily measures the host-to-interpreter call path rather than loop
+throughput.

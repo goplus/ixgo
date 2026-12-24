@@ -16,6 +16,19 @@ func fuseCompareDeref(code bytecodeexec.Code, blocks []int) {
 	if len(code) < 3 {
 		return
 	}
+	candidate := false
+	for i := 0; i+2 < len(code); i++ {
+		a, b, cmp := &code[i], &code[i+1], &code[i+2]
+		if !a.Skip && !b.Skip && !cmp.Skip &&
+			a.Op == obj.OpUnOp && b.Op == obj.OpUnOp && cmp.Op == obj.OpBinOp &&
+			(cmp.Token == token.EQL || cmp.Token == token.NEQ) {
+			candidate = true
+			break
+		}
+	}
+	if !candidate {
+		return
+	}
 	uses, writes := codeRegs(code)
 	if len(uses) == 0 {
 		return

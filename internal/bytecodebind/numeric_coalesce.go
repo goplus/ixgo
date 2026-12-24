@@ -45,10 +45,6 @@ func (s regSet) forEach(fn func(int)) {
 	}
 }
 
-func complexNumberOp(op ex.NumberOp) bool {
-	return op >= ex.NumberComplexAdd && op <= ex.NumberComplexNotEqual
-}
-
 // fitPhiScratch grows the activation scratch regions needed by a parallel phi
 // edge. Coalescing can turn a formerly sequential edge into a parallel move,
 // so callers must apply this after recomputing Parallel.
@@ -838,7 +834,12 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			d.Dst = mapNarrow(d.Dst)
 		case ex.NumberStoreScalar:
 			d.Y = mapNarrow(d.Y)
-		case ex.NumberScalar, ex.NumberIf, ex.NumberJump, ex.NumberNop,
+		case ex.NumberAdd, ex.NumberSub, ex.NumberMul, ex.NumberLess, ex.NumberEqual,
+			ex.NumberLeq, ex.NumberGtr, ex.NumberGeq, ex.NumberNotEqual,
+			ex.NumberFloat64Add, ex.NumberFloat64Sub, ex.NumberFloat64Mul, ex.NumberFloat64Div,
+			ex.NumberFloat64Less, ex.NumberFloat64Leq, ex.NumberFloat64Gtr, ex.NumberFloat64Geq,
+			ex.NumberFloat64Equal, ex.NumberFloat64NotEqual, ex.NumberFloat64Neg, ex.NumberFloat64Pos,
+			ex.NumberScalar, ex.NumberIf, ex.NumberJump, ex.NumberNop,
 			ex.NumberIntToFloat64, ex.NumberFloat64ToInt,
 			ex.NumberBranchLess, ex.NumberBranchEqual,
 			ex.NumberBranchLeq, ex.NumberBranchGtr, ex.NumberBranchGeq, ex.NumberBranchNotEqual,
@@ -893,11 +894,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			op := &plan.ObjectOps[d.Obj]
 			op.Dst = int32(mapNarrow(obj.Register(op.Dst)))
 		default:
-			if complexNumberOp(d.Op) {
-				d.Dst, d.X, d.Y = mapWide(d.Dst), mapWide(d.X), mapWide(d.Y)
-			} else {
-				d.Dst, d.X, d.Y = mapNarrow(d.Dst), mapNarrow(d.X), mapNarrow(d.Y)
-			}
+			panic("bytecodebind: unsupported numeric op in coalesce remap")
 		}
 	}
 	// ArgRegs is intentionally left unchanged: argReg members were excluded

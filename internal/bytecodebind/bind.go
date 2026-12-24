@@ -584,6 +584,7 @@ func bindInstruction(raw bc.Instruction, f bc.Function, funcs []*interp.Function
 				}
 				if t.Kind() == reflect.Pointer && bytecodeexec.NumericType(t.Elem()) {
 					d.Type = t.Elem()
+					d.OperandType = t
 				}
 			}
 			break
