@@ -8,6 +8,8 @@ import (
 
 var perfBackends = [...]string{"stack", "bytecode"}
 
+var perfSink float64
+
 func TestPerfWorkloads(t *testing.T) {
 	const n = 1024
 	for _, backend := range perfBackends {
@@ -19,6 +21,10 @@ func TestPerfWorkloads(t *testing.T) {
 			host := perfFrame(t, compilePerfFrame(t, backend, perfHostSrc))
 			if got, want := host(n), 3840.0; got != want {
 				t.Fatalf("Host(%d) = %v, want %v", n, got, want)
+			}
+			plainHost := perfFrame(t, compilePerfFrame(t, backend, perfPlainHostSrc))
+			if got, want := plainHost(n), 3840.0; got != want {
+				t.Fatalf("PlainHost(%d) = %v, want %v", n, got, want)
 			}
 			tick := perfFrame(t, compilePerfFrame(t, backend, perfTickSrc))
 			x, y, vx, vy := 0.0, 0.0, 3.25, -2.0
@@ -114,6 +120,24 @@ func BenchmarkPerfHost(b *testing.B) {
 	}
 }
 
+func BenchmarkPerfHostPlain(b *testing.B) {
+	const want = 3840.0
+	for _, backend := range perfBackends {
+		b.Run(backend, func(b *testing.B) {
+			frame := perfFrame(b, compilePerfFrame(b, backend, perfPlainHostSrc))
+			if got := frame(1024); got != want {
+				b.Fatalf("warmup = %v, want %v", got, want)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if got := frame(1024); got != want {
+					b.Fatalf("Frame = %v, want %v", got, want)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkPerfTick(b *testing.B) {
 	for _, backend := range perfBackends {
 		b.Run(backend, func(b *testing.B) {
@@ -123,7 +147,7 @@ func BenchmarkPerfTick(b *testing.B) {
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = frame(1)
+				perfSink = frame(1)
 			}
 		})
 	}
@@ -234,5 +258,32 @@ func TestPerfCompositesUseNumeric(t *testing.T) {
 		if _, ok := fn.Dispatch.(*bytecodeexec.NumericCode); !ok {
 			t.Errorf("%s dispatch = %T, want *bytecodeexec.NumericCode", tc.Name, fn.Dispatch)
 		}
+	}
+}
+
+func TestPerfPlainHostFastPath(t *testing.T) {
+	i := compilePerfFrame(t, "bytecode", perfPlainHostSrc)
+	sym, _ := i.GetSymbol("Frame")
+	fn, _, _ := i.LookupFunctionValue(sym)
+	plan, ok := fn.Dispatch.(*bytecodeexec.NumericCode)
+	if !ok {
+		t.Fatalf("Frame dispatch = %T, want *bytecodeexec.NumericCode", fn.Dispatch)
+	}
+	if len(plan.Hosts) == 0 {
+		t.Fatal("Frame has no numeric host site")
+	}
+	for j := range plan.Hosts {
+		if plan.Hosts[j].Fast == nil {
+			t.Fatalf("host %d has no fast thunk", j)
+		}
+	}
+	fused := false
+	for _, d := range plan.Code {
+		if d.Op == bytecodeexec.NumberHostAddFloat64 {
+			fused = true
+		}
+	}
+	if !fused {
+		t.Fatal("Frame did not fuse the fast host result into the accumulator")
 	}
 }

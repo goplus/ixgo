@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/bytecodeexec"
 	"github.com/visualfc/xtype"
 )
 
@@ -50,6 +51,16 @@ func bindTypeChange(ir, ix register, kx kind, vx value, typ reflect.Type) func(f
 			fr.Set(ir, xtype.ConvertFunc(t, x))
 		}
 	case reflect.Struct, reflect.Array:
+		if bytecodeexec.IsDirectIface(typ) {
+			return func(fr *frame) {
+				x := fr.Get(ix)
+				if x == nil {
+					fr.Set(ir, reflect.Zero(typ).Interface())
+				} else {
+					fr.Set(ir, reflect.ValueOf(x).Convert(typ).Interface())
+				}
+			}
+		}
 		t := xtype.TypeOfType(typ)
 		return func(fr *frame) {
 			x := fr.Get(ix)

@@ -60,6 +60,10 @@ type convNamedStruct struct{ A, B float64 }
 type convPlainStruct struct{ A, B float64 }
 type convNamedArray [4]int
 type convPlainArray [4]int
+type convDirectStruct struct{ P *int }
+type convDirectStructAlias struct{ P *int }
+type convDirectArray [1]*int
+type convDirectArrayAlias [1]*int
 
 func TestBindConvert(t *testing.T) {
 	big := 1e20
@@ -129,6 +133,8 @@ func TestBindConvert(t *testing.T) {
 		{reflect.TypeFor[string](), reflect.TypeFor[convNamedSlice]()},
 		{reflect.TypeFor[string](), reflect.TypeFor[convNamedInt]()},
 		{reflect.TypeFor[uintptr](), reflect.TypeFor[*int]()},
+		{reflect.TypeFor[convDirectStruct](), reflect.TypeFor[convDirectStructAlias]()},
+		{reflect.TypeFor[convDirectArray](), reflect.TypeFor[convDirectArrayAlias]()},
 	} {
 		if fn := BindConvert(tc.src, tc.target); fn != nil {
 			t.Errorf("BindConvert(%v, %v) = non-nil, want nil", tc.src, tc.target)

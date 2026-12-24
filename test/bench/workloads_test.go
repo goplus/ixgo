@@ -2,6 +2,7 @@ package bench_test
 
 import (
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -11,7 +12,25 @@ import (
 	"github.com/goplus/ixgo/reg"
 )
 
-const perfHostPath = "example.org/perfhost"
+const (
+	perfHostPath      = "example.org/perfhost"
+	perfPlainHostPath = "example.org/perfhostplain"
+)
+
+var perfPlainHostOnce sync.Once
+
+func registerPerfPlainHost() {
+	perfPlainHostOnce.Do(func() {
+		reg.RegisterPackage(&reg.Package{
+			Name: "perfhostplain",
+			Path: perfPlainHostPath,
+			Funcs: map[string]reflect.Value{
+				"Move":     reflect.ValueOf(perfMove),
+				"SetXYpos": reflect.ValueOf(perfSetXYpos),
+			},
+		})
+	})
+}
 
 func perfMove(x, y float64) float64 { return x + y }
 
@@ -23,6 +42,7 @@ func perfSetXYpos(x, y float64) {
 
 func compilePerfFrame(tb testing.TB, backend, src string) *interp.Interp {
 	tb.Helper()
+	registerPerfPlainHost()
 	reg.RegisterPackage(&reg.Package{
 		Name: "perfhost",
 		Path: perfHostPath,
@@ -90,6 +110,14 @@ func Frame(n int) float64 {
  return total
 }`
 
+const perfPlainHostSrc = `package main
+import "example.org/perfhostplain"
+func Frame(n int) float64 {
+ total := 0.0
+ for i := 0; i < n; i++ { total += perfhostplain.Move(1.25, 2.5) }
+ return total
+}`
+
 const perfTickSrc = `package main
 import "example.org/perfhost"
 var x, y = 0.0, 0.0
@@ -122,10 +150,8 @@ var perfComposites = [...]struct{ Name, Source string }{
 	{"scalarMap", `package main
 var m map[int]int
 func Frame(n int) float64 {
-	if len(m) != n {
-		m = make(map[int]int, n)
-		for i := 0; i < n; i++ { m[i] = i + 1 }
-	}
+	m = make(map[int]int, n)
+	for i := 0; i < n; i++ { m[i] = i + 1 }
 	s := 0
 	for k, v := range m { s += k + v }
 	return float64(s)
@@ -133,10 +159,8 @@ func Frame(n int) float64 {
 	{"sliceMap", `package main
 var m map[int][]int
 func Frame(n int) float64 {
-	if len(m) != n {
-		m = make(map[int][]int, n)
-		for i := 0; i < n; i++ { m[i] = []int{i + 1} }
-	}
+	m = make(map[int][]int, n)
+	for i := 0; i < n; i++ { m[i] = []int{i + 1} }
 	s := 0
 	for k, v := range m { s += k + v[0] }
 	return float64(s)

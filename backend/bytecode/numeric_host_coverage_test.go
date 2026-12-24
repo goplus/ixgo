@@ -35,9 +35,10 @@ func phVoid2FF(float64, float64)          { plainHostCalls++ }
 func phInt2FF(float64, float64) int       { return 7 }
 func phFloat2FF(float64, float64) float64 { return 1.5 }
 
-func phBadInt8(int8) int8          { return 1 }
-func phBadString(string) string    { return "x" }
-func phBadThree(int, int, int) int { return 1 }
+func phBadInt8(int8) int8                                       { return 1 }
+func phBadString(string) string                                 { return "x" }
+func phBadThree(int, int, int) int                              { return 1 }
+func phBadNine(int, int, int, int, int, int, int, int, int) int { return 1 }
 
 var registerPlainHostOnce sync.Once
 
@@ -71,6 +72,7 @@ func registerPlainHost(t *testing.T) {
 				"BadInt8":     reflect.ValueOf(phBadInt8),
 				"BadString":   reflect.ValueOf(phBadString),
 				"BadThree":    reflect.ValueOf(phBadThree),
+				"BadNine":     reflect.ValueOf(phBadNine),
 			},
 		})
 	})
@@ -140,6 +142,7 @@ func TestPlainHostFastCalls(t *testing.T) {
 	src.WriteString(`func UseBadInt8(n int, x int8) int8 { s := int8(0); for i := 0; i < n; i++ { s += plainhostcov.BadInt8(x) }; return s }
 func UseBadString(n int, s string) string { for i := 0; i < n; i++ { s = plainhostcov.BadString(s) }; return s }
 func UseBadThree(n int) int { s := 0; for i := 0; i < n; i++ { s += plainhostcov.BadThree(1, 2, 3) }; return s }
+func UseBadNine(n int) int { s := 0; for i := 0; i < n; i++ { s += plainhostcov.BadNine(1, 2, 3, 4, 5, 6, 7, 8, 9) }; return s }
 `)
 	i := compileNumericObjectTest(t, src.String())
 	plainHostCalls = 0
@@ -162,8 +165,15 @@ func UseBadThree(n int) int { s := 0; for i := 0; i < n; i++ { s += plainhostcov
 			}
 		}
 		fn, _, _ := i.LookupFunctionValue(sym)
-		if _, ok := fn.Dispatch.(*bytecodeexec.NumericCode); !ok {
+		plan, ok := fn.Dispatch.(*bytecodeexec.NumericCode)
+		if !ok {
 			t.Errorf("%s dispatch = %T, want NumericCode", c.name, fn.Dispatch)
+			continue
+		}
+		for idx := range plan.Hosts {
+			if plan.Hosts[idx].Fast == nil {
+				t.Errorf("%s host %d has no fast thunk", c.name, idx)
+			}
 		}
 	}
 	if plainHostCalls != 7*n {
@@ -177,6 +187,9 @@ func UseBadThree(n int) int { s := 0; for i := 0; i < n; i++ { s += plainhostcov
 	}
 	if got, err := i.RunFunc("UseBadThree", n); err != nil || got != n {
 		t.Fatalf("UseBadThree = %v, %v", got, err)
+	}
+	if got, err := i.RunFunc("UseBadNine", n); err != nil || got != n {
+		t.Fatalf("UseBadNine = %v, %v", got, err)
 	}
 }
 

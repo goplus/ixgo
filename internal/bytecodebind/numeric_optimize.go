@@ -74,6 +74,14 @@ func optimizeNumericBranches(plan *ex.NumericCode) {
 				fused = ex.NumberBranchLessAdd
 			case ex.NumberBranchEqual:
 				fused = ex.NumberBranchEqualAdd
+			case ex.NumberBranchLeq:
+				fused = ex.NumberBranchLeqAdd
+			case ex.NumberBranchGtr:
+				fused = ex.NumberBranchGtrAdd
+			case ex.NumberBranchGeq:
+				fused = ex.NumberBranchGeqAdd
+			case ex.NumberBranchNotEqual:
+				fused = ex.NumberBranchNotEqualAdd
 			default:
 				continue
 			}
@@ -109,9 +117,11 @@ func isConditionalBranch(op ex.NumberOp) bool {
 	switch op {
 	case ex.NumberIf,
 		ex.NumberBranchLess, ex.NumberBranchEqual,
+		ex.NumberBranchLeq, ex.NumberBranchGtr, ex.NumberBranchGeq, ex.NumberBranchNotEqual,
 		ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
 		ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual,
 		ex.NumberBranchLessAdd, ex.NumberBranchEqualAdd,
+		ex.NumberBranchLeqAdd, ex.NumberBranchGtrAdd, ex.NumberBranchGeqAdd, ex.NumberBranchNotEqualAdd,
 		ex.NumberBranchFloat64LessAdd, ex.NumberBranchFloat64LeqAdd, ex.NumberBranchFloat64GtrAdd,
 		ex.NumberBranchFloat64GeqAdd, ex.NumberBranchFloat64EqualAdd, ex.NumberBranchFloat64NotEqualAdd:
 		return true

@@ -196,6 +196,49 @@ func TestFuseNumericHostEdges(t *testing.T) {
 	if plan.Code[0].Op != ex.NumberHostAddInt || plan.Code[0].Y != 3 || plan.Code[1].Op != ex.NumberNop {
 		t.Fatalf("fusion result = %+v, next=%v", plan.Code[0], plan.Code[1].Op)
 	}
+
+	// A slice-load index use keeps the host result alive.
+	plan = newPlan(
+		ex.NumberInstruction{Op: ex.NumberHost, Dst: 1, X: 0},
+		ex.NumberInstruction{Op: ex.NumberAdd, Dst: 2, X: 1, Y: 3},
+		ex.NumberInstruction{Op: ex.NumberSliceLoad, Obj: 0},
+	)
+	plan.ObjectOps = []ex.NumberObjectOp{{Dst: 3, Src: 0, Src2: 1}}
+	fuseNumericHost(plan)
+	if plan.Code[0].Op != ex.NumberHost {
+		t.Fatalf("fused host with slice-load index use: %v", plan.Code[0].Op)
+	}
+}
+
+func TestFuseNumericBranchesUsesOffsets(t *testing.T) {
+	// Two consumers of a comparison result prevent branch fusion.
+	plan := &ex.NumericCode{
+		Initial:  make([]uint64, 3),
+		Fallback: make(ex.Code, 3),
+		Code: []ex.NumberInstruction{
+			{Op: ex.NumberLess, Dst: 1, X: 0, Y: 2},
+			{Op: ex.NumberIf, X: 1, PCs: [2]obj.PC{0, 0}},
+			{Op: ex.NumberIf, X: 1, PCs: [2]obj.PC{0, 0}},
+		},
+	}
+	fuseNumericBranches(plan)
+	if plan.Code[0].Op != ex.NumberLess || plan.Code[1].Op != ex.NumberIf {
+		t.Fatalf("fused comparison with two uses: %+v %+v", plan.Code[0], plan.Code[1])
+	}
+
+	// A single consumer folds the comparison into the branch.
+	plan = &ex.NumericCode{
+		Initial:  make([]uint64, 3),
+		Fallback: make(ex.Code, 2),
+		Code: []ex.NumberInstruction{
+			{Op: ex.NumberLess, Dst: 1, X: 0, Y: 2},
+			{Op: ex.NumberIf, X: 1, PCs: [2]obj.PC{0, 0}},
+		},
+	}
+	fuseNumericBranches(plan)
+	if plan.Code[0].Op != ex.NumberBranchLess || plan.Code[1].Op != ex.NumberNop {
+		t.Fatalf("single-use comparison did not fuse: %+v %+v", plan.Code[0], plan.Code[1])
+	}
 }
 
 func TestFuseCompareDerefEdges(t *testing.T) {

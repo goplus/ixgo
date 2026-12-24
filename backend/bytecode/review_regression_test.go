@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo/internal/bytecodeexec"
+	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/reg"
 )
 
@@ -214,6 +215,79 @@ func registerReviewHost(t *testing.T) {
 	})
 }
 
+func TestNumericBranchFusionUsesOffsets(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func F(s []int, a, b int) int {
+	x := a < b
+	r := 0
+	if x { r += 1 }
+	if x { r += 10 }
+	return r + len(s)
+}
+`)
+	checkDispatch(t, i, "F", reflect.TypeFor[*bytecodeexec.NumericCode]())
+	if got, err := i.RunFunc("F", []int(nil), 1, 2); err != nil || got != 11 {
+		t.Fatalf("F(nil, 1, 2) = %v, %v; want 11", got, err)
+	}
+}
+
+func TestNumericIntComparisons(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func Leq(n int) int { s := 0; for i := 0; i <= n; i++ { s += i }; return s }
+func Gtr(n int) int { s := 0; for i := n; i > 0; i-- { s += i }; return s }
+func Geq(n int) int { s := 0; for i := n; i >= 0; i-- { s += i }; return s }
+func Neq(n int) int { s := 0; for i := 0; i != n; i++ { s += i }; return s }
+`)
+	for _, tc := range []struct {
+		name string
+		n    int
+		want int
+	}{
+		{"Leq", 10, 55}, {"Gtr", 10, 55}, {"Geq", 10, 55}, {"Neq", 10, 45},
+	} {
+		checkDispatch(t, i, tc.name, reflect.TypeFor[*bytecodeexec.NumericCode]())
+		sym, _ := i.GetSymbol(tc.name)
+		fn, _, _ := i.LookupFunctionValue(sym)
+		plan := fn.Dispatch.(*bytecodeexec.NumericCode)
+		for _, d := range plan.Code {
+			if d.Op == bytecodeexec.NumberScalar {
+				t.Fatalf("%s still uses NumberScalar", tc.name)
+			}
+		}
+		if got, err := i.RunFunc(tc.name, tc.n); err != nil || got != tc.want {
+			t.Fatalf("%s(%d) = %v, %v; want %d", tc.name, tc.n, got, err, tc.want)
+		}
+	}
+}
+
+func TestNumericFrameCleanupMode(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func Scalar(n int) int { s := 0; for i := 0; i < n; i++ { s += i }; return s }
+func Objects(m map[int]int, s []int, n int) int {
+	total := 0
+	for i := 0; i < n; i++ {
+		m[i] = i + 1
+		total += len(s)
+	}
+	return total
+}
+`)
+	for _, tc := range []struct {
+		name      string
+		skipLocal bool
+	}{
+		{"Scalar", true},
+		{"Objects", false},
+	} {
+		checkDispatch(t, i, tc.name, reflect.TypeFor[*bytecodeexec.NumericCode]())
+		sym, _ := i.GetSymbol(tc.name)
+		fn, _, _ := i.LookupFunctionValue(sym)
+		if got := fn.CleanupMode == interp.CleanupSkipLocals; got != tc.skipLocal {
+			t.Fatalf("%s CleanupMode = %v, want skip locals %v", tc.name, fn.CleanupMode, tc.skipLocal)
+		}
+	}
+}
+
 func TestHostLoopFastOffRemap(t *testing.T) {
 	registerReviewHost(t)
 	i := compileNumericObjectTest(t, `package main
@@ -236,9 +310,9 @@ func HostLoop(n int, x float64) float64 {
 		if site.Fast == nil {
 			continue
 		}
-		for _, arg := range site.Args {
-			if arg.Index < int32(len(site.FastOff)) && site.FastOff[arg.Index] >= 0 && site.FastOff[arg.Index] != int32(arg.Offset) {
-				t.Fatalf("host %d arg %d: FastOff=%d Offset=%d", idx, arg.Index, site.FastOff[arg.Index], arg.Offset)
+		for argIdx, arg := range site.Args {
+			if argIdx < len(site.FastOff) && site.FastOff[argIdx] >= 0 && site.FastOff[argIdx] != int32(arg.Offset) {
+				t.Fatalf("host %d arg %d: FastOff=%d Offset=%d", idx, argIdx, site.FastOff[argIdx], arg.Offset)
 			}
 		}
 	}

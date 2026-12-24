@@ -305,7 +305,7 @@ func BindConvert(src, target reflect.Type) func(interp.Value) interp.Value {
 			return xtype.ConvertFunc(xt, x)
 		}
 	case reflect.Struct, reflect.Array:
-		if sk != tk {
+		if sk != tk || IsDirectIface(src) || IsDirectIface(target) {
 			return nil
 		}
 		xt := xtype.TypeOfType(target)

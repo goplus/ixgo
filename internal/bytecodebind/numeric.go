@@ -118,8 +118,12 @@ func bindNumeric(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex) {
 		if !rejected[layout.plan] {
 			f.Dispatch = layout.plan
 			// Numeric plans keep their constants in the immutable plan, so a
-			// recycled frame only needs its execution state cleared.
-			f.CleanupMode = interp.CleanupSkipLocals
+			// recycled frame only needs its execution state cleared. Plans with
+			// object slots keep the default cleanup so pooled frames release
+			// their references.
+			if layout.plan.ObjectCount == 0 {
+				f.CleanupMode = interp.CleanupSkipLocals
+			}
 		}
 	}
 }
@@ -607,6 +611,14 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 						n.Op = ex.NumberLess
 					case token.EQL:
 						n.Op = ex.NumberEqual
+					case token.LEQ:
+						n.Op = ex.NumberLeq
+					case token.GTR:
+						n.Op = ex.NumberGtr
+					case token.GEQ:
+						n.Op = ex.NumberGeq
+					case token.NEQ:
+						n.Op = ex.NumberNotEqual
 					}
 				}
 			}
@@ -844,7 +856,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					if site.Result != nil {
 						results = 1
 					}
-					if ht.IsVariadic() || ht.NumIn() != len(d.Args) || ht.NumOut() != results {
+					if ht.IsVariadic() || ht.NumIn() != len(d.Args) || ht.NumOut() != results || len(d.Args) > 2 {
 						return false
 					}
 					for j, r := range d.Args {
@@ -856,27 +868,23 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 						return false
 					}
 				}
-				allArgs := make([]ex.NumericHostArg, 0, len(d.Args))
+				argTypes := make([]reflect.Type, len(d.Args))
 				for j, r := range d.Args {
 					if kinds[r] == nil || offsets[r] < 0 {
 						return false
 					}
-					arg := ex.NumericHostArg{Type: kinds[r], Offset: offsets[r], Slot: r, Index: int32(j)}
+					argTypes[j] = kinds[r]
 					if written[r] || fn.Stack[r] == nil {
-						site.Args = append(site.Args, arg)
+						site.Args = append(site.Args, ex.NumericHostArg{Type: kinds[r], Offset: offsets[r], Slot: r})
 						if j < len(site.FastOff) {
 							site.FastOff[j] = int32(offsets[r])
 						}
-					} else if d.Direct == nil {
-						arg.Const = true
-						arg.Bits = ex.NumericBits(fn.Stack[r])[0]
-						site.ConstArgs[j] = arg.Bits
-						site.HasConst = true
+					} else if d.Direct == nil && j < len(site.ConstArgs) {
+						site.ConstArgs[j] = ex.NumericBits(fn.Stack[r])[0]
 					}
-					allArgs = append(allArgs, arg)
 				}
 				if d.Direct == nil {
-					fast, ok := bindNumericHostCall(d.Host, site.Result, allArgs)
+					fast, ok := bindNumericHostCall(d.Host, site.Result, argTypes)
 					if !ok {
 						return false
 					}
@@ -1138,44 +1146,7 @@ func fuseNumericBranches(plan *ex.NumericCode) {
 	if len(plan.Code) < 2 {
 		return
 	}
-	maxReg := -1
-	note := func(r obj.Register) {
-		if int(r) > maxReg {
-			maxReg = int(r)
-		}
-	}
-	for _, in := range plan.Fallback {
-		note(in.Result)
-		for _, r := range in.Args {
-			note(r)
-		}
-		for _, r := range in.Dests {
-			note(r)
-		}
-		if in.Phi != nil {
-			for _, r := range in.Phi.Sources {
-				note(r)
-			}
-		}
-	}
-	if maxReg < 0 {
-		return
-	}
-	uses := make([]int, maxReg+1)
-	for _, in := range plan.Fallback {
-		for _, r := range in.Args {
-			if r >= 0 {
-				uses[r]++
-			}
-		}
-		if in.Phi != nil {
-			for _, r := range in.Phi.Sources {
-				if r >= 0 {
-					uses[r]++
-				}
-			}
-		}
-	}
+	uses := numericNarrowUses(plan)
 	targeted := make([]bool, len(plan.Code))
 	targeted[0] = true
 	for _, d := range plan.Code {
@@ -1277,9 +1248,11 @@ func buildNumberFast(plan *ex.NumericCode) {
 			f.Target0 = codeToFast[d.PCs[0]]
 			f.Block0 = d.Blocks[0]
 		case ex.NumberIf, ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchLeq, ex.NumberBranchGtr, ex.NumberBranchGeq, ex.NumberBranchNotEqual,
 			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
 			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual,
 			ex.NumberBranchLessAdd, ex.NumberBranchEqualAdd,
+			ex.NumberBranchLeqAdd, ex.NumberBranchGtrAdd, ex.NumberBranchGeqAdd, ex.NumberBranchNotEqualAdd,
 			ex.NumberBranchFloat64LessAdd, ex.NumberBranchFloat64LeqAdd, ex.NumberBranchFloat64GtrAdd,
 			ex.NumberBranchFloat64GeqAdd, ex.NumberBranchFloat64EqualAdd, ex.NumberBranchFloat64NotEqualAdd:
 			f.Target0 = codeToFast[d.PCs[0]]
@@ -1297,6 +1270,14 @@ func numericBranch(op ex.NumberOp) (ex.NumberOp, bool) {
 		return ex.NumberBranchLess, true
 	case ex.NumberEqual:
 		return ex.NumberBranchEqual, true
+	case ex.NumberLeq:
+		return ex.NumberBranchLeq, true
+	case ex.NumberGtr:
+		return ex.NumberBranchGtr, true
+	case ex.NumberGeq:
+		return ex.NumberBranchGeq, true
+	case ex.NumberNotEqual:
+		return ex.NumberBranchNotEqual, true
 	case ex.NumberFloat64Less:
 		return ex.NumberBranchFloat64Less, true
 	case ex.NumberFloat64Leq:

@@ -7,56 +7,84 @@ import (
 	"github.com/goplus/ixgo/internal/obj"
 )
 
-// fuseNumericHost folds a fast host call followed by an addition of its result
-// into one instruction. The host result register must have a single use.
-func fuseNumericHost(plan *ex.NumericCode) {
-	code := plan.Code
-	if len(code) < 2 {
-		return
-	}
+// numericNarrowUses counts reads of narrow scalar registers across the numeric
+// plan. Operands are numeric offsets, so callers must not use fallback register
+// numbers for single-use decisions.
+func numericNarrowUses(plan *ex.NumericCode) []int {
 	uses := make([]int, len(plan.Initial))
 	addUse := func(r obj.Register) {
 		if r >= 0 && int(r) < len(uses) {
 			uses[r]++
 		}
 	}
-	for i := range code {
-		d := &code[i]
+	addMoves := func(moves []ex.NumberMove) {
+		for _, m := range moves {
+			addUse(m.Src)
+		}
+	}
+	for i := range plan.Code {
+		d := &plan.Code[i]
 		switch d.Op {
-		case ex.NumberNop, ex.NumberLoadScalar, ex.NumberJump:
+		case ex.NumberNop, ex.NumberLoadScalar, ex.NumberJump, ex.NumberAlloc,
+			ex.NumberObjectDeref, ex.NumberFieldAddr, ex.NumberSlice, ex.NumberRange,
+			ex.NumberObjectLen, ex.NumberNext, ex.NumberObjectDerefScalar,
+			ex.NumberObjectCompare, ex.NumberFieldLoadScalar,
+			ex.NumberComplexAdd, ex.NumberComplexSub, ex.NumberComplexMul, ex.NumberComplexDiv,
+			ex.NumberComplexNeg, ex.NumberComplexPos, ex.NumberComplexEqual, ex.NumberComplexNotEqual:
 		case ex.NumberStoreScalar:
 			addUse(d.Y)
+		case ex.NumberAdd, ex.NumberSub, ex.NumberMul, ex.NumberLess, ex.NumberEqual,
+			ex.NumberLeq, ex.NumberGtr, ex.NumberGeq, ex.NumberNotEqual,
+			ex.NumberFloat64Add, ex.NumberFloat64Sub, ex.NumberFloat64Mul, ex.NumberFloat64Div,
+			ex.NumberFloat64Less, ex.NumberFloat64Leq, ex.NumberFloat64Gtr, ex.NumberFloat64Geq,
+			ex.NumberFloat64Equal, ex.NumberFloat64NotEqual,
+			ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchLeq, ex.NumberBranchGtr, ex.NumberBranchGeq, ex.NumberBranchNotEqual,
+			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
+			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual:
+			addUse(d.X)
+			addUse(d.Y)
+		case ex.NumberFloat64Neg, ex.NumberFloat64Pos, ex.NumberIntToFloat64, ex.NumberFloat64ToInt,
+			ex.NumberIf:
+			addUse(d.X)
+		case ex.NumberScalar:
+			addUse(d.X)
+			if i < len(plan.Fallback) && plan.Fallback[i].Op == obj.OpBinOp {
+				addUse(d.Y)
+			}
 		case ex.NumberHost:
 			if site := &plan.Hosts[d.X]; len(site.Args) != 0 {
 				for _, arg := range site.Args {
 					addUse(arg.Offset)
 				}
 			}
-		case ex.NumberScalar:
-			addUse(d.X)
-			if plan.Fallback[i].Op == obj.OpBinOp {
-				addUse(d.Y)
-			}
-		case ex.NumberIf:
-			addUse(d.X)
-		case ex.NumberPhi:
-			for _, e := range d.Edges {
-				for _, m := range e.Narrow {
-					addUse(m.Src)
+		case ex.NumberHostAddFloat64, ex.NumberHostAddInt:
+			if site := &plan.Hosts[d.X]; len(site.Args) != 0 {
+				for _, arg := range site.Args {
+					addUse(arg.Offset)
 				}
 			}
+			addUse(d.Y)
+		case ex.NumberPhi:
+			for _, e := range d.Edges {
+				addMoves(e.Narrow)
+			}
 		case ex.NumberReturn:
-			for _, r := range d.ReturnRegs {
+			for j, r := range d.ReturnRegs {
+				if j < len(d.ReturnObjs) && d.ReturnObjs[j] >= 0 {
+					continue
+				}
 				addUse(r)
 			}
 		case ex.NumberCall, ex.NumberCallLeaf:
-			for _, m := range d.CallArgs.Narrow {
-				addUse(m.Src)
-			}
-		case ex.NumberHostAddFloat64, ex.NumberHostAddInt:
-		case ex.NumberObjectDeref, ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice,
-			ex.NumberRange, ex.NumberObjectLen, ex.NumberNext, ex.NumberObjectDerefScalar,
-			ex.NumberObjectCompare, ex.NumberSliceLoad, ex.NumberFieldLoadScalar:
+			addMoves(d.CallArgs.Narrow)
+		case ex.NumberBranchLessAdd, ex.NumberBranchEqualAdd,
+			ex.NumberBranchLeqAdd, ex.NumberBranchGtrAdd, ex.NumberBranchGeqAdd, ex.NumberBranchNotEqualAdd,
+			ex.NumberBranchFloat64LessAdd, ex.NumberBranchFloat64LeqAdd, ex.NumberBranchFloat64GtrAdd,
+			ex.NumberBranchFloat64GeqAdd, ex.NumberBranchFloat64EqualAdd, ex.NumberBranchFloat64NotEqualAdd:
+			addUse(d.X)
+			addUse(d.Y)
+			addUse(d.Z)
 		case ex.NumberMakeMap:
 			if op := &plan.ObjectOps[d.Obj]; op.Src >= 0 {
 				addUse(obj.Register(op.Src))
@@ -73,7 +101,7 @@ func fuseNumericHost(plan *ex.NumericCode) {
 			if op.Flags&ex.ObjectValIsObject == 0 {
 				addUse(obj.Register(op.Val))
 			}
-		case ex.NumberIndexAddr:
+		case ex.NumberIndexAddr, ex.NumberSliceLoad:
 			addUse(obj.Register(plan.ObjectOps[d.Obj].Src2))
 		default:
 			addUse(d.X)
@@ -83,6 +111,17 @@ func fuseNumericHost(plan *ex.NumericCode) {
 			}
 		}
 	}
+	return uses
+}
+
+// fuseNumericHost folds a fast host call followed by an addition of its result
+// into one instruction. The host result register must have a single use.
+func fuseNumericHost(plan *ex.NumericCode) {
+	code := plan.Code
+	if len(code) < 2 {
+		return
+	}
+	uses := numericNarrowUses(plan)
 	targeted := make([]bool, len(code))
 	targeted[0] = true
 	for i := range code {

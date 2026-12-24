@@ -125,6 +125,38 @@ func Check() bool {
 	}
 }
 
+func TestDirectInterfaceConversions(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	ctx.Backend = "bytecode"
+	vm, err := ctx.LoadInterp("convert.go", `package main
+type A struct{ P *int }
+type B struct{ P *int }
+type ArrA [1]*int
+type ArrB [1]*int
+func Check() bool {
+	var a A
+	if B(a).P != nil {
+		return false
+	}
+	x := 7
+	b := B(A{&x})
+	c := A{&x}
+	d := B(c)
+	e := ArrB(ArrA{&x})
+	f := ArrA{&x}
+	g := ArrB(f)
+	return b.P == &x && d.P == &x && e[0] == &x && g[0] == &x
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vm.UnsafeRelease()
+	got, err := vm.RunFunc("Check")
+	if err != nil || got != true {
+		t.Fatalf("Check = %v, %v", got, err)
+	}
+}
+
 func TestBoxedEquality(t *testing.T) {
 	ctx := ixgo.NewContext(0)
 	ctx.Backend = "bytecode"

@@ -8,14 +8,8 @@ import (
 	ex "github.com/goplus/ixgo/internal/bytecodeexec"
 )
 
-type hostArg = ex.NumericHostArg
-
-func hostArgs(types ...reflect.Type) []ex.NumericHostArg {
-	args := make([]ex.NumericHostArg, len(types))
-	for i, t := range types {
-		args[i] = ex.NumericHostArg{Type: t}
-	}
-	return args
+func hostArgs(types ...reflect.Type) []reflect.Type {
+	return types
 }
 
 func TestBindNumericHostCall(t *testing.T) {
@@ -25,7 +19,7 @@ func TestBindNumericHostCall(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		result reflect.Type
-		args   []ex.NumericHostArg
+		args   []reflect.Type
 		host   reflect.Value
 		x0, x1 uint64
 		want   uint64
@@ -66,6 +60,9 @@ func TestBindNumericHostCall(t *testing.T) {
 		t.Fatal("void host functions were not called")
 	}
 	// Reject unsupported shapes.
+	if call, ok := bindNumericHostCall(reflect.ValueOf(func() {}), nil, hostArgs(make([]reflect.Type, 3)...)); ok || call != nil {
+		t.Fatalf("3 args accepted: %v, %v", call, ok)
+	}
 	if call, ok := bindNumericHostCall(reflect.ValueOf(func() {}), nil, hostArgs(make([]reflect.Type, 9)...)); ok || call != nil {
 		t.Fatalf("9 args accepted: %v, %v", call, ok)
 	}
@@ -78,7 +75,7 @@ func TestBindNumericHostCall(t *testing.T) {
 	// Wrong function value for each supported key hits the assertion failure path.
 	types := []struct {
 		result reflect.Type
-		args   []ex.NumericHostArg
+		args   []reflect.Type
 	}{
 		{nil, nil}, {intT, nil}, {floatT, nil},
 		{nil, hostArgs(intT)}, {intT, hostArgs(intT)}, {floatT, hostArgs(intT)},
@@ -130,7 +127,7 @@ func TestNumericPointer(t *testing.T) {
 
 func TestNumericBranch(t *testing.T) {
 	for _, op := range []ex.NumberOp{
-		ex.NumberLess, ex.NumberEqual,
+		ex.NumberLess, ex.NumberEqual, ex.NumberLeq, ex.NumberGtr, ex.NumberGeq, ex.NumberNotEqual,
 		ex.NumberFloat64Less, ex.NumberFloat64Leq, ex.NumberFloat64Gtr,
 		ex.NumberFloat64Geq, ex.NumberFloat64Equal, ex.NumberFloat64NotEqual,
 	} {

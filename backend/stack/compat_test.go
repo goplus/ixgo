@@ -46,6 +46,32 @@ func missingMethod() { var x any = 1; _ = x.(M) }
 	}
 }
 
+func TestStackDirectInterfaceConversions(t *testing.T) {
+	i := compileStackCase(t, "directconvert", `package main
+type A struct{ P *int }
+type B struct{ P *int }
+type ArrA [1]*int
+type ArrB [1]*int
+func Check() bool {
+	var a A
+	if B(a).P != nil {
+		return false
+	}
+	x := 7
+	b := B(A{&x})
+	c := A{&x}
+	d := B(c)
+	e := ArrB(ArrA{&x})
+	f := ArrA{&x}
+	g := ArrB(f)
+	return b.P == &x && d.P == &x && e[0] == &x && g[0] == &x
+}
+`)
+	if got, err := i.RunFunc("Check"); err != nil || got != true {
+		t.Fatalf("Check = %v, %v", got, err)
+	}
+}
+
 func TestStackNativeInitTaskLink(t *testing.T) {
 	i := compileStackCase(t, "init_task", `package main
 import _ "unsafe"

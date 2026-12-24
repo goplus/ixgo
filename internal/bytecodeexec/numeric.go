@@ -67,6 +67,10 @@ const (
 	NumberMul
 	NumberLess
 	NumberEqual
+	NumberLeq
+	NumberGtr
+	NumberGeq
+	NumberNotEqual
 	NumberScalar
 	NumberFloat64Add
 	NumberFloat64Sub
@@ -86,6 +90,10 @@ const (
 	NumberStoreScalar
 	NumberBranchLess
 	NumberBranchEqual
+	NumberBranchLeq
+	NumberBranchGtr
+	NumberBranchGeq
+	NumberBranchNotEqual
 	NumberBranchFloat64Less
 	NumberBranchFloat64Leq
 	NumberBranchFloat64Gtr
@@ -94,6 +102,10 @@ const (
 	NumberBranchFloat64NotEqual
 	NumberBranchLessAdd
 	NumberBranchEqualAdd
+	NumberBranchLeqAdd
+	NumberBranchGtrAdd
+	NumberBranchGeqAdd
+	NumberBranchNotEqualAdd
 	NumberBranchFloat64LessAdd
 	NumberBranchFloat64LeqAdd
 	NumberBranchFloat64GtrAdd
@@ -220,9 +232,6 @@ type NumberMoves struct{ Narrow, Complex, Objects []NumberMove }
 type NumericHostArg struct {
 	Type         reflect.Type
 	Offset, Slot obj.Register
-	Index        int32
-	Const        bool
-	Bits         uint64
 }
 
 // NumericHostCall invokes a bound host function with unboxed scalar arguments.
@@ -233,7 +242,6 @@ type NumericHostSite struct {
 	Fast      NumericHostCall
 	FastOff   [2]int32
 	ConstArgs [8]uint64
-	HasConst  bool
 	Result    reflect.Type
 	Kind      reflect.Kind
 	Direct    reg.DirectCallAdapter
@@ -624,6 +632,14 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 			regStore32(regsBase, f.Dst, bit(int(regLoad32(regsBase, f.X)) < int(regLoad32(regsBase, f.Y))))
 		case NumberEqual:
 			regStore32(regsBase, f.Dst, bit(regLoad32(regsBase, f.X) == regLoad32(regsBase, f.Y)))
+		case NumberLeq:
+			regStore32(regsBase, f.Dst, bit(int(regLoad32(regsBase, f.X)) <= int(regLoad32(regsBase, f.Y))))
+		case NumberGtr:
+			regStore32(regsBase, f.Dst, bit(int(regLoad32(regsBase, f.X)) > int(regLoad32(regsBase, f.Y))))
+		case NumberGeq:
+			regStore32(regsBase, f.Dst, bit(int(regLoad32(regsBase, f.X)) >= int(regLoad32(regsBase, f.Y))))
+		case NumberNotEqual:
+			regStore32(regsBase, f.Dst, bit(regLoad32(regsBase, f.X) != regLoad32(regsBase, f.Y)))
 		case NumberFloat64Add:
 			regStore32(regsBase, f.Dst, math.Float64bits(math.Float64frombits(regLoad32(regsBase, f.X))+math.Float64frombits(regLoad32(regsBase, f.Y))))
 		case NumberFloat64Sub:
@@ -672,6 +688,58 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 		case NumberBranchEqual:
 			target, blockTarget := f.Target1, f.Block1
 			if regLoad32(regsBase, f.X) == regLoad32(regsBase, f.Y) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchLeq:
+			target, blockTarget := f.Target1, f.Block1
+			if int(regLoad32(regsBase, f.X)) <= int(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchGtr:
+			target, blockTarget := f.Target1, f.Block1
+			if int(regLoad32(regsBase, f.X)) > int(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchGeq:
+			target, blockTarget := f.Target1, f.Block1
+			if int(regLoad32(regsBase, f.X)) >= int(regLoad32(regsBase, f.Y)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchNotEqual:
+			target, blockTarget := f.Target1, f.Block1
+			if regLoad32(regsBase, f.X) != regLoad32(regsBase, f.Y) {
 				target, blockTarget = f.Target0, f.Block0
 			}
 			back := target < pc
@@ -780,6 +848,66 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 			regStore32(regsBase, f.Dst, uint64(sum))
 			target, blockTarget := f.Target1, f.Block1
 			if sum == int(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchLeqAdd:
+			sum := int(regLoad32(regsBase, f.X)) + int(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, uint64(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum <= int(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchGtrAdd:
+			sum := int(regLoad32(regsBase, f.X)) + int(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, uint64(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum > int(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchGeqAdd:
+			sum := int(regLoad32(regsBase, f.X)) + int(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, uint64(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum >= int(regLoad32(regsBase, f.Z)) {
+				target, blockTarget = f.Target0, f.Block0
+			}
+			back := target < pc
+			pc, block, pred = target, blockTarget, block
+			if back {
+				ticks++
+				if ticks >= numericTickLimit {
+					return pc, block, pred, ticks, -2
+				}
+			}
+		case NumberBranchNotEqualAdd:
+			sum := int(regLoad32(regsBase, f.X)) + int(regLoad32(regsBase, f.Y))
+			regStore32(regsBase, f.Dst, uint64(sum))
+			target, blockTarget := f.Target1, f.Block1
+			if sum != int(regLoad32(regsBase, f.Z)) {
 				target, blockTarget = f.Target0, f.Block0
 			}
 			back := target < pc
@@ -1183,6 +1311,14 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 			regs[d.Dst] = bit(int(regs[d.X]) < int(regs[d.Y]))
 		case NumberEqual:
 			regs[d.Dst] = bit(regs[d.X] == regs[d.Y])
+		case NumberLeq:
+			regs[d.Dst] = bit(int(regs[d.X]) <= int(regs[d.Y]))
+		case NumberGtr:
+			regs[d.Dst] = bit(int(regs[d.X]) > int(regs[d.Y]))
+		case NumberGeq:
+			regs[d.Dst] = bit(int(regs[d.X]) >= int(regs[d.Y]))
+		case NumberNotEqual:
+			regs[d.Dst] = bit(regs[d.X] != regs[d.Y])
 		case NumberScalar:
 			regs[d.Dst] = d.Scalar([2]uint64{regs[d.X]}, [2]uint64{regs[d.Y]})[0]
 		case NumberFloat64Add:

@@ -20,6 +20,6 @@ go test -bench 'BenchmarkPerf.*/bytecode' ./test/bench
 go test -bench 'BenchmarkBackendComparison/.*/stack/run' ./test/bench
 ```
 
-Load is backend-independent; `BenchmarkBackendComparison/*/load` measures the
+Load is backend-independent; `BenchmarkBackendComparison/.*/load` measures the
 shared SSA load step once per case, while `*/compile`, `*/startup`, and `*/run`
 compare the stack and bytecode backends.

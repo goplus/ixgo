@@ -85,7 +85,8 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		d := &plan.Code[pc]
 		switch d.Op {
 		case ex.NumberPhi:
-		case ex.NumberAdd, ex.NumberSub, ex.NumberMul, ex.NumberLess, ex.NumberEqual:
+		case ex.NumberAdd, ex.NumberSub, ex.NumberMul, ex.NumberLess, ex.NumberEqual,
+			ex.NumberLeq, ex.NumberGtr, ex.NumberGeq, ex.NumberNotEqual:
 			addDef(pc, int(d.Dst))
 			addUse(pc, int(d.X))
 			addUse(pc, int(d.Y))
@@ -109,6 +110,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 				addUse(pc, int(d.Y))
 			}
 		case ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchLeq, ex.NumberBranchGtr, ex.NumberBranchGeq, ex.NumberBranchNotEqual,
 			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
 			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual:
 			addUse(pc, int(d.X))
@@ -356,6 +358,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			succs[b] = append(succs[b], int(term.Blocks[0]))
 		case ex.NumberIf,
 			ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchLeq, ex.NumberBranchGtr, ex.NumberBranchGeq, ex.NumberBranchNotEqual,
 			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
 			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual:
 			succs[b] = append(succs[b], int(term.Blocks[0]), int(term.Blocks[1]))
@@ -814,6 +817,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		case ex.NumberScalar, ex.NumberIf, ex.NumberJump, ex.NumberNop,
 			ex.NumberIntToFloat64, ex.NumberFloat64ToInt,
 			ex.NumberBranchLess, ex.NumberBranchEqual,
+			ex.NumberBranchLeq, ex.NumberBranchGtr, ex.NumberBranchGeq, ex.NumberBranchNotEqual,
 			ex.NumberBranchFloat64Less, ex.NumberBranchFloat64Leq, ex.NumberBranchFloat64Gtr,
 			ex.NumberBranchFloat64Geq, ex.NumberBranchFloat64Equal, ex.NumberBranchFloat64NotEqual:
 			d.Dst, d.X, d.Y = mapNarrow(d.Dst), mapNarrow(d.X), mapNarrow(d.Y)

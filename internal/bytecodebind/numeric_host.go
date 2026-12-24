@@ -15,8 +15,8 @@ var (
 // bindNumericHostCall builds an unboxed call for host functions with zero, one,
 // or two int/float64 arguments and an int, float64, or void result. Unsupported
 // signatures return false, rejecting the enclosing numeric plan.
-func bindNumericHostCall(host reflect.Value, result reflect.Type, args []ex.NumericHostArg) (ex.NumericHostCall, bool) {
-	if len(args) > 8 {
+func bindNumericHostCall(host reflect.Value, result reflect.Type, args []reflect.Type) (ex.NumericHostCall, bool) {
+	if len(args) > 2 {
 		return nil, false
 	}
 	res := 0
@@ -31,7 +31,7 @@ func bindNumericHostCall(host reflect.Value, result reflect.Type, args []ex.Nume
 	}
 	key := len(args)<<4 | res
 	for i, arg := range args {
-		switch arg.Type {
+		switch arg {
 		case hostIntType:
 			key |= 1 << (8 + 4*i)
 		case hostFloat64Type:
