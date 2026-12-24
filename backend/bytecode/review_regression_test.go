@@ -491,6 +491,23 @@ func Text(n int) string { return reviewdirecthost.Text(n) }
 	}
 }
 
+func TestNumericLenNilPointerArray(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func LenPtrArray(p *[4]int) int { return len(p) }
+`)
+	// Go constant-folds len on pointer-to-array expressions, so this checks the
+	// Go-visible result; TestRunObjectOpNilAndBounds covers the NumberObjectLen
+	// handler directly.
+	checkDispatch(t, i, "LenPtrArray", reflect.TypeFor[*bytecodeexec.NumericCode]())
+	if got, err := i.RunFunc("LenPtrArray", (*[4]int)(nil)); err != nil || got != 4 {
+		t.Fatalf("LenPtrArray(nil) = %v, %v; want 4", got, err)
+	}
+	arr := [4]int{}
+	if got, err := i.RunFunc("LenPtrArray", &arr); err != nil || got != 4 {
+		t.Fatalf("LenPtrArray(&arr) = %v, %v; want 4", got, err)
+	}
+}
+
 func TestNumericScalarRunsInHotLoop(t *testing.T) {
 	i := compileNumericObjectTest(t, `package main
 func SumSquares(n int64) int64 {

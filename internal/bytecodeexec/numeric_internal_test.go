@@ -86,8 +86,7 @@ func TestNumericHostBits(t *testing.T) {
 		{false, reflect.Bool, reflect.TypeFor[bool](), 0},
 		{int8(-2), reflect.Invalid, reflect.TypeFor[int8](), negBits(-2)},
 	} {
-		site := &NumericHostSite{Kind: tc.kind, Result: tc.typ}
-		if got := numericHostBits(tc.v, site); got != tc.want {
+		if got := numericHostBits(tc.v, tc.typ, tc.kind); got != tc.want {
 			t.Errorf("numericHostBits(%T) = %#x, want %#x", tc.v, got, tc.want)
 		}
 	}
@@ -97,7 +96,7 @@ func TestNumericHostBits(t *testing.T) {
 				t.Fatal("numericHostBits mismatch did not panic")
 			}
 		}()
-		numericHostBits("bad", &NumericHostSite{Result: reflect.TypeFor[int]()})
+		numericHostBits("bad", reflect.TypeFor[int](), reflect.Invalid)
 	}()
 }
 

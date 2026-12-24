@@ -143,6 +143,12 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 		if !v.IsValid() {
 			raiseNil()
 		}
+		// Go defines len(p) for *[N]T as N without dereferencing p, including
+		// when p is nil.
+		if v.Kind() == reflect.Pointer && v.Type().Elem().Kind() == reflect.Array {
+			regs[op.Dst] = uint64(v.Type().Elem().Len())
+			break
+		}
 		if v.Kind() == reflect.Pointer {
 			if v.IsNil() {
 				raiseNil()

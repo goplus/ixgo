@@ -255,14 +255,11 @@ func BindDirectHostCall(adapter reg.DirectCallAdapter, argRegs []obj.Register, a
 	types := append([]reflect.Type(nil), argTypes...)
 	return func(fr *interp.Frame, a0, a1 uint64) uint64 {
 		bits := [2]uint64{a0, a1}
-		for j, r := range regs {
+		for j := 0; j < min(len(regs), len(types), len(bits)); j++ {
 			if dynamicMask&(1<<j) == 0 {
 				continue
 			}
-			if j >= len(bits) {
-				break
-			}
-			if r >= 0 && j < len(types) {
+			if r := regs[j]; r >= 0 {
 				fr.Stack[r] = reflectedNumber(types[j], [2]uint64{bits[j]})
 			}
 		}
@@ -270,7 +267,7 @@ func BindDirectHostCall(adapter reg.DirectCallAdapter, argRegs []obj.Register, a
 		if result == nil {
 			return 0
 		}
-		return numericHostBits(fr.Stack[resultReg], &NumericHostSite{Result: result, Kind: kind})
+		return numericHostBits(fr.Stack[resultReg], result, kind)
 	}
 }
 
@@ -347,8 +344,8 @@ func numericArgBits(v any, typ reflect.Type) (uint64, bool) {
 	return 0, false
 }
 
-func numericHostBits(v any, site *NumericHostSite) uint64 {
-	switch site.Kind {
+func numericHostBits(v any, result reflect.Type, kind reflect.Kind) uint64 {
+	switch kind {
 	case reflect.Float64:
 		return math.Float64bits(v.(float64))
 	case reflect.Float32:
@@ -381,7 +378,7 @@ func numericHostBits(v any, site *NumericHostSite) uint64 {
 		}
 		return 0
 	}
-	if reflect.TypeOf(v) != site.Result {
+	if reflect.TypeOf(v) != result {
 		panic("bytecodeexec: invalid numeric host result")
 	}
 	return NumericBits(v)[0]
@@ -613,7 +610,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr, errF
 			}
 			site.Direct(reg.NewDirectCallContext(&fr.Stack, site.ResultReg, site.ArgRegs))
 			if site.Result != nil {
-				regStore(regsBase, d.Dst, numericHostBits(fr.Stack[site.ResultReg], site))
+				regStore(regsBase, d.Dst, numericHostBits(fr.Stack[site.ResultReg], site.Result, site.Kind))
 			}
 			if i.Exited() || cancel.Canceled() {
 				return nil

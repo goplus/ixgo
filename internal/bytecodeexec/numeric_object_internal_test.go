@@ -100,6 +100,13 @@ func TestRunObjectOpNilAndBounds(t *testing.T) {
 	if regs[1] != 2 {
 		t.Fatalf("len pointer slice = %d, want 2", regs[1])
 	}
+	// Pointer to array length does not dereference a nil pointer.
+	regs = make([]uint64, 2)
+	objs = []any{(*[4]int)(nil), nil}
+	p.runObjectOp(fr, d, regs, objs, nil, &numericObjectScratch{})
+	if regs[1] != 4 {
+		t.Fatalf("len nil pointer array = %d, want 4", regs[1])
+	}
 	// Nil object values store as typed zero values.
 	var out any = 1
 	p.ObjectOps[0] = NumberObjectOp{Src: 0, Src2: 1, Flags: ObjectSrc2IsObject}

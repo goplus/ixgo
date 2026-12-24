@@ -45,8 +45,9 @@ type RuntimeHooks interface {
 type BytecodeDispatch interface{ Run(*Frame) }
 
 // RawScalarDispatch optionally executes a dispatcher and returns its single
-// scalar result as unboxed bits. It reports false without side effects when a
-// raw result is unavailable.
+// scalar result as unboxed bits. It reports false without side effects when no
+// raw result is available before execution starts; an aborted or canceled
+// execution can also report false after partially updating the frame.
 type RawScalarDispatch interface {
 	RunScalar(*Frame) (uint64, bool)
 }
