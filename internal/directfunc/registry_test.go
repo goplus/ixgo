@@ -28,6 +28,23 @@ func registeredTestDefaultID(t *testing.T, typ reflect.Type) int {
 	return fn()
 }
 
+func TestRegisterDefaultSkipsMakerWhenRegistered(t *testing.T) {
+	t.Cleanup(IsolateForTest())
+	typ := reflect.TypeFor[func() int]()
+	Register(typ, testDefaultMaker(7))
+	called := false
+	RegisterDefault(typ, func(v Val) reflect.Value {
+		called = true
+		panic("duplicate RegisterDefault must not run maker")
+	})
+	if called {
+		t.Fatal("RegisterDefault invoked maker for an existing registration")
+	}
+	if got := registeredTestDefaultID(t, typ); got != 7 {
+		t.Fatalf("registration = %d, want 7", got)
+	}
+}
+
 func TestRegisterDefaultOrder(t *testing.T) {
 	t.Cleanup(IsolateForTest())
 	typ := reflect.TypeFor[func() int]()

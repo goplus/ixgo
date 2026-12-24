@@ -1,6 +1,7 @@
 package bench_test
 
 import (
+	"os"
 	"reflect"
 	"sync"
 	"testing"
@@ -17,7 +18,10 @@ const (
 	perfPlainHostPath = "example.org/perfhostplain"
 )
 
-var perfPlainHostOnce sync.Once
+var (
+	perfPlainHostOnce sync.Once
+	perfHostOnce      sync.Once
+)
 
 func registerPerfPlainHost() {
 	perfPlainHostOnce.Do(func() {
@@ -32,6 +36,33 @@ func registerPerfPlainHost() {
 	})
 }
 
+func registerPerfHost() {
+	perfHostOnce.Do(func() {
+		reg.RegisterPackage(&reg.Package{
+			Name: "perfhost",
+			Path: perfHostPath,
+			Funcs: map[string]reflect.Value{
+				"Move":     reflect.ValueOf(perfMove),
+				"SetXYpos": reflect.ValueOf(perfSetXYpos),
+			},
+		})
+		reg.RegisterDirectCalls(perfHostPath, map[string]reg.DirectCallAdapter{
+			"Move": func(c reg.DirectCallContext) {
+				c.SetResult(perfMove(reg.DirectCallArg[float64](c, 0), reg.DirectCallArg[float64](c, 1)))
+			},
+			"SetXYpos": func(c reg.DirectCallContext) {
+				perfSetXYpos(reg.DirectCallArg[float64](c, 0), reg.DirectCallArg[float64](c, 1))
+			},
+		})
+	})
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	reg.RegisterDirectCalls(perfHostPath, map[string]reg.DirectCallAdapter{"Move": nil, "SetXYpos": nil})
+	os.Exit(code)
+}
+
 func perfMove(x, y float64) float64 { return x + y }
 
 var perfLastX, perfLastY float64
@@ -43,25 +74,7 @@ func perfSetXYpos(x, y float64) {
 func compilePerfFrame(tb testing.TB, backend, src string) *interp.Interp {
 	tb.Helper()
 	registerPerfPlainHost()
-	reg.RegisterPackage(&reg.Package{
-		Name: "perfhost",
-		Path: perfHostPath,
-		Funcs: map[string]reflect.Value{
-			"Move":     reflect.ValueOf(perfMove),
-			"SetXYpos": reflect.ValueOf(perfSetXYpos),
-		},
-	})
-	reg.RegisterDirectCalls(perfHostPath, map[string]reg.DirectCallAdapter{
-		"Move": func(c reg.DirectCallContext) {
-			c.SetResult(perfMove(reg.DirectCallArg[float64](c, 0), reg.DirectCallArg[float64](c, 1)))
-		},
-		"SetXYpos": func(c reg.DirectCallContext) {
-			perfSetXYpos(reg.DirectCallArg[float64](c, 0), reg.DirectCallArg[float64](c, 1))
-		},
-	})
-	tb.Cleanup(func() {
-		reg.RegisterDirectCalls(perfHostPath, map[string]reg.DirectCallAdapter{"Move": nil, "SetXYpos": nil})
-	})
+	registerPerfHost()
 	ctx := ixgo.NewContext(ixgo.EnableCachedReg | ixgo.SupportMultipleInterp)
 	pkg, err := ctx.LoadFile("frame.go", src)
 	if err != nil {

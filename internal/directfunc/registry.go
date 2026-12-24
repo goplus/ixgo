@@ -97,6 +97,9 @@ func Register(typ reflect.Type, maker Maker) {
 // used by built-in runtime maker packages so custom host registrations remain
 // effective regardless of package initialization order.
 func RegisterDefault(typ reflect.Type, maker Maker) {
+	if _, exists := loadSnapshot().makers[typ]; exists {
+		return
+	}
 	if maker == nil {
 		prepareEntry(typ, nil)
 		return

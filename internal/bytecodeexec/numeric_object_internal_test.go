@@ -370,6 +370,44 @@ func TestMapUpdateNoAlloc(t *testing.T) {
 	}
 }
 
+func TestRunNumericLeafStoreAndUnsupported(t *testing.T) {
+	var out int64
+	leaf := &NumericCode{
+		Initial: []uint64{42},
+		Memory:  []unsafe.Pointer{unsafe.Pointer(&out)},
+		Code: []NumberInstruction{
+			{Op: NumberStoreScalar, X: 0, Y: 0},
+			{Op: NumberReturn},
+		},
+	}
+	call := &NumberInstruction{Callee: leaf}
+	runNumericLeaf(call, make([]uint64, 1), make([]uint64, 1), nil, nil, unsafe.Pointer(unsafe.SliceData(leaf.Memory)))
+	if out != 42 {
+		t.Fatalf("leaf store = %d, want 42", out)
+	}
+
+	bad := &NumericCode{Code: []NumberInstruction{{Op: NumberJump}, {Op: NumberReturn}}}
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected unsupported leaf op panic")
+		}
+	}()
+	runNumericLeaf(&NumberInstruction{Callee: bad}, make([]uint64, 1), make([]uint64, 1), nil, nil, nil)
+}
+
+func TestRunUnsupportedSlowOpPanics(t *testing.T) {
+	p := &NumericCode{
+		Fast: []NumberFast{{Op: NumberFastSlow, X: 0}},
+		Code: []NumberInstruction{{Op: NumberJump}},
+	}
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected unsupported slow op panic")
+		}
+	}()
+	p.run(interp.New(interp.Config{}), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+}
+
 func TestRunNumericLeafArithmeticOps(t *testing.T) {
 	leaf := &NumericCode{
 		Initial: []uint64{5, math.Float64bits(6.0), math.Float64bits(2.0), 0},

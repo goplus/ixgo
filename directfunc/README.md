@@ -1,7 +1,10 @@
 # Direct funcs
 
-Common callback signatures are built into ixgo through
-`github.com/goplus/ixgo/backend/runtime/directfunc` and need no import. Use this
+On the default gc build, common callback signatures are built into ixgo through
+`github.com/goplus/ixgo/backend/runtime/directfunc` and need no import. The llgo
+build disables built-in direct makers because bound method values lose their
+receiver state when copied through reflection; there callbacks fall back to
+`reflect.MakeFunc` unless the host registers a maker explicitly. Use this
 package when registering a custom signature or result type by embedding
 `directfunc.Val` and binding a method. Custom registrations override built-ins
 regardless of package initialization order.
@@ -48,8 +51,9 @@ func main() {
 ixgo.RunFile("main.go", src, nil, 0)
 ```
 
-Built-in signatures:
+Built-in signatures (default gc build):
 
+- `func()`
 - `func() bool`
 - `func() int` / `int8` / `int16` / `int32` / `int64`
 - `func() uint` / `uint8` / `uint16` / `uint32` / `uint64` / `uintptr`

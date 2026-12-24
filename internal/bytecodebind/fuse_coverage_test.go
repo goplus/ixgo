@@ -38,6 +38,25 @@ func TestCodeReadsAndNextFusionEdges(t *testing.T) {
 		d.Target, d.DeferStack = -1, -1
 		return d
 	}
+	regCode := ex.Code{{
+		Result: 1, Args: []obj.Register{2}, Dests: []obj.Register{3},
+		Target: 4, DeferStack: 5, Debug: &ex.DebugInstruction{Operand: 6},
+		Next: &ex.NextPlan{OK: 7, Key: 8, Value: 9},
+	}}
+	regReads, regWrites := codeRegs(regCode)
+	if len(regReads) != 10 {
+		t.Fatalf("codeRegs len = %d, want 10", len(regReads))
+	}
+	for _, r := range []int{2, 4, 5, 6} {
+		if regReads[r] != 1 {
+			t.Fatalf("reads[%d] = %d, want 1", r, regReads[r])
+		}
+	}
+	for _, r := range []int{1, 3, 7, 8, 9} {
+		if regWrites[r] != 1 {
+			t.Fatalf("writes[%d] = %d, want 1", r, regWrites[r])
+		}
+	}
 	fuseNextExtract(ex.Code{plain(ex.Instruction{Op: obj.OpNext, Result: 0, Args: []obj.Register{0}})})
 	// Result beyond the observed register range.
 	fuseNextExtract(ex.Code{

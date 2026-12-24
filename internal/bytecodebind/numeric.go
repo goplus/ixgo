@@ -321,40 +321,7 @@ func markObjectRegisters(code ex.Code, kinds []reflect.Type, ptrs map[obj.Regist
 		if d.Skip {
 			continue
 		}
-		mark(d.Result)
-		for _, r := range d.Args {
-			mark(r)
-		}
-		for _, r := range d.Dests {
-			mark(r)
-		}
-		if d.Phi != nil {
-			for _, r := range d.Phi.Sources {
-				mark(r)
-			}
-		}
-		if d.Target >= 0 {
-			mark(d.Target)
-		}
-		if d.DeferStack >= 0 {
-			mark(d.DeferStack)
-		}
-		if d.Call != nil {
-			for _, r := range d.Call.Roots {
-				mark(r)
-			}
-		}
-		if d.Next != nil {
-			if d.Next.OK >= 0 {
-				mark(d.Next.OK)
-			}
-			if d.Next.Key >= 0 {
-				mark(d.Next.Key)
-			}
-			if d.Next.Value >= 0 {
-				mark(d.Next.Value)
-			}
-		}
+		walkInstructionRegisters(d, mark, mark)
 	}
 	return count
 }
@@ -455,6 +422,33 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		off  int32
 		typ  reflect.Type
 	}
+	type allocUsePCs struct {
+		stores []int
+		fields []int
+	}
+	allocUses := make(map[obj.Register]*allocUsePCs)
+	addAllocUse := func(r obj.Register) *allocUsePCs {
+		u := allocUses[r]
+		if u == nil {
+			u = new(allocUsePCs)
+			allocUses[r] = u
+		}
+		return u
+	}
+	for pc := range plan.Fallback {
+		dj := &plan.Fallback[pc]
+		if dj.Skip {
+			continue
+		}
+		switch {
+		case dj.Op == obj.OpStore && len(dj.Args) == 2:
+			u := addAllocUse(dj.Args[0])
+			u.stores = append(u.stores, pc)
+		case dj.Op == obj.OpFieldAddr && len(dj.Args) == 1:
+			u := addAllocUse(dj.Args[0])
+			u.fields = append(u.fields, pc)
+		}
+	}
 	allocSkip := make([]bool, len(plan.Fallback))
 	storeSkip := make([]bool, len(plan.Fallback))
 	fieldFuse := make(map[int]fieldFuseInfo)
@@ -465,28 +459,23 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 			continue
 		}
 		preg := ad.Result
+		uses := allocUses[preg]
+		if uses == nil || len(uses.stores) == 0 || len(uses.fields) == 0 {
+			continue
+		}
 		storePC := -1
 		var storeVal obj.Register = -1
-		var fieldPCs []int
 		ok := true
-		for j := range plan.Fallback {
+		for _, j := range uses.stores {
 			dj := &plan.Fallback[j]
-			if dj.Skip {
-				continue
+			if storePC >= 0 || j >= entryEnd || dj.Args[1] == preg {
+				ok = false
+				break
 			}
-			if j != pc && dj.Op == obj.OpStore && len(dj.Args) == 2 && dj.Args[0] == preg {
-				if storePC >= 0 || j >= entryEnd || dj.Args[1] == preg {
-					ok = false
-					break
-				}
-				storePC = j
-				storeVal = dj.Args[1]
-				continue
-			}
-			if dj.Op == obj.OpFieldAddr && len(dj.Args) == 1 && dj.Args[0] == preg {
-				fieldPCs = append(fieldPCs, j)
-			}
+			storePC = j
+			storeVal = dj.Args[1]
 		}
+		fieldPCs := uses.fields
 		if !ok || storePC < 0 || storeVal < 0 || len(fieldPCs) == 0 {
 			continue
 		}

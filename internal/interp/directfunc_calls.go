@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/goplus/ixgo/internal/directfunc"
@@ -142,6 +143,21 @@ func (i *Interp) callRaw(caller *Frame, f *Function, a0, a1, a2 Value, n int, en
 	return 0, false, result
 }
 
+// typedCallbackResult enforces the typed directfunc boundary. A normal
+// single-result callback stores its concrete result in Stack[0]; a mismatch
+// (including nil from an interrupted call) is an invariant violation rather
+// than a zero value.
+func typedCallbackResult[T any](name string, v Value) T {
+	if x, ok := v.(T); ok {
+		return x
+	}
+	var zero T
+	if v == nil {
+		panic(fmt.Sprintf("ixgo: %s callback returned no value, want %T", name, zero))
+	}
+	panic(fmt.Sprintf("ixgo: %s callback returned %T, want %T", name, v, zero))
+}
+
 func (f *Function) CallValues0Float64(env []Value) float64 {
 	i := f.Interp
 	defer unwrapCallbackPanic()
@@ -149,10 +165,7 @@ func (f *Function) CallValues0Float64(env []Value) float64 {
 	if raw {
 		return math.Float64frombits(bits)
 	}
-	if x, ok := v.(float64); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[float64]("float64", v)
 }
 
 func (f *Function) CallValues1Float64(a0 Value, env []Value) float64 {
@@ -162,10 +175,7 @@ func (f *Function) CallValues1Float64(a0 Value, env []Value) float64 {
 	if raw {
 		return math.Float64frombits(bits)
 	}
-	if x, ok := v.(float64); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[float64]("float64", v)
 }
 
 func (f *Function) CallValues2Float64(a0, a1 Value, env []Value) float64 {
@@ -175,10 +185,7 @@ func (f *Function) CallValues2Float64(a0, a1 Value, env []Value) float64 {
 	if raw {
 		return math.Float64frombits(bits)
 	}
-	if x, ok := v.(float64); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[float64]("float64", v)
 }
 
 func (f *Function) CallValues3Float64(a0, a1, a2 Value, env []Value) float64 {
@@ -188,10 +195,7 @@ func (f *Function) CallValues3Float64(a0, a1, a2 Value, env []Value) float64 {
 	if raw {
 		return math.Float64frombits(bits)
 	}
-	if x, ok := v.(float64); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[float64]("float64", v)
 }
 
 func (f *Function) CallValues0Int(env []Value) int {
@@ -201,10 +205,7 @@ func (f *Function) CallValues0Int(env []Value) int {
 	if raw {
 		return int(bits)
 	}
-	if x, ok := v.(int); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[int]("int", v)
 }
 
 func (f *Function) CallValues1Int(a0 Value, env []Value) int {
@@ -214,10 +215,7 @@ func (f *Function) CallValues1Int(a0 Value, env []Value) int {
 	if raw {
 		return int(bits)
 	}
-	if x, ok := v.(int); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[int]("int", v)
 }
 
 func (f *Function) CallValues2Int(a0, a1 Value, env []Value) int {
@@ -227,10 +225,7 @@ func (f *Function) CallValues2Int(a0, a1 Value, env []Value) int {
 	if raw {
 		return int(bits)
 	}
-	if x, ok := v.(int); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[int]("int", v)
 }
 
 func (f *Function) CallValues3Int(a0, a1, a2 Value, env []Value) int {
@@ -240,10 +235,7 @@ func (f *Function) CallValues3Int(a0, a1, a2 Value, env []Value) int {
 	if raw {
 		return int(bits)
 	}
-	if x, ok := v.(int); ok {
-		return x
-	}
-	return 0
+	return typedCallbackResult[int]("int", v)
 }
 
 func (f *Function) CallValues0Bool(env []Value) bool {
@@ -253,10 +245,7 @@ func (f *Function) CallValues0Bool(env []Value) bool {
 	if raw {
 		return bits != 0
 	}
-	if x, ok := v.(bool); ok {
-		return x
-	}
-	return false
+	return typedCallbackResult[bool]("bool", v)
 }
 
 func (f *Function) CallValues1Bool(a0 Value, env []Value) bool {
@@ -266,10 +255,7 @@ func (f *Function) CallValues1Bool(a0 Value, env []Value) bool {
 	if raw {
 		return bits != 0
 	}
-	if x, ok := v.(bool); ok {
-		return x
-	}
-	return false
+	return typedCallbackResult[bool]("bool", v)
 }
 
 func (f *Function) CallValues2Bool(a0, a1 Value, env []Value) bool {
@@ -279,10 +265,7 @@ func (f *Function) CallValues2Bool(a0, a1 Value, env []Value) bool {
 	if raw {
 		return bits != 0
 	}
-	if x, ok := v.(bool); ok {
-		return x
-	}
-	return false
+	return typedCallbackResult[bool]("bool", v)
 }
 
 func (f *Function) CallValues3Bool(a0, a1, a2 Value, env []Value) bool {
@@ -292,8 +275,5 @@ func (f *Function) CallValues3Bool(a0, a1, a2 Value, env []Value) bool {
 	if raw {
 		return bits != 0
 	}
-	if x, ok := v.(bool); ok {
-		return x
-	}
-	return false
+	return typedCallbackResult[bool]("bool", v)
 }

@@ -426,16 +426,21 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		}
 	}
 
-	interf := make([]regSet, total)
-	for i := range interf {
-		interf[i] = newRegSet(total)
-	}
+	// Interference is sparse in practice; allocate rows on demand so large
+	// numeric functions do not pay for a dense total x total/64 matrix.
+	interf := make([]map[int]struct{}, total)
 	addInterf := func(a, b int) {
 		if a == b {
 			return
 		}
-		interf[a].add(b)
-		interf[b].add(a)
+		if interf[a] == nil {
+			interf[a] = make(map[int]struct{})
+		}
+		interf[a][b] = struct{}{}
+		if interf[b] == nil {
+			interf[b] = make(map[int]struct{})
+		}
+		interf[b][a] = struct{}{}
 	}
 	for b := 0; b < nb; b++ {
 		live := liveOut[b].clone()
@@ -598,7 +603,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		}
 		for i := 0; i < len(all) && ok; i++ {
 			for j := i + 1; j < len(all); j++ {
-				if interf[all[i]].contains(all[j]) {
+				if _, conflicts := interf[all[i]][all[j]]; conflicts {
 					ok = false
 					break
 				}

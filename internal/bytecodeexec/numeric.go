@@ -17,6 +17,7 @@
 package bytecodeexec
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"unsafe"
@@ -645,6 +646,8 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr, errF
 				fr.Block, fr.Pred = block, pred
 			}
 			return d
+		default:
+			panic(fmt.Sprintf("bytecodeexec: unsupported slow numeric op %d", d.Op))
 		}
 	}
 }
@@ -1411,6 +1414,8 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 			regs[d.Dst] = uint64(int(math.Float64frombits(regs[d.X])))
 		case NumberLoadScalar:
 			regs[d.Dst] = *(*(**uint64)(unsafe.Add(memBase, uintptr(d.X)<<3)))
+		case NumberStoreScalar:
+			*(*(**uint64)(unsafe.Add(memBase, uintptr(d.X)<<3))) = regs[d.Y]
 		case NumberComplexAdd:
 			wide[d.Dst] = wide[d.X] + wide[d.Y]
 		case NumberComplexSub:
@@ -1427,6 +1432,8 @@ func runNumericLeaf(call *NumberInstruction, caller, regs []uint64, callerWide, 
 			regs[d.Dst] = bit(wide[d.X] == wide[d.Y])
 		case NumberComplexNotEqual:
 			regs[d.Dst] = bit(wide[d.X] != wide[d.Y])
+		default:
+			panic(fmt.Sprintf("bytecodeexec: unsupported leaf numeric op %d", d.Op))
 		}
 	}
 	for _, m := range call.CallResults.Narrow {
