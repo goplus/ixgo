@@ -504,14 +504,23 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			defCount[dst]++
 		}
 	}
+	// Argument registers are initialized from the caller and are not represented
+	// by plan.Initial, so they must never participate in coalescing. Keeping them
+	// fixed also lets callers bound earlier keep the ArgRegs offsets they captured.
+	argReg := make([]bool, total)
 	for j, r := range plan.ArgRegs {
 		if j < len(plan.ArgObjs) && plan.ArgObjs[j] >= 0 {
 			continue
 		}
+		id := -1
 		if r < 0 {
-			defCount[narrow+int(^r)]++
-		} else if int(r) < total {
-			defCount[int(r)]++
+			id = narrow + int(^r)
+		} else {
+			id = int(r)
+		}
+		if id >= 0 && id < total {
+			argReg[id] = true
+			defCount[id]++
 		}
 	}
 
@@ -580,6 +589,12 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		var all []int
 		for _, r := range roots {
 			all = append(all, members[r]...)
+		}
+		for _, id := range all {
+			if argReg[id] {
+				ok = false
+				break
+			}
 		}
 		for i := 0; i < len(all) && ok; i++ {
 			for j := i + 1; j < len(all); j++ {
@@ -876,14 +891,6 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			}
 		}
 	}
-	for j, r := range plan.ArgRegs {
-		if j < len(plan.ArgObjs) && plan.ArgObjs[j] >= 0 {
-			continue
-		}
-		if r < 0 {
-			plan.ArgRegs[j] = ^mapWide(^r)
-		} else {
-			plan.ArgRegs[j] = mapNarrow(r)
-		}
-	}
+	// ArgRegs is intentionally left unchanged: argReg members were excluded
+	// above, so mapNarrow/mapWide are identity on every argument register.
 }

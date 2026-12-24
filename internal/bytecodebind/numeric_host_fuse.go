@@ -145,7 +145,7 @@ func fuseNumericHost(plan *ex.NumericCode) {
 			continue
 		}
 		site := &plan.Hosts[host.X]
-		if site.Fast == nil || site.Result == nil {
+		if (site.Fast == nil && site.FastDirect == nil) || site.Result == nil {
 			continue
 		}
 		next := &code[i+1]

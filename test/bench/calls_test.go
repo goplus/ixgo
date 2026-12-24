@@ -17,6 +17,7 @@ func BenchmarkExecutionDescription(b *testing.B) {
 	for _, name := range []string{"phi", "closure", "interfaceCall", "deferred", "recovered", "goroutine"} {
 		b.Run(name, func(b *testing.B) {
 			ctx := ixgo.NewContext(ixgo.DisableMemo)
+			ctx.Backend = "stack"
 			ctx.SetLeastCallForEnablePool(0)
 			interp, err := ctx.LoadInterp("execution_bench.go", executionDescriptionSource)
 			if err != nil {
@@ -86,7 +87,9 @@ func BenchmarkExecutionDescriptionLoad(b *testing.B) {
 				}
 				b.ReportAllocs()
 				for b.Loop() {
-					interp, err := ixgo.NewContext(mode).LoadInterp("load_bench.go", code)
+					ctx := ixgo.NewContext(mode)
+					ctx.Backend = "stack"
+					interp, err := ctx.LoadInterp("load_bench.go", code)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -114,6 +117,7 @@ func BenchmarkFrameCalls(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			ctx := ixgo.NewContext(0)
+			ctx.Backend = "stack"
 			ctx.SetLeastCallForEnablePool(0)
 			interp, err := ctx.LoadInterp("frame_bench.go", frameCallsSource)
 			if err != nil {
@@ -184,6 +188,7 @@ func fibish(x int) (int, int) {
 
 func BenchmarkStackCompile(b *testing.B) {
 	ctx := ixgo.NewContext(0)
+	ctx.Backend = "stack"
 	pkg, err := ctx.LoadFile("bench.go", `package main
 type T int
 func(t T) Add(n int) int{return int(t)+n}

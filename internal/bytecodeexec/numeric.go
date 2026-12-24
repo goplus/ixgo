@@ -196,6 +196,7 @@ const (
 	NumberObjectCompare
 	NumberSliceLoad
 	NumberFieldLoadScalar
+	NumberFastScalar
 )
 
 // NumberObjectOp holds the operands of a numeric object operation. Object
@@ -223,6 +224,9 @@ type NumberObjectOp struct {
 type numericIter struct {
 	iter     reflect.MapIter
 	key, val reflect.Value
+	text     string
+	pos      int
+	isString bool
 	done     bool
 }
 
@@ -237,17 +241,50 @@ type NumericHostArg struct {
 // NumericHostCall invokes a bound host function with unboxed scalar arguments.
 type NumericHostCall func(a0, a1 uint64) uint64
 
+// NumericDirectHostCall invokes a direct-call adapter with unboxed scalar
+// arguments. It boxes arguments into the activation frame before calling the
+// adapter, so it still requires a real interpreter frame.
+type NumericDirectHostCall func(fr *interp.Frame, a0, a1 uint64) uint64
+
+// BindDirectHostCall wraps a direct-call adapter as an unboxed fast host call.
+// dynamicMask marks the arguments loaded from numeric registers; constant
+// arguments are already materialized in the frame's stack slots.
+func BindDirectHostCall(adapter reg.DirectCallAdapter, argRegs []obj.Register, argTypes []reflect.Type, dynamicMask uint8, resultReg obj.Register, result reflect.Type, kind reflect.Kind) NumericDirectHostCall {
+	regs := append([]obj.Register(nil), argRegs...)
+	types := append([]reflect.Type(nil), argTypes...)
+	return func(fr *interp.Frame, a0, a1 uint64) uint64 {
+		bits := [2]uint64{a0, a1}
+		for j, r := range regs {
+			if dynamicMask&(1<<j) == 0 {
+				continue
+			}
+			if j >= len(bits) {
+				break
+			}
+			if r >= 0 && j < len(types) {
+				fr.Stack[r] = reflectedNumber(types[j], [2]uint64{bits[j]})
+			}
+		}
+		adapter(reg.NewDirectCallContext(&fr.Stack, resultReg, regs))
+		if result == nil {
+			return 0
+		}
+		return numericHostBits(fr.Stack[resultReg], &NumericHostSite{Result: result, Kind: kind})
+	}
+}
+
 type NumericHostSite struct {
-	Args      []NumericHostArg
-	Fast      NumericHostCall
-	FastOff   [2]int32
-	ConstArgs [8]uint64
-	Result    reflect.Type
-	Kind      reflect.Kind
-	Direct    reg.DirectCallAdapter
-	ArgRegs   []obj.Register
-	ResultReg obj.Register
-	PC        obj.PC
+	Args       []NumericHostArg
+	Fast       NumericHostCall
+	FastDirect NumericDirectHostCall
+	FastOff    [2]int32
+	ConstArgs  [8]uint64
+	Result     reflect.Type
+	Kind       reflect.Kind
+	Direct     reg.DirectCallAdapter
+	ArgRegs    []obj.Register
+	ResultReg  obj.Register
+	PC         obj.PC
 }
 
 // numericArgBits converts a boxed argument using its statically known kind,
@@ -546,7 +583,7 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr, errF
 	}
 	for {
 		var slow int32
-		pc, block, pred, ticks, slow = runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase, memBase, hostEnv, pc, block, pred, ticks)
+		pc, block, pred, ticks, slow = runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase, memBase, fr, hostEnv, pc, block, pred, ticks)
 		if slow < 0 {
 			ticks = 0
 			if i.Exited() || cancel.Canceled() {
@@ -613,9 +650,10 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr, errF
 }
 
 // runHot executes fast numeric instructions. Fast host calls run inline and
-// poll for exit or cancellation; backward branches poll every numericTickLimit
-// iterations while the rest of the hot loop keeps its state in registers.
-func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase, memBase unsafe.Pointer, host *numberHostEnv, pc int32, block, pred, ticks int32) (int32, int32, int32, int32, int32) {
+// poll for exit or cancellation; generic scalar ops also execute inline, and
+// backward branches poll every numericTickLimit iterations while the rest of
+// the hot loop keeps its state in registers.
+func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase, memBase unsafe.Pointer, fr *interp.Frame, host *numberHostEnv, pc int32, block, pred, ticks int32) (int32, int32, int32, int32, int32) {
 	fastSize := unsafe.Sizeof(NumberFast{})
 	codeSize := unsafe.Sizeof(NumberInstruction{})
 	for {
@@ -1102,7 +1140,13 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 			if off := site.FastOff[1]; off >= 0 {
 				a1 = regLoad32(regsBase, off)
 			}
-			if res := site.Fast(a0, a1); site.Result != nil {
+			var res uint64
+			if site.FastDirect != nil {
+				res = site.FastDirect(fr, a0, a1)
+			} else {
+				res = site.Fast(a0, a1)
+			}
+			if site.Result != nil {
 				regStore32(regsBase, f.Dst, res)
 			}
 			if host.i.Exited() || host.cancel.Canceled() {
@@ -1122,7 +1166,12 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 			if off := site.FastOff[1]; off >= 0 {
 				a1 = regLoad32(regsBase, off)
 			}
-			res := site.Fast(a0, a1)
+			var res uint64
+			if site.FastDirect != nil {
+				res = site.FastDirect(fr, a0, a1)
+			} else {
+				res = site.Fast(a0, a1)
+			}
 			regStore32(regsBase, f.Dst, math.Float64bits(math.Float64frombits(regLoad32(regsBase, f.Y))+math.Float64frombits(res)))
 			if host.i.Exited() || host.cancel.Canceled() {
 				return pc - 1, block, pred, ticks, -2
@@ -1141,11 +1190,22 @@ func runHot(fastBase, codeBase, regsBase, scratchBase, wideBase, wideScratchBase
 			if off := site.FastOff[1]; off >= 0 {
 				a1 = regLoad32(regsBase, off)
 			}
-			res := site.Fast(a0, a1)
+			var res uint64
+			if site.FastDirect != nil {
+				res = site.FastDirect(fr, a0, a1)
+			} else {
+				res = site.Fast(a0, a1)
+			}
 			regStore32(regsBase, f.Dst, uint64(int(regLoad32(regsBase, f.Y))+int(res)))
 			if host.i.Exited() || host.cancel.Canceled() {
 				return pc - 1, block, pred, ticks, -2
 			}
+		case NumberFastScalar:
+			d := (*NumberInstruction)(unsafe.Add(codeBase, uintptr(f.X)*codeSize))
+			if fr != nil {
+				fr.PC, fr.Block, fr.Pred = obj.PC(f.X+1), block, pred
+			}
+			regStore(regsBase, d.Dst, d.Scalar([2]uint64{regLoad(regsBase, d.X)}, [2]uint64{regLoad(regsBase, d.Y)})[0])
 		case NumberFastSlow:
 			return pc, block, pred, ticks, f.X
 		}

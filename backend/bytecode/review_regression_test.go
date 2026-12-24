@@ -8,6 +8,7 @@ import (
 
 	"github.com/goplus/ixgo/internal/bytecodeexec"
 	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/reg"
 )
 
@@ -318,5 +319,206 @@ func HostLoop(n int, x float64) float64 {
 	}
 	if got, err := i.RunFunc("HostLoop", 3, 1.0); err != nil || got != 9.0 {
 		t.Fatalf("HostLoop = %v, %v; want 9", got, err)
+	}
+}
+
+func TestNumericCoalesceArgs(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func CallPick(a, b int, c bool) int { return Pick(a, b, c) }
+func CallZero(b int, c bool) int { return Zero(b, c) }
+func Pick(a, b int, c bool) int {
+	x := a
+	if c { x = b }
+	return x
+}
+func Zero(b int, c bool) int {
+	x := 0
+	if c { x = b }
+	return x
+}
+`)
+	for _, name := range []string{"Pick", "Zero", "CallPick", "CallZero"} {
+		checkDispatch(t, i, name, reflect.TypeFor[*bytecodeexec.NumericCode]())
+	}
+	for _, tc := range []struct {
+		name string
+		args []any
+		want int
+	}{
+		{"Pick", []any{1, 2, false}, 1},
+		{"Pick", []any{1, 2, true}, 2},
+		{"Zero", []any{7, false}, 0},
+		{"Zero", []any{7, true}, 7},
+		{"CallPick", []any{1, 2, false}, 1},
+		{"CallPick", []any{1, 2, true}, 2},
+		{"CallZero", []any{7, false}, 0},
+		{"CallZero", []any{7, true}, 7},
+	} {
+		if got, err := i.RunFunc(tc.name, tc.args...); err != nil || got != tc.want {
+			t.Fatalf("%s%v = %v, %v; want %d", tc.name, tc.args, got, err, tc.want)
+		}
+	}
+	sym, _ := i.GetSymbol("Pick")
+	fn, _, _ := i.LookupFunctionValue(sym)
+	plan := fn.Dispatch.(*bytecodeexec.NumericCode)
+	seen := map[obj.Register]bool{}
+	for _, r := range plan.ArgRegs {
+		if seen[r] {
+			t.Fatalf("Pick ArgRegs = %v, duplicate argument register", plan.ArgRegs)
+		}
+		seen[r] = true
+	}
+}
+
+func TestNumericRangeString(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func IndexSum(s string) int {
+	sum := 0
+	for i := range s { sum += i }
+	return sum
+}
+func CountA(s string) int {
+	n := 0
+	for _, r := range s { if r == 'a' { n++ } }
+	return n
+}
+`)
+	for _, name := range []string{"IndexSum", "CountA"} {
+		checkDispatch(t, i, name, reflect.TypeFor[*bytecodeexec.NumericCode]())
+	}
+	for _, tc := range []struct {
+		name string
+		s    string
+		want int
+	}{
+		{"IndexSum", "", 0},
+		{"IndexSum", "abc", 3},
+		{"IndexSum", "aéa", 4},
+		{"CountA", "aéa", 2},
+		{"CountA", "bbb", 0},
+	} {
+		if got, err := i.RunFunc(tc.name, tc.s); err != nil || got != tc.want {
+			t.Fatalf("%s(%q) = %v, %v; want %d", tc.name, tc.s, got, err, tc.want)
+		}
+	}
+}
+
+var reviewDirectHostOnce sync.Once
+
+func reviewDirectPlusOne(x float64) float64 { return x + 1 }
+func reviewDirectText(n int) string         { return "ok" }
+
+func registerReviewDirectHost(t *testing.T) {
+	reviewDirectHostOnce.Do(func() {
+		const path = "example.org/reviewdirecthost"
+		reg.RegisterPackage(&reg.Package{
+			Name: "reviewdirecthost",
+			Path: path,
+			Funcs: map[string]reflect.Value{
+				"PlusOne": reflect.ValueOf(reviewDirectPlusOne),
+				"Text":    reflect.ValueOf(reviewDirectText),
+			},
+		})
+		reg.RegisterDirectCalls(path, map[string]reg.DirectCallAdapter{
+			"PlusOne": func(c reg.DirectCallContext) {
+				c.SetResult(reviewDirectPlusOne(reg.DirectCallArg[float64](c, 0)))
+			},
+			"Text": func(c reg.DirectCallContext) {
+				c.SetResult(reviewDirectText(reg.DirectCallArg[int](c, 0)))
+			},
+		})
+	})
+}
+
+func TestNumericDirectHostFastPath(t *testing.T) {
+	registerReviewDirectHost(t)
+	i := compileNumericObjectTest(t, `package main
+import "example.org/reviewdirecthost"
+func Sum(n int, x float64) float64 {
+	s := 0.0
+	for i := 0; i < n; i++ { s += reviewdirecthost.PlusOne(x) }
+	return s
+}
+func Const(n int) float64 {
+	s := 0.0
+	for i := 0; i < n; i++ { s += reviewdirecthost.PlusOne(1.25) }
+	return s
+}
+`)
+	for _, tc := range []struct {
+		name string
+		args []any
+		want float64
+		fuse bool
+	}{
+		{"Sum", []any{3, 2.0}, 9.0, true},
+		{"Const", []any{3}, 6.75, true},
+	} {
+		checkDispatch(t, i, tc.name, reflect.TypeFor[*bytecodeexec.NumericCode]())
+		sym, _ := i.GetSymbol(tc.name)
+		fn, _, _ := i.LookupFunctionValue(sym)
+		plan := fn.Dispatch.(*bytecodeexec.NumericCode)
+		for idx := range plan.Hosts {
+			site := &plan.Hosts[idx]
+			if site.FastDirect == nil {
+				t.Fatalf("%s host %d has no direct fast thunk", tc.name, idx)
+			}
+		}
+		fused := false
+		for _, d := range plan.Code {
+			if d.Op == bytecodeexec.NumberHostAddFloat64 {
+				fused = true
+			}
+		}
+		if fused != tc.fuse {
+			t.Fatalf("%s fused = %v, want %v", tc.name, fused, tc.fuse)
+		}
+		if got, err := i.RunFunc(tc.name, tc.args...); err != nil || got != tc.want {
+			t.Fatalf("%s%v = %v, %v; want %v", tc.name, tc.args, got, err, tc.want)
+		}
+	}
+}
+
+func TestNumericDirectHostObjectResultFallback(t *testing.T) {
+	registerReviewDirectHost(t)
+	i := compileNumericObjectTest(t, `package main
+import "example.org/reviewdirecthost"
+func Text(n int) string { return reviewdirecthost.Text(n) }
+`)
+	checkDispatch(t, i, "Text", reflect.TypeFor[bytecodeexec.Code]())
+	if got, err := i.RunFunc("Text", 42); err != nil || got != "ok" {
+		t.Fatalf("Text(42) = %v, %v; want ok", got, err)
+	}
+}
+
+func TestNumericScalarRunsInHotLoop(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func SumSquares(n int64) int64 {
+	s := int64(0)
+	for i := int64(0); i < n; i++ { s += i * i }
+	return s
+}
+func IntQuo(a, b int) int { return a / b }
+`)
+	checkDispatch(t, i, "SumSquares", reflect.TypeFor[*bytecodeexec.NumericCode]())
+	sym, _ := i.GetSymbol("SumSquares")
+	fn, _, _ := i.LookupFunctionValue(sym)
+	plan := fn.Dispatch.(*bytecodeexec.NumericCode)
+	scalar := false
+	for _, f := range plan.Fast {
+		if f.Op == bytecodeexec.NumberFastScalar {
+			scalar = true
+			break
+		}
+	}
+	if !scalar {
+		t.Fatal("SumSquares has no inline NumberFastScalar instruction")
+	}
+	if got, err := i.RunFunc("SumSquares", int64(10)); err != nil || got != int64(285) {
+		t.Fatalf("SumSquares(10) = %v, %v; want 285", got, err)
+	}
+	checkDispatch(t, i, "IntQuo", reflect.TypeFor[*bytecodeexec.NumericCode]())
+	if got, err := i.RunFunc("IntQuo", 7, 2); err != nil || got != 3 {
+		t.Fatalf("IntQuo(7, 2) = %v, %v; want 3", got, err)
 	}
 }

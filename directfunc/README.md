@@ -72,6 +72,6 @@ Named types (for example `type Action func()`) stay on `reflect.MakeFunc`
 unless the host registers them.
 
 A later registration for the same signature replaces an earlier one. Passing a
-nil function to `directfunc.Register`, or a nil bind to
+nil function to `directfunc.Register`, or a nil maker to
 `directfunc.RegisterType`, removes the registration. Do not unregister or
 replace a signature while function values of that type are still in use.

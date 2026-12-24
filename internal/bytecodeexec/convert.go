@@ -266,7 +266,10 @@ func convertNumber(src, target reflect.Type, x interp.Value) (interp.Value, bool
 
 // BindConvert prebinds a concrete type conversion for OpChangeType and
 // OpConvert. It returns nil for conversions that need the generic reflect
-// path (interfaces, strings, slices, and pointer/uintptr conversions).
+// path, including interfaces, strings, string/slice conversions, unsafe
+// pointer/uintptr conversions, and direct-interface struct/array values.
+// Same-kind pointer/chan/map/slice and func conversions are bound, as are
+// supported numeric conversions.
 func BindConvert(src, target reflect.Type) func(interp.Value) interp.Value {
 	if src == nil || target == nil || src == target {
 		return nil

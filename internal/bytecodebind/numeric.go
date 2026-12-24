@@ -43,8 +43,9 @@ type numberLayout struct {
 }
 
 // numericPointer exposes a stable pointer to a scalar global as a raw
-// machine-word address. Only fixed-size signed/unsigned integers and float64
-// share the numeric register bit representation.
+// machine-word address. Only float64 and 64-bit integers (*int64, *uint64,
+// and *int/*uint on 64-bit platforms) share the numeric register bit
+// representation.
 func numericPointer(v any) (unsafe.Pointer, reflect.Type, bool) {
 	switch p := v.(type) {
 	case *float64:
@@ -411,14 +412,26 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		if d.Skip || d.Op != obj.OpRange {
 			continue
 		}
-		if d.Type == nil || d.Type.Kind() != reflect.Map {
+		if d.Type == nil {
 			return false
 		}
-		rangeByReg[d.Result] = rangeDesc{
-			iter:   iterCount,
-			typ:    d.Type,
-			keyBox: ex.BindReflectBox(d.Type.Key()),
-			valBox: ex.BindReflectBox(d.Type.Elem()),
+		switch d.Type.Kind() {
+		case reflect.Map:
+			rangeByReg[d.Result] = rangeDesc{
+				iter:   iterCount,
+				typ:    d.Type,
+				keyBox: ex.BindReflectBox(d.Type.Key()),
+				valBox: ex.BindReflectBox(d.Type.Elem()),
+			}
+		case reflect.String:
+			rangeByReg[d.Result] = rangeDesc{
+				iter:   iterCount,
+				typ:    d.Type,
+				keyBox: ex.BindReflectBox(reflect.TypeFor[int]()),
+				valBox: ex.BindReflectBox(reflect.TypeFor[rune]()),
+			}
+		default:
+			return false
 		}
 		iterCount++
 	}
@@ -836,7 +849,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				continue
 			}
 			if d.Direct != nil || (d.Body == nil && d.Host.IsValid() && d.Call == nil) {
-				if d.Dests != nil {
+				if d.Dests != nil || (d.Direct != nil && d.Result >= 0 && kinds[d.Result] == nil) {
 					return false
 				}
 				site := ex.NumericHostSite{Direct: d.Direct, ArgRegs: d.Args, ResultReg: d.Result, FastOff: [2]int32{-1, -1}}
@@ -869,6 +882,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					}
 				}
 				argTypes := make([]reflect.Type, len(d.Args))
+				var dynamicMask uint8
 				for j, r := range d.Args {
 					if kinds[r] == nil || offsets[r] < 0 {
 						return false
@@ -878,8 +892,9 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 						site.Args = append(site.Args, ex.NumericHostArg{Type: kinds[r], Offset: offsets[r], Slot: r})
 						if j < len(site.FastOff) {
 							site.FastOff[j] = int32(offsets[r])
+							dynamicMask |= 1 << j
 						}
-					} else if d.Direct == nil && j < len(site.ConstArgs) {
+					} else if j < len(site.ConstArgs) {
 						site.ConstArgs[j] = ex.NumericBits(fn.Stack[r])[0]
 					}
 				}
@@ -889,6 +904,8 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 						return false
 					}
 					site.Fast = fast
+				} else if len(d.Args) <= 2 {
+					site.FastDirect = ex.BindDirectHostCall(d.Direct, d.Args, argTypes, dynamicMask, site.ResultReg, site.Result, site.Kind)
 				}
 				site.PC = obj.PC(pc + 1)
 				n.Op, n.X, n.Dst = ex.NumberHost, obj.Register(len(plan.Hosts)), resultOffset
@@ -1200,7 +1217,7 @@ func buildNumberFast(plan *ex.NumericCode) {
 				}
 			}
 		case ex.NumberHost:
-			if site := &plan.Hosts[d.X]; site.Fast != nil {
+			if site := &plan.Hosts[d.X]; site.Fast != nil || site.FastDirect != nil {
 				f.Op, f.X = ex.NumberFastHost, int32(d.X)
 				plan.HasFastHost = true
 			} else {
@@ -1208,7 +1225,9 @@ func buildNumberFast(plan *ex.NumericCode) {
 			}
 		case ex.NumberHostAddFloat64, ex.NumberHostAddInt:
 			plan.HasFastHost = true
-		case ex.NumberScalar, ex.NumberReturn, ex.NumberCall, ex.NumberCallLeaf,
+		case ex.NumberScalar:
+			f.Op, f.X = ex.NumberFastScalar, int32(i)
+		case ex.NumberReturn, ex.NumberCall, ex.NumberCallLeaf,
 			ex.NumberObjectDeref, ex.NumberObjectLen, ex.NumberMakeMap,
 			ex.NumberStore, ex.NumberMapUpdate, ex.NumberRange, ex.NumberNext,
 			ex.NumberAlloc, ex.NumberFieldAddr, ex.NumberSlice, ex.NumberIndexAddr,

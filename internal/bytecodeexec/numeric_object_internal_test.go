@@ -279,7 +279,7 @@ func TestRunHotBranchTickLimit(t *testing.T) {
 			unsafe.Pointer(unsafe.SliceData(regs)),
 			unsafe.Pointer(unsafe.SliceData(regs)),
 			unsafe.Pointer(unsafe.SliceData(regs)),
-			nil, nil, 1, 0, 0, numericTickLimit-1,
+			nil, nil, nil, 1, 0, 0, numericTickLimit-1,
 		)
 		if slow != -2 || pc != 0 || ticks != numericTickLimit {
 			t.Fatalf("op %d: pc=%d ticks=%d slow=%d", op, pc, ticks, slow)

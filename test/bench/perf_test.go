@@ -287,3 +287,30 @@ func TestPerfPlainHostFastPath(t *testing.T) {
 		t.Fatal("Frame did not fuse the fast host result into the accumulator")
 	}
 }
+
+func TestPerfHostFastPath(t *testing.T) {
+	i := compilePerfFrame(t, "bytecode", perfHostSrc)
+	sym, _ := i.GetSymbol("Frame")
+	fn, _, _ := i.LookupFunctionValue(sym)
+	plan, ok := fn.Dispatch.(*bytecodeexec.NumericCode)
+	if !ok {
+		t.Fatalf("Frame dispatch = %T, want *bytecodeexec.NumericCode", fn.Dispatch)
+	}
+	if len(plan.Hosts) == 0 {
+		t.Fatal("Frame has no numeric host site")
+	}
+	for j := range plan.Hosts {
+		if plan.Hosts[j].FastDirect == nil {
+			t.Fatalf("host %d has no direct fast thunk", j)
+		}
+	}
+	fused := false
+	for _, d := range plan.Code {
+		if d.Op == bytecodeexec.NumberHostAddFloat64 {
+			fused = true
+		}
+	}
+	if !fused {
+		t.Fatal("Frame did not fuse the direct host result into the accumulator")
+	}
+}

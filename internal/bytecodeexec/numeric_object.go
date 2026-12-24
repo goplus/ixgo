@@ -3,6 +3,7 @@ package bytecodeexec
 import (
 	"math"
 	"reflect"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/goplus/ixgo/internal/interp"
@@ -184,12 +185,24 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 		}
 		m.SetMapIndex(key, val)
 	case NumberRange:
+		it := &iters[op.Iter]
+		if op.Type.Kind() == reflect.String {
+			if v := reflect.ValueOf(objs[op.Src]); v.IsValid() {
+				it.text = v.String()
+			} else {
+				it.text = ""
+			}
+			it.pos = 0
+			it.isString = true
+			it.done = false
+			return
+		}
 		m := reflect.ValueOf(objs[op.Src])
 		if !m.IsValid() {
 			m = reflect.Zero(op.Type)
 		}
-		it := &iters[op.Iter]
 		it.iter.Reset(m)
+		it.isString = false
 		it.done = false
 		if !it.key.IsValid() {
 			it.key = reflect.New(op.Type.Key()).Elem()
@@ -197,6 +210,49 @@ func (p *NumericCode) runObjectOp(fr *interp.Frame, d *NumberInstruction, regs [
 		}
 	case NumberNext:
 		it := &iters[op.Iter]
+		if it.isString {
+			ok := false
+			var key int
+			var val rune
+			if !it.done && it.pos < len(it.text) {
+				r, width := utf8.DecodeRuneInString(it.text[it.pos:])
+				key, val = it.pos, r
+				it.pos += width
+				ok = true
+			} else {
+				it.done = true
+			}
+			if op.OK >= 0 {
+				regs[op.OK] = bit(ok)
+			}
+			if op.Key >= 0 {
+				if op.Flags&ObjectKeyIsObject != 0 {
+					if ok {
+						objs[op.Key] = op.KeyBox(reflect.ValueOf(key))
+					} else {
+						objs[op.Key] = nil
+					}
+				} else if ok {
+					regs[op.Key] = uint64(key)
+				} else {
+					regs[op.Key] = 0
+				}
+			}
+			if op.Val >= 0 {
+				if op.Flags&ObjectValIsObject != 0 {
+					if ok {
+						objs[op.Val] = op.ValBox(reflect.ValueOf(val))
+					} else {
+						objs[op.Val] = nil
+					}
+				} else if ok {
+					regs[op.Val] = uint64(int64(val))
+				} else {
+					regs[op.Val] = 0
+				}
+			}
+			return
+		}
 		ok := false
 		if !it.done && it.iter.Next() {
 			ok = true

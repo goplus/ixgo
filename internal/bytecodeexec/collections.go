@@ -25,7 +25,6 @@ type collectionStringIter struct {
 
 type collectionMapIter struct {
 	iter           reflect.MapIter
-	key, val       reflect.Value
 	keyBox, valBox func(reflect.Value) interp.Value
 	done           bool
 }
@@ -99,10 +98,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if d.Type.Kind() == reflect.String {
 			s[d.Result] = &collectionStringIter{text: x.String()}
 		} else {
-			mt := d.Type
 			it := &collectionMapIter{
-				key:    reflect.New(mt.Key()).Elem(),
-				val:    reflect.New(mt.Elem()).Elem(),
 				keyBox: d.KeyBox,
 				valBox: d.ElemBox,
 			}
@@ -125,9 +121,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		} else {
 			it := s[d.Args[0]].(*collectionMapIter)
 			if !it.done && it.iter.Next() {
-				it.key.SetIterKey(&it.iter)
-				it.val.SetIterValue(&it.iter)
-				result[0], result[1], result[2] = true, it.keyBox(it.key), it.valBox(it.val)
+				result[0], result[1], result[2] = true, it.keyBox(it.iter.Key()), it.valBox(it.iter.Value())
 			} else {
 				it.done = true
 			}
@@ -193,8 +187,6 @@ func (d *Instruction) runNextFused(fr *interp.Frame, s []interp.Value) {
 	ok := false
 	if !it.done && it.iter.Next() {
 		ok = true
-		it.key.SetIterKey(&it.iter)
-		it.val.SetIterValue(&it.iter)
 	} else {
 		it.done = true
 	}
@@ -203,10 +195,10 @@ func (d *Instruction) runNextFused(fr *interp.Frame, s []interp.Value) {
 	}
 	if ok {
 		if p.Key >= 0 {
-			s[p.Key] = it.keyBox(it.key)
+			s[p.Key] = it.keyBox(it.iter.Key())
 		}
 		if p.Value >= 0 {
-			s[p.Value] = it.valBox(it.val)
+			s[p.Value] = it.valBox(it.iter.Value())
 		}
 	} else {
 		if p.Key >= 0 {

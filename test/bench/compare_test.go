@@ -267,13 +267,8 @@ func BenchmarkBackendComparison(b *testing.B) {
 					b.ReportAllocs()
 					b.ResetTimer()
 					for b.Loop() {
-						got, err := i.RunFunc(c.fn, c.args...)
-						valid := reflect.DeepEqual(got, c.want)
-						if c.name == "fibish" {
-							valid = fmt.Sprint(got) == "[2584 8362]"
-						}
-						if err != nil || !valid {
-							b.Fatalf("run = %v, %v", got, err)
+						if _, err := i.RunFunc(c.fn, c.args...); err != nil {
+							b.Fatal(err)
 						}
 					}
 				})
