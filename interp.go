@@ -1,7 +1,6 @@
 package ixgo
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 
@@ -109,9 +108,6 @@ func newInterp(ctx *Context, pkg *ssa.Package, settings *InterpConfig) (*Interp,
 		}
 		ctx.bindDiagnostics(&config)
 	}
-	if config.NewPanic == nil {
-		config.NewPanic = newScriptPanic
-	}
 	r, err := backend.Compile(ctx, pkg, ctx.compileOptions(config, ctx.LookupExternal))
 	if err != nil {
 		return nil, err
@@ -123,19 +119,9 @@ type frame = core.Frame
 type function = core.Function
 
 func (ctx *Context) interpConfig() core.Config {
-	config := core.Config{CallForPool: ctx.callForPool, DisableRecover: ctx.Mode&DisableRecover != 0, DisableDynamicFuncCallAnalysis: ctx.Mode&DisableDynamicFuncCallAnalysis != 0, EnablePrintAny: ctx.Mode&EnablePrintAny != 0, EnableTracing: ctx.Mode&EnableTracing != 0, ExecutionTracker: ctx.execution, Output: ctx.output, NewPanic: newScriptPanic}
+	config := core.Config{CallForPool: ctx.callForPool, DisableRecover: ctx.Mode&DisableRecover != 0, DisableDynamicFuncCallAnalysis: ctx.Mode&DisableDynamicFuncCallAnalysis != 0, EnablePrintAny: ctx.Mode&EnablePrintAny != 0, EnableTracing: ctx.Mode&EnableTracing != 0, ExecutionTracker: ctx.execution, Output: ctx.output}
 	ctx.bindDiagnostics(&config)
 	return config
-}
-
-func newScriptPanic(fr *core.Frame, value Value) error {
-	var stack strings.Builder
-	for ; fr != nil && fr.Function != nil; fr = fr.Caller {
-		fn := fr.Function
-		pos := fn.PositionForPC(fr.PC - 1)
-		fmt.Fprintf(&stack, "%s()\n\t%s:%d\n", fn.Metadata.RuntimeName, pos.Filename, pos.Line)
-	}
-	return PanicError{Value: value, stack: []byte(stack.String())}
 }
 
 type ExecutionTracker = core.ExecutionTracker

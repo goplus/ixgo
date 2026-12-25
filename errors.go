@@ -17,11 +17,10 @@
 package ixgo
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 
-	"github.com/goplus/ixgo/internal/printany"
+	"github.com/goplus/ixgo/internal/interp"
 )
 
 var (
@@ -40,58 +39,11 @@ func (r ExitError) Error() string {
 	return fmt.Sprintf("exit %v", int(r))
 }
 
-type PlainError string
+type PlainError = interp.PlainError
 
-func (e PlainError) RuntimeError() {}
-
-func (e PlainError) Error() string {
-	return string(e)
-}
-
-type RuntimeError string
-
-func (e RuntimeError) RuntimeError() {}
-
-func (e RuntimeError) Error() string {
-	return "runtime error: " + string(e)
-}
+type RuntimeError = interp.RuntimeError
 
 // If the target program panics, the interpreter panics with this type.
-type PanicError struct {
-	stack []byte
-	Value value
-}
+type PanicError = interp.PanicError
 
-func (p PanicError) Error() string {
-	var buf bytes.Buffer
-	printany.WriteAny(&buf, p.Value)
-	return buf.String()
-}
-
-// PanicValue returns the value supplied to panic.
-func (p PanicError) PanicValue() Value { return p.Value }
-
-func (p PanicError) Stack() []byte {
-	return p.stack
-}
-
-// run func fatal error
-type FatalError struct {
-	stack []byte
-	Value value
-}
-
-func (p FatalError) Error() string {
-	var buf bytes.Buffer
-	printany.WriteAny(&buf, p.Value)
-	return buf.String()
-}
-
-func (p FatalError) Stack() []byte {
-	return p.stack
-}
-
-// If the target program calls exit, the interpreter panics with this type.
-type exitPanic int
-
-type goexitPanic int
+type FatalError = interp.FatalError

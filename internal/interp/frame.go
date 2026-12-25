@@ -372,11 +372,7 @@ func (fr *Frame) Recover() Value {
 }
 
 func (fr *Frame) RaisePanic(source Source, value Value) {
-	if newPanic := fr.Function.Interp.config.NewPanic; newPanic != nil {
-		fr.panicError(source, newPanic(fr, value))
-		return
-	}
-	fr.panicError(source, PanicError{Value: value})
+	fr.panicError(source, PanicError{stack: frameStack(fr), Value: value})
 }
 
 func (fr *Frame) DeferStackPointer() unsafe.Pointer { return unsafe.Pointer(&fr.Defers) }
