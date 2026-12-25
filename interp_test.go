@@ -18,6 +18,7 @@ package ixgo_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"go/types"
 	"io"
@@ -4536,6 +4537,23 @@ func main() {
 	}
 	if stack := string(pe.Stack()); !strings.Contains(stack, "main.test") || !strings.Contains(stack, "main.main") {
 		t.Fatalf("missing interpreted frames in panic stack: %s", stack)
+	}
+}
+
+func TestHostCallbackFatalError(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	i, err := ctx.LoadInterp("host.go", "package main\nfunc Run(callback func()) { callback() }\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	_, err = i.RunFunc("Run", func() { panic("host failure") })
+	var fatal ixgo.FatalError
+	if !errors.As(err, &fatal) || fatal.Value != "host failure" {
+		t.Fatalf("host callback error = %v, want ixgo.FatalError carrying host failure", err)
+	}
+	if stack := string(fatal.Stack()); !strings.Contains(stack, "main.Run") {
+		t.Fatalf("missing interpreted frame in fatal stack: %s", stack)
 	}
 }
 

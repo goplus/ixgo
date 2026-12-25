@@ -68,6 +68,7 @@ type Config struct {
 	TraceOutput                    io.Writer // Destination for EnableTracing output; nil uses the standard log package (stderr by default).
 	PanicFunc                      func(*Frame, Source, error) error
 	NewPanic                       func(*Frame, Value) error
+	NewFatal                       func(*Frame, Value) error
 	ExecutionTracker               *ExecutionTracker
 	Debug                          func(DebugRef)
 	// WorkerPanic captures a handler for the current host run, if any.
@@ -253,7 +254,11 @@ func (i *Interp) entryPanic(caller *Frame, p Value) error {
 		for fr != nil && fr.Callee != nil {
 			fr = fr.Callee
 		}
-		return i.reportPanic(fr, nil, FatalError{Value: p})
+		var err error = FatalError{Value: p}
+		if newFatal := i.config.NewFatal; newFatal != nil {
+			err = newFatal(fr, p)
+		}
+		return i.reportPanic(fr, nil, err)
 	}
 }
 
