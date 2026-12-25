@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	core "github.com/goplus/ixgo/internal/interp"
+	"github.com/visualfc/gid"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -151,4 +152,9 @@ func (ctx *Context) compileOptions(config InterpConfig, resolve func(string) (re
 		}
 	}
 	return opts
+}
+
+// GoroutineID returns the ID of the current goroutine.
+func GoroutineID() uint64 {
+	return gid.Get()
 }
