@@ -1,7 +1,9 @@
 package interp
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/goplus/ixgo/internal/directfunc"
@@ -37,6 +39,53 @@ func TestRegisteredDirectFunc(t *testing.T) {
 	if c := i.interpretedFunction(rv, rv); c == nil {
 		t.Fatal("registered direct function was not recognized")
 	}
+}
+
+func TestTypedCallbackResultPanicsOnMismatch(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		call func(*Function)
+		want string
+	}{
+		{"float64", func(f *Function) { f.CallValues0Float64(nil) }, "want float64"},
+		{"int", func(f *Function) { f.CallValues0Int(nil) }, "want int"},
+		{"bool", func(f *Function) { f.CallValues0Bool(nil) }, "want bool"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := New(Config{})
+			fn := i.ReserveFunction(1, 0, 0, 1)
+			fn.Instructions = []Instruction{func(fr *Frame) {
+				fr.Stack[0] = "wrong"
+				RunReturn0(fr)
+			}}
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatal("expected panic")
+				}
+				msg := fmt.Sprint(r)
+				if !strings.Contains(msg, tc.want) || !strings.Contains(msg, "string") {
+					t.Fatalf("panic = %q", msg)
+				}
+			}()
+			tc.call(fn)
+		})
+	}
+	t.Run("nil", func(t *testing.T) {
+		i := New(Config{})
+		fn := i.ReserveFunction(1, 0, 0, 1)
+		fn.Instructions = []Instruction{func(fr *Frame) { RunReturn0(fr) }}
+		defer func() {
+			r := recover()
+			if r == nil {
+				t.Fatal("expected panic")
+			}
+			if msg := fmt.Sprint(r); !strings.Contains(msg, "no value") {
+				t.Fatalf("panic = %q", msg)
+			}
+		}()
+		fn.CallValues0Int(nil)
+	})
 }
 
 func BenchmarkDirectFuncRegistration(b *testing.B) {

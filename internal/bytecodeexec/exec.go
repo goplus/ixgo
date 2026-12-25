@@ -25,6 +25,7 @@ import (
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 	"github.com/goplus/ixgo/reg"
+	"github.com/visualfc/xtype"
 )
 
 // Instruction contains only operands resolved by bytecodebind.
@@ -55,6 +56,11 @@ type Instruction struct {
 	Host               reflect.Value
 	Direct             reg.DirectCallAdapter
 	Call               *CallPlan
+	Convert            func(interp.Value) interp.Value
+	Compare            Comparer
+	CompareDeref       bool
+	Next               *NextPlan
+	KeyBox, ElemBox    func(reflect.Value) interp.Value
 	Trace              *interp.TracePoint
 }
 
@@ -202,8 +208,16 @@ func (code Code) Run(fr *interp.Frame) {
 				s[d.Result] = d.runScalar(s)
 				break
 			}
+			if d.Type != nil && NumericType(d.Type) && d.OperandType != nil && reflect.TypeOf(s[d.Args[0]]) == d.OperandType {
+				p := xtype.Pointer(s[d.Args[0]])
+				if p == nil {
+					fr.RaiseRuntimeError(d.Source, "invalid memory address or nil pointer dereference")
+				}
+				s[d.Result] = derefScalar(p, d.Type)
+				break
+			}
 			v := reflect.ValueOf(s[d.Args[0]])
-			if !v.IsValid() || v.IsNil() {
+			if !v.IsValid() || v.Kind() != reflect.Pointer || v.IsNil() {
 				fr.RaiseRuntimeError(d.Source, "invalid memory address or nil pointer dereference")
 			}
 			s[d.Result] = v.Elem().Interface()

@@ -264,6 +264,84 @@ func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, dis
 	fr := f.AllocFrame(caller)
 	copyCallValues(fr.Stack[f.Results:f.Results+f.Args], args)
 	copyCallValues(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
+	return i.finishCall(caller, f, fr, discard)
+}
+
+func (i *Interp) callFunction1(caller *Frame, f *Function, a0 Value, env []Value, discard bool) (result Value) {
+	if caller.DeferID != 0 {
+		defer i.trackDeferFrame(caller)
+	}
+	fr := f.AllocFrame(caller)
+	if f.Args > 0 {
+		fr.Stack[f.Results] = a0
+	}
+	if f.Env != 0 {
+		copyCallValues(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
+	}
+	return i.finishCall(caller, f, fr, discard)
+}
+
+func (i *Interp) callFunction2(caller *Frame, f *Function, a0, a1 Value, env []Value, discard bool) (result Value) {
+	if caller.DeferID != 0 {
+		defer i.trackDeferFrame(caller)
+	}
+	fr := f.AllocFrame(caller)
+	if f.Args > 0 {
+		fr.Stack[f.Results] = a0
+	}
+	if f.Args > 1 {
+		fr.Stack[f.Results+1] = a1
+	}
+	if f.Env != 0 {
+		copyCallValues(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
+	}
+	return i.finishCall(caller, f, fr, discard)
+}
+
+func (i *Interp) callFunction3(caller *Frame, f *Function, a0, a1, a2 Value, env []Value, discard bool) (result Value) {
+	if caller.DeferID != 0 {
+		defer i.trackDeferFrame(caller)
+	}
+	fr := f.AllocFrame(caller)
+	if f.Args > 0 {
+		fr.Stack[f.Results] = a0
+	}
+	if f.Args > 1 {
+		fr.Stack[f.Results+1] = a1
+	}
+	if f.Args > 2 {
+		fr.Stack[f.Results+2] = a2
+	}
+	if f.Env != 0 {
+		copyCallValues(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
+	}
+	return i.finishCall(caller, f, fr, discard)
+}
+
+func (i *Interp) callFunction4(caller *Frame, f *Function, a0, a1, a2, a3 Value, env []Value, discard bool) (result Value) {
+	if caller.DeferID != 0 {
+		defer i.trackDeferFrame(caller)
+	}
+	fr := f.AllocFrame(caller)
+	if f.Args > 0 {
+		fr.Stack[f.Results] = a0
+	}
+	if f.Args > 1 {
+		fr.Stack[f.Results+1] = a1
+	}
+	if f.Args > 2 {
+		fr.Stack[f.Results+2] = a2
+	}
+	if f.Args > 3 {
+		fr.Stack[f.Results+3] = a3
+	}
+	if f.Env != 0 {
+		copyCallValues(fr.Stack[f.Results+f.Args:f.Results+f.Args+f.Env], env)
+	}
+	return i.finishCall(caller, f, fr, discard)
+}
+
+func (i *Interp) finishCall(caller *Frame, f *Function, fr *Frame, discard bool) (result Value) {
 	if f.Dispatch != nil {
 		f.RunDispatch(fr)
 	} else {
@@ -555,5 +633,5 @@ func (i *Interp) callbackCaller() *Frame {
 	if fr := i.DeferFrame(); fr != nil {
 		return fr
 	}
-	return rootFrame()
+	return callbackRoot
 }

@@ -116,6 +116,8 @@ type BuiltinCall struct {
 	hasResult     bool
 }
 
+func (b *BuiltinCall) Name() string { return b.name }
+
 func BindBuiltinCall(name string, source obj.Source, argc int, async bool, interfaceArgs []bool, constant uintptr, message string) (*BuiltinCall, int, error) {
 	minArgs, maxArgs, results := 0, 0, 0
 	var allowsAsync bool

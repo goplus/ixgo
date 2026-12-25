@@ -7,6 +7,7 @@ import (
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/visualfc/xtype"
 )
 
 // SupportsBoxedBinary covers non-numeric operators whose operands already have
@@ -27,6 +28,32 @@ func SupportsBoxedBinary(op token.Token, left, right reflect.Type) bool {
 
 func (d *Instruction) runBoxedBinary(fr *interp.Frame, s []interp.Value) {
 	x, y := s[d.Args[0]], s[d.Args[1]]
+	if d.Compare != nil && (d.Token == token.EQL || d.Token == token.NEQ) {
+		if d.CompareDeref {
+			px, py := xtype.Pointer(x), xtype.Pointer(y)
+			if px == nil || py == nil {
+				fr.RaiseRuntimeError(d.Source, "invalid memory address or nil pointer dereference")
+			}
+			same := d.Compare(px, py)
+			s[d.Result] = same == (d.Token == token.EQL)
+			return
+		}
+		if x != nil && y != nil {
+			same := d.Compare(xtype.Pointer(x), xtype.Pointer(y))
+			s[d.Result] = same == (d.Token == token.EQL)
+			return
+		}
+	}
+	if (d.Token == token.EQL || d.Token == token.NEQ) && x != nil && y != nil && d.ScalarTypes[0] == d.ScalarTypes[1] {
+		switch d.ScalarTypes[0].Kind() {
+		case reflect.Pointer, reflect.Chan, reflect.Struct, reflect.Array:
+			if d.ScalarTypes[0].Comparable() && xtype.TypeOf(x) == xtype.TypeOf(y) {
+				same := x == y
+				s[d.Result] = same == (d.Token == token.EQL)
+				return
+			}
+		}
+	}
 	var result any
 	if d.ScalarTypes[0].Kind() == reflect.String && d.ScalarTypes[1].Kind() == reflect.String {
 		a, b := reflect.ValueOf(x).String(), reflect.ValueOf(y).String()
@@ -79,39 +106,57 @@ func (d *Instruction) runBoxedBinary(fr *interp.Frame, s []interp.Value) {
 }
 
 func interfaceEqual(fr *interp.Frame, source obj.Source, x, y any) bool {
-	vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
-	if !vx.IsValid() || !vy.IsValid() {
-		return !vx.IsValid() && !vy.IsValid()
+	if x == nil || y == nil {
+		return x == nil && y == nil
 	}
-	if vx.Type() != vy.Type() {
+	if xtype.TypeOf(x) != xtype.TypeOf(y) {
 		return false
 	}
-	if !vx.Type().Comparable() {
-		fr.RaiseRuntimeError(source, "comparing uncomparable type "+vx.Type().String())
+	t := reflect.TypeOf(x)
+	if !t.Comparable() {
+		fr.RaiseRuntimeError(source, "comparing uncomparable type "+t.String())
 	}
-	return vx.Interface() == vy.Interface()
+	return x == y
 }
 
 func reflectedNumber(t reflect.Type, bits [2]uint64) any {
 	if t.PkgPath() == "" {
 		return NumericValue(t, bits[:])
 	}
-	v := reflect.New(t).Elem()
+	xt := xtype.TypeOfType(t)
 	switch t.Kind() {
 	case reflect.Bool:
-		v.SetBool(bits[0] != 0)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		v.SetInt(int64(bits[0]))
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		v.SetUint(bits[0])
+		return xtype.MakeBool(xt, bits[0] != 0)
+	case reflect.Int:
+		return xtype.MakeInt(xt, int(bits[0]))
+	case reflect.Int8:
+		return xtype.MakeInt8(xt, int8(bits[0]))
+	case reflect.Int16:
+		return xtype.MakeInt16(xt, int16(bits[0]))
+	case reflect.Int32:
+		return xtype.MakeInt32(xt, int32(bits[0]))
+	case reflect.Int64:
+		return xtype.MakeInt64(xt, int64(bits[0]))
+	case reflect.Uint:
+		return xtype.MakeUint(xt, uint(bits[0]))
+	case reflect.Uint8:
+		return xtype.MakeUint8(xt, uint8(bits[0]))
+	case reflect.Uint16:
+		return xtype.MakeUint16(xt, uint16(bits[0]))
+	case reflect.Uint32:
+		return xtype.MakeUint32(xt, uint32(bits[0]))
+	case reflect.Uint64:
+		return xtype.MakeUint64(xt, bits[0])
+	case reflect.Uintptr:
+		return xtype.MakeUintptr(xt, uintptr(bits[0]))
 	case reflect.Float32:
-		v.SetFloat(float64(math.Float32frombits(uint32(bits[0]))))
+		return xtype.MakeFloat32(xt, math.Float32frombits(uint32(bits[0])))
 	case reflect.Float64:
-		v.SetFloat(math.Float64frombits(bits[0]))
+		return xtype.MakeFloat64(xt, math.Float64frombits(bits[0]))
 	case reflect.Complex64:
-		v.SetComplex(complex(float64(math.Float32frombits(uint32(bits[0]))), float64(math.Float32frombits(uint32(bits[0]>>32)))))
+		return xtype.MakeComplex64(xt, complex(math.Float32frombits(uint32(bits[0])), math.Float32frombits(uint32(bits[0]>>32))))
 	case reflect.Complex128:
-		v.SetComplex(complex(math.Float64frombits(bits[0]), math.Float64frombits(bits[1])))
+		return xtype.MakeComplex128(xt, complex(math.Float64frombits(bits[0]), math.Float64frombits(bits[1])))
 	}
-	return v.Interface()
+	panic("bytecodeexec: unsupported numeric type")
 }

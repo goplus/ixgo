@@ -1,27 +1,47 @@
 # Direct funcs
 
-Register a signature by embedding `DirectFuncVal` and binding a method. This example
-makes interpreted `func(int) int` values ordinary Go functions:
+On the default gc build, importing the root `github.com/goplus/ixgo` package
+registers common callback signatures automatically through
+`github.com/goplus/ixgo/backend/runtime/directfunc`, so callers using `ixgo`
+need no extra import. Standalone backend embedders such as
+`backend/bytecode/runner` must import `backend/runtime/directfunc` themselves
+(`cmd/ixbc` does this). The llgo build disables built-in direct makers because
+bound method values lose their receiver state when copied through reflection;
+there callbacks fall back to `reflect.MakeFunc` unless the host registers a
+maker explicitly. Use this package when registering a custom signature or
+result type by embedding `directfunc.Val` and binding a method. Custom
+registrations override built-ins regardless of package initialization order.
+
+Customize a signature with `Register`:
 
 ```go
 package myint
 
-import (
-	"github.com/goplus/ixgo"
-	_ "github.com/goplus/ixgo/backend/stack" // or backend/bytecode
-)
+import "github.com/goplus/ixgo/directfunc"
 
-type fn struct{ ixgo.DirectFuncVal }
+type fn struct{ directfunc.Val }
 
 func (c fn) Int(n int) int {
 	return c.Call(n).(int)
 }
 
 func init() {
-	ixgo.RegisterDirectFuncFor(func(c ixgo.DirectFuncVal) func(int) int {
+	directfunc.Register(func(c directfunc.Val) func(int) int {
 		return fn{c}.Int
 	})
 }
+```
+
+Register a custom zero-argument result type with `RegisterResult`:
+
+```go
+directfunc.RegisterResult[MyResult]()
+```
+
+For zero-argument receivers, `directfunc.Result[T]` provides `Get() T`:
+
+```go
+type resultFn struct{ directfunc.Result[string] }
 ```
 
 ```go
@@ -34,25 +54,31 @@ func main() {
 ixgo.RunFile("main.go", src, nil, 0)
 ```
 
-`func()` is built into ixgo. Import this package for common `func() T` results.
+Built-in signatures (default gc build):
 
-```go
-import _ "github.com/goplus/ixgo/directfunc"
-```
-
-Registered signatures:
-
+- `func()`
 - `func() bool`
 - `func() int` / `int8` / `int16` / `int32` / `int64`
 - `func() uint` / `uint8` / `uint16` / `uint32` / `uint64` / `uintptr`
 - `func() float32` / `float64`
 - `func() string`
 - `func() error`
+- `func(int) int` / `float64` / `bool` / `string`
+- `func(int64) int64`
+- `func(float64) float64` / `int` / `bool`
+- `func(string) string`
+- `func(int, int) int` / `float64` / `bool`
+- `func(float64, float64) float64` / `bool`
+- `func(string, string) string`
+- `func(int, int, int) int`
+- `func(float64, float64, float64) float64`
+- `func(int, string, string) string`
+- void variants: `func(int)`, `func(float64)`, `func(string)`, `func(int, int)`, `func(float64, float64)`
 
 Named types (for example `type Action func()`) stay on `reflect.MakeFunc`
 unless the host registers them.
 
 A later registration for the same signature replaces an earlier one. Passing a
-nil maker to `RegisterDirectFunc`, or a nil bind to
-`RegisterDirectFuncFor`, removes the registration. Do not unregister or
+nil function to `directfunc.Register`, or a nil maker to
+`directfunc.RegisterType`, removes the registration. Do not unregister or
 replace a signature while function values of that type are still in use.

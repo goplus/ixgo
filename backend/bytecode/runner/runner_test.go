@@ -14,8 +14,10 @@ import (
 	"github.com/goplus/ixgo/backend/bytecode/file"
 	"github.com/goplus/ixgo/backend/bytecode/runner"
 	_ "github.com/goplus/ixgo/pkg/fmt"
+	_ "github.com/goplus/ixgo/pkg/log"
 	_ "github.com/goplus/ixgo/pkg/os"
 	_ "github.com/goplus/ixgo/pkg/strings"
+	_ "github.com/goplus/ixgo/pkg/sync/atomic"
 	"github.com/goplus/ixgo/reg"
 )
 
@@ -207,6 +209,71 @@ func main() { missingHostFunc() }
 			}
 			if code != 0 || err != nil || output.String() != "hello world\n" {
 				t.Fatalf("Run = %d, %v; output = %q", code, err, output.String())
+			}
+		})
+	}
+}
+
+func TestRunExportedAtomicPointerArtifact(t *testing.T) {
+	const source = `package main
+import (
+	"fmt"
+	"log"
+	"os"
+	"sync/atomic"
+)
+func main() {
+	fmt.Println(os.Args)
+	log.Println("hello world")
+	var a atomic.Pointer[int]
+	a.Store(new(100))
+	println(*a.Load())
+}
+`
+	const maxArtifactSize = 256 << 10
+	ctx := ixgo.NewContext(0)
+	ctx.Backend = "stack"
+	pkg, err := ctx.LoadFile("main.go", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := bytecode.ExportBytecode(bytecode.NewCompiler(ctx), pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []struct {
+		name    string
+		write   func(io.Writer, *file.Program) error
+		compact bool
+	}{
+		{"standard", file.Write, false},
+		{"compact", file.WriteCompact, true},
+	} {
+		t.Run(format.name, func(t *testing.T) {
+			var b bytes.Buffer
+			if err := format.write(&b, p); err != nil {
+				t.Fatal(err)
+			}
+			data := b.Bytes()
+			magic := []byte{'I', 'X', 'G', 'O', 'B', 'C', 0, file.Version}
+			if !format.compact && !bytes.HasPrefix(data, magic) {
+				t.Fatalf("artifact magic = % x, want % x", data[:min(len(data), len(magic))], magic)
+			}
+			if len(data) > maxArtifactSize {
+				t.Fatalf("artifact size = %d bytes, want <= %d", len(data), maxArtifactSize)
+			}
+			artifact, err := file.Read(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			code, err := runner.Run(context.Background(), artifact, "main.ixbc", []string{"arg"}, &output)
+			if err != nil || code != 0 {
+				t.Fatalf("Run = %d, %v", code, err)
+			}
+			got := output.String()
+			if !strings.Contains(got, "100") {
+				t.Fatalf("output = %q", got)
 			}
 		})
 	}

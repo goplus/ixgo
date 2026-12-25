@@ -58,7 +58,9 @@ func (f *Function) AllocFrame(caller *Frame) *Frame {
 	fr.cancel = f.Interp.frameCancellation(caller)
 	if caller != nil {
 		fr.DeferID = caller.DeferID
-		caller.Callee = fr
+		if !caller.shared {
+			caller.Callee = fr
+		}
 	}
 	return fr
 }
@@ -70,7 +72,7 @@ func (f *Function) NewFrame() *Frame {
 
 // DeleteFrame returns a callee frame to the function pool.
 func (f *Function) DeleteFrame(caller *Frame, fr *Frame) {
-	if caller != nil && caller.Callee == fr {
+	if caller != nil && !caller.shared && caller.Callee == fr {
 		caller.Callee = nil
 	}
 	if f.cached.Load() == 1 {
@@ -401,10 +403,30 @@ func callDirectFunc(state any, args []any, discard bool) any {
 	return v.Function.CallValues(args, v.Env, discard)
 }
 
+func callDirectFunc1(state any, a0 any, discard bool) any {
+	v := state.(*functionValue)
+	return v.Function.CallValues1(a0, v.Env, discard)
+}
+
+func callDirectFunc2(state any, a0, a1 any, discard bool) any {
+	v := state.(*functionValue)
+	return v.Function.CallValues2(a0, a1, v.Env, discard)
+}
+
+func callDirectFunc3(state any, a0, a1, a2 any, discard bool) any {
+	v := state.(*functionValue)
+	return v.Function.CallValues3(a0, a1, a2, v.Env, discard)
+}
+
+func callDirectFunc4(state any, a0, a1, a2, a3 any, discard bool) any {
+	v := state.(*functionValue)
+	return v.Function.CallValues4(a0, a1, a2, a3, v.Env, discard)
+}
+
 func (f *Function) MakeFunction(typ reflect.Type, env []Value) reflect.Value {
 	v := &functionValue{Closure{Function: f, Env: env}, typ}
 	if directfunc.Supported {
-		if fn, ok := directfunc.Make(typ, directfunc.New(v, callDirectFunc)); ok {
+		if fn, ok := directfunc.Make(typ, directfunc.New(v, directFuncCalls)); ok {
 			if directfunc.NeedsMap {
 				f.Interp.makeFuncs.Store(fn, v, true)
 			}
@@ -454,6 +476,38 @@ func (f *Function) CallValues(args, env []Value, discard bool) Value {
 	i := f.Interp
 	defer unwrapCallbackPanic()
 	return i.callFunction(i.callbackCaller(), f, args, env, discard)
+}
+
+// CallValues1 invokes a one-argument interpreted callback without building an
+// argument slice.
+func (f *Function) CallValues1(a0 Value, env []Value, discard bool) Value {
+	i := f.Interp
+	defer unwrapCallbackPanic()
+	return i.callFunction1(i.callbackCaller(), f, a0, env, discard)
+}
+
+// CallValues2 invokes a two-argument interpreted callback without building an
+// argument slice.
+func (f *Function) CallValues2(a0, a1 Value, env []Value, discard bool) Value {
+	i := f.Interp
+	defer unwrapCallbackPanic()
+	return i.callFunction2(i.callbackCaller(), f, a0, a1, env, discard)
+}
+
+// CallValues3 invokes a three-argument interpreted callback without building an
+// argument slice.
+func (f *Function) CallValues3(a0, a1, a2 Value, env []Value, discard bool) Value {
+	i := f.Interp
+	defer unwrapCallbackPanic()
+	return i.callFunction3(i.callbackCaller(), f, a0, a1, a2, env, discard)
+}
+
+// CallValues4 invokes a four-argument interpreted callback without building an
+// argument slice.
+func (f *Function) CallValues4(a0, a1, a2, a3 Value, env []Value, discard bool) Value {
+	i := f.Interp
+	defer unwrapCallbackPanic()
+	return i.callFunction4(i.callbackCaller(), f, a0, a1, a2, a3, env, discard)
 }
 
 func unwrapCallbackPanic() {

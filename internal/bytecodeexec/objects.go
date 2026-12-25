@@ -3,7 +3,6 @@ package bytecodeexec
 import (
 	"fmt"
 	"go/token"
-	"math"
 	"reflect"
 	"unsafe"
 
@@ -28,6 +27,10 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 	s := fr.Stack
 	switch d.Op {
 	case obj.OpAlloc:
+		if d.Type != nil && d.Type.Kind() == reflect.Pointer {
+			s[d.Result] = xtype.New(xtype.TypeOfType(d.Type.Elem()), xtype.TypeOfType(d.Type))
+			break
+		}
 		v := reflect.New(d.Type.Elem())
 		if v.Type() != d.Type {
 			v = v.Convert(d.Type)
@@ -84,6 +87,10 @@ func (d *Instruction) runObject(fr *interp.Frame) {
 		}
 		s[d.Result] = x
 	case obj.OpChangeType, obj.OpConvert, obj.OpSliceToArrayPointer:
+		if d.Convert != nil {
+			s[d.Result] = d.Convert(s[d.Args[0]])
+			break
+		}
 		v := reflect.ValueOf(s[d.Args[0]])
 		if v.IsValid() && (v.Kind() == reflect.Chan || d.Type.Kind() == reflect.Chan) && v.Type().ConvertibleTo(d.Type) {
 			s[d.Result] = v.Convert(d.Type).Interface()
@@ -200,53 +207,10 @@ func StringSliceConversion(from, to reflect.Type) bool {
 }
 
 func convertFloatToInt(v reflect.Value, target reflect.Type) (any, bool) {
-	if (v.Kind() != reflect.Float32 && v.Kind() != reflect.Float64) || target.Kind() < reflect.Int || target.Kind() > reflect.Uintptr {
+	if (v.Kind() != reflect.Float32 && v.Kind() != reflect.Float64) || !isIntKind(target.Kind()) {
 		return nil, false
 	}
-	x := v.Float()
-	out := reflect.New(target).Elem()
-	if target.Kind() >= reflect.Int && target.Kind() <= reflect.Int64 {
-		bits := target.Bits()
-		if bits == 64 {
-			const min, limit = -9223372036854775808.0, 9223372036854775808.0
-			switch {
-			case x < min:
-				out.SetInt(math.MinInt64)
-			case x >= limit:
-				out.SetInt(math.MaxInt64)
-			default:
-				out.SetInt(int64(x))
-			}
-			return out.Interface(), true
-		}
-		limit := uint64(1) << (bits - 1)
-		switch {
-		case x < -float64(limit):
-			out.SetInt(-int64(limit))
-		case x >= float64(limit):
-			out.SetInt(int64(limit - 1))
-		default:
-			out.SetInt(int64(x))
-		}
-		return out.Interface(), true
-	}
-	bits := target.Bits()
-	if bits == 64 {
-		const limit = 18446744073709551616.0 // 2^64
-		if x < 0 || x >= limit {
-			out.SetUint(math.MaxUint64)
-		} else {
-			out.SetUint(uint64(x))
-		}
-		return out.Interface(), true
-	}
-	limit := uint64(1) << bits
-	if x < 0 || x >= float64(limit) {
-		out.SetUint(limit - 1)
-	} else {
-		out.SetUint(uint64(x))
-	}
-	return out.Interface(), true
+	return floatToIntValue(v.Float(), target), true
 }
 
 func convertStringSlice(v reflect.Value, target reflect.Type) any {
@@ -272,19 +236,22 @@ func PointerConversion(from, to reflect.Kind) bool {
 func convertPointer(v reflect.Value, target reflect.Type) any {
 	switch target.Kind() {
 	case reflect.Pointer:
-		return reflect.NewAt(target.Elem(), v.UnsafePointer()).Convert(target).Interface()
+		p := v.UnsafePointer()
+		return xtype.ConvertPtr(xtype.TypeOfType(target), any(p))
 	case reflect.Uintptr:
-		out := reflect.New(target).Elem()
-		out.SetUint(uint64(uintptr(v.UnsafePointer())))
-		return out.Interface()
+		p := v.UnsafePointer()
+		return boxUint(target, uint64(uintptr(p)))
 	default:
-		out := reflect.New(target).Elem()
+		var p unsafe.Pointer
 		if v.Kind() == reflect.Uintptr {
-			out.SetPointer(pointerFromUintptr(uintptr(v.Uint())))
+			p = pointerFromUintptr(uintptr(v.Uint()))
 		} else {
-			out.SetPointer(v.UnsafePointer())
+			p = v.UnsafePointer()
 		}
-		return out.Interface()
+		if target.PkgPath() == "" {
+			return p
+		}
+		return xtype.ConvertPtr(xtype.TypeOfType(target), any(p))
 	}
 }
 

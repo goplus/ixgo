@@ -21,14 +21,16 @@ type snapshot struct {
 	pcs    map[uintptr]int
 }
 
-var registry struct {
+type registryState struct {
 	sync.Mutex
 	current atomic.Pointer[snapshot]
 }
 
-func init() {
-	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
-}
+var registry = func() *registryState {
+	r := &registryState{}
+	r.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
+	return r
+}()
 
 func loadSnapshot() *snapshot { return registry.current.Load() }
 
@@ -53,17 +55,21 @@ func CheckType(typ reflect.Type, v reflect.Value) {
 	}
 }
 
-func Register(typ reflect.Type, maker Maker) {
+func prepareEntry(typ reflect.Type, maker Maker) entry {
 	if typ == nil || typ.Kind() != reflect.Func {
 		panic("ixgo: DirectFunc type must be a function")
 	}
-	var next entry
-	if maker != nil {
-		sentinel := new(int)
-		v := maker(New(sentinel, nil))
-		CheckType(typ, v)
-		next = entry{maker, validate(v, sentinel)}
+	if maker == nil {
+		return entry{}
 	}
+	sentinel := new(int)
+	v := maker(New(sentinel, nil))
+	CheckType(typ, v)
+	return entry{maker, validate(v, sentinel)}
+}
+
+func Register(typ reflect.Type, maker Maker) {
+	next := prepareEntry(typ, maker)
 	registry.Lock()
 	defer registry.Unlock()
 	oldSnapshot := loadSnapshot()
@@ -80,6 +86,32 @@ func Register(typ reflect.Type, maker Maker) {
 		registry.current.Store(nextSnapshot)
 		return
 	}
+	nextSnapshot.makers[typ] = next
+	if next.pc != 0 {
+		nextSnapshot.pcs[next.pc]++
+	}
+	registry.current.Store(nextSnapshot)
+}
+
+// RegisterDefault registers maker only when typ has no registration yet. It is
+// used by built-in runtime maker packages so custom host registrations remain
+// effective regardless of package initialization order.
+func RegisterDefault(typ reflect.Type, maker Maker) {
+	if _, exists := loadSnapshot().makers[typ]; exists {
+		return
+	}
+	if maker == nil {
+		prepareEntry(typ, nil)
+		return
+	}
+	next := prepareEntry(typ, maker)
+	registry.Lock()
+	defer registry.Unlock()
+	oldSnapshot := loadSnapshot()
+	if _, exists := oldSnapshot.makers[typ]; exists {
+		return
+	}
+	nextSnapshot := cloneSnapshot(oldSnapshot)
 	nextSnapshot.makers[typ] = next
 	if next.pc != 0 {
 		nextSnapshot.pcs[next.pc]++
