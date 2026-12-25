@@ -17,16 +17,19 @@
 package interp
 
 import (
+	"bytes"
 	"fmt"
 	"go/token"
 	"io"
 	"log"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/printany"
 	"github.com/visualfc/gid"
 )
 
@@ -67,7 +70,6 @@ type Config struct {
 	EnableTracing                  bool      // Trace instructions to TraceOutput, or through the standard log package (stderr by default) when TraceOutput is nil.
 	TraceOutput                    io.Writer // Destination for EnableTracing output; nil uses the standard log package (stderr by default).
 	PanicFunc                      func(*Frame, Source, error) error
-	NewPanic                       func(*Frame, Value) error
 	ExecutionTracker               *ExecutionTracker
 	Debug                          func(DebugRef)
 	// WorkerPanic captures a handler for the current host run, if any.
@@ -253,8 +255,18 @@ func (i *Interp) entryPanic(caller *Frame, p Value) error {
 		for fr != nil && fr.Callee != nil {
 			fr = fr.Callee
 		}
-		return i.reportPanic(fr, nil, FatalError{Value: p})
+		return i.reportPanic(fr, nil, FatalError{stack: frameStack(fr), Value: p})
 	}
+}
+
+func frameStack(fr *Frame) []byte {
+	var stack strings.Builder
+	for ; fr != nil && fr.Function != nil; fr = fr.Caller {
+		fn := fr.Function
+		pos := fn.PositionForPC(fr.PC - 1)
+		fmt.Fprintf(&stack, "%s()\n\t%s:%d\n", fn.Metadata.RuntimeName, pos.Filename, pos.Line)
+	}
+	return []byte(stack.String())
 }
 
 func (i *Interp) callFunction(caller *Frame, f *Function, args, env []Value, discard bool) (result Value) {
@@ -426,15 +438,37 @@ func (i *Interp) RunMain() (int, error) {
 	return 0, nil
 }
 
-// PanicError reports an unrecovered panic from an entry point.
-type PanicError struct{ Value Value }
+type PanicError struct {
+	stack []byte
+	Value Value
+}
 
-func (p PanicError) Error() string     { return fmt.Sprint(p.Value) }
+func (p PanicError) Error() string {
+	var buf bytes.Buffer
+	printany.WriteAny(&buf, p.Value)
+	return buf.String()
+}
+
 func (p PanicError) PanicValue() Value { return p.Value }
 
-type FatalError struct{ Value Value }
+func (p PanicError) Stack() []byte {
+	return p.stack
+}
 
-func (p FatalError) Error() string { return fmt.Sprint(p.Value) }
+type FatalError struct {
+	stack []byte
+	Value Value
+}
+
+func (p FatalError) Error() string {
+	var buf bytes.Buffer
+	printany.WriteAny(&buf, p.Value)
+	return buf.String()
+}
+
+func (p FatalError) Stack() []byte {
+	return p.stack
+}
 
 type RuntimeError string
 
