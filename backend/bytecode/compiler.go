@@ -228,6 +228,7 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 	}
 	s.lowerNewTypeMethods()
 	p.Functions = make([]bc.Function, 0, len(s.pending))
+	// Callbacks may use &f only during the call; it is reused for the next function.
 	var f functionCompiler
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]

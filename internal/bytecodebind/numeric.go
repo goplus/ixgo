@@ -505,6 +505,17 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		}
 	}
 	var fallbackReads []int
+	readsReady := false
+	readCount := func(r obj.Register) int {
+		if !readsReady {
+			fallbackReads = codeReads(plan.Fallback)
+			readsReady = true
+		}
+		if r < 0 || int(r) >= len(fallbackReads) {
+			return 0
+		}
+		return fallbackReads[r]
+	}
 	var fusedAlloc []bool
 	fieldFuse := make(map[int]fieldFuseInfo)
 	for pc := 0; pc < entryEnd; pc++ {
@@ -536,10 +547,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		if _, ok := objSlot(storeVal); !ok {
 			continue
 		}
-		if fallbackReads == nil {
-			fallbackReads = codeReads(plan.Fallback)
-		}
-		if int(preg) >= len(fallbackReads) || fallbackReads[preg] != 1+len(fieldPCs) {
+		if readCount(preg) != 1+len(fieldPCs) {
 			continue
 		}
 		fuses := make([]fieldFuseInfo, len(fieldPCs))
@@ -563,7 +571,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				valid = false
 				break
 			}
-			if int(fa.Result) >= len(fallbackReads) || fallbackReads[fa.Result] != 1 {
+			if readCount(fa.Result) != 1 {
 				valid = false
 				break
 			}
@@ -1133,7 +1141,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					un.Type != nil && ex.NumericType(un.Type) &&
 					un.Type.Kind() != reflect.Complex64 && un.Type.Kind() != reflect.Complex128 &&
 					len(un.Args) == 1 && un.Args[0] == d.Result && un.Result >= 0 &&
-					int(d.Result) < len(fallbackReads) && fallbackReads[d.Result] == 1 {
+					readCount(d.Result) == 1 {
 					if dst, _, okD := scalarOff(un.Result); okD && kinds[un.Result] == un.Type {
 						if base, okB := objSlot(d.Args[0]); okB && int(d.Index) >= 0 && int(d.Index) < d.OperandType.Elem().NumField() {
 							field := d.OperandType.Elem().Field(int(d.Index))
@@ -1182,7 +1190,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					d2.Type != nil && ex.NumericType(d2.Type) &&
 					d2.Type.Kind() != reflect.Complex64 && d2.Type.Kind() != reflect.Complex128 &&
 					len(d2.Args) == 1 && d2.Args[0] == d.Result && d2.Result >= 0 &&
-					int(d.Result) < len(fallbackReads) && fallbackReads[d.Result] == 1 {
+					readCount(d.Result) == 1 {
 					if dst, _, okD := scalarOff(d2.Result); okD && kinds[d2.Result] == d2.Type {
 						idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Src2: off, Type: d2.Type, Kind1: uint8(kind)})
 						n.Op, n.Obj = ex.NumberSliceLoad, idx

@@ -119,3 +119,43 @@ func Index(s []int, x int) int { return s[x]+1 }
 		t.Fatal("no value sent")
 	}
 }
+
+func TestNumericLoadFusion(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func Index(s []int, x int) int { return s[x]+1 }
+func Field(p *struct{ X int }) int { return p.X+1 }
+`)
+	for _, tc := range []struct {
+		name string
+		op   bytecodeexec.NumberOp
+		args []any
+	}{
+		{"Index", bytecodeexec.NumberSliceLoad, []any{[]int{3, 7}, 1}},
+		{"Field", bytecodeexec.NumberFieldLoadScalar, []any{&struct{ X int }{X: 7}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sym, ok := i.GetSymbol(tc.name)
+			if !ok {
+				t.Fatalf("missing symbol %s", tc.name)
+			}
+			fn, _, ok := i.LookupFunctionValue(sym)
+			if !ok {
+				t.Fatalf("missing function %s", tc.name)
+			}
+			plan, ok := fn.Dispatch.(*bytecodeexec.NumericCode)
+			if !ok {
+				t.Fatalf("dispatch = %T, want NumericCode", fn.Dispatch)
+			}
+			fused := false
+			for _, d := range plan.Code {
+				fused = fused || d.Op == tc.op
+			}
+			if !fused {
+				t.Errorf("numeric plan is missing fused opcode %v", tc.op)
+			}
+			if got, err := i.RunFunc(tc.name, tc.args...); err != nil || got != 8 {
+				t.Fatalf("%s = %v, %v; want 8", tc.name, got, err)
+			}
+		})
+	}
+}
