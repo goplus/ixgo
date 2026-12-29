@@ -60,15 +60,13 @@ func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
 		}
 		fmt.Fprintf(w, "  %q%s\n", pkg.Path, suffix)
 	}
-	references := hostSymbolPackages(p)
 	var imports []string
-	for _, pkg := range p.Packages {
-		if pkg.Host && pkg.Path != "unsafe" && references[pkg.Path] {
-			imports = append(imports, "github.com/goplus/ixgo/pkg/"+pkg.Path)
+	for path := range hostSymbolPackages(p) {
+		if path != "unsafe" {
+			imports = append(imports, "github.com/goplus/ixgo/pkg/"+path)
 		}
 	}
 	slices.Sort(imports)
-	imports = slices.Compact(imports)
 	fmt.Fprintf(w, "\nImports: %d\n", len(imports))
 	for _, path := range imports {
 		fmt.Fprintf(w, "  %q\n", path)
@@ -138,22 +136,25 @@ func quoteControl(s string) string {
 
 // hostSymbolPackages reports packages named by external function and global bindings.
 func hostSymbolPackages(p *bc.Program) map[string]bool {
+	host := make(map[string]bool, len(p.Packages))
+	for _, pkg := range p.Packages {
+		host[pkg.Path] = pkg.Host
+	}
 	packages := make(map[string]bool)
 	for _, e := range p.Externals {
 		if e.Package != "" && !e.Link {
-			packages[e.Package] = true
+			// A host method can refer to a package outside Program.Packages.
+			if isHost, recorded := host[e.Package]; isHost || !recorded {
+				packages[e.Package] = true
+			}
 		}
 	}
 	for _, g := range p.Globals {
-		name := g.Binding
-		if g.Host {
-			name = g.Name
-		}
-		if g.Binding != "" {
+		if !g.Host {
 			continue
 		}
-		if i := strings.LastIndexByte(name, '.'); i > 0 {
-			packages[name[:i]] = true
+		if i := strings.LastIndexByte(g.Name, '.'); i > 0 && host[g.Name[:i]] {
+			packages[g.Name[:i]] = true
 		}
 	}
 	return packages
