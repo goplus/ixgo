@@ -172,3 +172,21 @@ func Run() {
 		}
 	})
 }
+
+func TestInterfaceLoggerCall(t *testing.T) {
+	const source = `package main
+import ("log"; "log/slog")
+type logger interface { Info(string, ...any) }
+func emit(l logger) {
+ l.Info("interface")
+}
+func Run() {
+ l := slog.New(slog.NewTextHandler(log.Writer(), &slog.HandlerOptions{AddSource: true}))
+ emit(l)
+}`
+	runSlog(t, source, func(t *testing.T, out string) {
+		if want := "level=INFO source=testdata/slog.go:5 msg=interface\n"; out != want {
+			t.Fatalf("output = %q, want %q", out, want)
+		}
+	})
+}

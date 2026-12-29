@@ -3,8 +3,6 @@
 
 package slog
 
-//go:generate go run ../../../cmd/qexp -outdir ../.. -pkgpath log/slog -addtags "//go:build go1.26" -filename go126_export -depmap "github.com/goplus/ixgo/x/log=log;github.com/goplus/ixgo/x/log/internal=log/internal;github.com/goplus/ixgo/x/log/slog/internal=log/slog/internal;github.com/goplus/ixgo/x/log/slog/internal/buffer=log/slog/internal/buffer" -skip Buffer,InternalIgnorePC,NewBuffer,LogAt,LogAttrsAt github.com/goplus/ixgo/x/log/slog
-
 import (
 	"context"
 
@@ -13,8 +11,6 @@ import (
 	"github.com/goplus/ixgo/reg"
 	q "github.com/goplus/ixgo/x/log/slog"
 )
-
-const hostPath = "github.com/goplus/ixgo/x/log/slog"
 
 func init() {
 	registerLoggingCalls()
@@ -87,8 +83,7 @@ func registerLoggingCalls() {
 
 func registerLoggerMethod(name string, fn any) {
 	reg.RegisterExternal("(*log/slog.Logger)."+name, fn)
-	// Interface dispatch looks up method overrides by the reflected receiver path.
-	reg.RegisterExternal("(*"+hostPath+".Logger)."+name, fn)
+	reg.RegisterExternal("(*github.com/goplus/ixgo/x/log/slog.Logger)."+name, fn)
 }
 
 func logAt(fr *interp.Frame, l *q.Logger, ctx context.Context, level q.Level, msg string, args ...any) {

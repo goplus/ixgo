@@ -3,8 +3,6 @@
 
 package log
 
-//go:generate go run ../../cmd/qexp -outdir .. -pkgpath log -addtags "//go:build go1.26" -filename go126_export -skip OutputAt github.com/goplus/ixgo/x/log
-
 import (
 	"fmt"
 

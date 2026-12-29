@@ -98,6 +98,34 @@ func addSkipSymbols(cmd *exec.Cmd) {
 	}
 }
 
+func exportLogPackages() error {
+	const hostLog = "github.com/goplus/ixgo/x/log"
+	const hostSlog = hostLog + "/slog"
+	const slogDeps = hostLog + "=log;" +
+		hostLog + "/internal=log/internal;" +
+		hostSlog + "/internal=log/slog/internal;" +
+		hostSlog + "/internal/buffer=log/slog/internal/buffer"
+
+	for _, pkg := range []struct {
+		path string
+		host string
+		opts []string
+	}{
+		{"log", hostLog, []string{"-skip", "OutputAt"}},
+		{"log/slog", hostSlog, []string{"-depmap", slogDeps, "-skip", "Buffer,InternalIgnorePC,NewBuffer,LogAt,LogAttrsAt"}},
+	} {
+		args := []string{"-outdir", ".", "-pkgpath", pkg.path, "-addtags", "//go:build go1.26", "-filename", "go126_export"}
+		args = append(args, pkg.opts...)
+		cmd := exec.Command("qexp", append(args, pkg.host)...)
+		cmd.Stderr = os.Stderr
+		cmd.Stdout = os.Stdout
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("export %s: %w", pkg.path, err)
+		}
+	}
+	return nil
+}
+
 func main() {
 	var tags string
 	var name string
@@ -201,8 +229,12 @@ func main() {
 		panic(err)
 	}
 
-	// Go 1.26 and later use the shared compiled log and slog registrations.
-	if minorVer < 26 {
+	// Go 1.26 and later share the compiled log and slog registrations.
+	if minorVer >= 26 {
+		if err := exportLogPackages(); err != nil {
+			panic(err)
+		}
+	} else {
 		cmd = exec.Command("qexp", "-outdir", ".", "-addtags", tags, "-filename", name, "-code")
 		addSkipSymbols(cmd)
 		cmd.Args = append(cmd.Args, "-lazy")

@@ -128,6 +128,27 @@ func Run() {
 	}
 }
 
+func TestInterfaceLoggerCall(t *testing.T) {
+	const source = `package main
+import "log"
+type logger interface {
+	Println(...any)
+	Output(int, string) error
+}
+func emit(l logger) {
+	l.Println("interface")
+	if err := l.Output(2, "parent"); err != nil { panic(err) }
+}
+func Run() {
+	l := log.New(log.Writer(), "", log.Llongfile)
+	emit(l)
+}`
+	const want = "log_test.go:8: interface\nlog_test.go:13: parent\n"
+	if out := runLog(t, source); out != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+}
+
 func TestOutputError(t *testing.T) {
 	source := `package main
 import ("errors"; "log")
