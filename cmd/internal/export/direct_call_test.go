@@ -405,3 +405,18 @@ func TestExportDirectCallRegistryImportAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestExportCustomPackageHostPath(t *testing.T) {
+	old := flagCustomPkg
+	t.Cleanup(func() { flagCustomPkg = old })
+	flagCustomPkg = "example.com/replacement"
+	data, err := exportPkg(&Package{Name: "host", Path: "example.com/host", usedPkg: true}, "q", "", nil, "export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"example.com/replacement"`, `HostPath: "example.com/host"`, `q "example.com/host"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("export missing %q:\n%s", want, data)
+		}
+	}
+}

@@ -50,6 +50,7 @@ type Package struct {
 	Alias         map[string]alias.Type
 	Name          string
 	Path          string
+	HostPath      string // compiled package path when it differs from Path
 	Source        string
 	Import        func(fset *token.FileSet, pkgs map[string]*types.Package) (*types.Package, error)
 }
