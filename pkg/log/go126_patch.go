@@ -5,6 +5,7 @@ package log
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/reg"
@@ -12,16 +13,27 @@ import (
 )
 
 func init() {
+	register("Default", func(fr *interp.Frame) *xlog.Logger { return DefaultLogger(fr.Function.Interp) })
+	register("SetOutput", func(fr *interp.Frame, w io.Writer) { DefaultLogger(fr.Function.Interp).SetOutput(w) })
+	register("Writer", func(fr *interp.Frame) io.Writer { return DefaultLogger(fr.Function.Interp).Writer() })
+	register("SetFlags", func(fr *interp.Frame, flags int) { DefaultLogger(fr.Function.Interp).SetFlags(flags) })
+	register("Flags", func(fr *interp.Frame) int { return DefaultLogger(fr.Function.Interp).Flags() })
+	register("SetPrefix", func(fr *interp.Frame, prefix string) { DefaultLogger(fr.Function.Interp).SetPrefix(prefix) })
+	register("Prefix", func(fr *interp.Frame) string { return DefaultLogger(fr.Function.Interp).Prefix() })
 	register("Print", nativePrint)
 	register("Printf", nativePrintf)
 	register("Println", nativePrintln)
 	register("Output", nativeOutput)
-	register("Fatal", func(fr *interp.Frame, v ...any) { nativeLoggerFatal(fr, xlog.Default(), v...) })
-	register("Fatalf", func(fr *interp.Frame, f string, v ...any) { nativeLoggerFatalf(fr, xlog.Default(), f, v...) })
-	register("Fatalln", func(fr *interp.Frame, v ...any) { nativeLoggerFatalln(fr, xlog.Default(), v...) })
-	register("Panic", func(fr *interp.Frame, v ...any) { nativeLoggerPanic(fr, xlog.Default(), v...) })
-	register("Panicf", func(fr *interp.Frame, f string, v ...any) { nativeLoggerPanicf(fr, xlog.Default(), f, v...) })
-	register("Panicln", func(fr *interp.Frame, v ...any) { nativeLoggerPanicln(fr, xlog.Default(), v...) })
+	register("Fatal", func(fr *interp.Frame, v ...any) { nativeLoggerFatal(fr, DefaultLogger(fr.Function.Interp), v...) })
+	register("Fatalf", func(fr *interp.Frame, f string, v ...any) {
+		nativeLoggerFatalf(fr, DefaultLogger(fr.Function.Interp), f, v...)
+	})
+	register("Fatalln", func(fr *interp.Frame, v ...any) { nativeLoggerFatalln(fr, DefaultLogger(fr.Function.Interp), v...) })
+	register("Panic", func(fr *interp.Frame, v ...any) { nativeLoggerPanic(fr, DefaultLogger(fr.Function.Interp), v...) })
+	register("Panicf", func(fr *interp.Frame, f string, v ...any) {
+		nativeLoggerPanicf(fr, DefaultLogger(fr.Function.Interp), f, v...)
+	})
+	register("Panicln", func(fr *interp.Frame, v ...any) { nativeLoggerPanicln(fr, DefaultLogger(fr.Function.Interp), v...) })
 	method("Output", nativeLoggerOutput)
 	method("Print", nativeLoggerPrint)
 	method("Printf", nativeLoggerPrintf)
@@ -34,6 +46,16 @@ func init() {
 	method("Panicln", nativeLoggerPanicln)
 }
 
+// DefaultLogger returns the logger owned by i, initialized from host defaults.
+func DefaultLogger(i *interp.Interp) *xlog.Logger {
+	return i.LocalState(defaultLoggerKey{}, func() any {
+		h := xlog.Default()
+		return xlog.New(h.Writer(), h.Prefix(), h.Flags())
+	}).(*xlog.Logger)
+}
+
+type defaultLoggerKey struct{}
+
 func register(name string, fn any) { reg.RegisterExternal("log."+name, fn) }
 func method(name string, fn any) {
 	reg.RegisterExternal("(*log.Logger)."+name, fn)
@@ -41,28 +63,41 @@ func method(name string, fn any) {
 }
 
 func position(fr *interp.Frame, depth int) (string, int) {
-	for n, cur := 0, fr; cur != nil && cur.Valid(); n, cur = n+1, cur.Caller {
-		if n < depth {
+	for cur := fr; cur.Valid(); cur = cur.Caller {
+		if cur.Function.IsCallerWrapper() {
 			continue
 		}
-		pos := cur.Function.PositionForPC(interp.PC(cur.PC - 1))
-		if pos.Filename != "" {
+		if depth > 0 {
+			depth--
+			continue
+		}
+		pos := cur.Function.PositionForPC(cur.PC - 1)
+		if pos.IsValid() {
 			return pos.Filename, pos.Line
 		}
+		break
 	}
 	return "???", 0
 }
+
 func writeAt(fr *interp.Frame, l *xlog.Logger, depth int, s string) error {
-	file, line := position(fr, depth)
-	return xlog.OutputAt(l, file, line, s)
+	return xlog.OutputAt(l, func() (string, int) { return position(fr, depth) }, s)
 }
-func nativePrint(fr *interp.Frame, v ...any) { writeAt(fr, xlog.Default(), 0, fmt.Sprint(v...)) }
+func nativePrint(fr *interp.Frame, v ...any) {
+	writeAt(fr, DefaultLogger(fr.Function.Interp), 0, fmt.Sprint(v...))
+}
 func nativePrintf(fr *interp.Frame, f string, v ...any) {
-	writeAt(fr, xlog.Default(), 0, fmt.Sprintf(f, v...))
+	writeAt(fr, DefaultLogger(fr.Function.Interp), 0, fmt.Sprintf(f, v...))
 }
-func nativePrintln(fr *interp.Frame, v ...any) { writeAt(fr, xlog.Default(), 0, fmt.Sprintln(v...)) }
+func nativePrintln(fr *interp.Frame, v ...any) {
+	writeAt(fr, DefaultLogger(fr.Function.Interp), 0, fmt.Sprintln(v...))
+}
 func nativeOutput(fr *interp.Frame, depth int, s string) error {
-	return nativeLoggerOutput(fr, xlog.Default(), depth, s)
+	l := DefaultLogger(fr.Function.Interp)
+	if depth <= 0 {
+		return xlog.OutputWithLogger(l, depth, s)
+	}
+	return writeAt(fr, l, depth-1, s)
 }
 func nativeLoggerPrint(fr *interp.Frame, l *xlog.Logger, v ...any) {
 	writeAt(fr, l, 0, fmt.Sprint(v...))
@@ -74,10 +109,10 @@ func nativeLoggerPrintln(fr *interp.Frame, l *xlog.Logger, v ...any) {
 	writeAt(fr, l, 0, fmt.Sprintln(v...))
 }
 func nativeLoggerOutput(fr *interp.Frame, l *xlog.Logger, depth int, s string) error {
-	if depth > 0 {
-		depth--
+	if depth <= 0 {
+		return l.Output(depth, s)
 	}
-	return writeAt(fr, l, depth, s)
+	return writeAt(fr, l, depth-1, s)
 }
 func nativeLoggerFatal(fr *interp.Frame, l *xlog.Logger, v ...any) {
 	nativeLoggerPrint(fr, l, v...)

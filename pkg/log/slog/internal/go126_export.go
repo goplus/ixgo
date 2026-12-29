@@ -4,27 +4,30 @@
 package internal
 
 import (
-	q "github.com/goplus/ixgo/x/log/slog"
-
 	"reflect"
 
+	"github.com/goplus/ixgo/internal/hostbind"
+	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/reg"
 )
 
-// Bind through x/log/slog, which can access its implementation-only packages.
 func init() {
 	reg.RegisterPackage(&reg.Package{
-		Name:       "internal",
-		Path:       "log/slog/internal",
-		Deps:       map[string]string{},
-		Interfaces: map[string]reflect.Type{},
-		NamedTypes: map[string]reflect.Type{},
-		AliasTypes: map[string]reflect.Type{},
-		Vars: map[string]reflect.Value{
-			"IgnorePC": reflect.ValueOf(q.InternalIgnorePC),
-		},
+		Name:          "internal",
+		Path:          "log/slog/internal",
+		Deps:          map[string]string{},
+		Interfaces:    map[string]reflect.Type{},
+		NamedTypes:    map[string]reflect.Type{},
+		AliasTypes:    map[string]reflect.Type{},
+		LocalVars:     map[string]reflect.Type{"IgnorePC": reflect.TypeFor[bool]()},
 		Funcs:         map[string]reflect.Value{},
 		TypedConsts:   map[string]reg.TypedConst{},
 		UntypedConsts: map[string]reg.UntypedConst{},
 	})
+}
+
+// IgnorePC is the local source-location switch for interpreted slog calls.
+func IgnorePC(i *interp.Interp) bool {
+	p, _ := reg.LookupPackage("log/slog/internal")
+	return *hostbind.LocalGlobal(i, p, "IgnorePC").Interface().(*bool)
 }

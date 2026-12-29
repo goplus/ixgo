@@ -215,3 +215,44 @@ func main() {
 		})
 	}
 }
+
+func TestOutputWrapperDepth(t *testing.T) {
+	const source = `package main
+import "log"
+func bound(l *log.Logger) {
+	f := l.Output
+	f(1, "bound direct")
+	f(2, "bound parent")
+}
+func thunk(l *log.Logger) {
+	f := (*log.Logger).Output
+	f(l, 1, "thunk direct")
+	f(l, 2, "thunk parent")
+}
+func Run() {
+	l := log.New(log.Writer(), "", log.Lshortfile)
+	bound(l)
+	thunk(l)
+	l.Output(0, "method zero")
+	l.Output(-1, "method negative")
+	log.SetFlags(log.Lshortfile)
+	log.Output(0, "package zero")
+	log.Output(-1, "package negative")
+}`
+	lines := strings.Split(strings.TrimSpace(runLog(t, source)), "\n")
+	want := []string{"log_test.go:5: bound direct", "log_test.go:15: bound parent", "log_test.go:10: thunk direct", "log_test.go:16: thunk parent"}
+	if len(lines) != 8 {
+		t.Fatalf("output = %q", lines)
+	}
+	for n, line := range want {
+		if lines[n] != line {
+			t.Errorf("line %d = %q, want %q", n, lines[n], line)
+		}
+	}
+	for n, msg := range []string{"method zero", "method negative", "package zero", "package negative"} {
+		line := lines[n+4]
+		if !strings.HasPrefix(line, "log.go:") || !strings.HasSuffix(line, ": "+msg) {
+			t.Errorf("line %d = %q, want log package location for %q", n+4, line, msg)
+		}
+	}
+}

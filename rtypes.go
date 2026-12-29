@@ -310,6 +310,9 @@ func (r *TypesLoader) installPackage(pkg *Package) (err error) {
 	for name, v := range pkg.Vars {
 		r.InsertVar(p, name, v.Elem())
 	}
+	for name, typ := range pkg.LocalVars {
+		p.Scope().Insert(types.NewVar(token.NoPos, p, name, r.ToType(typ)))
+	}
 	for name, c := range pkg.TypedConsts {
 		r.InsertTypedConst(p, name, c)
 	}

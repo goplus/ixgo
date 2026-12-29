@@ -196,29 +196,41 @@ func (l *Logger) Output(calldepth int, s string) error {
 	})
 }
 
-// OutputAt writes a log entry using an already resolved source position.
-func OutputAt(l *Logger, file string, line int, s string) error {
-	return l.outputAt(file, line, func(b []byte) []byte { return append(b, s...) })
-}
-
-// output can take either a calldepth or a pc to get source line information.
-// It uses the pc if it is non-zero.
-func (l *Logger) outputAt(file string, line int, appendOutput func([]byte) []byte) error {
+// OutputAt writes an entry with a lazily resolved source location. A writer
+// with WriteAt receives the location along with the formatted entry. A writer
+// with WriteWithSource may resolve the location during its call.
+func OutputAt(l *Logger, source func() (string, int), s string) error {
 	if l.isDiscard.Load() {
 		return nil
 	}
+	now, prefix, flag := time.Now(), l.Prefix(), l.Flags()
+	file, line := "???", 0
+	located := flag&(Lshortfile|Llongfile) != 0 && source != nil
+	if located {
+		file, line = source()
+		source = func() (string, int) { return file, line }
+	}
 	buf := getBuffer()
 	defer putBuffer(buf)
-	formatHeader(buf, time.Now(), l.Prefix(), l.Flags(), file, line)
-	*buf = appendOutput(*buf)
+	formatHeader(buf, now, prefix, flag, file, line)
+	*buf = append(*buf, s...)
 	if len(*buf) == 0 || (*buf)[len(*buf)-1] != '\n' {
 		*buf = append(*buf, '\n')
 	}
 	l.outMu.Lock()
 	defer l.outMu.Unlock()
 	if w, ok := l.out.(interface {
+		WriteWithSource([]byte, func() (string, int)) (int, error)
+	}); ok {
+		_, err := w.WriteWithSource(*buf, source)
+		return err
+	}
+	if w, ok := l.out.(interface {
 		WriteAt([]byte, string, int) (int, error)
 	}); ok {
+		if !located && source != nil {
+			file, line = source()
+		}
 		_, err := w.WriteAt(*buf, file, line)
 		return err
 	}
@@ -226,6 +238,8 @@ func (l *Logger) outputAt(file string, line int, appendOutput func([]byte) []byt
 	return err
 }
 
+// output can take either a calldepth or a pc to get source line information.
+// It uses the pc if it is non-zero.
 func (l *Logger) output(pc uintptr, calldepth int, appendOutput func([]byte) []byte) error {
 	if l.isDiscard.Load() {
 		return nil
@@ -508,4 +522,9 @@ func Output(calldepth int, s string) error {
 	return std.output(0, calldepth+1, func(b []byte) []byte { // +1 for this frame.
 		return append(b, s...)
 	})
+}
+
+// OutputWithLogger is the package-level Output entry point for an alternate default logger.
+func OutputWithLogger(l *Logger, calldepth int, s string) error {
+	return l.output(0, calldepth+1, func(b []byte) []byte { return append(b, s...) })
 }

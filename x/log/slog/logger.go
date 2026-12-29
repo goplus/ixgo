@@ -62,6 +62,10 @@ func Default() *Logger { return defaultLogger.Load() }
 // at a level controlled by [SetLogLoggerLevel].
 func SetDefault(l *Logger) {
 	defaultLogger.Store(l)
+	setLogBridge(log.Default(), l, &logLoggerLevel, nil)
+}
+
+func setLogBridge(legacy *log.Logger, l *Logger, level *LevelVar, ignorePC func() bool) {
 	// If the default's handler is a defaultHandler, then don't use a handleWriter,
 	// or we'll deadlock as they both try to acquire the log default mutex.
 	// The defaultHandler will use whatever the log default writer is currently
@@ -69,9 +73,9 @@ func SetDefault(l *Logger) {
 	// This can occur with SetDefault(Default()).
 	// See TestSetDefault.
 	if _, ok := l.Handler().(*defaultHandler); !ok {
-		capturePC := log.Flags()&(log.Lshortfile|log.Llongfile) != 0
-		log.SetOutput(&handlerWriter{l.Handler(), &logLoggerLevel, capturePC})
-		log.SetFlags(0) // we want just the log message, no time or location
+		capturePC := legacy.Flags()&(log.Lshortfile|log.Llongfile) != 0
+		legacy.SetOutput(&handlerWriter{h: l.Handler(), level: level, capturePC: capturePC, ignorePC: ignorePC})
+		legacy.SetFlags(0) // we want just the log message, no time or location
 	}
 }
 
@@ -81,35 +85,49 @@ type handlerWriter struct {
 	h         Handler
 	level     Leveler
 	capturePC bool
+	ignorePC  func() bool
+}
+
+func (w *handlerWriter) ignoresPC() bool {
+	if w.ignorePC != nil {
+		return w.ignorePC()
+	}
+	return internal.IgnorePC
 }
 
 func (w *handlerWriter) Write(buf []byte) (int, error) {
+	ctx := context.Background()
+	level := w.level.Level()
+	if !w.h.Enabled(ctx, level) {
+		return 0, nil
+	}
 	var pc uintptr
-	if !internal.IgnorePC && w.capturePC {
-		// skip [runtime.Callers, w.Write, Logger.Output, log.Print]
+	if w.capturePC && !w.ignoresPC() {
 		var pcs [1]uintptr
 		runtime.Callers(4, pcs[:])
 		pc = pcs[0]
 	}
-
-	return w.write(buf, pc, Source{})
+	return w.write(ctx, level, buf, pc, Source{})
 }
 
-// WriteAt receives the interpreted caller location from x/log.
-func (w *handlerWriter) WriteAt(buf []byte, file string, line int) (int, error) {
-	var source Source
-	if !internal.IgnorePC && w.capturePC && file != "???" {
-		source = Source{File: file, Line: line}
-	}
-	return w.write(buf, 0, source)
-}
-
-func (w *handlerWriter) write(buf []byte, pc uintptr, source Source) (int, error) {
-	level := w.level.Level()
+// WriteWithSource resolves the interpreted caller only for emitted records.
+func (w *handlerWriter) WriteWithSource(buf []byte, resolve func() (string, int)) (int, error) {
 	ctx := context.Background()
+	level := w.level.Level()
 	if !w.h.Enabled(ctx, level) {
 		return 0, nil
 	}
+	var source Source
+	if w.capturePC && resolve != nil && !w.ignoresPC() {
+		file, line := resolve()
+		if file != "???" {
+			source = Source{File: file, Line: line}
+		}
+	}
+	return w.write(ctx, level, buf, 0, source)
+}
+
+func (w *handlerWriter) write(ctx context.Context, level Level, buf []byte, pc uintptr, source Source) (int, error) {
 	// Remove final newline.
 	origLen := len(buf) // Report that the entire buf was written.
 	buf = bytes.TrimSuffix(buf, []byte{'\n'})
@@ -188,7 +206,7 @@ func (l *Logger) Enabled(ctx context.Context, level Level) bool {
 // dispatches a Record to the specified handler. The logger acts as a bridge from
 // the older log API to newer structured logging handlers.
 func NewLogLogger(h Handler, level Level) *log.Logger {
-	return log.New(&handlerWriter{h, level, true}, "", 0)
+	return log.New(&handlerWriter{h: h, level: level, capturePC: true}, "", 0)
 }
 
 // Log emits a log record with the current time and the given level and message.
@@ -300,29 +318,30 @@ func (l *Logger) logAttrs(ctx context.Context, level Level, msg string, attrs ..
 	_ = l.Handler().Handle(ctx, r)
 }
 
-// LogAt records a message from a caller whose source was resolved externally.
-func LogAt(l *Logger, ctx context.Context, level Level, msg string, pc uintptr, source Source, args ...any) {
-	l.logAt(ctx, level, msg, pc, source, func(r *Record) { r.Add(args...) })
+// LogAt records a message with a lazily resolved source location.
+func LogAt(l *Logger, ctx context.Context, level Level, msg string, resolve func() (uintptr, Source), args ...any) {
+	l.logAt(ctx, level, msg, resolve, func(r *Record) { r.Add(args...) })
 }
 
-// LogAttrsAt records attributes from a caller whose source was resolved externally.
-func LogAttrsAt(l *Logger, ctx context.Context, level Level, msg string, pc uintptr, source Source, attrs ...Attr) {
-	l.logAt(ctx, level, msg, pc, source, func(r *Record) { r.AddAttrs(attrs...) })
+// LogAttrsAt records attributes with a lazily resolved source location.
+func LogAttrsAt(l *Logger, ctx context.Context, level Level, msg string, resolve func() (uintptr, Source), attrs ...Attr) {
+	l.logAt(ctx, level, msg, resolve, func(r *Record) { r.AddAttrs(attrs...) })
 }
 
-func (l *Logger) logAt(ctx context.Context, level Level, msg string, pc uintptr, source Source, add func(*Record)) {
+func (l *Logger) logAt(ctx context.Context, level Level, msg string, resolve func() (uintptr, Source), add func(*Record)) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if !l.Enabled(ctx, level) {
 		return
 	}
-	r := NewRecord(time.Now(), level, msg, pc)
-	if !internal.IgnorePC {
-		r.source = source
-	} else {
-		r.PC = 0
+	var pc uintptr
+	var source Source
+	if resolve != nil {
+		pc, source = resolve()
 	}
+	r := NewRecord(time.Now(), level, msg, pc)
+	r.source = source
 	add(&r)
 	_ = l.Handler().Handle(ctx, r)
 }

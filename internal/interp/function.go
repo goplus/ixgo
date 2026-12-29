@@ -19,6 +19,7 @@ package interp
 import (
 	"go/token"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -170,6 +171,13 @@ func (f *Function) RuntimeName() string {
 		return f.Metadata.RuntimeName
 	}
 	return f.Metadata.Name
+}
+
+// IsCallerWrapper reports whether caller depth skips this generated frame.
+func (f *Function) IsCallerWrapper() bool {
+	m := &f.Metadata
+	return strings.HasSuffix(m.Name, "$bound") || strings.HasSuffix(m.Name, "$thunk") ||
+		(m.InterfaceThunk && m.RuntimeName != m.Name)
 }
 
 // EntryPosition returns the declaration position used by runtime.Func.Entry.

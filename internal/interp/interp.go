@@ -51,6 +51,7 @@ type Interp struct {
 	goroutines      atomic.Int32 // active interpreted go calls
 	chexit          chan int
 	programRun      atomic.Pointer[programRun]
+	localState      sync.Map
 	hostCallers     sync.Map // goroutine ID -> *hostScope
 	makeFuncs       directfunc.Values
 	nextBase        int
@@ -83,6 +84,16 @@ func New(config Config) *Interp {
 	}
 	i.mainID.Store(gid.Get())
 	return i
+}
+
+// LocalState returns the value associated with key in this interpreter.
+// create may run concurrently; only one value is retained.
+func (i *Interp) LocalState(key any, create func() any) any {
+	if v, ok := i.localState.Load(key); ok {
+		return v
+	}
+	v, _ := i.localState.LoadOrStore(key, create())
+	return v
 }
 
 // ReserveFunction creates a stable identity before its body is bound.

@@ -104,15 +104,16 @@ func exportLogPackages() error {
 	const slogDeps = hostLog + "=log;" +
 		hostLog + "/internal=log/internal;" +
 		hostSlog + "/internal=log/slog/internal;" +
-		hostSlog + "/internal/buffer=log/slog/internal/buffer"
+		hostSlog + "/internal/buffer=log/slog/internal/buffer;" +
+		hostSlog + "/internal/goexperiment=log/slog/internal/goexperiment"
 
 	for _, pkg := range []struct {
 		path string
 		host string
 		opts []string
 	}{
-		{"log", hostLog, []string{"-skip", "OutputAt"}},
-		{"log/slog", hostSlog, []string{"-depmap", slogDeps, "-skip", "Buffer,InternalIgnorePC,NewBuffer,LogAt,LogAttrsAt"}},
+		{"log", hostLog, []string{"-depmap", hostLog + "/internal=log/internal", "-skip", "OutputAt,OutputWithLogger"}},
+		{"log/slog", hostSlog, []string{"-depmap", slogDeps, "-skip", "Buffer,Defaults,NewBuffer,NewDefaults,LogAt,LogAttrsAt"}},
 	} {
 		args := []string{"-outdir", ".", "-pkgpath", pkg.path, "-addtags", "//go:build go1.26", "-filename", "go126_export"}
 		args = append(args, pkg.opts...)

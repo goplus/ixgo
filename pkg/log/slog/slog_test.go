@@ -11,6 +11,7 @@ import (
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/backend/bytecode"
 	_ "github.com/goplus/ixgo/backend/stack"
+	_ "github.com/goplus/ixgo/pkg/bytes"
 	_ "github.com/goplus/ixgo/pkg/context"
 	_ "github.com/goplus/ixgo/pkg/fmt"
 	_ "github.com/goplus/ixgo/pkg/log"
@@ -189,4 +190,94 @@ func Run() {
 			t.Fatalf("output = %q, want %q", out, want)
 		}
 	})
+}
+
+func TestInterpreterLogStateIsolation(t *testing.T) {
+	const source = `package main
+import (
+ "bytes"
+ "log"
+ "log/slog"
+ "log/slog/internal"
+)
+var out bytes.Buffer
+func Configure(prefix string, custom bool) {
+ log.SetOutput(&out)
+ log.SetPrefix(prefix)
+ log.SetFlags(log.Lshortfile)
+ if custom {
+  slog.SetDefault(slog.New(sourceHandler()))
+  slog.SetLogLoggerLevel(slog.LevelWarn)
+  internal.IgnorePC = true
+ }
+}
+func sourceHandler() slog.Handler {
+ return slog.NewTextHandler(&out, &slog.HandlerOptions{AddSource: true})
+}
+func Run() bool {
+ log.Print("legacy")
+ slog.Info("structured")
+ slog.NewLogLogger(sourceHandler(), slog.LevelInfo).Print("standalone")
+ return internal.IgnorePC
+}
+func RunBridge() {
+ out.Reset()
+ slog.SetDefault(slog.New(sourceHandler()))
+ log.Print("bridge")
+ slog.Info("structured")
+}
+func Output() string { return out.String() }
+`
+	for _, backend := range []string{"stack", "bytecode"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+			ctx.Backend = backend
+			pkg, err := ctx.LoadFile("state.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := ctx.NewInterp(pkg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.UnsafeRelease()
+			b, err := ctx.NewInterp(pkg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.UnsafeRelease()
+			for _, tc := range []struct {
+				i      *ixgo.Interp
+				prefix string
+				custom bool
+			}{{a, "A: ", true}, {b, "B: ", false}} {
+				if err := tc.i.RunInit(); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tc.i.RunFunc("Configure", tc.prefix, tc.custom); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, tc := range []struct {
+				i    *ixgo.Interp
+				flag bool
+				want string
+			}{{a, true, "level=WARN msg=\"A: legacy\"\nlevel=INFO msg=structured\nlevel=INFO msg=standalone\n"}, {b, false, "B: state.go:23: legacy\nB: state.go:24: INFO structured\nlevel=INFO source=state.go:25 msg=standalone\n"}} {
+				if got, err := tc.i.RunFunc("Run"); err != nil || got != tc.flag {
+					t.Fatalf("IgnorePC = %v, %v; want %v", got, err, tc.flag)
+				}
+				got, err := tc.i.RunFunc("Output")
+				if err != nil || logTime.ReplaceAllString(got.(string), "") != tc.want {
+					t.Fatalf("Output = %q, %v; want %q", got, err, tc.want)
+				}
+			}
+			if _, err := b.RunFunc("RunBridge"); err != nil {
+				t.Fatal(err)
+			}
+			const want = "level=INFO source=state.go:31 msg=\"B: bridge\"\nlevel=INFO source=state.go:32 msg=structured\n"
+			if got, err := b.RunFunc("Output"); err != nil || logTime.ReplaceAllString(got.(string), "") != want {
+				t.Fatalf("Bridge output = %q, %v; want %q", got, err, want)
+			}
+		})
+	}
 }

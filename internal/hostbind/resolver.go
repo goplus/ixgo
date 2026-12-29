@@ -92,3 +92,11 @@ func (r Resolver) InstalledFunction(path, name string, recv types.Type) (reflect
 	}
 	return reflect.Value{}, false
 }
+
+// LocalGlobal allocates or retrieves an interpreter-local registered variable.
+func LocalGlobal(i *interp.Interp, p *reg.Package, name string) reflect.Value {
+	if typ := p.LocalVars[name]; typ != nil {
+		return i.LocalState(p.Path+"."+name, func() any { return reflect.New(typ) }).(reflect.Value)
+	}
+	return reflect.Value{}
+}

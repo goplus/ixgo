@@ -717,7 +717,7 @@ func TestLogCallerDepth(t *testing.T) {
 	defer xlog.SetOutput(old)
 	func() {
 		ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
-		i, err := ctx.LoadInterp("log_caller.go", `package main
+		i, err := ctx.LoadInterp("testdata/log_caller.go", `package main
 import "log"
 func Run() {
 	l := log.New(log.Writer(), "custom: ", log.Llongfile)
@@ -726,7 +726,7 @@ func Run() {
 	log.Println("long")
 	log.SetFlags(log.Lshortfile)
 	log.Println("short")
-	log.Output(0, "output")
+	log.Output(1, "output")
 }
 `)
 		if err != nil {
@@ -739,7 +739,7 @@ func Run() {
 	}()
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 	if len(lines) != 4 {
-		t.Fatalf("log output = %q, want 3 lines", output.String())
+		t.Fatalf("log output = %q, want 4 lines", output.String())
 	}
 	for _, line := range lines {
 		if !strings.Contains(line, "log_caller.go:") {
@@ -749,8 +749,11 @@ func Run() {
 	if !strings.Contains(lines[0], "log_caller.go:5:") || !strings.Contains(lines[1], "log_caller.go:7:") || !strings.Contains(lines[2], "log_caller.go:9:") || !strings.Contains(lines[3], "log_caller.go:10:") {
 		t.Fatalf("log output = %q, want caller lines", output.String())
 	}
-	if strings.Contains(lines[1], "/") {
-		t.Fatalf("short file log line = %q, want basename", lines[1])
+	if !strings.Contains(lines[1], "testdata/log_caller.go:7:") {
+		t.Fatalf("long file log line = %q, want directory", lines[1])
+	}
+	if strings.Contains(lines[2], "/") {
+		t.Fatalf("short file log line = %q, want basename", lines[2])
 	}
 }
 

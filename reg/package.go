@@ -43,6 +43,7 @@ type Package struct {
 	NamedTypes    map[string]reflect.Type
 	AliasTypes    map[string]reflect.Type
 	Vars          map[string]reflect.Value
+	LocalVars     map[string]reflect.Type // zero-initialized variables owned by each interpreter
 	Funcs         map[string]reflect.Value
 	TypedConsts   map[string]TypedConst
 	UntypedConsts map[string]UntypedConst
@@ -65,6 +66,15 @@ func (p *Package) merge(same *Package) {
 	for k, v := range same.Vars {
 		p.Vars[k] = v
 	}
+	if len(same.LocalVars) != 0 {
+		if p.LocalVars == nil {
+			p.LocalVars = make(map[string]reflect.Type)
+		}
+		for k, v := range same.LocalVars {
+			p.LocalVars[k] = v
+		}
+	}
+
 	for k, v := range same.Funcs {
 		p.Funcs[k] = v
 	}

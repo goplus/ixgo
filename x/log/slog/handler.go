@@ -97,17 +97,21 @@ type defaultHandler struct {
 	ch *commonHandler
 	// internal.DefaultOutput, except for testing
 	output func(pc uintptr, data []byte) error
+	logger *log.Logger
+	level  *LevelVar
 }
 
 func newDefaultHandler(output func(uintptr, []byte) error) *defaultHandler {
 	return &defaultHandler{
 		ch:     &commonHandler{json: false},
+		logger: log.Default(),
+		level:  &logLoggerLevel,
 		output: output,
 	}
 }
 
-func (*defaultHandler) Enabled(_ context.Context, l Level) bool {
-	return l >= logLoggerLevel.Level()
+func (h *defaultHandler) Enabled(_ context.Context, l Level) bool {
+	return l >= h.level.Level()
 }
 
 // Collect the level, attributes and message in a string and
@@ -121,18 +125,27 @@ func (h *defaultHandler) Handle(ctx context.Context, r Record) error {
 	state := h.ch.newHandleState(buf, true, " ")
 	defer state.free()
 	state.appendNonBuiltIns(r)
-	if !r.source.isEmpty() {
-		return log.OutputAt(log.Default(), r.source.File, r.source.Line, string(*buf))
+	if h.output == nil || !r.source.isEmpty() {
+		return log.OutputAt(h.logger, func() (string, int) {
+			if r.source.isEmpty() {
+				return "???", 0
+			}
+			return r.source.File, r.source.Line
+		}, string(*buf))
 	}
 	return h.output(r.PC, *buf)
 }
 
 func (h *defaultHandler) WithAttrs(as []Attr) Handler {
-	return &defaultHandler{h.ch.withAttrs(as), h.output}
+	clone := *h
+	clone.ch = h.ch.withAttrs(as)
+	return &clone
 }
 
 func (h *defaultHandler) WithGroup(name string) Handler {
-	return &defaultHandler{h.ch.withGroup(name), h.output}
+	clone := *h
+	clone.ch = h.ch.withGroup(name)
+	return &clone
 }
 
 // HandlerOptions are options for a [TextHandler] or [JSONHandler].
