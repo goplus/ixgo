@@ -108,7 +108,7 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 			}
 			wantEntries := []string{"Main package: \"main\"", "Packages:", "\n  \"main\" <bytecode>\n", "Types:", "Functions:", "\"main.main\":", "Globals:", "\"main.init$guard\":", "Externals:"}
 			if source.minimal {
-				wantEntries = append(wantEntries, "\n  \"fmt\"\n", "\n  \"errors\"\n", "\nImports: 1\n  \"github.com/goplus/ixgo/pkg/fmt\"\n\nTypes:", "\"fmt.Println\":")
+				wantEntries = append(wantEntries, "\n  \"fmt\"\n", "\n  \"errors\"\n", "\nImports: 1\n  \"fmt\"\n\nTypes:", "\"fmt.Println\":")
 			}
 			for _, entry := range wantEntries {
 				if !strings.Contains(metadata, entry) {

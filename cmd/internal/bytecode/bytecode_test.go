@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/backend/bytecode"
 	"github.com/goplus/ixgo/backend/bytecode/file"
+	"github.com/goplus/ixgo/reg"
 )
 
 func TestInfoControlStatus(t *testing.T) {
@@ -29,6 +33,43 @@ func TestInfoControlStatus(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := Main([]string{path}, &stdout, &stderr); code != 0 || stderr.Len() != 0 ||
 		!strings.Contains(stdout.String(), "\nRecover: disabled\nGC: enabled\n") {
+		t.Fatalf("info = %d, stdout = %q, stderr = %q", code, &stdout, &stderr)
+	}
+}
+
+func TestInfoImportsIndirectHostMethod(t *testing.T) {
+	reg.RegisterPackage(&reg.Package{
+		Name: "factory",
+		Path: "example.org/bytecode/infofactory",
+		Funcs: map[string]reflect.Value{
+			"NewReader": reflect.ValueOf(strings.NewReader),
+		},
+	})
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+import "example.org/bytecode/infofactory"
+func main() { println(factory.NewReader("abc").Len()) }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := bytecode.ExportBytecode(bytecode.NewCompiler(ctx), pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range p.Packages {
+		if pkg.Path == "strings" {
+			t.Fatal("strings unexpectedly recorded in Program.Packages")
+		}
+	}
+	path := filepath.Join(t.TempDir(), "indirect.ixbc")
+	if err := Write(path, p, false); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	const want = "\nImports: 2\n  \"example.org/bytecode/infofactory\"\n  \"strings\"\n"
+	if code := Main([]string{path}, &stdout, &stderr); code != 0 || stderr.Len() != 0 ||
+		!strings.Contains(stdout.String(), want) {
 		t.Fatalf("info = %d, stdout = %q, stderr = %q", code, &stdout, &stderr)
 	}
 }

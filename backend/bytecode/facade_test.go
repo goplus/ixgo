@@ -219,3 +219,27 @@ func Run() int { v:=struct{N}{21}; return call(v)+call(&v) }`
 		})
 	}
 }
+
+func TestExternalMethodFromIndirectHostType(t *testing.T) {
+	// The factory exposes a host type without importing its declaring package into SSA.
+	reg.RegisterPackage(&reg.Package{
+		Name: "factory",
+		Path: "example.org/bytecode/factory",
+		Funcs: map[string]reflect.Value{
+			"NewReader": reflect.ValueOf(strings.NewReader),
+		},
+	})
+	ctx := ixgo.NewContext(0)
+	ctx.Backend = "bytecode"
+	i, err := ctx.LoadInterp("main.go", `package main
+import "example.org/bytecode/factory"
+func Run() int { return factory.NewReader("abc").Len() }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if got, err := i.RunFunc("Run"); err != nil || got != 3 {
+		t.Fatalf("Run() = %v, %v; want 3, nil", got, err)
+	}
+}

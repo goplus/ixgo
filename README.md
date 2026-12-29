@@ -143,8 +143,8 @@ field.
 The commands above auto-detect standard and compact artifacts when reading files.
 `ixbc program.ixbc` and `ixgo info program.ixbc` validate the file and list
 packages, types, function signatures, globals, and external symbols. `Imports`
-appears after `Packages` and shows conventional ixgo binding paths for host
-function and global references. The `Packages` list marks bytecode packages
+appears after `Packages` and shows the original package paths of referenced
+host functions and globals. The `Packages` list marks bytecode packages
 with `<bytecode>`. Custom host
 bindings and host type requirements are handled during linking. Both `run`
 commands resolve the required host bindings and execute `init` and `main` with
