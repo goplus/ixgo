@@ -285,6 +285,9 @@ func (s *sourceCompiler) external(fn *ssa.Function) string {
 	if fn.Pkg != nil {
 		e.Package = fn.Pkg.Pkg.Path()
 	}
+	if obj := fn.Object(); e.Package == "" && obj != nil && obj.Pkg() != nil {
+		e.Package = obj.Pkg().Path()
+	}
 	if recv := fn.Signature.Recv(); recv != nil {
 		e.Receiver = s.types.Add(recv.Type())
 	}
