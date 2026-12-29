@@ -420,3 +420,26 @@ func TestExportCustomPackageHostPath(t *testing.T) {
 		}
 	}
 }
+
+func TestExportDependencyPathMapping(t *testing.T) {
+	const pkgPath = "github.com/goplus/ixgo/testdata/direct_call/pkg"
+	p := NewProgram(nil)
+	if err := p.Load([]string{pkgPath}); err != nil {
+		t.Fatal(err)
+	}
+	old := flagDepMap
+	t.Cleanup(func() { flagDepMap = old })
+	flagDepMap = "go/constant=example.com/constant"
+	pkg, err := p.ExportPkg(pkgPath, "q")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := strings.Join(pkg.Deps, "\n")
+	if !strings.Contains(deps, `"example.com/constant": "constant"`) || !strings.Contains(deps, `"reflect": "reflect"`) || strings.Contains(deps, `"go/constant"`) {
+		t.Fatalf("unexpected dependencies:\n%s", deps)
+	}
+	flagDepMap = "invalid"
+	if _, err := p.ExportPkg(pkgPath, "q"); err == nil {
+		t.Fatal("expected an error for an invalid dependency mapping")
+	}
+}

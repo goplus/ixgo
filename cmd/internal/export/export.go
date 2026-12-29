@@ -33,6 +33,7 @@ import (
 var (
 	flagExportDir       string
 	flagCustomPkg       string
+	flagDepMap          string
 	flagBuildContext    string
 	flagCustomTags      string
 	flagBuildTags       string
@@ -78,6 +79,7 @@ func skipSymbol(pkgPath, name string) bool {
 func init() {
 	flag.StringVar(&flagExportDir, "outdir", "", "set export out dir")
 	flag.StringVar(&flagCustomPkg, "pkgpath", "", "set custom pkg path")
+	flag.StringVar(&flagDepMap, "depmap", "", "map registered dependency paths (host=target pairs separated by semicolons)")
 	flag.StringVar(&flagBuildContext, "contexts", "", "set custom build contexts goos_goarch list. eg \"drawin_amd64 darwin_arm64\"")
 	flag.StringVar(&flagCustomTags, "addtags", "", "add custom tags, split by ;")
 	flag.StringVar(&flagBuildTags, "tags", "", "a comma-separated list of build tags")

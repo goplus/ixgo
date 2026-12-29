@@ -1,23 +1,30 @@
-// export by github.com/goplus/ixgo/cmd/qexp
-
-//go:build go1.26 && !go1.27
-// +build go1.26,!go1.27
+//go:build go1.26
+// +build go1.26
 
 package internal
 
 import (
+	q "github.com/goplus/ixgo/x/log/slog"
+
+	"reflect"
+
 	"github.com/goplus/ixgo/reg"
 )
 
+// Bind through x/log/slog, which can access its implementation-only packages.
 func init() {
-	reg.RegisterPackageLazy("log/slog/internal", func() *reg.Package {
-		return &reg.Package{
-			Name:   "internal",
-			Path:   "log/slog/internal",
-			Deps:   map[string]string{},
-			Source: source,
-		}
+	reg.RegisterPackage(&reg.Package{
+		Name:       "internal",
+		Path:       "log/slog/internal",
+		Deps:       map[string]string{},
+		Interfaces: map[string]reflect.Type{},
+		NamedTypes: map[string]reflect.Type{},
+		AliasTypes: map[string]reflect.Type{},
+		Vars: map[string]reflect.Value{
+			"IgnorePC": reflect.ValueOf(q.InternalIgnorePC),
+		},
+		Funcs:         map[string]reflect.Value{},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }
-
-var source = "package internal\n\nvar IgnorePC = false\n"

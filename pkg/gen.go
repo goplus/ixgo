@@ -201,19 +201,21 @@ func main() {
 		panic(err)
 	}
 
-	// lazy log
-	cmd = exec.Command("qexp", "-outdir", ".", "-addtags", tags, "-filename", name, "-code")
-	addSkipSymbols(cmd)
-	cmd.Args = append(cmd.Args, "-lazy")
-	cmd.Args = append(cmd.Args, "log")
-	if minorVer >= 21 {
-		cmd.Args = append(cmd.Args, "log/slog", "log/internal", "log/slog/internal", "log/slog/internal/buffer")
-	}
-	cmd.Stderr = os.Stderr
-	cmd.Stdout = os.Stdout
-	err = cmd.Run()
-	if err != nil {
-		panic(err)
+	// Go 1.26 and later use the shared compiled log and slog registrations.
+	if minorVer < 26 {
+		cmd = exec.Command("qexp", "-outdir", ".", "-addtags", tags, "-filename", name, "-code")
+		addSkipSymbols(cmd)
+		cmd.Args = append(cmd.Args, "-lazy")
+		cmd.Args = append(cmd.Args, "log")
+		if minorVer >= 21 {
+			cmd.Args = append(cmd.Args, "log/slog", "log/internal", "log/slog/internal", "log/slog/internal/buffer")
+		}
+		cmd.Stderr = os.Stderr
+		cmd.Stdout = os.Stdout
+		err = cmd.Run()
+		if err != nil {
+			panic(err)
+		}
 	}
 
 	// generic pkgs

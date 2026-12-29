@@ -216,6 +216,12 @@ func (l *Logger) outputAt(file string, line int, appendOutput func([]byte) []byt
 	}
 	l.outMu.Lock()
 	defer l.outMu.Unlock()
+	if w, ok := l.out.(interface {
+		WriteAt([]byte, string, int) (int, error)
+	}); ok {
+		_, err := w.WriteAt(*buf, file, line)
+		return err
+	}
 	_, err := l.out.Write(*buf)
 	return err
 }
