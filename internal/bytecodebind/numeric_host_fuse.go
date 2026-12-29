@@ -118,7 +118,7 @@ func numericNarrowUses(plan *ex.NumericCode) []int {
 // into one instruction. The host result register must have a single use.
 func fuseNumericHost(plan *ex.NumericCode) {
 	code := plan.Code
-	if len(code) < 2 {
+	if len(code) < 2 || len(plan.Hosts) == 0 {
 		return
 	}
 	uses := numericNarrowUses(plan)

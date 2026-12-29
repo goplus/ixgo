@@ -1231,12 +1231,11 @@ func fuseNumericBranches(plan *ex.NumericCode) {
 }
 
 func buildNumberFast(plan *ex.NumericCode) {
-	fastIdx := make([]int32, len(plan.Code))
-	for i := range fastIdx {
-		fastIdx[i] = -1
-	}
+	codeToFast := make([]int32, len(plan.Code)+1)
 	fast := make([]ex.NumberFast, 0, len(plan.Code))
 	for i, d := range plan.Code {
+		// A target on a Nop enters at the next emitted instruction.
+		codeToFast[i] = int32(len(fast))
 		if d.Op == ex.NumberNop {
 			continue
 		}
@@ -1268,32 +1267,18 @@ func buildNumberFast(plan *ex.NumericCode) {
 			ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad, ex.NumberFieldLoadScalar:
 			f.Op, f.X = ex.NumberFastSlow, int32(i)
 		}
-		fastIdx[i] = int32(len(fast))
 		fast = append(fast, f)
 	}
-	next := int32(len(fast))
-	codeToFast := make([]int32, len(plan.Code)+1)
-	codeToFast[len(plan.Code)] = next
-	for i := len(plan.Code) - 1; i >= 0; i-- {
-		if fastIdx[i] >= 0 {
-			next = fastIdx[i]
-		}
-		codeToFast[i] = next
-	}
+	codeToFast[len(plan.Code)] = int32(len(fast))
 	fastCode := make([]int32, len(fast))
-	for i, fi := range fastIdx {
-		if fi >= 0 {
-			if d := plan.Code[i]; d.Op == ex.NumberHostAddFloat64 || d.Op == ex.NumberHostAddInt {
-				fastCode[fi] = int32(i + 1)
-			} else {
-				fastCode[fi] = int32(i)
-			}
-		}
-	}
 	for i, d := range plan.Code {
-		fi := fastIdx[i]
-		if fi < 0 {
+		if d.Op == ex.NumberNop {
 			continue
+		}
+		fi := codeToFast[i]
+		fastCode[fi] = int32(i)
+		if d.Op == ex.NumberHostAddFloat64 || d.Op == ex.NumberHostAddInt {
+			fastCode[fi]++
 		}
 		f := &fast[fi]
 		switch d.Op {

@@ -300,3 +300,24 @@ func TestFuseCompareDerefEdges(t *testing.T) {
 		t.Fatal("fused comparison with missing operand register")
 	}
 }
+
+func TestBuildNumberFastPCMapping(t *testing.T) {
+	plan := &ex.NumericCode{Code: []ex.NumberInstruction{
+		{Op: ex.NumberJump, PCs: [2]obj.PC{1}},
+		{Op: ex.NumberNop},
+		{Op: ex.NumberHostAddInt},
+		{Op: ex.NumberNop},
+		{Op: ex.NumberIf, PCs: [2]obj.PC{3, 5}},
+		{Op: ex.NumberNop},
+	}}
+	buildNumberFast(plan)
+	if want := []int32{0, 3, 4}; !reflect.DeepEqual(plan.FastCode, want) {
+		t.Fatalf("FastCode = %v, want %v", plan.FastCode, want)
+	}
+	if got := plan.Fast[0].Target0; got != 1 {
+		t.Fatalf("jump to Nop = %d, want 1", got)
+	}
+	if f := plan.Fast[2]; f.Target0 != 2 || f.Target1 != 3 {
+		t.Fatalf("branch to Nops = (%d, %d), want (2, 3)", f.Target0, f.Target1)
+	}
+}
