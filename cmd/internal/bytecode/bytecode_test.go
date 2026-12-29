@@ -67,9 +67,7 @@ func main() { println(factory.NewReader("abc").Len()) }
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	const want = "\nImports: 2\n" +
-		"  \"github.com/goplus/ixgo/pkg/example.org/bytecode/infofactory\"\n" +
-		"  \"github.com/goplus/ixgo/pkg/strings\"\n"
+	const want = "\nImports: 2\n  \"example.org/bytecode/infofactory\"\n  \"strings\"\n"
 	if code := Main([]string{path}, &stdout, &stderr); code != 0 || stderr.Len() != 0 ||
 		!strings.Contains(stdout.String(), want) {
 		t.Fatalf("info = %d, stdout = %q, stderr = %q", code, &stdout, &stderr)

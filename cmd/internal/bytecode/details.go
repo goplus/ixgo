@@ -63,7 +63,7 @@ func printInfo(out io.Writer, p *bc.Program, decoder ...*bc.TypeDecoder) error {
 	var imports []string
 	for path := range hostSymbolPackages(p) {
 		if path != "unsafe" {
-			imports = append(imports, "github.com/goplus/ixgo/pkg/"+path)
+			imports = append(imports, path)
 		}
 	}
 	slices.Sort(imports)
