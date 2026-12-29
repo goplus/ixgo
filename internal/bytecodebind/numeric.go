@@ -211,6 +211,28 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex, rt ru
 	if !ok || len(code) != len(f.Code) {
 		return nil
 	}
+	canCall := true
+	leaf := len(fn.Blocks) == 1 && len(code) <= 8 && code[len(code)-1].Op == obj.OpReturn
+	for pc := range code {
+		d := &code[pc]
+		// Reject these common fallback operations before allocating a plan.
+		if !d.Skip && (d.Op == obj.OpLookup || d.Op == obj.OpSend) {
+			return nil
+		}
+		// These operations may panic. Keep real interpreter frames for calls
+		// into such bodies so panic reporting can see the callee.
+		if d.Direct != nil || (d.Op == obj.OpCall && d.Body == nil && d.Host.IsValid()) {
+			// A host call can panic or call back; retain its real caller frame.
+			canCall = false
+		}
+		switch d.Token {
+		case token.QUO, token.REM, token.SHL, token.SHR:
+			canCall = false
+		}
+		if pc != len(code)-1 && d.Op != obj.OpBinOp && d.Op != obj.OpUnOp {
+			leaf = false
+		}
+	}
 	plan := &ex.NumericCode{Fallback: code, Code: make([]ex.NumberInstruction, len(code))}
 	kinds := make([]reflect.Type, len(fn.Stack))
 	for r, id := range f.Numeric.Types {
@@ -319,23 +341,6 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex, rt ru
 			return nil
 		}
 		plan.ArgTypes = argTypes
-	}
-	canCall := true
-	leaf := len(fn.Blocks) == 1 && len(code) <= 8 && code[len(code)-1].Op == obj.OpReturn
-	for pc, d := range code {
-		// These operations may panic. Keep real interpreter frames for calls
-		// into such bodies so panic reporting can see the callee.
-		if d.Direct != nil || (d.Op == obj.OpCall && d.Body == nil && d.Host.IsValid()) {
-			// A host call can panic or call back; retain its real caller frame.
-			canCall = false
-		}
-		switch d.Token {
-		case token.QUO, token.REM, token.SHL, token.SHR:
-			canCall = false
-		}
-		if pc != len(code)-1 && d.Op != obj.OpBinOp && d.Op != obj.OpUnOp {
-			leaf = false
-		}
 	}
 	if objectCount > 0 {
 		leaf = false
