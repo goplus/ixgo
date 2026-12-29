@@ -12,6 +12,9 @@ func walkInstructionRegisters(d *ex.Instruction, use, def func(obj.Register)) {
 	if d.Result >= 0 {
 		def(d.Result)
 	}
+	if d.Op == obj.OpLookup && d.Flags&ex.CollectionFusedLookup != 0 {
+		def(obj.Register(d.Index))
+	}
 	for _, r := range d.Args {
 		if r >= 0 {
 			use(r)

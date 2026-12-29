@@ -8,6 +8,10 @@ import (
 // fuseNextExtract folds the extracts of a range tuple into the iteration
 // instruction so map and string ranges write their results directly.
 func fuseNextExtract(code bytecodeexec.Code) {
+	fuseNextWithCounts(code, nil, nil)
+}
+
+func fuseNextWithCounts(code bytecodeexec.Code, reads, writes []int) {
 	if len(code) < 2 {
 		return
 	}
@@ -29,7 +33,9 @@ func fuseNextExtract(code bytecodeexec.Code) {
 	if len(candidates) == 0 || len(extractsByReg) == 0 {
 		return
 	}
-	reads, writes := codeRegs(code)
+	if reads == nil {
+		reads, writes = codeRegs(code)
+	}
 	for _, i := range candidates {
 		next := &code[i]
 		if writes[next.Result] != 1 {

@@ -245,7 +245,7 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			return nil, fmt.Errorf("bytecodebind: invalid entry block for %s", f.Name)
 		}
 		code := make(bytecodeexec.Code, len(f.Code))
-		var childCache bool
+		var childCache, hasNext, hasLookup bool
 		for pc, raw := range f.Code {
 			d, err := bindInstruction(raw, f, funcs, decoder, rt, opts, target)
 			if err != nil {
@@ -268,10 +268,23 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 			}
 			d.GC = p.GC
 			code[pc] = d
+			switch d.Op {
+			case obj.OpNext:
+				hasNext = true
+			case obj.OpLookup:
+				hasLookup = hasLookup || d.Flags&bytecodeexec.CollectionCommaOK != 0
+			}
 		}
 		if optimizeCode {
 			fuseCompareDeref(code, f.Blocks)
-			fuseNextExtract(code)
+			switch {
+			case !p.GC && hasNext && hasLookup:
+				fuseMixedExtracts(code, f.Blocks, len(f.Stack), f.Results)
+			case hasNext:
+				fuseNextExtract(code)
+			case !p.GC && hasLookup:
+				fuseLookupExtract(code, f.Blocks, len(f.Stack), f.Results)
+			}
 		}
 		if p.GC {
 			bindGC(f, target)

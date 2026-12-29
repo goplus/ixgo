@@ -15,6 +15,7 @@ const (
 	CollectionStringIter
 	CollectionBlocking
 	CollectionIntMapLookup
+	CollectionFusedLookup
 )
 
 const collectionSliceLimit = min(1<<59, math.MaxInt)
@@ -86,11 +87,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 			k, keyOK := key.(int)
 			if mapOK && keyOK {
 				v, ok := m[k]
-				if d.Flags&CollectionCommaOK != 0 {
-					s[d.Result] = interp.Tuple{v, ok}
-				} else {
-					s[d.Result] = v
-				}
+				d.writeLookup(fr, v, ok)
 				return
 			}
 		}
@@ -106,7 +103,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if !ok {
 			v = reflect.Zero(d.Type.Elem())
 		}
-		s[d.Result] = d.collectionResult(v, ok)
+		d.writeLookup(fr, v.Interface(), ok)
 	case obj.OpRange:
 		x := collectionValue(s[d.Args[0]], d.Type)
 		if d.Type.Kind() == reflect.String {
@@ -221,6 +218,18 @@ func (d *Instruction) runNextFused(fr *interp.Frame, s []interp.Value) {
 		if p.Value >= 0 {
 			s[p.Value] = nil
 		}
+	}
+}
+
+func (d *Instruction) writeLookup(fr *interp.Frame, v interp.Value, ok bool) {
+	s := fr.Stack
+	if d.Flags&CollectionFusedLookup != 0 {
+		s[d.Result], s[d.Index] = v, ok
+		fr.PC += 2
+	} else if d.Flags&CollectionCommaOK != 0 {
+		s[d.Result] = interp.Tuple{v, ok}
+	} else {
+		s[d.Result] = v
 	}
 }
 
