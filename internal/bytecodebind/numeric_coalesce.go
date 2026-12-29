@@ -70,6 +70,26 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 	if total == 0 || len(plan.Code) == 0 {
 		return
 	}
+	// Without phi moves there are no register pairs to coalesce.
+	hasMoves := false
+	for pc := range plan.Code {
+		d := &plan.Code[pc]
+		if d.Op != ex.NumberPhi {
+			continue
+		}
+		for _, e := range d.Edges {
+			if len(e.Narrow) != 0 || len(e.Complex) != 0 {
+				hasMoves = true
+				break
+			}
+		}
+		if hasMoves {
+			break
+		}
+	}
+	if !hasMoves {
+		return
+	}
 	n := len(plan.Code)
 
 	defs := make([][]int, n)

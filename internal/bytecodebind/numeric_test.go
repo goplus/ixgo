@@ -5,7 +5,10 @@ import (
 	"reflect"
 	"testing"
 
+	bc "github.com/goplus/ixgo/internal/bytecode"
 	ex "github.com/goplus/ixgo/internal/bytecodeexec"
+	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 func hostArgs(types ...reflect.Type) []reflect.Type {
@@ -137,5 +140,27 @@ func TestNumericBranch(t *testing.T) {
 	}
 	if _, ok := numericBranch(ex.NumberAdd); ok {
 		t.Fatal("numericBranch(Add) = true")
+	}
+}
+
+func TestNumericLayoutFallbackOps(t *testing.T) {
+	for _, op := range []obj.Opcode{obj.OpLookup, obj.OpSend} {
+		t.Run(op.String(), func(t *testing.T) {
+			f := &bc.Function{Code: make([]bc.Instruction, 2), Numeric: &bc.NumericInput{}}
+			code := ex.Code{{Op: op, Result: -1}, {Op: obj.OpReturn, Result: -1}}
+			fn := &interp.Function{}
+			fn.Dispatch = code
+			if layout := numericLayout(f, fn, nil, nil); layout != nil {
+				t.Fatal("unsupported opcode allocated a numeric layout")
+			}
+			code[0].Skip = true
+			layout := numericLayout(f, fn, nil, nil)
+			if layout == nil || !bindNumberInstructions(fn, layout, nil) {
+				t.Fatal("skipped opcode prevented numeric binding")
+			}
+			if got := layout.plan.Code[0].Op; got != ex.NumberNop {
+				t.Fatalf("skipped opcode bound as %v, want NumberNop", got)
+			}
+		})
 	}
 }

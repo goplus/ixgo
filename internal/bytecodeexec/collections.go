@@ -14,6 +14,8 @@ const (
 	CollectionCommaOK uint16 = 1 << iota
 	CollectionStringIter
 	CollectionBlocking
+	CollectionIntMapLookup
+	CollectionFusedLookup
 )
 
 const collectionSliceLimit = min(1<<59, math.MaxInt)
@@ -79,8 +81,17 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		}
 		s[d.Result] = v.Interface()
 	case obj.OpLookup:
-		container := collectionValue(s[d.Args[0]], d.Type)
-		key := s[d.Args[1]]
+		x, key := s[d.Args[0]], s[d.Args[1]]
+		if d.Flags&CollectionIntMapLookup != 0 {
+			m, mapOK := x.(map[int]int)
+			k, keyOK := key.(int)
+			if mapOK && keyOK {
+				v, ok := m[k]
+				d.writeLookup(fr, v, ok)
+				return
+			}
+		}
+		container := collectionValue(x, d.Type)
 		if d.Type.Kind() == reflect.String {
 			str := container.String()
 			i := interp.CheckedIndex(fr, d.Source, key, len(str))
@@ -92,7 +103,7 @@ func (d *Instruction) runCollection(fr *interp.Frame) {
 		if !ok {
 			v = reflect.Zero(d.Type.Elem())
 		}
-		s[d.Result] = d.collectionResult(v, ok)
+		d.writeLookup(fr, v.Interface(), ok)
 	case obj.OpRange:
 		x := collectionValue(s[d.Args[0]], d.Type)
 		if d.Type.Kind() == reflect.String {
@@ -207,6 +218,18 @@ func (d *Instruction) runNextFused(fr *interp.Frame, s []interp.Value) {
 		if p.Value >= 0 {
 			s[p.Value] = nil
 		}
+	}
+}
+
+func (d *Instruction) writeLookup(fr *interp.Frame, v interp.Value, ok bool) {
+	s := fr.Stack
+	if d.Flags&CollectionFusedLookup != 0 {
+		s[d.Result], s[d.Index] = v, ok
+		fr.PC += 2
+	} else if d.Flags&CollectionCommaOK != 0 {
+		s[d.Result] = interp.Tuple{v, ok}
+	} else {
+		s[d.Result] = v
 	}
 }
 

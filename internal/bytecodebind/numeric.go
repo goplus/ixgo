@@ -211,6 +211,28 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex, rt ru
 	if !ok || len(code) != len(f.Code) {
 		return nil
 	}
+	canCall := true
+	leaf := len(fn.Blocks) == 1 && len(code) <= 8 && code[len(code)-1].Op == obj.OpReturn
+	for pc := range code {
+		d := &code[pc]
+		// Reject these common fallback operations before allocating a plan.
+		if !d.Skip && (d.Op == obj.OpLookup || d.Op == obj.OpSend) {
+			return nil
+		}
+		// These operations may panic. Keep real interpreter frames for calls
+		// into such bodies so panic reporting can see the callee.
+		if d.Direct != nil || (d.Op == obj.OpCall && d.Body == nil && d.Host.IsValid()) {
+			// A host call can panic or call back; retain its real caller frame.
+			canCall = false
+		}
+		switch d.Token {
+		case token.QUO, token.REM, token.SHL, token.SHR:
+			canCall = false
+		}
+		if pc != len(code)-1 && d.Op != obj.OpBinOp && d.Op != obj.OpUnOp {
+			leaf = false
+		}
+	}
 	plan := &ex.NumericCode{Fallback: code, Code: make([]ex.NumberInstruction, len(code))}
 	kinds := make([]reflect.Type, len(fn.Stack))
 	for r, id := range f.Numeric.Types {
@@ -319,23 +341,6 @@ func numericLayout(f *bc.Function, fn *interp.Function, dec *bc.TypeIndex, rt ru
 			return nil
 		}
 		plan.ArgTypes = argTypes
-	}
-	canCall := true
-	leaf := len(fn.Blocks) == 1 && len(code) <= 8 && code[len(code)-1].Op == obj.OpReturn
-	for pc, d := range code {
-		// These operations may panic. Keep real interpreter frames for calls
-		// into such bodies so panic reporting can see the callee.
-		if d.Direct != nil || (d.Op == obj.OpCall && d.Body == nil && d.Host.IsValid()) {
-			// A host call can panic or call back; retain its real caller frame.
-			canCall = false
-		}
-		switch d.Token {
-		case token.QUO, token.REM, token.SHL, token.SHR:
-			canCall = false
-		}
-		if pc != len(code)-1 && d.Op != obj.OpBinOp && d.Op != obj.OpUnOp {
-			leaf = false
-		}
 	}
 	if objectCount > 0 {
 		leaf = false
@@ -449,7 +454,6 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 	}
 	plan.Iterators = int(iterCount)
 	handled := make([]bool, len(plan.Fallback))
-	fallbackReads := codeReads(plan.Fallback)
 	blockStart := make([]bool, len(plan.Fallback))
 	for _, pc := range fn.Blocks {
 		if int(pc) >= 0 && int(pc) < len(blockStart) {
@@ -471,36 +475,52 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		stores []int
 		fields []int
 	}
+	isStructAlloc := func(d *ex.Instruction) bool {
+		return !d.Skip && d.Op == obj.OpAlloc && d.Result >= 0 && d.Type != nil &&
+			d.Type.Kind() == reflect.Pointer && d.Type.Elem().Kind() == reflect.Struct
+	}
 	allocUses := make(map[obj.Register]*allocUsePCs)
-	addAllocUse := func(r obj.Register) *allocUsePCs {
-		u := allocUses[r]
-		if u == nil {
-			u = new(allocUsePCs)
-			allocUses[r] = u
-		}
-		return u
-	}
-	for pc := range plan.Fallback {
-		dj := &plan.Fallback[pc]
-		if dj.Skip {
-			continue
-		}
-		switch {
-		case dj.Op == obj.OpStore && len(dj.Args) == 2:
-			u := addAllocUse(dj.Args[0])
-			u.stores = append(u.stores, pc)
-		case dj.Op == obj.OpFieldAddr && len(dj.Args) == 1:
-			u := addAllocUse(dj.Args[0])
-			u.fields = append(u.fields, pc)
+	for pc := range plan.Fallback[:entryEnd] {
+		d := &plan.Fallback[pc]
+		if isStructAlloc(d) {
+			allocUses[d.Result] = new(allocUsePCs)
 		}
 	}
-	allocSkip := make([]bool, len(plan.Fallback))
-	storeSkip := make([]bool, len(plan.Fallback))
+	if len(allocUses) != 0 {
+		for pc := range plan.Fallback {
+			d := &plan.Fallback[pc]
+			if d.Skip || len(d.Args) == 0 {
+				continue
+			}
+			u := allocUses[d.Args[0]]
+			if u == nil {
+				continue
+			}
+			switch {
+			case d.Op == obj.OpStore && len(d.Args) == 2:
+				u.stores = append(u.stores, pc)
+			case d.Op == obj.OpFieldAddr && len(d.Args) == 1:
+				u.fields = append(u.fields, pc)
+			}
+		}
+	}
+	var fallbackReads []int
+	readsReady := false
+	readCount := func(r obj.Register) int {
+		if !readsReady {
+			fallbackReads = codeReads(plan.Fallback)
+			readsReady = true
+		}
+		if r < 0 || int(r) >= len(fallbackReads) {
+			return 0
+		}
+		return fallbackReads[r]
+	}
+	var fusedAlloc []bool
 	fieldFuse := make(map[int]fieldFuseInfo)
 	for pc := 0; pc < entryEnd; pc++ {
 		ad := &plan.Fallback[pc]
-		if ad.Skip || ad.Op != obj.OpAlloc || ad.Result < 0 || ad.Type == nil ||
-			ad.Type.Kind() != reflect.Pointer || ad.Type.Elem().Kind() != reflect.Struct {
+		if !isStructAlloc(ad) {
 			continue
 		}
 		preg := ad.Result
@@ -527,7 +547,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		if _, ok := objSlot(storeVal); !ok {
 			continue
 		}
-		if int(preg) >= len(fallbackReads) || fallbackReads[preg] != 1+len(fieldPCs) {
+		if readCount(preg) != 1+len(fieldPCs) {
 			continue
 		}
 		fuses := make([]fieldFuseInfo, len(fieldPCs))
@@ -551,7 +571,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 				valid = false
 				break
 			}
-			if int(fa.Result) >= len(fallbackReads) || fallbackReads[fa.Result] != 1 {
+			if readCount(fa.Result) != 1 {
 				valid = false
 				break
 			}
@@ -573,15 +593,18 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		if !valid {
 			continue
 		}
-		allocSkip[pc] = true
-		storeSkip[storePC] = true
+		if fusedAlloc == nil {
+			fusedAlloc = make([]bool, len(plan.Fallback))
+		}
+		fusedAlloc[pc] = true
+		fusedAlloc[storePC] = true
 		for idx, fpc := range fieldPCs {
 			fieldFuse[fpc] = fuses[idx]
 		}
 	}
 	for pc, d := range plan.Fallback {
 		n := &plan.Code[pc]
-		if d.Skip || handled[pc] || allocSkip[pc] || storeSkip[pc] {
+		if d.Skip || handled[pc] || (fusedAlloc != nil && fusedAlloc[pc]) {
 			n.Op = ex.NumberNop
 			continue
 		}
@@ -1118,7 +1141,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					un.Type != nil && ex.NumericType(un.Type) &&
 					un.Type.Kind() != reflect.Complex64 && un.Type.Kind() != reflect.Complex128 &&
 					len(un.Args) == 1 && un.Args[0] == d.Result && un.Result >= 0 &&
-					int(d.Result) < len(fallbackReads) && fallbackReads[d.Result] == 1 {
+					readCount(d.Result) == 1 {
 					if dst, _, okD := scalarOff(un.Result); okD && kinds[un.Result] == un.Type {
 						if base, okB := objSlot(d.Args[0]); okB && int(d.Index) >= 0 && int(d.Index) < d.OperandType.Elem().NumField() {
 							field := d.OperandType.Elem().Field(int(d.Index))
@@ -1167,7 +1190,7 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 					d2.Type != nil && ex.NumericType(d2.Type) &&
 					d2.Type.Kind() != reflect.Complex64 && d2.Type.Kind() != reflect.Complex128 &&
 					len(d2.Args) == 1 && d2.Args[0] == d.Result && d2.Result >= 0 &&
-					int(d.Result) < len(fallbackReads) && fallbackReads[d.Result] == 1 {
+					readCount(d.Result) == 1 {
 					if dst, _, okD := scalarOff(d2.Result); okD && kinds[d2.Result] == d2.Type {
 						idx := appendObj(ex.NumberObjectOp{PC: int32(pc), Dst: dst, Src: src, Src2: off, Type: d2.Type, Kind1: uint8(kind)})
 						n.Op, n.Obj = ex.NumberSliceLoad, idx
@@ -1231,12 +1254,11 @@ func fuseNumericBranches(plan *ex.NumericCode) {
 }
 
 func buildNumberFast(plan *ex.NumericCode) {
-	fastIdx := make([]int32, len(plan.Code))
-	for i := range fastIdx {
-		fastIdx[i] = -1
-	}
+	codeToFast := make([]int32, len(plan.Code)+1)
 	fast := make([]ex.NumberFast, 0, len(plan.Code))
 	for i, d := range plan.Code {
+		// A target on a Nop enters at the next emitted instruction.
+		codeToFast[i] = int32(len(fast))
 		if d.Op == ex.NumberNop {
 			continue
 		}
@@ -1268,32 +1290,18 @@ func buildNumberFast(plan *ex.NumericCode) {
 			ex.NumberObjectDerefScalar, ex.NumberObjectCompare, ex.NumberSliceLoad, ex.NumberFieldLoadScalar:
 			f.Op, f.X = ex.NumberFastSlow, int32(i)
 		}
-		fastIdx[i] = int32(len(fast))
 		fast = append(fast, f)
 	}
-	next := int32(len(fast))
-	codeToFast := make([]int32, len(plan.Code)+1)
-	codeToFast[len(plan.Code)] = next
-	for i := len(plan.Code) - 1; i >= 0; i-- {
-		if fastIdx[i] >= 0 {
-			next = fastIdx[i]
-		}
-		codeToFast[i] = next
-	}
+	codeToFast[len(plan.Code)] = int32(len(fast))
 	fastCode := make([]int32, len(fast))
-	for i, fi := range fastIdx {
-		if fi >= 0 {
-			if d := plan.Code[i]; d.Op == ex.NumberHostAddFloat64 || d.Op == ex.NumberHostAddInt {
-				fastCode[fi] = int32(i + 1)
-			} else {
-				fastCode[fi] = int32(i)
-			}
-		}
-	}
 	for i, d := range plan.Code {
-		fi := fastIdx[i]
-		if fi < 0 {
+		if d.Op == ex.NumberNop {
 			continue
+		}
+		fi := codeToFast[i]
+		fastCode[fi] = int32(i)
+		if d.Op == ex.NumberHostAddFloat64 || d.Op == ex.NumberHostAddInt {
+			fastCode[fi]++
 		}
 		f := &fast[fi]
 		switch d.Op {

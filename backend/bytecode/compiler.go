@@ -227,10 +227,13 @@ func (c *Compiler) lowerSource(pkg *ssa.Package, enc *bc.TypeEncoder, layout fun
 		}
 	}
 	s.lowerNewTypeMethods()
+	p.Functions = make([]bc.Function, 0, len(s.pending))
+	// Callbacks may use &f only during the call; it is reused for the next function.
+	var f functionCompiler
 	for i := 0; i < len(s.pending); i++ {
 		fn := s.pending[i]
 		collectSource := mode&ixgo.ExperimentalSupportGC != 0 || c.Config.Debug != nil || (layout != nil && fn.Pkg == pkg && (fn.Name() == "main" || fn.Name() == "init"))
-		f := functionCompiler{sourceCompiler: s, fn: fn, replMain: layout != nil && fn == pkg.Func("main"), collectSource: collectSource}
+		f = functionCompiler{sourceCompiler: s, fn: fn, replMain: layout != nil && fn == pkg.Func("main"), collectSource: collectSource}
 		names.fn = fn
 		if err := f.compile(); err != nil {
 			return nil, fmt.Errorf("bytecode: %s: %w", fn, err)
@@ -431,11 +434,10 @@ func (f *functionCompiler) compile() error {
 	if f.trace {
 		f.code.Trace = make([]bc.TracePoint, 0, instructions)
 	}
-	// SSA results, parameters and captures each need a register. Constants
-	// and globals discovered during lowering can grow both tables.
+	// Leave room for a couple of constants or globals discovered during lowering.
 	values += f.code.Args + f.code.Env
 	f.regs = make(map[ssa.Value]obj.Register, values)
-	f.code.Stack = make([]bc.Value, f.code.Results, f.code.Results+values)
+	f.code.Stack = make([]bc.Value, f.code.Results, f.code.Results+values+2)
 	for j := range f.code.Stack {
 		f.code.Stack[j].Kind = bc.ValueNil
 	}
