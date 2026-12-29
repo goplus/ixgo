@@ -3817,7 +3817,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 )
 
 type T struct {
@@ -3831,7 +3830,10 @@ func (t *T) Text() string {
 func main() {
 	var t T
 	t.WriteString("hello world")
-	fmt.Println(&t)
+	var s interface{ String() string } = &t
+	if got := s.String(); got != "hello world" {
+		panic(got)
+	}
 }
 `
 	ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
@@ -3846,17 +3848,7 @@ func main() {
 	}
 
 	capacity, orgAllocate, _ := ixgo.IcallStat()
-	if capacity == 0 {
-		t.Skip("skip unused icall")
-	}
 	orgCached := ixgo.IcallCached()
-	defer func() {
-		_, allocate, _ := ixgo.IcallStat()
-		cached := ixgo.IcallCached()
-		if allocate-cached != orgAllocate-orgCached {
-			t.Fatalf("allocate release error: %v %v", allocate, cached)
-		}
-	}()
 
 	interp1, err := ctx.NewInterp(pkg1)
 	if err != nil {
@@ -3867,18 +3859,12 @@ func main() {
 		t.Fatal(err)
 	}
 
-	checkStats := func(step string) {
-		_, allocate, _ := ixgo.IcallStat()
-		cached := ixgo.IcallCached()
-		alloc1 := interp1.IcallAlloc()
-		alloc2 := interp2.IcallAlloc()
-		if cached == 0 || allocate-cached-(orgAllocate-orgCached) != alloc1+alloc2 {
-			t.Fatalf("%s: cached error: all %v, cached %v, alloc1 %v, alloc2 %v",
-				step, allocate, cached, alloc1, alloc2)
-		}
+	type slotStats struct{ allocated, cached, local int }
+	stats := func() slotStats {
+		_, allocated, _ := ixgo.IcallStat()
+		return slotStats{allocated, ixgo.IcallCached(), interp1.IcallAlloc() + interp2.IcallAlloc()}
 	}
-
-	checkStats("after creating interpreters")
+	created := stats()
 
 	_, err = ctx.RunInterp(interp1, "main.go", nil)
 	if err != nil {
@@ -3886,13 +3872,35 @@ func main() {
 	}
 	interp1.UnsafeRelease()
 
-	checkStats("after releasing interp1")
+	firstReleased := stats()
 
 	_, err = ctx.RunInterp(interp2, "main.go", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	interp2.UnsafeRelease()
+	released := stats()
+
+	t.Run("slots", func(t *testing.T) {
+		if capacity == 0 {
+			t.Skip("icall slots unavailable")
+		}
+		for _, snapshot := range []struct {
+			step  string
+			stats slotStats
+		}{
+			{"after creating interpreters", created},
+			{"after releasing interp1", firstReleased},
+		} {
+			s := snapshot.stats
+			if s.cached == 0 || s.allocated-s.cached-(orgAllocate-orgCached) != s.local {
+				t.Errorf("%s: allocated %d, cached %d, local %d", snapshot.step, s.allocated, s.cached, s.local)
+			}
+		}
+		if released.allocated-released.cached != orgAllocate-orgCached {
+			t.Errorf("after release: allocated %d, cached %d; want %d non-cached slots", released.allocated, released.cached, orgAllocate-orgCached)
+		}
+	})
 }
 
 func promotedWrapperSrc(fields, prefix string, mode int) string {
@@ -3937,10 +3945,7 @@ func loadPromotedWrapper(t *testing.T, src string) (*ixgo.Interp, any) {
 	return interp, obj
 }
 
-func TestInterpretedPromotedMethodUsesLocalSlots(t *testing.T) {
-	if capacity, _, _ := ixgo.IcallStat(); capacity == 0 {
-		t.Skip("skip icall test under llgo or ifacefuncval")
-	}
+func TestInterpretedPromotedMethod(t *testing.T) {
 	src := `package main
 
 type Game struct{ name string }
@@ -3953,21 +3958,25 @@ func main() {}`
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer interp.UnsafeRelease()
 	obj, err := interp.RunFunc("New")
 	if err != nil {
-		interp.UnsafeRelease()
 		t.Fatal(err)
 	}
 	if got := obj.(interface{ MainEntry() string }).MainEntry(); got != "local" {
 		t.Fatalf("MainEntry() = %q, want local", got)
 	}
-	if interp.IcallAlloc() == 0 {
-		t.Fatal("interpreted promoted method did not use a context-owned slot")
-	}
-	if got := ixgo.IcallCached(); got != beforeCached {
-		t.Fatalf("interpreted promoted method changed global cache from %d to %d", beforeCached, got)
-	}
-	interp.UnsafeRelease()
+	t.Run("slots", func(t *testing.T) {
+		if capacity, _, _ := ixgo.IcallStat(); capacity == 0 {
+			t.Skip("icall slots unavailable")
+		}
+		if interp.IcallAlloc() == 0 {
+			t.Fatal("interpreted promoted method did not use a context-owned slot")
+		}
+		if got := ixgo.IcallCached(); got != beforeCached {
+			t.Fatalf("interpreted promoted method changed global cache from %d to %d", beforeCached, got)
+		}
+	})
 }
 
 func TestResetIcall(t *testing.T) {
@@ -4129,9 +4138,6 @@ func TestPromotedMethodLayoutReverseOrder(t *testing.T) {
 
 func TestPromotedMethodLayoutIdentical(t *testing.T) {
 	capacity, _, _ := ixgo.IcallStat()
-	if capacity == 0 {
-		t.Skip("skip icall test under llgo or ifacefuncval")
-	}
 	src := promotedWrapperSrc("Prefix int64", "111", 11)
 	want := os.FileMode(11).String()
 
@@ -4146,10 +4152,15 @@ func TestPromotedMethodLayoutIdentical(t *testing.T) {
 	b.UnsafeRelease()
 	_, allocB, _ := ixgo.IcallStat()
 	cachedB := ixgo.IcallCached()
-	if allocB != allocA || cachedB != cachedA {
-		t.Fatalf("identical layouts should reuse icall slots: alloc %d->%d cached %d->%d",
-			allocA, allocB, cachedA, cachedB)
-	}
+	t.Run("slots", func(t *testing.T) {
+		if capacity == 0 {
+			t.Skip("icall slots unavailable")
+		}
+		if allocB != allocA || cachedB != cachedA {
+			t.Fatalf("identical layouts should reuse icall slots: alloc %d->%d cached %d->%d",
+				allocA, allocB, cachedA, cachedB)
+		}
+	})
 }
 
 // TestPromotedMethodLayoutIcallUsage compares the actual icall occupancy of
@@ -4158,9 +4169,6 @@ func TestPromotedMethodLayoutIdentical(t *testing.T) {
 // remains safe.
 func TestPromotedMethodLayoutIcallUsage(t *testing.T) {
 	capacity, _, _ := ixgo.IcallStat()
-	if capacity == 0 {
-		t.Skip("skip icall test under llgo or ifacefuncval")
-	}
 
 	loadAndMeasure := func(src, label, want string) (allocated, cached int) {
 		t.Helper()
@@ -4175,10 +4183,6 @@ func TestPromotedMethodLayoutIcallUsage(t *testing.T) {
 	srcA := promotedWrapperSrc("Prefix int64", "111", 11)
 	allocatedA, cachedA := loadAndMeasure(srcA, "A", os.FileMode(11).String())
 	allocatedSame, cachedSame := loadAndMeasure(srcA, "same", os.FileMode(11).String())
-	if allocatedSame != allocatedA || cachedSame != cachedA {
-		t.Fatalf("identical promoted layouts changed icall usage: alloc %d->%d cached %d->%d",
-			allocatedA, allocatedSame, cachedA, cachedSame)
-	}
 
 	// The trailing field changes the outer type size while preserving the
 	// promoted method's index and offset. It must reuse the existing table.
@@ -4199,10 +4203,19 @@ func New() any {
 func main() {}
 `
 	allocatedTrailing, cachedTrailing := loadAndMeasure(srcTrailing, "trailing", os.FileMode(11).String())
-	if allocatedTrailing != allocatedSame || cachedTrailing != cachedSame {
-		t.Fatalf("trailing-only layout changed icall usage: alloc %d->%d cached %d->%d",
-			allocatedSame, allocatedTrailing, cachedSame, cachedTrailing)
-	}
+	t.Run("slots", func(t *testing.T) {
+		if capacity == 0 {
+			t.Skip("icall slots unavailable")
+		}
+		if allocatedSame != allocatedA || cachedSame != cachedA {
+			t.Fatalf("identical promoted layouts changed icall usage: alloc %d->%d cached %d->%d",
+				allocatedA, allocatedSame, cachedA, cachedSame)
+		}
+		if allocatedTrailing != allocatedSame || cachedTrailing != cachedSame {
+			t.Fatalf("trailing-only layout changed icall usage: alloc %d->%d cached %d->%d",
+				allocatedSame, allocatedTrailing, cachedSame, cachedTrailing)
+		}
+	})
 }
 
 func TestPromotedMethodLayoutDifferentIndices(t *testing.T) {
