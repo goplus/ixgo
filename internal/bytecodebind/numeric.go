@@ -449,7 +449,6 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 	}
 	plan.Iterators = int(iterCount)
 	handled := make([]bool, len(plan.Fallback))
-	fallbackReads := codeReads(plan.Fallback)
 	blockStart := make([]bool, len(plan.Fallback))
 	for _, pc := range fn.Blocks {
 		if int(pc) >= 0 && int(pc) < len(blockStart) {
@@ -471,36 +470,41 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		stores []int
 		fields []int
 	}
+	isStructAlloc := func(d *ex.Instruction) bool {
+		return !d.Skip && d.Op == obj.OpAlloc && d.Result >= 0 && d.Type != nil &&
+			d.Type.Kind() == reflect.Pointer && d.Type.Elem().Kind() == reflect.Struct
+	}
 	allocUses := make(map[obj.Register]*allocUsePCs)
-	addAllocUse := func(r obj.Register) *allocUsePCs {
-		u := allocUses[r]
-		if u == nil {
-			u = new(allocUsePCs)
-			allocUses[r] = u
-		}
-		return u
-	}
-	for pc := range plan.Fallback {
-		dj := &plan.Fallback[pc]
-		if dj.Skip {
-			continue
-		}
-		switch {
-		case dj.Op == obj.OpStore && len(dj.Args) == 2:
-			u := addAllocUse(dj.Args[0])
-			u.stores = append(u.stores, pc)
-		case dj.Op == obj.OpFieldAddr && len(dj.Args) == 1:
-			u := addAllocUse(dj.Args[0])
-			u.fields = append(u.fields, pc)
+	for pc := range plan.Fallback[:entryEnd] {
+		d := &plan.Fallback[pc]
+		if isStructAlloc(d) {
+			allocUses[d.Result] = new(allocUsePCs)
 		}
 	}
-	allocSkip := make([]bool, len(plan.Fallback))
-	storeSkip := make([]bool, len(plan.Fallback))
+	if len(allocUses) != 0 {
+		for pc := range plan.Fallback {
+			d := &plan.Fallback[pc]
+			if d.Skip || len(d.Args) == 0 {
+				continue
+			}
+			u := allocUses[d.Args[0]]
+			if u == nil {
+				continue
+			}
+			switch {
+			case d.Op == obj.OpStore && len(d.Args) == 2:
+				u.stores = append(u.stores, pc)
+			case d.Op == obj.OpFieldAddr && len(d.Args) == 1:
+				u.fields = append(u.fields, pc)
+			}
+		}
+	}
+	var fallbackReads []int
+	var fusedAlloc []bool
 	fieldFuse := make(map[int]fieldFuseInfo)
 	for pc := 0; pc < entryEnd; pc++ {
 		ad := &plan.Fallback[pc]
-		if ad.Skip || ad.Op != obj.OpAlloc || ad.Result < 0 || ad.Type == nil ||
-			ad.Type.Kind() != reflect.Pointer || ad.Type.Elem().Kind() != reflect.Struct {
+		if !isStructAlloc(ad) {
 			continue
 		}
 		preg := ad.Result
@@ -526,6 +530,9 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		}
 		if _, ok := objSlot(storeVal); !ok {
 			continue
+		}
+		if fallbackReads == nil {
+			fallbackReads = codeReads(plan.Fallback)
 		}
 		if int(preg) >= len(fallbackReads) || fallbackReads[preg] != 1+len(fieldPCs) {
 			continue
@@ -573,15 +580,18 @@ func bindNumberInstructions(fn *interp.Function, layout *numberLayout, layouts m
 		if !valid {
 			continue
 		}
-		allocSkip[pc] = true
-		storeSkip[storePC] = true
+		if fusedAlloc == nil {
+			fusedAlloc = make([]bool, len(plan.Fallback))
+		}
+		fusedAlloc[pc] = true
+		fusedAlloc[storePC] = true
 		for idx, fpc := range fieldPCs {
 			fieldFuse[fpc] = fuses[idx]
 		}
 	}
 	for pc, d := range plan.Fallback {
 		n := &plan.Code[pc]
-		if d.Skip || handled[pc] || allocSkip[pc] || storeSkip[pc] {
+		if d.Skip || handled[pc] || (fusedAlloc != nil && fusedAlloc[pc]) {
 			n.Op = ex.NumberNop
 			continue
 		}
