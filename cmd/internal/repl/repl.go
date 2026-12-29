@@ -27,6 +27,7 @@ import (
 	"github.com/goplus/ixgo/cmd/internal/base"
 	"github.com/goplus/ixgo/cmd/internal/flags"
 	ixgoversion "github.com/goplus/ixgo/cmd/internal/version"
+	"github.com/goplus/ixgo/internal/buildtag"
 	"github.com/goplus/ixgo/repl"
 	"github.com/peterh/liner"
 )
@@ -91,7 +92,7 @@ var (
 
 func welcomeGo() string {
 	var ext string
-	if base.LLGo {
+	if buildtag.LLGo {
 		ext = "llgo "
 	}
 	return fmt.Sprintf("iXGo %v (build %v%v %v/%v)", ixgoversion.ProductVersion(), ext, runtime.Version(), runtime.GOOS, runtime.GOARCH)

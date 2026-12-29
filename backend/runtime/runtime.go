@@ -10,11 +10,16 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/directfunc"
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/reg"
 )
 
 func init() {
+	if directfunc.Supported {
+		reg.RegisterExternal("(reflect.Value).Pointer", valuePointer)
+		reg.RegisterExternal("(reflect.Value).UnsafePointer", valueUnsafePointer)
+	}
 	reg.RegisterExternal("os.Exit", osExit)
 	reg.RegisterExternal("runtime.Goexit", goexit)
 	reg.RegisterExternal("runtime.Caller", caller)
@@ -52,7 +57,7 @@ func runtimeCallers(fr *interp.Frame, skip int, pcs []uintptr) int {
 	if skip > 0 {
 		return callers(fr, skip-1, pcs)
 	}
-	pcs[0] = reflect.ValueOf(runtime.Callers).Pointer()
+	pcs[0] = callersPC()
 	return 1 + callers(fr, 0, pcs[1:])
 }
 
@@ -91,48 +96,14 @@ func funcForPC(fr *interp.Frame, pc uintptr) *runtime.Func {
 	if f, _, ok := fr.Function.Interp.FindFunctionByPC(pc); ok {
 		return runtimeFunc(f)
 	}
+	if f := syntheticRuntimeFunc(pc); f != nil {
+		return f
+	}
 	return runtime.FuncForPC(pc)
 }
 
 func isWrapper(name string) bool {
 	return strings.HasSuffix(name, "$bound") || strings.HasSuffix(name, "$thunk")
-}
-
-type runtimeFrames struct {
-	callers    []uintptr
-	nextPC     uintptr
-	frames     []runtime.Frame
-	frameStore [2]runtime.Frame
-}
-
-func framesNext(fr *interp.Frame, frames *runtime.Frames) (frame runtime.Frame, more bool) {
-	state := (*runtimeFrames)(unsafe.Pointer(frames))
-	for len(state.frames) < 2 && len(state.callers) != 0 {
-		pc := state.callers[0]
-		state.callers = state.callers[1:]
-		f := funcForPC(fr, pc)
-		if f == nil {
-			continue
-		}
-		state.frames = append(state.frames, runtime.Frame{PC: pc, Func: f, Function: f.Name(), Entry: f.Entry()})
-	}
-	switch len(state.frames) {
-	case 0:
-		return runtime.Frame{}, false
-	case 1:
-		frame, state.frames = state.frames[0], state.frameStore[:0]
-	case 2:
-		frame = state.frames[0]
-		state.frameStore[0] = state.frames[1]
-		state.frames = state.frameStore[:1]
-	default:
-		frame, state.frames = state.frames[0], state.frames[1:]
-	}
-	more = len(state.frames) != 0
-	if frame.Func != nil {
-		frame.File, frame.Line = funcFileLine(fr, frame.Func, frame.PC)
-	}
-	return
 }
 
 func extractGoroutine() (string, bool) {
@@ -202,4 +173,22 @@ func lookupExternal(name string) (reflect.Value, bool) {
 func gc(fr *interp.Frame) {
 	fr.Release()
 	runtime.GC()
+}
+
+func valuePointer(fr *interp.Frame, v reflect.Value) uintptr {
+	if v.Kind() == reflect.Func {
+		if f, _, ok := fr.Function.Interp.LookupFunctionValue(v.Interface()); ok {
+			return uintptr(f.Base)
+		}
+	}
+	return v.Pointer()
+}
+
+func valueUnsafePointer(fr *interp.Frame, v reflect.Value) unsafe.Pointer {
+	if v.Kind() == reflect.Func {
+		if f, _, ok := fr.Function.Interp.LookupFunctionValue(v.Interface()); ok {
+			return unsafe.Pointer(uintptr(f.Base))
+		}
+	}
+	return v.UnsafePointer()
 }

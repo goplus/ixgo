@@ -23,6 +23,7 @@ import (
 	"runtime/debug"
 
 	"github.com/goplus/ixgo/cmd/internal/base"
+	"github.com/goplus/ixgo/internal/buildtag"
 )
 
 // -----------------------------------------------------------------------------
@@ -51,7 +52,7 @@ func ProductVersion() string {
 
 func versionCmd(cmd *base.Command, args []string) {
 	var ext string
-	if base.LLGo {
+	if buildtag.LLGo {
 		ext = "llgo "
 	}
 	fmt.Printf("ixgo %v (build %v%v %v/%v)\n", ProductVersion(), ext, runtime.Version(), runtime.GOOS, runtime.GOARCH)

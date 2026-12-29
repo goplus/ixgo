@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !llgo
-
 package abi
 
 import (
@@ -127,6 +125,9 @@ const (
 	// has type **byte instead of *byte. The runtime will store a
 	// pointer to the GC pointer bitmask in *GCData.
 	TFlagGCMaskOnDemand TFlag = 1 << 4
+
+	// Go 1.27 moved the direct-interface bit from Kind to TFlag.
+	tflagDirectIface TFlag = 1 << 5
 )
 
 // NameOff is the offset to a name from moduledata.types.  See resolveNameOff in runtime.
@@ -187,12 +188,12 @@ func (t *Type) Pointers() bool { return t.PtrBytes != 0 }
 
 // IfaceIndir reports whether t is stored indirectly in an interface value.
 func (t *Type) IfaceIndir() bool {
-	return t.Kind_&KindDirectIface == 0
+	return !t.IsDirectIface()
 }
 
 // isDirectIface reports whether t is stored directly in an interface value.
 func (t *Type) IsDirectIface() bool {
-	return t.Kind_&KindDirectIface != 0
+	return t.Kind_&KindDirectIface != 0 || t.TFlag&tflagDirectIface != 0
 }
 
 func (t *Type) GcSlice(begin, end uintptr) []byte {

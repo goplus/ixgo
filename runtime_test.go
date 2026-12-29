@@ -7,15 +7,11 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo/internal/buildtag"
 	_ "github.com/goplus/ixgo/pkg/log"
 	"github.com/visualfc/gid"
 )
 
 func TestGC15281(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.GC/ReadMemStats behavior differs from Go")
-	}
 	// $GOROOT/test/fixedbugs/issue15281.go
 	src := `// run
 
@@ -89,9 +85,6 @@ func inuse() int64 {
 	}
 }
 func TestFuncForPC(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -129,9 +122,6 @@ func main() {
 }
 
 func TestRuntimeCaller(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -202,9 +192,6 @@ var infos = "[main.main.func1 main.go:41 runtime.gopanic main.g.func1 main.go:27
 }
 
 func TestRuntimeCallers1(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -276,9 +263,6 @@ var infos = "[main.main.func1 main.go:40 runtime.gopanic main.f main.go:18 main.
 }
 
 func TestRuntimeCallers2(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -350,9 +334,6 @@ var infos = "[main.main.func1 main.go:40 runtime.gopanic main.g.func1 main.go:27
 }
 
 func TestRuntimeCallers3(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -424,9 +405,6 @@ var infos = "[main.main.func1 main.go:40 runtime.gopanic main.g.func1 main.go:27
 }
 
 func TestRuntimeCallers4(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -498,9 +476,6 @@ var infos = "[main.main.func1 main.go:40 runtime.gopanic main.f main.go:18 main.
 }
 
 func TestRuntimeCallers5(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -572,9 +547,6 @@ var infos = "[main.main.func1 main.go:40 runtime.gopanic main.f main.go:18 main.
 }
 
 func TestRuntimeCallers6(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (
@@ -646,9 +618,6 @@ var infos = "[main.main.func1 main.go:40 runtime.gopanic main.g.func1 main.go:27
 }
 
 func TestRuntimeCallerMethodWrapper(t *testing.T) {
-	if buildtag.LLGo {
-		t.Skip("LLGo runtime.FuncForPC/Caller metadata differs from Go")
-	}
 	src := `package main
 
 import (

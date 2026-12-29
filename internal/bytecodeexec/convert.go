@@ -286,7 +286,7 @@ func BindConvert(src, target reflect.Type) func(interp.Value) interp.Value {
 	}
 	sk, tk := src.Kind(), target.Kind()
 	switch tk {
-	case reflect.Pointer, reflect.Chan, reflect.Map, reflect.Slice, reflect.UnsafePointer:
+	case reflect.Pointer, reflect.Chan, reflect.Map, reflect.Slice, reflect.UnsafePointer, reflect.Func:
 		if sk != tk {
 			return nil
 		}
@@ -296,17 +296,6 @@ func BindConvert(src, target reflect.Type) func(interp.Value) interp.Value {
 				return reflect.Zero(target).Interface()
 			}
 			return xtype.ConvertPtr(xt, x)
-		}
-	case reflect.Func:
-		if sk != reflect.Func {
-			return nil
-		}
-		xt := xtype.TypeOfType(target)
-		return func(x interp.Value) interp.Value {
-			if x == nil {
-				return reflect.Zero(target).Interface()
-			}
-			return xtype.ConvertFunc(xt, x)
 		}
 	case reflect.Struct, reflect.Array:
 		if sk != tk || IsDirectIface(src) || IsDirectIface(target) {
