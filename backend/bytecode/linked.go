@@ -19,6 +19,7 @@ type LinkedProgram struct {
 	Interp   *interp.Interp
 }
 
+// CompileLinked lowers and validates pkg, then links the artifact with the current host bindings.
 func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.Options)) (*LinkedProgram, error) {
 	return c.compileLinked(pkg, configure, true)
 }

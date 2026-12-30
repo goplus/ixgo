@@ -2,6 +2,7 @@ package bytecode_test
 
 import (
 	"bytes"
+	"go/constant"
 	"reflect"
 	"runtime"
 	"strings"
@@ -14,7 +15,56 @@ import (
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
 	_ "github.com/goplus/ixgo/pkg/strconv"
+	"golang.org/x/tools/go/ssa"
 )
+
+func TestCompileNilPackage(t *testing.T) {
+	c := bytecode.NewCompiler(ixgo.NewContext(ixgo.DisableMemo))
+	if i, err := c.Compile(nil); i != nil || err == nil || !strings.Contains(err.Error(), "missing SSA package") {
+		t.Fatalf("Compile(nil) = %v, %v; want missing SSA package error", i, err)
+	}
+}
+
+func TestRecompileModifiedSSA(t *testing.T) {
+	ctx := ixgo.NewContext(ixgo.DisableMemo)
+	pkg, err := ctx.LoadFile("edit.go", `package main; func Value() int { return 1 }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := bytecode.NewCompiler(ctx)
+	compile := func() *interp.Interp {
+		t.Helper()
+		i, err := c.Compile(pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(i.UnsafeRelease)
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	check := func(i *interp.Interp, want int) {
+		t.Helper()
+		if got, err := i.RunFunc("Value"); err != nil || got != want {
+			t.Fatalf("Value() = %v, %v; want %d", got, err, want)
+		}
+	}
+	first := compile()
+	blocks := pkg.Func("Value").Blocks
+	if len(blocks) != 1 || len(blocks[0].Instrs) == 0 {
+		t.Fatal("expected a single nonempty block for Value")
+	}
+	instrs := blocks[0].Instrs
+	last := instrs[len(instrs)-1]
+	ret, ok := last.(*ssa.Return)
+	if !ok || len(ret.Results) != 1 {
+		t.Fatalf("expected a single-result return, got %T: %v", last, last)
+	}
+	ret.Results[0] = ssa.NewConst(constant.MakeInt64(2), ret.Results[0].Type())
+	check(compile(), 2)
+	check(first, 1)
+}
 
 func TestLoad(t *testing.T) {
 	p := bc.Program{Version: bc.Version, Main: "main", GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Compiler: runtime.Compiler,

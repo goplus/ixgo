@@ -5,6 +5,9 @@ import (
 	"reflect"
 	"testing"
 	"unsafe"
+
+	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/internal/obj"
 )
 
 type namedBool bool
@@ -370,3 +373,62 @@ type namedIntSlice []int
 type namedIntMap map[int]int
 type namedIntChan chan int
 type namedIntFunc func(int) int
+
+func TestNumericCallFrameSizes(t *testing.T) {
+	i := interp.New(interp.Config{})
+	for _, scratch := range []int{0, 1, 2} {
+		p := &NumericCode{Initial: make([]uint64, smallCallSlots-1), Scratch: scratch,
+			Code: []NumberInstruction{{Op: NumberReturn, ReturnRegs: []obj.Register{14, 0}}},
+			Fast: []NumberFast{{Op: NumberFastSlow}}}
+		p.Initial[0] = 17
+		call := &NumberInstruction{Callee: p, CallArgs: NumberMoves{Narrow: []NumberMove{{Src: 0, Dst: 14}}}, ReturnDests: []NumberMove{{Src: 0, Dst: 1}, {Src: 1, Dst: 0}}}
+		call.Op = NumberCall
+		caller := &NumericCode{Code: []NumberInstruction{*call, {Op: NumberReturn}}, Fast: []NumberFast{{Op: NumberFastSlow}, {Op: NumberFastSlow, X: 1}}}
+		caller.BindCallFrames()
+		if (caller.Code[0].Op == NumberCallSmall) != (len(p.Initial)+scratch <= smallCallSlots) {
+			t.Fatalf("scratch=%d: opcode %d", scratch, caller.Code[0].Op)
+		}
+		regs := []uint64{42, 0}
+		done := make(chan struct{})
+		close(done)
+		if caller.run(i, done, nil, nil, regs, nil, nil, nil, nil, nil, nil) != nil || regs[0] != 42 || regs[1] != 0 {
+			t.Fatalf("scratch=%d: canceled call changed results: %v", scratch, regs)
+		}
+		if caller.run(i, nil, nil, nil, regs, nil, nil, nil, nil, nil, nil) == nil || regs[0] != 17 || regs[1] != 42 {
+			t.Fatalf("scratch=%d: results = %v, want [17 42]", scratch, regs)
+		}
+	}
+}
+
+func TestBindCallFramesNilCallee(t *testing.T) {
+	plan := NumericCode{Code: []NumberInstruction{{Op: NumberCall}}}
+	plan.BindCallFrames()
+	if plan.Code[0].Op != NumberCall {
+		t.Fatalf("nil callee changed opcode to %d", plan.Code[0].Op)
+	}
+}
+
+func TestBindCallFramesExclusions(t *testing.T) {
+	for _, callee := range []*NumericCode{{scalarMemo: &MemoCode{}}, {InitialComplex: make([]complex128, 1)}, {ComplexScratch: 1}, {ObjectCount: smallObjectSlots + 1}, {ObjectCount: smallObjectSlots, ObjectScratch: 1}, {Iterators: 1}} {
+		p := NumericCode{Code: []NumberInstruction{{Op: NumberCall, Callee: callee}, {Op: NumberCallLeaf, Callee: callee}}}
+		p.BindCallFrames()
+		if p.Code[0].Op != NumberCall || p.Code[1].Op != NumberCallLeaf {
+			t.Fatal("unexpected call specialization")
+		}
+	}
+}
+
+func TestSmallObjectFrameCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		slots, scratch int
+		want           NumberOp
+	}{
+		{1, 0, NumberCallSmallObject}, {smallObjectSlots - 1, 1, NumberCallSmallObject}, {smallObjectSlots, 1, NumberCall},
+	} {
+		p := NumericCode{Code: []NumberInstruction{{Op: NumberCall, Callee: &NumericCode{ObjectCount: tc.slots, ObjectScratch: tc.scratch}}}}
+		p.BindCallFrames()
+		if got := p.Code[0].Op; got != tc.want {
+			t.Errorf("slots=%d scratch=%d: op %d, want %d", tc.slots, tc.scratch, got, tc.want)
+		}
+	}
+}
