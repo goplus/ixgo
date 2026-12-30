@@ -333,3 +333,25 @@ func Run() {
 		}
 	})
 }
+
+func TestIgnorePCToggle(t *testing.T) {
+	const source = `package main
+import ("log"; "log/slog"; "log/slog/internal")
+func Run() {
+ h := slog.NewTextHandler(log.Writer(), &slog.HandlerOptions{AddSource:true})
+ l := slog.New(h)
+ bridge := slog.NewLogLogger(h, slog.LevelInfo)
+ for _, ignore := range []bool{false, true, false} {
+  internal.IgnorePC = ignore
+  l.Info("direct")
+  bridge.Print("bridge")
+ }
+}`
+	runSlog(t, source, func(t *testing.T, out string) {
+		const withSource = "level=INFO source=testdata/slog.go:9 msg=direct\nlevel=INFO source=testdata/slog.go:10 msg=bridge\n"
+		const withoutSource = "level=INFO msg=direct\nlevel=INFO msg=bridge\n"
+		if want := withSource + withoutSource + withSource; out != want {
+			t.Fatalf("output = %q, want %q", out, want)
+		}
+	})
+}

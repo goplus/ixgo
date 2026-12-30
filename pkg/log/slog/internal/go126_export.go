@@ -26,8 +26,19 @@ func init() {
 	})
 }
 
-// IgnorePC is the local source-location switch for interpreted slog calls.
-func IgnorePC(i *interp.Interp) bool {
-	p, _ := reg.LookupPackage("log/slog/internal")
-	return *hostbind.LocalGlobal(i, p, "IgnorePC").Interface().(*bool)
+type ignorePCKey struct{}
+
+// IgnorePCAddr returns the interpreted variable so callers observe later writes.
+func IgnorePCAddr(i *interp.Interp) *bool {
+	return i.LocalState(ignorePCKey{}, func() any {
+		p, ok := reg.LookupPackage("log/slog/internal")
+		if !ok {
+			panic("ixgo: log/slog/internal is not registered")
+		}
+		addr := hostbind.LocalGlobal(i, p, "IgnorePC")
+		if !addr.IsValid() {
+			panic("ixgo: log/slog/internal.IgnorePC is not registered")
+		}
+		return addr.Interface().(*bool)
+	}).(*bool)
 }

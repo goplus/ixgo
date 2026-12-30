@@ -109,12 +109,13 @@ type defaultsKey struct{}
 func defaults(fr *interp.Frame) *q.Defaults {
 	i := fr.Function.Interp
 	return i.LocalState(defaultsKey{}, func() any {
-		return q.NewDefaults(logintegration.DefaultLogger(i), func() bool { return sloginternal.IgnorePC(i) })
+		ignorePC := sloginternal.IgnorePCAddr(i)
+		return q.NewDefaults(logintegration.DefaultLogger(i), func() bool { return *ignorePC })
 	}).(*q.Defaults)
 }
 
 func caller(fr *interp.Frame) (uintptr, q.Source) {
-	if !fr.Valid() || sloginternal.IgnorePC(fr.Function.Interp) {
+	if !fr.Valid() || *sloginternal.IgnorePCAddr(fr.Function.Interp) {
 		return 0, q.Source{}
 	}
 	for ; fr.Valid(); fr = fr.Caller {
