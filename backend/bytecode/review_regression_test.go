@@ -171,12 +171,12 @@ func CallNestedDeref(p *int) int { return NestedDeref(p) }
 	plan := fn.Dispatch.(*bytecodeexec.NumericCode)
 	hasCall := false
 	for _, d := range plan.Code {
-		if d.Op == bytecodeexec.NumberCall {
+		if d.Op == bytecodeexec.NumberCallSmallObject {
 			hasCall = true
 		}
 	}
 	if !hasCall {
-		t.Fatal("CallNestedIndex has no numeric call")
+		t.Fatal("CallNestedIndex has no small object call")
 	}
 	if _, err := i.RunFunc("CallNestedIndex", []int{1, 2}, 5); err == nil || !strings.Contains(err.Error(), "index out of range") || strings.Contains(err.Error(), "invalid memory address") {
 		t.Fatalf("CallNestedIndex error = %v", err)

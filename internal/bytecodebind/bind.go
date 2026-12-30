@@ -324,6 +324,11 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 	if opts.SourceMemo != nil && opts.Config.ExecutionTracker == nil && !opts.Config.EnableTracing && opts.Config.Hooks == nil && opts.BoundCode == nil && opts.FuncHook == nil && opts.Debug == nil {
 		bindMemo(funcs, opts.SourceMemo)
 	}
+	for _, fn := range funcs {
+		if plan, ok := fn.Dispatch.(*bytecodeexec.NumericCode); ok {
+			plan.BindCallFrames()
+		}
+	}
 	if err := bindMainSymbols(p, i, funcs, decoder, rt, opts); err != nil {
 		return nil, err
 	}

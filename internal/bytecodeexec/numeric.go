@@ -198,6 +198,8 @@ const (
 	NumberSliceLoad
 	NumberFieldLoadScalar
 	NumberFastScalar
+	NumberCallSmall
+	NumberCallSmallObject
 )
 
 // NumberObjectOp holds the operands of a numeric object operation. Object
@@ -658,6 +660,20 @@ func (p *NumericCode) run(i *interp.Interp, cancel interp.Cancellation, fr, errF
 			p.runObjectPhi(d, pred, regs, scratch, wide, wideScratch, objs)
 		case NumberCallLeaf:
 			runNumericLeaf(d, regs, scratch, wide, wideScratch, unsafe.Pointer(unsafe.SliceData(d.Callee.Memory)))
+		case NumberCallSmall:
+			if !runSmallNumericCall(i, cancel, errFrame, d, regs, nil) {
+				if fr != nil {
+					fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
+				}
+				return nil
+			}
+		case NumberCallSmallObject:
+			if !runSmallObjectCall(i, cancel, errFrame, d, regs, objs) {
+				if fr != nil {
+					fr.PC, fr.Block, fr.Pred = obj.PC(slow+1), block, pred
+				}
+				return nil
+			}
 		case NumberCall:
 			var shared numericMemo
 			if d.Callee == p {
@@ -1290,6 +1306,65 @@ func (p *NumericCode) runObjectPhi(d *NumberInstruction, pred int32, regs, scrat
 		}
 		return
 	}
+}
+
+const (
+	smallCallSlots   = 16
+	smallObjectSlots = 8
+)
+
+// BindCallFrames specializes slow call instructions after all callee layouts
+// and memo plans are final. Their fast dispatch entries still index Code.
+func (p *NumericCode) BindCallFrames() {
+	for j := range p.Code {
+		d := &p.Code[j]
+		if d.Op != NumberCall {
+			continue
+		}
+		c := d.Callee
+		if c.scalarMemo == nil && len(c.Initial)+c.Scratch <= smallCallSlots &&
+			len(c.InitialComplex)|c.ComplexScratch|c.Iterators == 0 {
+			switch n := c.ObjectCount + c.ObjectScratch; {
+			case n == 0:
+				d.Op = NumberCallSmall
+			case n <= smallObjectSlots:
+				d.Op = NumberCallSmallObject
+			}
+		}
+	}
+}
+
+// Keep object slots in a separate activation so scalar recursion does not
+// reserve or clear any pointer-bearing storage.
+func runSmallObjectCall(i *interp.Interp, cancel interp.Cancellation, errFrame *interp.Frame, call *NumberInstruction, caller []uint64, callerObjs []any) bool {
+	p := call.Callee
+	var local [smallObjectSlots]any
+	objs := local[:p.ObjectCount+p.ObjectScratch]
+	copy(objs, p.InitialObjects)
+	for _, m := range call.CallArgs.Objects {
+		objs[m.Dst] = callerObjs[m.Src]
+	}
+	return runSmallNumericCall(i, cancel, errFrame, call, caller, objs)
+}
+
+// Small scalar callees need only a narrow register bank. Keep their stack
+// frame separate from the general call path's complex and object storage.
+func runSmallNumericCall(i *interp.Interp, cancel interp.Cancellation, errFrame *interp.Frame, call *NumberInstruction, caller []uint64, objs []any) bool {
+	p := call.Callee
+	var local [smallCallSlots]uint64
+	regs := local[:len(p.Initial)]
+	copy(regs, p.Initial)
+	for _, m := range call.CallArgs.Narrow {
+		regs[m.Dst] = caller[m.Src]
+	}
+	ret := p.run(i, cancel, nil, errFrame, regs, local[len(regs):len(regs)+p.Scratch], nil, nil, nil, objs, nil)
+	if ret == nil {
+		return false
+	}
+	for _, m := range call.ReturnDests {
+		caller[m.Dst] = regs[ret.ReturnRegs[m.Src]]
+	}
+	return true
 }
 
 func runNumericCall(i *interp.Interp, cancel interp.Cancellation, errFrame *interp.Frame, call *NumberInstruction, caller []uint64, callerWide []complex128, cache numericMemo, callerObjs []any) bool {
