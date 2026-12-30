@@ -397,6 +397,7 @@ func main() {
 }
 
 func TestDirectFuncCompatibilityAPI(t *testing.T) {
+	isolateDirectFuncs(t)
 	RegisterDirectFunc(reflect.TypeFor[func(int) int](), func(v DirectFuncVal) reflect.Value {
 		return reflect.ValueOf(func(n int) int { return v.Call(n).(int) + 1 })
 	})
@@ -556,8 +557,8 @@ func TestRegisterDirectFuncValidation(t *testing.T) {
 		})
 	})
 	t.Run("make_func", func(t *testing.T) {
-		if !funcval.IsSupport {
-			t.Skip("requires gc function values")
+		if !directfunc.ValidateUserMaker {
+			t.Skip("user maker receiver layout is not validated")
 		}
 		defer func() {
 			if recover() == nil {
@@ -569,8 +570,8 @@ func TestRegisterDirectFuncValidation(t *testing.T) {
 		})
 	})
 	t.Run("missing_funcval", func(t *testing.T) {
-		if !funcval.IsSupport {
-			t.Skip("requires gc function values")
+		if !directfunc.ValidateUserMaker {
+			t.Skip("user maker receiver layout is not validated")
 		}
 		defer func() {
 			if recover() == nil {
@@ -582,8 +583,8 @@ func TestRegisterDirectFuncValidation(t *testing.T) {
 		})
 	})
 	t.Run("reflect_make_func", func(t *testing.T) {
-		if !funcval.IsSupport {
-			t.Skip("requires gc function values")
+		if !directfunc.ValidateUserMaker {
+			t.Skip("user maker receiver layout is not validated")
 		}
 		defer func() {
 			if recover() == nil {

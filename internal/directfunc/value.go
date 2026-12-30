@@ -1,6 +1,9 @@
 package directfunc
 
-import "reflect"
+import (
+	"github.com/visualfc/funcval"
+	"reflect"
+)
 
 // Calls holds the entry points used to invoke an interpreted callback. Fixed
 // arity entries avoid allocating an argument slice on every direct call, and
@@ -210,14 +213,19 @@ type voidFunc struct{ Val }
 func (v voidFunc) run() { v.CallDiscard() }
 
 var voidType = reflect.TypeFor[func()]()
-var voidPC = reflect.ValueOf(voidFunc{}.run).Pointer()
 
+// LLGo may emit a distinct method wrapper at each method-value expression.
+func makeVoid(v Val) reflect.Value { return reflect.ValueOf(voidFunc{v}.run) }
+
+var voidPC = makeVoid(Val{}).Pointer()
+
+// Make returns the bound function and whether its state can be decoded.
 func Make(typ reflect.Type, v Val) (reflect.Value, bool) {
-	if maker, ok := lookup(typ); ok {
-		return maker(v), true
+	if e, ok := loadSnapshot().makers[typ]; ok {
+		return e.maker(v), e.pc != 0
 	}
 	if typ == voidType && Supported {
-		return reflect.ValueOf(voidFunc{v}.run), true
+		return makeVoid(v), funcval.IsSupport
 	}
 	return reflect.Value{}, false
 }

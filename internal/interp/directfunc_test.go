@@ -2,6 +2,7 @@ package interp
 
 import (
 	"fmt"
+	"github.com/visualfc/funcval"
 	"reflect"
 	"strings"
 	"testing"
@@ -115,5 +116,45 @@ func BenchmarkDirectFuncRegistration(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestLLGoDirectFuncIdentity(t *testing.T) {
+	if directfunc.ValidateUserMaker || !funcval.IsSupport {
+		t.Skip("requires LLGo native funcval path")
+	}
+	t.Cleanup(directfunc.IsolateForTest())
+	typ := reflect.TypeFor[func(int) int]()
+	directfunc.RegisterDefault(typ, func(v directfunc.Val) reflect.Value { return reflect.ValueOf(registeredIntFunc{v}.call) })
+	i := New(Config{})
+	other := New(Config{})
+	fn := newDirectFuncTestFunction(i)
+	check := func(rv reflect.Value, mapped bool) {
+		t.Helper()
+		if got := i.makeFuncs.Load(rv) != nil; got != mapped {
+			t.Fatalf("%v: stored in instance map = %t; want %t", rv.Type(), got, mapped)
+		}
+		if c := i.interpretedFunction(rv, rv); c == nil || c.Function != fn {
+			t.Fatalf("%v: lost function identity", rv.Type())
+		}
+		if c := other.interpretedFunction(rv, rv); c != nil {
+			t.Fatalf("%v: accepted foreign interpreter function", rv.Type())
+		}
+	}
+	old := fn.MakeFunction(typ, []Value{1})
+	check(old, false)
+	check(fn.MakeFunction(reflect.TypeFor[func()](), nil), false)
+	directfunc.Register(typ, func(v directfunc.Val) reflect.Value { return reflect.ValueOf(func(n int) int { return v.Call1Int(n) }) })
+	custom := fn.MakeFunction(typ, []Value{2})
+	check(custom, true)
+	check(old, false)
+	if got := custom.Interface().(func(int) int)(40); got != 42 {
+		t.Fatal(got)
+	}
+	// A single ixgo reflect.MakeFunc wrapper also carries its own state.
+	check(fn.MakeFunction(reflect.TypeFor[func(...int) int](), nil), false)
+	external := reflect.MakeFunc(typ, func([]reflect.Value) []reflect.Value { return nil })
+	if i.interpretedFunction(external, external) != nil {
+		t.Fatal("external wrapper recognized as interpreted")
 	}
 }

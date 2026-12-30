@@ -18,7 +18,7 @@ type entry struct {
 
 type snapshot struct {
 	makers map[reflect.Type]entry
-	pcs    map[uintptr]int
+	pcs    map[uintptr]bool
 }
 
 type registryState struct {
@@ -28,7 +28,7 @@ type registryState struct {
 
 var registry = func() *registryState {
 	r := &registryState{}
-	r.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
+	r.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]bool)})
 	return r
 }()
 
@@ -39,7 +39,7 @@ func cloneSnapshot(s *snapshot) *snapshot {
 	for typ, e := range s.makers {
 		makers[typ] = e
 	}
-	pcs := make(map[uintptr]int, len(s.pcs)+1)
+	pcs := make(map[uintptr]bool, len(s.pcs)+1)
 	for pc, n := range s.pcs {
 		pcs[pc] = n
 	}
@@ -55,7 +55,7 @@ func CheckType(typ reflect.Type, v reflect.Value) {
 	}
 }
 
-func prepareEntry(typ reflect.Type, maker Maker) entry {
+func prepareEntry(typ reflect.Type, maker Maker, builtin bool) entry {
 	if typ == nil || typ.Kind() != reflect.Func {
 		panic("ixgo: DirectFunc type must be a function")
 	}
@@ -65,22 +65,19 @@ func prepareEntry(typ reflect.Type, maker Maker) entry {
 	sentinel := new(int)
 	v := maker(New(sentinel, nil))
 	CheckType(typ, v)
-	return entry{maker, validate(v, sentinel)}
+	if builtin || ValidateUserMaker {
+		return entry{maker, validate(v, sentinel)}
+	}
+	return entry{maker: maker}
 }
 
 func Register(typ reflect.Type, maker Maker) {
-	next := prepareEntry(typ, maker)
+	next := prepareEntry(typ, maker, false)
 	registry.Lock()
 	defer registry.Unlock()
 	oldSnapshot := loadSnapshot()
 	nextSnapshot := cloneSnapshot(oldSnapshot)
-	if old := nextSnapshot.makers[typ]; old.pc != 0 {
-		if n := nextSnapshot.pcs[old.pc] - 1; n == 0 {
-			delete(nextSnapshot.pcs, old.pc)
-		} else {
-			nextSnapshot.pcs[old.pc] = n
-		}
-	}
+	// Existing bound functions retain their entry after a registration changes.
 	if maker == nil {
 		delete(nextSnapshot.makers, typ)
 		registry.current.Store(nextSnapshot)
@@ -88,7 +85,7 @@ func Register(typ reflect.Type, maker Maker) {
 	}
 	nextSnapshot.makers[typ] = next
 	if next.pc != 0 {
-		nextSnapshot.pcs[next.pc]++
+		nextSnapshot.pcs[next.pc] = true
 	}
 	registry.current.Store(nextSnapshot)
 }
@@ -101,10 +98,10 @@ func RegisterDefault(typ reflect.Type, maker Maker) {
 		return
 	}
 	if maker == nil {
-		prepareEntry(typ, nil)
+		prepareEntry(typ, nil, true)
 		return
 	}
-	next := prepareEntry(typ, maker)
+	next := prepareEntry(typ, maker, true)
 	registry.Lock()
 	defer registry.Unlock()
 	oldSnapshot := loadSnapshot()
@@ -114,7 +111,7 @@ func RegisterDefault(typ reflect.Type, maker Maker) {
 	nextSnapshot := cloneSnapshot(oldSnapshot)
 	nextSnapshot.makers[typ] = next
 	if next.pc != 0 {
-		nextSnapshot.pcs[next.pc]++
+		nextSnapshot.pcs[next.pc] = true
 	}
 	registry.current.Store(nextSnapshot)
 }
@@ -127,14 +124,14 @@ func lookup(typ reflect.Type) (Maker, bool) {
 func Lookup(typ reflect.Type) (Maker, bool) { return lookup(typ) }
 
 func hasPC(pc uintptr) bool {
-	return loadSnapshot().pcs[pc] != 0
+	return loadSnapshot().pcs[pc]
 }
 
 // IsolateForTest replaces registrations until the returned cleanup runs.
 func IsolateForTest() func() {
 	registry.Lock()
 	oldSnapshot := loadSnapshot()
-	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]int)})
+	registry.current.Store(&snapshot{makers: make(map[reflect.Type]entry), pcs: make(map[uintptr]bool)})
 	registry.Unlock()
 	return func() {
 		registry.Lock()
