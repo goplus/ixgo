@@ -216,7 +216,7 @@ func Make(typ reflect.Type, v Val) (reflect.Value, bool) {
 	if maker, ok := lookup(typ); ok {
 		return maker(v), true
 	}
-	if typ == voidType && DirectMakers {
+	if typ == voidType && Supported {
 		return reflect.ValueOf(voidFunc{v}.run), true
 	}
 	return reflect.Value{}, false

@@ -38,17 +38,11 @@ func bindTypeChange(ir, ix register, kx kind, vx value, typ reflect.Type) func(f
 	}
 	kind := typ.Kind()
 	switch kind {
-	case reflect.Ptr, reflect.Chan, reflect.Map, reflect.Slice:
+	case reflect.Ptr, reflect.Chan, reflect.Map, reflect.Slice, reflect.Func:
 		t := xtype.TypeOfType(typ)
 		return func(fr *frame) {
 			x := fr.Get(ix)
 			fr.Set(ir, xtype.ConvertPtr(t, x))
-		}
-	case reflect.Func:
-		t := xtype.TypeOfType(typ)
-		return func(fr *frame) {
-			x := fr.Get(ix)
-			fr.Set(ir, xtype.ConvertFunc(t, x))
 		}
 	case reflect.Struct, reflect.Array:
 		if bytecodeexec.IsDirectIface(typ) {

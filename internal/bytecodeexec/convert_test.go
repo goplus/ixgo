@@ -142,6 +142,23 @@ func TestBindConvert(t *testing.T) {
 	}
 }
 
+func TestBindConvertClosure(t *testing.T) {
+	convert := BindConvert(reflect.TypeFor[func(int) int](), reflect.TypeFor[convNamedFunc]())
+	makeFunc := func(base int) func(int) int {
+		return func(n int) int { return base + n }
+	}
+	left := convert(makeFunc(10)).(convNamedFunc)
+	right := convert(makeFunc(20)).(convNamedFunc)
+	if left(1) != 11 || right(1) != 21 {
+		t.Fatal("converted functions lost their closure environments")
+	}
+	for _, v := range []any{nil, (func(int) int)(nil)} {
+		if got := convert(v).(convNamedFunc); got != nil {
+			t.Fatal("converted nil function is non-nil")
+		}
+	}
+}
+
 func TestDerefScalar(t *testing.T) {
 	i := 42
 	if got := derefScalar(unsafe.Pointer(&i), reflect.TypeFor[int]()); got != 42 {

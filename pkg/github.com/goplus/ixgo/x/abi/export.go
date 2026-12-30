@@ -1,7 +1,5 @@
 // export by github.com/goplus/ixgo/cmd/qexp
 
-//go:build !llgo
-
 package abi
 
 import (

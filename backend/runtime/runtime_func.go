@@ -10,8 +10,6 @@ import (
 	"unsafe"
 
 	"github.com/goplus/ixgo/internal/interp"
-	"github.com/goplus/ixgo/reg"
-	"github.com/visualfc/funcval"
 )
 
 type inlineFunc struct {
@@ -56,29 +54,41 @@ func funcFileLine(fr *interp.Frame, f *runtime.Func, pc uintptr) (string, int) {
 	return f.FileLine(pc)
 }
 
-func init() {
-	if funcval.IsSupport {
-		reg.RegisterExternal("(reflect.Value).Pointer", valuePointer)
-		reg.RegisterExternal("(reflect.Value).UnsafePointer", valueUnsafePointer)
-	}
+type runtimeFrames struct {
+	callers    []uintptr
+	nextPC     uintptr
+	frames     []runtime.Frame
+	frameStore [2]runtime.Frame
 }
 
-func valuePointer(fr *interp.Frame, v reflect.Value) uintptr {
-	if v.Kind() == reflect.Func {
-		if f, _, ok := fr.Function.Interp.LookupFunctionValue(v.Interface()); ok {
-			return uintptr(f.Base)
+func framesNext(fr *interp.Frame, frames *runtime.Frames) (frame runtime.Frame, more bool) {
+	state := (*runtimeFrames)(unsafe.Pointer(frames))
+	for len(state.frames) < 2 && len(state.callers) != 0 {
+		pc := state.callers[0]
+		state.callers = state.callers[1:]
+		f := funcForPC(fr, pc)
+		if f == nil {
+			continue
 		}
+		state.frames = append(state.frames, runtime.Frame{PC: pc, Func: f, Function: f.Name(), Entry: f.Entry()})
 	}
-	return v.Pointer()
-}
-
-func valueUnsafePointer(fr *interp.Frame, v reflect.Value) unsafe.Pointer {
-	if v.Kind() == reflect.Func {
-		if f, _, ok := fr.Function.Interp.LookupFunctionValue(v.Interface()); ok {
-			return unsafe.Pointer(uintptr(f.Base))
-		}
+	switch len(state.frames) {
+	case 0:
+		return runtime.Frame{}, false
+	case 1:
+		frame, state.frames = state.frames[0], state.frameStore[:0]
+	case 2:
+		frame = state.frames[0]
+		state.frameStore[0] = state.frames[1]
+		state.frames = state.frameStore[:1]
+	default:
+		frame, state.frames = state.frames[0], state.frames[1:]
 	}
-	return v.UnsafePointer()
+	more = len(state.frames) != 0
+	if frame.Func != nil {
+		frame.File, frame.Line = funcFileLine(fr, frame.Func, frame.PC)
+	}
+	return
 }
 
 //go:linkname runtimePanic runtime.gopanic
@@ -87,3 +97,7 @@ func runtimePanic(any)
 func panicPC() uintptr {
 	return reflect.ValueOf(runtimePanic).Pointer()
 }
+
+func callersPC() uintptr { return reflect.ValueOf(runtime.Callers).Pointer() }
+
+func syntheticRuntimeFunc(uintptr) *runtime.Func { return nil }

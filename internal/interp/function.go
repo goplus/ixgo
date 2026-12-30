@@ -427,15 +427,15 @@ func (f *Function) MakeFunction(typ reflect.Type, env []Value) reflect.Value {
 	v := &functionValue{Closure{Function: f, Env: env}, typ}
 	if directfunc.Supported {
 		if fn, ok := directfunc.Make(typ, directfunc.New(v, directFuncCalls)); ok {
-			if directfunc.NeedsMap {
-				f.Interp.makeFuncs.Store(fn, v, true)
+			if !funcval.IsSupport {
+				f.Interp.makeFuncs.Store(fn, v)
 			}
 			return fn
 		}
 	}
 	fn := reflect.MakeFunc(typ, v.call)
 	if !funcval.IsSupport {
-		f.Interp.makeFuncs.Store(fn, v, false)
+		f.Interp.makeFuncs.Store(fn, v)
 	}
 	return fn
 }

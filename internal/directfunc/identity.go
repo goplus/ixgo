@@ -1,20 +1,15 @@
-//go:build !llgo
-
 package directfunc
 
 import (
 	"reflect"
+	"sync"
 	"unsafe"
 
+	"github.com/goplus/ixgo/internal/buildtag"
 	"github.com/visualfc/funcval"
 )
 
-const Supported = funcval.IsSupport
-const NeedsMap = false
-
-// DirectMakers reports whether bound method value makers keep their receiver
-// state across reflection boundaries.
-const DirectMakers = Supported
+const Supported = funcval.IsSupport || buildtag.LLGo
 
 func receiverState(fv *funcval.FuncVal) any {
 	// The maker contract places Val at the start of the method receiver.
@@ -25,7 +20,7 @@ func receiverState(fv *funcval.FuncVal) any {
 }
 
 func validate(v reflect.Value, sentinel *int) uintptr {
-	if Supported {
+	if funcval.IsSupport {
 		fv, n := funcval.Get(v.Interface())
 		if n != 0 || fv == nil {
 			panic("ixgo: DirectFunc maker must return a method value")
@@ -45,7 +40,19 @@ func State(fv *funcval.FuncVal) any {
 	return nil
 }
 
-type Values struct{}
+type Values struct{ entries sync.Map }
 
-func (*Values) Store(reflect.Value, any, bool) {}
-func (*Values) Load(reflect.Value) any         { return nil }
+// Function values sharing a MakeFunc entry still have distinct closure pointers.
+func funcIdentity(v reflect.Value) unsafe.Pointer {
+	fn := v.Interface()
+	return (*[2]unsafe.Pointer)(unsafe.Pointer(&fn))[1]
+}
+
+func (m *Values) Store(v reflect.Value, state any) {
+	m.entries.Store(funcIdentity(v), state)
+}
+
+func (m *Values) Load(v reflect.Value) any {
+	state, _ := m.entries.Load(funcIdentity(v))
+	return state
+}
