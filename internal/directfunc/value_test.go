@@ -31,12 +31,15 @@ func TestMakeCustomFuncOverridesVoidBuiltin(t *testing.T) {
 		return reflect.ValueOf(customVoidFn{v}.run)
 	})
 	discarded := false
-	fn, ok := Make(typ, New(nil, &Calls{Call: func(any, []any, bool) any {
+	fn, decodable := Make(typ, New(nil, &Calls{Call: func(any, []any, bool) any {
 		discarded = true
 		return nil
 	}}))
-	if !ok {
+	if !fn.IsValid() {
 		t.Fatal("Make(func()) did not find registration")
+	}
+	if decodable != ValidateUserMaker {
+		t.Fatalf("decodable = %v, want %v", decodable, ValidateUserMaker)
 	}
 	fn.Interface().(func())()
 	if !discarded {

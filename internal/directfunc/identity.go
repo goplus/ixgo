@@ -11,6 +11,10 @@ import (
 
 const Supported = funcval.IsSupport || buildtag.LLGo
 
+// LLGo user makers may return arbitrary closures. Only our built-in makers
+// guarantee the receiver layout needed to extract interpreter state.
+const ValidateUserMaker = funcval.IsSupport && !buildtag.LLGo
+
 func receiverState(fv *funcval.FuncVal) any {
 	// The maker contract places Val at the start of the method receiver.
 	return (*struct {

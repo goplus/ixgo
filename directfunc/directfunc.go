@@ -44,8 +44,10 @@ type Val = reg.DirectFuncVal
 type Maker = reg.DirectFuncMaker
 
 // Register registers bind for the callback signature F. A nil bind removes
-// the registration. Keep the registration while function values created by
-// it are still in use.
+// the registration. Existing function values retain their original entry
+// identity after replacement or removal; the registration need not remain
+// active. Custom makers should return a method value whose receiver embeds Val
+// as its first field.
 func Register[F any](bind func(Val) F) {
 	reg.RegisterDirectFuncFor[F](bind)
 }

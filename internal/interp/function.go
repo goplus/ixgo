@@ -404,7 +404,11 @@ func (v *functionValue) call(args []reflect.Value) []reflect.Value {
 	return v.Function.CallReflect(v.typ, args, v.Env)
 }
 
-var functionValuePC = reflect.ValueOf((*functionValue)(nil).call).Pointer()
+// Keep the probe and actual method value at the same expression: LLGo can
+// emit a distinct wrapper for each binding site.
+func reflectCallback(v *functionValue) func([]reflect.Value) []reflect.Value { return v.call }
+
+var functionValuePC = reflect.ValueOf(reflectCallback(nil)).Pointer()
 
 func callDirectFunc(state any, args []any, discard bool) any {
 	v := state.(*functionValue)
@@ -434,15 +438,15 @@ func callDirectFunc4(state any, a0, a1, a2, a3 any, discard bool) any {
 func (f *Function) MakeFunction(typ reflect.Type, env []Value) reflect.Value {
 	v := &functionValue{Closure{Function: f, Env: env}, typ}
 	if directfunc.Supported {
-		if fn, ok := directfunc.Make(typ, directfunc.New(v, directFuncCalls)); ok {
-			if !funcval.IsSupport {
+		if fn, decodable := directfunc.Make(typ, directfunc.New(v, directFuncCalls)); fn.IsValid() {
+			if !decodable && !f.Interp.config.DisableDynamicFuncCallAnalysis {
 				f.Interp.makeFuncs.Store(fn, v)
 			}
 			return fn
 		}
 	}
-	fn := reflect.MakeFunc(typ, v.call)
-	if !funcval.IsSupport {
+	fn := reflect.MakeFunc(typ, reflectCallback(v))
+	if !funcval.IsSupport && !f.Interp.config.DisableDynamicFuncCallAnalysis {
 		f.Interp.makeFuncs.Store(fn, v)
 	}
 	return fn
@@ -470,7 +474,8 @@ func (i *Interp) interpretedFunction(target Value, rv reflect.Value) *Closure {
 				receiver *functionValue
 			})(unsafe.Pointer(fv)).receiver
 		}
-	} else {
+	}
+	if v == nil && !directfunc.ValidateUserMaker {
 		v, _ = i.makeFuncs.Load(rv).(*functionValue)
 	}
 	if v != nil && v.Function.Interp == i {

@@ -1,14 +1,15 @@
 # Direct funcs
 
-On the default gc build, importing the root `github.com/goplus/ixgo` package
+On gc and LLGo, importing the root `github.com/goplus/ixgo` package
 registers common callback signatures automatically through
 `github.com/goplus/ixgo/backend/runtime/directfunc`, so callers using `ixgo`
 need no extra import. Standalone backend embedders such as
 `backend/bytecode/runner` must import `backend/runtime/directfunc` themselves
-(`cmd/ixbc` does this). The llgo build disables built-in direct makers because
-bound method values lose their receiver state when copied through reflection;
-there callbacks fall back to `reflect.MakeFunc` unless the host registers a
-maker explicitly. Use this package when registering a custom signature or
+(`cmd/ixbc` does this). On LLGo, architectures supported by `funcval` can recover interpreter state
+from built-in method values and ixgo's own `reflect.MakeFunc` wrappers.
+Custom LLGo makers use an interpreter-local function identity map; on other
+LLGo architectures the map also handles built-ins and reflection wrappers.
+Use this package when registering a custom signature or
 result type by embedding `directfunc.Val` and binding a method. Custom
 registrations override built-ins regardless of package initialization order.
 
@@ -54,7 +55,7 @@ func main() {
 ixgo.RunFile("main.go", src, nil, 0)
 ```
 
-Built-in signatures (default gc build):
+Built-in signatures (gc and LLGo):
 
 - `func()`
 - `func() bool`
@@ -78,7 +79,10 @@ Built-in signatures (default gc build):
 Named types (for example `type Action func()`) stay on `reflect.MakeFunc`
 unless the host registers them.
 
-A later registration for the same signature replaces an earlier one. Passing a
-nil function to `directfunc.Register`, or a nil maker to
-`directfunc.RegisterType`, removes the registration. Do not unregister or
-replace a signature while function values of that type are still in use.
+A later registration for the same signature replaces an earlier one. Existing
+function values retain their entry identity after replacement or removal; the
+registration need not remain active. Passing a nil function to
+`directfunc.Register`, or a nil maker to `directfunc.RegisterType`, removes the
+registration. Portable custom makers must return a method value whose receiver
+embeds `directfunc.Val` as its first field. LLGo accepts other closures and uses
+the interpreter identity map for them.

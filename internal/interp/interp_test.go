@@ -311,6 +311,15 @@ func TestResetFrameReusesLocalObject(t *testing.T) {
 	}
 }
 
+func TestLookupFunctionValueNilMakeFunc(t *testing.T) {
+	i := New(Config{})
+	typ := reflect.TypeFor[func(int) int]()
+	fn := reflect.MakeFunc(typ, nil)
+	if _, _, ok := i.LookupFunctionValue(fn.Interface()); ok {
+		t.Fatal("recognized a nil MakeFunc wrapper as an interpreted function")
+	}
+}
+
 func TestDynamicFunctionOwnership(t *testing.T) {
 	i, other, disabled := New(Config{}), New(Config{}), New(Config{DisableDynamicFuncCallAnalysis: true})
 	typ := reflect.TypeFor[func(int) int]()
@@ -340,7 +349,11 @@ func TestDynamicFunctionOwnership(t *testing.T) {
 	if c := other.interpretedFunction(v.Interface(), v); c != nil {
 		t.Fatal("recognized a function owned by a different interpreter")
 	}
-	foreign := disabled.ReserveFunction(1, 1, 0, 2).MakeFunction(typ, nil)
+	disabledFn := disabled.ReserveFunction(1, 1, 0, 2)
+	foreign := disabledFn.MakeFunction(typ, nil)
+	if disabled.makeFuncs.Load(foreign) != nil {
+		t.Fatal("disabled dynamic analysis retained callback state")
+	}
 	if c := disabled.interpretedFunction(foreign.Interface(), foreign); c != nil {
 		t.Fatal("disabled dynamic analysis recognized a local function")
 	}

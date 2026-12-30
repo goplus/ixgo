@@ -23,6 +23,7 @@ import (
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/backend/stack"
 	"github.com/goplus/ixgo/directfunc"
+	core "github.com/goplus/ixgo/internal/directfunc"
 	"github.com/visualfc/funcval"
 )
 
@@ -64,7 +65,10 @@ func main() {}
 	if funcval.IsSupport {
 		wantBridges := []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 		for i, fn := range values {
-			_, n := funcval.Get(fn)
+			fv, n := funcval.Get(fn)
+			if core.State(fv) == nil {
+				t.Errorf("unrecognized built-in %T", fn)
+			}
 			if n != wantBridges[i] {
 				t.Errorf("function %d (%T) uses %d reflection bridges; want %d", i, fn, n, wantBridges[i])
 			}

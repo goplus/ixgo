@@ -9,7 +9,7 @@ require (
 	github.com/goplus/xgo v1.8.0
 	github.com/peterh/liner v1.2.2
 	github.com/qiniu/x v1.19.3
-	github.com/visualfc/funcval v0.1.5
+	github.com/visualfc/funcval v0.1.6-0.20261230054424-e050de8612f8
 	github.com/visualfc/gid v0.3.8-0.20261228012236-e56f2673abce
 	github.com/visualfc/goembed v0.3.4
 	github.com/visualfc/xtype v0.3.3
