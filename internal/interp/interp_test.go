@@ -333,6 +333,9 @@ func TestDynamicFunctionOwnership(t *testing.T) {
 		if caller.Stack[1] != 42 {
 			t.Fatalf("dynamic result = %v; want 42", caller.Stack[1])
 		}
+		if tc.runtime == disabled && tc.runtime.makeFuncs.Load(v) != nil {
+			t.Fatal("disabled dynamic analysis retained callback state")
+		}
 	}
 	if c := i.interpretedFunction(v.Interface(), v); (c != nil) != directfunc.Supported {
 		t.Fatalf("local function recognition = %v", c != nil)

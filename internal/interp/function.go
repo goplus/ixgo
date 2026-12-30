@@ -439,14 +439,14 @@ func (f *Function) MakeFunction(typ reflect.Type, env []Value) reflect.Value {
 	v := &functionValue{Closure{Function: f, Env: env}, typ}
 	if directfunc.Supported {
 		if fn, decodable := directfunc.Make(typ, directfunc.New(v, directFuncCalls)); fn.IsValid() {
-			if !decodable {
+			if !decodable && !f.Interp.config.DisableDynamicFuncCallAnalysis {
 				f.Interp.makeFuncs.Store(fn, v)
 			}
 			return fn
 		}
 	}
 	fn := reflect.MakeFunc(typ, reflectCallback(v))
-	if !funcval.IsSupport {
+	if !funcval.IsSupport && !f.Interp.config.DisableDynamicFuncCallAnalysis {
 		f.Interp.makeFuncs.Store(fn, v)
 	}
 	return fn
