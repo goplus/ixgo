@@ -28,6 +28,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	xconst "github.com/goplus/ixgo/internal/constant"
@@ -52,8 +53,9 @@ const (
 )
 
 type replBackend struct {
-	compiler Compiler
-	session  REPLSession
+	compiler     Compiler
+	session      REPLSession
+	packageState sync.Map
 }
 
 type Repl struct {
@@ -251,8 +253,10 @@ func (r *Repl) runRevision(pkg *ssa.Package) (Compiler, *Interp, error) {
 		}
 		return r.ctx.LookupExternal(name)
 	}
+	config := r.ctx.interpConfig()
+	config.PackageState = &r.packageState
 	i, err := r.session.RunRevision(pkg, REPLOptions{
-		CompileOptions: r.ctx.compileOptions(r.ctx.interpConfig(), resolve),
+		CompileOptions: r.ctx.compileOptions(config, resolve),
 		Capture:        r.captureCall,
 	})
 	if err != nil {

@@ -51,7 +51,6 @@ type Interp struct {
 	goroutines      atomic.Int32 // active interpreted go calls
 	chexit          chan int
 	programRun      atomic.Pointer[programRun]
-	localState      sync.Map
 	hostCallers     sync.Map // goroutine ID -> *hostScope
 	makeFuncs       directfunc.Values
 	nextBase        int
@@ -61,6 +60,8 @@ type Interp struct {
 }
 
 type Config struct {
+	// PackageState holds interpreter-local package values. REPL revisions share one store per session.
+	PackageState                   *sync.Map
 	CallForPool                    int
 	DisableRecover                 bool
 	DisableDynamicFuncCallAnalysis bool
@@ -78,6 +79,9 @@ type Config struct {
 }
 
 func New(config Config) *Interp {
+	if config.PackageState == nil {
+		config.PackageState = new(sync.Map)
+	}
 	i := &Interp{config: config, entries: make(map[string]*Function), chexit: make(chan int), nextBase: 100}
 	if config.TraceOutput != nil {
 		i.traceLog = log.New(config.TraceOutput, "", log.LstdFlags)
@@ -89,10 +93,10 @@ func New(config Config) *Interp {
 // LocalState returns the value associated with key in this interpreter.
 // create may run concurrently; only one value is retained.
 func (i *Interp) LocalState(key any, create func() any) any {
-	if v, ok := i.localState.Load(key); ok {
+	if v, ok := i.config.PackageState.Load(key); ok {
 		return v
 	}
-	v, _ := i.localState.LoadOrStore(key, create())
+	v, _ := i.config.PackageState.LoadOrStore(key, create())
 	return v
 }
 

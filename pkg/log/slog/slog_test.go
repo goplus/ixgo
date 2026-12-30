@@ -281,3 +281,35 @@ func Output() string { return out.String() }
 		})
 	}
 }
+
+func TestREPLLogState(t *testing.T) {
+	for _, backend := range []string{"stack", "bytecode"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+			ctx.Backend = backend
+			a, b := ixgo.NewRepl(ctx), ixgo.NewRepl(ctx)
+			eval := func(r *ixgo.Repl, inputs ...string) {
+				t.Helper()
+				for _, input := range inputs {
+					if _, _, err := r.Eval(input); err != nil {
+						t.Fatalf("Eval(%q): %v", input, err)
+					}
+				}
+			}
+			for _, r := range []*ixgo.Repl{a, b} {
+				eval(r, `import ("log"; "log/slog"; "bytes")`, `var out bytes.Buffer`, `log.SetOutput(&out)`, `log.SetFlags(0)`)
+			}
+			eval(a, `log.SetPrefix("A: ")`)
+			eval(b, `log.SetPrefix("B: ")`)
+			eval(a, `log.Print("one")`, `if out.String() != "A: one\n" { panic(out.String()) }`,
+				`var logger = slog.New(slog.NewTextHandler(&out, nil))`, `slog.SetDefault(logger)`, `slog.SetLogLoggerLevel(slog.LevelWarn)`)
+			eval(b, `log.Print("two")`, `if out.String() != "B: two\n" { panic(out.String()) }`,
+				`if slog.SetLogLoggerLevel(slog.LevelError) != slog.LevelInfo { panic("shared level") }`)
+			eval(a, `if slog.Default() != logger { panic("lost default logger") }`, `out.Reset()`, `log.Print("bridge")`)
+			_, got, err := a.Eval(`out.String()`)
+			if err != nil || len(got) != 1 || !strings.Contains(got[0].Value.(string), `level=WARN msg="A: bridge"`) {
+				t.Fatalf("bridge output = %v, %v", got, err)
+			}
+		})
+	}
+}
