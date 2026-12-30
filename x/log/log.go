@@ -196,31 +196,31 @@ func (l *Logger) Output(calldepth int, s string) error {
 	})
 }
 
-// OutputAt writes an entry with a lazily resolved source location. A writer
-// with WriteAt receives the location along with the formatted entry. A writer
-// with WriteWithSource may resolve the location during its call.
-func OutputAt(l *Logger, source func() (string, int), s string) error {
+// OutputAt appends the message after the header, skipping both formatting and
+// source lookup for io.Discard. WriteWithSource can request the frame lazily;
+// WriteAt receives its file and line.
+func OutputAt(l *Logger, source func() runtime.Frame, appendOutput func([]byte) []byte) error {
 	if l.isDiscard.Load() {
 		return nil
 	}
 	now, prefix, flag := time.Now(), l.Prefix(), l.Flags()
-	file, line := "???", 0
+	frame := runtime.Frame{File: "???"}
 	located := flag&(Lshortfile|Llongfile) != 0 && source != nil
 	if located {
-		file, line = source()
-		source = func() (string, int) { return file, line }
+		frame = source()
+		source = func() runtime.Frame { return frame }
 	}
 	buf := getBuffer()
 	defer putBuffer(buf)
-	formatHeader(buf, now, prefix, flag, file, line)
-	*buf = append(*buf, s...)
+	formatHeader(buf, now, prefix, flag, frame.File, frame.Line)
+	*buf = appendOutput(*buf)
 	if len(*buf) == 0 || (*buf)[len(*buf)-1] != '\n' {
 		*buf = append(*buf, '\n')
 	}
 	l.outMu.Lock()
 	defer l.outMu.Unlock()
 	if w, ok := l.out.(interface {
-		WriteWithSource([]byte, func() (string, int)) (int, error)
+		WriteWithSource([]byte, func() runtime.Frame) (int, error)
 	}); ok {
 		_, err := w.WriteWithSource(*buf, source)
 		return err
@@ -229,9 +229,9 @@ func OutputAt(l *Logger, source func() (string, int), s string) error {
 		WriteAt([]byte, string, int) (int, error)
 	}); ok {
 		if !located && source != nil {
-			file, line = source()
+			frame = source()
 		}
-		_, err := w.WriteAt(*buf, file, line)
+		_, err := w.WriteAt(*buf, frame.File, frame.Line)
 		return err
 	}
 	_, err := l.out.Write(*buf)

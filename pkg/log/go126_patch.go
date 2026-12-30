@@ -6,6 +6,7 @@ package log
 import (
 	"fmt"
 	"io"
+	"runtime"
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/reg"
@@ -62,7 +63,7 @@ func method(name string, fn any) {
 	reg.RegisterExternal("(*github.com/goplus/ixgo/x/log.Logger)."+name, fn)
 }
 
-func position(fr *interp.Frame, depth int) (string, int) {
+func position(fr *interp.Frame, depth int) runtime.Frame {
 	for cur := fr; cur.Valid(); cur = cur.Caller {
 		if cur.Function.IsCallerWrapper() {
 			continue
@@ -73,24 +74,24 @@ func position(fr *interp.Frame, depth int) (string, int) {
 		}
 		pos := cur.Function.PositionForPC(cur.PC - 1)
 		if pos.IsValid() {
-			return pos.Filename, pos.Line
+			return runtime.Frame{Function: cur.Function.RuntimeName(), File: pos.Filename, Line: pos.Line}
 		}
 		break
 	}
-	return "???", 0
+	return runtime.Frame{File: "???"}
 }
 
 func writeAt(fr *interp.Frame, l *xlog.Logger, depth int, s string) error {
-	return xlog.OutputAt(l, func() (string, int) { return position(fr, depth) }, s)
+	return xlog.OutputAt(l, func() runtime.Frame { return position(fr, depth) }, func(b []byte) []byte { return append(b, s...) })
 }
 func nativePrint(fr *interp.Frame, v ...any) {
-	writeAt(fr, DefaultLogger(fr.Function.Interp), 0, fmt.Sprint(v...))
+	nativeLoggerPrint(fr, DefaultLogger(fr.Function.Interp), v...)
 }
 func nativePrintf(fr *interp.Frame, f string, v ...any) {
-	writeAt(fr, DefaultLogger(fr.Function.Interp), 0, fmt.Sprintf(f, v...))
+	nativeLoggerPrintf(fr, DefaultLogger(fr.Function.Interp), f, v...)
 }
 func nativePrintln(fr *interp.Frame, v ...any) {
-	writeAt(fr, DefaultLogger(fr.Function.Interp), 0, fmt.Sprintln(v...))
+	nativeLoggerPrintln(fr, DefaultLogger(fr.Function.Interp), v...)
 }
 func nativeOutput(fr *interp.Frame, depth int, s string) error {
 	l := DefaultLogger(fr.Function.Interp)
@@ -100,13 +101,13 @@ func nativeOutput(fr *interp.Frame, depth int, s string) error {
 	return writeAt(fr, l, depth-1, s)
 }
 func nativeLoggerPrint(fr *interp.Frame, l *xlog.Logger, v ...any) {
-	writeAt(fr, l, 0, fmt.Sprint(v...))
+	xlog.OutputAt(l, func() runtime.Frame { return position(fr, 0) }, func(b []byte) []byte { return fmt.Append(b, v...) })
 }
 func nativeLoggerPrintf(fr *interp.Frame, l *xlog.Logger, f string, v ...any) {
-	writeAt(fr, l, 0, fmt.Sprintf(f, v...))
+	xlog.OutputAt(l, func() runtime.Frame { return position(fr, 0) }, func(b []byte) []byte { return fmt.Appendf(b, f, v...) })
 }
 func nativeLoggerPrintln(fr *interp.Frame, l *xlog.Logger, v ...any) {
-	writeAt(fr, l, 0, fmt.Sprintln(v...))
+	xlog.OutputAt(l, func() runtime.Frame { return position(fr, 0) }, func(b []byte) []byte { return fmt.Appendln(b, v...) })
 }
 func nativeLoggerOutput(fr *interp.Frame, l *xlog.Logger, depth int, s string) error {
 	if depth <= 0 {

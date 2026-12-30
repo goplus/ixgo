@@ -256,3 +256,47 @@ func Run() {
 		}
 	}
 }
+
+func TestDiscardSkipsFormatting(t *testing.T) {
+	const source = `package main
+import ("io"; "log")
+type counted int
+func (c *counted) String() string { *c++; return "formatted" }
+func Run() {
+ var c counted
+ log.SetOutput(io.Discard)
+ log.Print(&c); log.Printf("%v", &c); log.Println(&c)
+ l := log.New(io.Discard, "", log.Lshortfile)
+ l.Print(&c); l.Printf("%v", &c); l.Println(&c)
+ if c != 0 { panic("discard formatted argument") }
+ defer func(){ if recover() != "formatted" || c != 1 { panic("wrong panic message or count") } }()
+ l.Panic(&c)
+}`
+	runLog(t, source)
+}
+
+func TestDiscardFatal(t *testing.T) {
+	const source = `package main
+import ("io"; "log")
+type arg struct{}
+func (arg) String() string { log.Print("formatted"); return "arg" }
+func main() { log.New(io.Discard, "", 0).Fatalf("%v", arg{}) }`
+	for _, backend := range []string{"stack", "bytecode"} {
+		t.Run(backend, func(t *testing.T) {
+			var out bytes.Buffer
+			old := xlog.Writer()
+			defer xlog.SetOutput(old)
+			xlog.SetOutput(&out)
+			ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+			ctx.Backend = backend
+			i, err := ctx.LoadInterp("discard.go", source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if code, err := i.RunMain(); code != 1 || err != nil || out.Len() != 0 {
+				t.Fatalf("RunMain = (%d, %v), output = %q", code, err, out.String())
+			}
+		})
+	}
+}

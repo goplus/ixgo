@@ -2,6 +2,7 @@ package slog
 
 import (
 	"context"
+	"runtime"
 	"testing"
 )
 
@@ -33,7 +34,10 @@ func TestCallerResolutionAfterEnabled(t *testing.T) {
 	if _, err := w.Write([]byte("filtered\n")); err != nil {
 		t.Fatal(err)
 	}
-	bridgeSource := func() (string, int) { _, s := resolve(); return s.File, s.Line }
+	bridgeSource := func() runtime.Frame {
+		_, s := resolve()
+		return runtime.Frame{Function: "caller", File: s.File, Line: s.Line}
+	}
 	if _, err := w.WriteWithSource([]byte("filtered\n"), bridgeSource); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +53,7 @@ func TestCallerResolutionAfterEnabled(t *testing.T) {
 	if h.enabled != 7 || h.handles != 3 || calls != 3 {
 		t.Fatalf("enabled calls: Enabled=%d Handle=%d source=%d", h.enabled, h.handles, calls)
 	}
-	if got := h.last.Source(); got == nil || got.File != "source.go" || got.Line != 7 {
+	if got := h.last.Source(); got == nil || got.Function != "caller" || got.File != "source.go" || got.Line != 7 {
 		t.Fatalf("source = %#v", got)
 	}
 }

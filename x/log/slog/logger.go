@@ -111,7 +111,7 @@ func (w *handlerWriter) Write(buf []byte) (int, error) {
 }
 
 // WriteWithSource resolves the interpreted caller only for emitted records.
-func (w *handlerWriter) WriteWithSource(buf []byte, resolve func() (string, int)) (int, error) {
+func (w *handlerWriter) WriteWithSource(buf []byte, resolve func() runtime.Frame) (int, error) {
 	ctx := context.Background()
 	level := w.level.Level()
 	if !w.h.Enabled(ctx, level) {
@@ -119,9 +119,9 @@ func (w *handlerWriter) WriteWithSource(buf []byte, resolve func() (string, int)
 	}
 	var source Source
 	if w.capturePC && resolve != nil && !w.ignoresPC() {
-		file, line := resolve()
-		if file != "???" {
-			source = Source{File: file, Line: line}
+		frame := resolve()
+		if frame.File != "???" {
+			source = Source{Function: frame.Function, File: frame.File, Line: frame.Line}
 		}
 	}
 	return w.write(ctx, level, buf, 0, source)

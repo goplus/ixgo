@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -126,12 +127,12 @@ func (h *defaultHandler) Handle(ctx context.Context, r Record) error {
 	defer state.free()
 	state.appendNonBuiltIns(r)
 	if h.output == nil || !r.source.isEmpty() {
-		return log.OutputAt(h.logger, func() (string, int) {
+		return log.OutputAt(h.logger, func() runtime.Frame {
 			if r.source.isEmpty() {
-				return "???", 0
+				return runtime.Frame{File: "???"}
 			}
-			return r.source.File, r.source.Line
-		}, string(*buf))
+			return runtime.Frame{Function: r.source.Function, File: r.source.File, Line: r.source.Line}
+		}, func(b []byte) []byte { return append(b, *buf...) })
 	}
 	return h.output(r.PC, *buf)
 }

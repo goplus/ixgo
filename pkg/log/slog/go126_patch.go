@@ -123,7 +123,7 @@ func caller(fr *interp.Frame) (uintptr, q.Source) {
 		}
 		pos := fr.Function.PositionForPC(fr.PC - 1)
 		if pos.IsValid() {
-			return fr.RuntimePC(), q.Source{Function: fr.Function.Metadata.RuntimeName, File: pos.Filename, Line: pos.Line}
+			return fr.RuntimePC(), q.Source{Function: fr.Function.RuntimeName(), File: pos.Filename, Line: pos.Line}
 		}
 	}
 	return 0, q.Source{}

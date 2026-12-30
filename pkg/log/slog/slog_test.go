@@ -313,3 +313,23 @@ func TestREPLLogState(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONBridgeSource(t *testing.T) {
+	const source = `package main
+import ("log"; "log/slog")
+func emit() { log.Print("bridge") }
+func Run() {
+ log.SetFlags(log.Lshortfile)
+ h := slog.NewJSONHandler(log.Writer(), &slog.HandlerOptions{AddSource:true})
+ slog.SetDefault(slog.New(h))
+ emit()
+ slog.NewLogLogger(h, slog.LevelWarn).Print("legacy")
+}`
+	runSlog(t, source, func(t *testing.T, out string) {
+		const want = `{"level":"INFO","source":{"function":"main.emit","file":"testdata/slog.go","line":3},"msg":"bridge"}` + "\n" +
+			`{"level":"WARN","source":{"function":"main.Run","file":"testdata/slog.go","line":9},"msg":"legacy"}` + "\n"
+		if out != want {
+			t.Fatalf("bridge records:\n%s\nwant:\n%s", out, want)
+		}
+	})
+}
