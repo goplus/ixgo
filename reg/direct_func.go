@@ -14,7 +14,7 @@ type DirectFuncMaker = directfunc.Maker
 
 // RegisterDirectFunc registers a maker for typ. A nil maker removes it.
 // Existing function values retain their original entry identity after
-// replacement or removal; keep the registration while those values are in use.
+// replacement or removal; the registration need not remain active.
 // A portable custom maker returns a method value whose receiver embeds
 // DirectFuncVal as its first field.
 func RegisterDirectFunc(typ reflect.Type, maker DirectFuncMaker) {

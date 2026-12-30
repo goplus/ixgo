@@ -55,7 +55,7 @@ func main() {
 ixgo.RunFile("main.go", src, nil, 0)
 ```
 
-Built-in signatures (default gc build):
+Built-in signatures (gc and LLGo):
 
 - `func()`
 - `func() bool`
@@ -79,7 +79,10 @@ Built-in signatures (default gc build):
 Named types (for example `type Action func()`) stay on `reflect.MakeFunc`
 unless the host registers them.
 
-A later registration for the same signature replaces an earlier one. Passing a
-nil function to `directfunc.Register`, or a nil maker to
-`directfunc.RegisterType`, removes the registration. Do not unregister or
-replace a signature while function values of that type are still in use.
+A later registration for the same signature replaces an earlier one. Existing
+function values retain their entry identity after replacement or removal; the
+registration need not remain active. Passing a nil function to
+`directfunc.Register`, or a nil maker to `directfunc.RegisterType`, removes the
+registration. Portable custom makers must return a method value whose receiver
+embeds `directfunc.Val` as its first field. LLGo accepts other closures and uses
+the interpreter identity map for them.

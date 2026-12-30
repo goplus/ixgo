@@ -2,10 +2,11 @@ package interp
 
 import (
 	"fmt"
-	"github.com/visualfc/funcval"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/visualfc/funcval"
 
 	"github.com/goplus/ixgo/internal/directfunc"
 )

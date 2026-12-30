@@ -77,7 +77,8 @@ func Register(typ reflect.Type, maker Maker) {
 	defer registry.Unlock()
 	oldSnapshot := loadSnapshot()
 	nextSnapshot := cloneSnapshot(oldSnapshot)
-	// Existing bound functions retain their entry after a registration changes.
+	// PCs of replaced or removed makers remain so previously bound functions
+	// stay decodable; this set is intentionally never pruned.
 	if maker == nil {
 		delete(nextSnapshot.makers, typ)
 		registry.current.Store(nextSnapshot)

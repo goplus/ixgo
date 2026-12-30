@@ -1,8 +1,9 @@
 package directfunc
 
 import (
-	"github.com/visualfc/funcval"
 	"reflect"
+
+	"github.com/visualfc/funcval"
 )
 
 // Calls holds the entry points used to invoke an interpreted callback. Fixed
