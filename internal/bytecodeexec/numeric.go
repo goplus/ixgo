@@ -1322,6 +1322,9 @@ func (p *NumericCode) BindCallFrames() {
 			continue
 		}
 		c := d.Callee
+		if c == nil {
+			continue
+		}
 		if c.scalarMemo == nil && len(c.Initial)+c.Scratch <= smallCallSlots &&
 			len(c.InitialComplex)|c.ComplexScratch|c.Iterators == 0 {
 			switch n := c.ObjectCount + c.ObjectScratch; {

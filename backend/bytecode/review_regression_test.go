@@ -12,6 +12,39 @@ import (
 	"github.com/goplus/ixgo/reg"
 )
 
+func TestSmallNumericRecursiveCall(t *testing.T) {
+	i := compileNumericObjectTest(t, `package main
+func fib(n int) int {
+	if n < 2 { return n }
+	return fib(n-1) + fib(n-2)
+}
+`)
+	sym, ok := i.GetSymbol("fib")
+	if !ok {
+		t.Fatal("missing fib")
+	}
+	fn, _, ok := i.LookupFunctionValue(sym)
+	if !ok {
+		t.Fatal("missing fib function value")
+	}
+	plan, ok := fn.Dispatch.(*bytecodeexec.NumericCode)
+	if !ok {
+		t.Fatalf("fib dispatch = %T, want NumericCode", fn.Dispatch)
+	}
+	calls := 0
+	for _, d := range plan.Code {
+		if d.Op == bytecodeexec.NumberCallSmall {
+			calls++
+		}
+	}
+	if calls == 0 {
+		t.Fatal("fib has no NumberCallSmall")
+	}
+	if got, err := i.RunFunc("fib", 20); err != nil || got != 6765 {
+		t.Fatalf("fib(20) = %v, %v; want 6765", got, err)
+	}
+}
+
 func TestNumericLeafFloatRegression(t *testing.T) {
 	i := compileNumericObjectTest(t, `package main
 func half(x float64) float64 { return x * 2 }

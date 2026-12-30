@@ -400,6 +400,14 @@ func TestNumericCallFrameSizes(t *testing.T) {
 	}
 }
 
+func TestBindCallFramesNilCallee(t *testing.T) {
+	plan := NumericCode{Code: []NumberInstruction{{Op: NumberCall}}}
+	plan.BindCallFrames()
+	if plan.Code[0].Op != NumberCall {
+		t.Fatalf("nil callee changed opcode to %d", plan.Code[0].Op)
+	}
+}
+
 func TestBindCallFramesExclusions(t *testing.T) {
 	for _, callee := range []*NumericCode{{scalarMemo: &MemoCode{}}, {InitialComplex: make([]complex128, 1)}, {ComplexScratch: 1}, {ObjectCount: smallObjectSlots + 1}, {ObjectCount: smallObjectSlots, ObjectScratch: 1}, {Iterators: 1}} {
 		p := NumericCode{Code: []NumberInstruction{{Op: NumberCall, Callee: callee}, {Op: NumberCallLeaf, Callee: callee}}}
