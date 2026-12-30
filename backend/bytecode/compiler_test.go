@@ -51,8 +51,16 @@ func TestRecompileModifiedSSA(t *testing.T) {
 		}
 	}
 	first := compile()
-	block := pkg.Func("Value").Blocks[0]
-	ret := block.Instrs[len(block.Instrs)-1].(*ssa.Return)
+	blocks := pkg.Func("Value").Blocks
+	if len(blocks) != 1 || len(blocks[0].Instrs) == 0 {
+		t.Fatal("expected a single nonempty block for Value")
+	}
+	instrs := blocks[0].Instrs
+	last := instrs[len(instrs)-1]
+	ret, ok := last.(*ssa.Return)
+	if !ok || len(ret.Results) != 1 {
+		t.Fatalf("expected a single-result return, got %T: %v", last, last)
+	}
 	ret.Results[0] = ssa.NewConst(constant.MakeInt64(2), ret.Results[0].Type())
 	check(compile(), 2)
 	check(first, 1)

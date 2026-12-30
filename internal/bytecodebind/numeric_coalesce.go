@@ -429,8 +429,8 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			b := order[idx]
 			clear(out)
 			for _, s := range succs[b] {
-				for w, live := range liveAfter[s] {
-					out[w] |= live &^ phiDefs[s][w]
+				for w, word := range liveAfter[s] {
+					out[w] |= word &^ phiDefs[s][w]
 				}
 				if u, ok := phiUses[s][b]; ok {
 					out.or(u)
@@ -451,29 +451,29 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 	if total > len(small) {
 		interf = make([]map[int]struct{}, total)
 	}
-	addInterf := func(a, b int) {
-		if a == b {
+	addInterf := func(r1, r2 int) {
+		if r1 == r2 {
 			return
 		}
 		if interf == nil {
-			small[a] |= 1 << uint(b)
-			small[b] |= 1 << uint(a)
+			small[r1] |= 1 << uint(r2)
+			small[r2] |= 1 << uint(r1)
 			return
 		}
-		if interf[a] == nil {
-			interf[a] = make(map[int]struct{})
+		if interf[r1] == nil {
+			interf[r1] = make(map[int]struct{})
 		}
-		interf[a][b] = struct{}{}
-		if interf[b] == nil {
-			interf[b] = make(map[int]struct{})
+		interf[r1][r2] = struct{}{}
+		if interf[r2] == nil {
+			interf[r2] = make(map[int]struct{})
 		}
-		interf[b][a] = struct{}{}
+		interf[r2][r1] = struct{}{}
 	}
-	conflict := func(a, b int) bool {
+	interferes := func(r1, r2 int) bool {
 		if interf == nil {
-			return small[a]&(1<<uint(b)) != 0
+			return small[r1]&(1<<uint(r2)) != 0
 		}
-		_, ok := interf[a][b]
+		_, ok := interf[r1][r2]
 		return ok
 	}
 	for b := 0; b < nb; b++ {
@@ -637,7 +637,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		}
 		for i := 0; i < len(all) && ok; i++ {
 			for j := i + 1; j < len(all); j++ {
-				if conflict(all[i], all[j]) {
+				if interferes(all[i], all[j]) {
 					ok = false
 					break
 				}

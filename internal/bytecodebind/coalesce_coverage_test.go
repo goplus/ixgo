@@ -136,3 +136,23 @@ func TestFitPhiScratch(t *testing.T) {
 		t.Fatalf("parallel scratch = %d/%d/%d", plan.Scratch, plan.ComplexScratch, plan.ObjectScratch)
 	}
 }
+
+func TestCoalesceInterferenceBoundary(t *testing.T) {
+	for _, size := range []int{64, 65} {
+		for _, conflict := range []bool{false, true} {
+			src := obj.Register(size - 1)
+			// Keeping src live past the phi prevents merging it with register 0.
+			results := []obj.Register{0}
+			if conflict {
+				results = append(results, src)
+			}
+			plan := coalescePlan(size, ex.NumberInstruction{Op: ex.NumberJump, Blocks: [2]int32{1}, PCs: [2]obj.PC{1}},
+				ex.NumberInstruction{Op: ex.NumberPhi, Edges: []ex.NumberEdge{{Pred: 0, Narrow: []ex.NumberMove{{Dst: 0, Src: src}}}}},
+				ex.NumberInstruction{Op: ex.NumberReturn, ReturnRegs: results})
+			coalesceNumeric(plan, []obj.PC{0, 1})
+			if merged := plan.Code[1].Op == ex.NumberNop; merged == conflict {
+				t.Errorf("size=%d conflict=%t: merged=%t", size, conflict, merged)
+			}
+		}
+	}
+}

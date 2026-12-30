@@ -19,6 +19,7 @@ type LinkedProgram struct {
 	Interp   *interp.Interp
 }
 
+// CompileLinked lowers and validates pkg, then links the artifact with the current host bindings.
 func (c *Compiler) CompileLinked(pkg *ssa.Package, configure func(*bytecodebind.Options)) (*LinkedProgram, error) {
 	return c.compileLinked(pkg, configure, true)
 }
@@ -64,9 +65,9 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 	}
 	var i *interp.Interp
 	if index := enc.SourceIndex(); index != nil && len(p.RuntimeTypeNames) == 0 {
-		// The program was built by lowerSource and its type index is already
-		// available. Skip the artifact validator used for untrusted input; source
-		// compilation has no decode boundary and Bind only needs the index.
+		if err := bc.Validate(p); err != nil {
+			return nil, err
+		}
 		i, err = c.linkTypes(p, index, configureSource)
 	} else {
 		i, err = c.linkWithOptions(p, configureSource)
