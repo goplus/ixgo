@@ -64,9 +64,9 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 	}
 	var i *interp.Interp
 	if index := enc.SourceIndex(); index != nil && len(p.RuntimeTypeNames) == 0 {
-		if err := bc.Validate(p); err != nil {
-			return nil, err
-		}
+		// The program was built by lowerSource and its type index is already
+		// available. Skip the artifact validator used for untrusted input; source
+		// compilation has no decode boundary and Bind only needs the index.
 		i, err = c.linkTypes(p, index, configureSource)
 	} else {
 		i, err = c.linkWithOptions(p, configureSource)

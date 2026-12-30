@@ -398,8 +398,8 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		}
 	}
 
-	blockLiveIn := func(b int, liveOut regSet) regSet {
-		live := liveOut.clone()
+	blockLiveIn := func(b int, live, liveOut regSet) {
+		copy(live, liveOut)
 		for pc := blockEnd[b] - 1; pc >= blockStart[b]; pc-- {
 			if plan.Code[pc].Op == ex.NumberPhi {
 				continue
@@ -411,7 +411,6 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 				live.add(u)
 			}
 		}
-		return live
 	}
 
 	liveOut := make([]regSet, nb)
@@ -421,36 +420,44 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		liveAfter[b] = newRegSet(total)
 	}
 	for b := 0; b < nb; b++ {
-		liveAfter[b] = blockLiveIn(b, liveOut[b])
+		blockLiveIn(b, liveAfter[b], liveOut[b])
 	}
+	out := newRegSet(total)
 	for changed := true; changed; {
 		changed = false
 		for idx := nb - 1; idx >= 0; idx-- {
 			b := order[idx]
-			out := newRegSet(total)
+			clear(out)
 			for _, s := range succs[b] {
-				liveAfter[s].forEach(func(v int) {
-					if !phiDefs[s].contains(v) {
-						out.add(v)
-					}
-				})
+				for w, live := range liveAfter[s] {
+					out[w] |= live &^ phiDefs[s][w]
+				}
 				if u, ok := phiUses[s][b]; ok {
 					out.or(u)
 				}
 			}
 			if !out.equal(liveOut[b]) {
-				liveOut[b] = out
-				liveAfter[b] = blockLiveIn(b, out)
+				copy(liveOut[b], out)
+				blockLiveIn(b, liveAfter[b], out)
 				changed = true
 			}
 		}
 	}
 
-	// Interference is sparse in practice; allocate rows on demand so large
-	// numeric functions do not pay for a dense total x total/64 matrix.
-	interf := make([]map[int]struct{}, total)
+	// Small register files fit an entire interference row in one word.
+	// Larger files retain sparse rows to bound the cost of empty rows.
+	var small [64]uint64
+	var interf []map[int]struct{}
+	if total > len(small) {
+		interf = make([]map[int]struct{}, total)
+	}
 	addInterf := func(a, b int) {
 		if a == b {
+			return
+		}
+		if interf == nil {
+			small[a] |= 1 << uint(b)
+			small[b] |= 1 << uint(a)
 			return
 		}
 		if interf[a] == nil {
@@ -461,6 +468,13 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 			interf[b] = make(map[int]struct{})
 		}
 		interf[b][a] = struct{}{}
+	}
+	conflict := func(a, b int) bool {
+		if interf == nil {
+			return small[a]&(1<<uint(b)) != 0
+		}
+		_, ok := interf[a][b]
+		return ok
 	}
 	for b := 0; b < nb; b++ {
 		live := liveOut[b].clone()
@@ -623,7 +637,7 @@ func coalesceNumeric(plan *ex.NumericCode, blocks []obj.PC) {
 		}
 		for i := 0; i < len(all) && ok; i++ {
 			for j := i + 1; j < len(all); j++ {
-				if _, conflicts := interf[all[i]][all[j]]; conflicts {
+				if conflict(all[i], all[j]) {
 					ok = false
 					break
 				}
