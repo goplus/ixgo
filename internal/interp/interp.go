@@ -60,6 +60,8 @@ type Interp struct {
 }
 
 type Config struct {
+	// PackageState holds interpreter-local package values. REPL revisions share one store per session.
+	PackageState                   *sync.Map
 	CallForPool                    int
 	DisableRecover                 bool
 	DisableDynamicFuncCallAnalysis bool
@@ -77,12 +79,25 @@ type Config struct {
 }
 
 func New(config Config) *Interp {
+	if config.PackageState == nil {
+		config.PackageState = new(sync.Map)
+	}
 	i := &Interp{config: config, entries: make(map[string]*Function), chexit: make(chan int), nextBase: 100}
 	if config.TraceOutput != nil {
 		i.traceLog = log.New(config.TraceOutput, "", log.LstdFlags)
 	}
 	i.mainID.Store(gid.Get())
 	return i
+}
+
+// LocalState returns the value associated with key in this interpreter.
+// create may run concurrently; only one value is retained.
+func (i *Interp) LocalState(key any, create func() any) any {
+	if v, ok := i.config.PackageState.Load(key); ok {
+		return v
+	}
+	v, _ := i.config.PackageState.LoadOrStore(key, create())
+	return v
 }
 
 // ReserveFunction creates a stable identity before its body is bound.

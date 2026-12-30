@@ -180,7 +180,7 @@ func BindValidated(p *bc.Program, decoder *bc.TypeIndex, opts Options) (*interp.
 	if err != nil {
 		return nil, err
 	}
-	globals, err := bindGlobals(p, rt, opts)
+	globals, err := bindGlobals(i, p, rt, opts)
 	if err != nil {
 		return nil, err
 	}

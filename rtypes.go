@@ -94,6 +94,7 @@ func init() {
 type TypesLoader struct {
 	ctx       *Context
 	tcache    *typeutil.Map
+	hostPaths map[string]string
 	curpkg    *Package
 	packages  map[string]*types.Package
 	installed map[string]*Package
@@ -106,6 +107,7 @@ type TypesLoader struct {
 func NewTypesLoader(ctx *Context, mode Mode) Loader {
 	r := &TypesLoader{
 		packages:  make(map[string]*types.Package),
+		hostPaths: make(map[string]string),
 		installed: make(map[string]*Package),
 		pkgloads:  make(map[string]func() error),
 		tcache:    &typeutil.Map{},
@@ -227,6 +229,9 @@ func (r *TypesLoader) Import(path string) (*types.Package, error) {
 	if !ok {
 		return nil, fmt.Errorf("not found package %v", path)
 	}
+	if pkg.HostPath != "" {
+		r.hostPaths[pkg.HostPath] = pkg.Path
+	}
 	p := types.NewPackage(pkg.Path, pkg.Name)
 	r.packages[path] = p
 	for dep := range pkg.Deps {
@@ -304,6 +309,9 @@ func (r *TypesLoader) installPackage(pkg *Package) (err error) {
 	}
 	for name, v := range pkg.Vars {
 		r.InsertVar(p, name, v.Elem())
+	}
+	for name, typ := range pkg.LocalVars {
+		p.Scope().Insert(types.NewVar(token.NoPos, p, name, r.ToType(typ)))
 	}
 	for name, c := range pkg.TypedConsts {
 		r.InsertTypedConst(p, name, c)
@@ -472,14 +480,22 @@ func (r *TypesLoader) toMethod(pkg *types.Package, recv *types.Var, inoff int, r
 	return types.NewSignature(recv, types.NewTuple(in...), types.NewTuple(out...), rt.IsVariadic())
 }
 
+func (r *TypesLoader) packagePath(hostPath string) string {
+	if path := r.hostPaths[hostPath]; path != "" {
+		return path
+	}
+	return hostPath
+}
+
 func (r *TypesLoader) ToType(rt reflect.Type) types.Type {
 	if t, ok := r.rcache.Load(rt); ok {
 		return t.(types.Type)
 	}
 	var isNamed bool
 	var pkgPath string
-	// check complete pkg named type
-	if pkgPath = rt.PkgPath(); pkgPath != "" {
+	// Check complete package named types using their interpreted import path.
+	pkgPath = r.packagePath(rt.PkgPath())
+	if pkgPath != "" {
 		if pkg, ok := r.packages[pkgPath]; ok && pkg.Complete() {
 			if obj := pkg.Scope().Lookup(rt.Name()); obj != nil {
 				typ := obj.Type()
@@ -569,7 +585,7 @@ func (r *TypesLoader) ToType(rt reflect.Type) types.Type {
 		n := rt.NumField()
 		fields = make([]*types.Var, n)
 		tags := make([]string, n)
-		pkg := r.GetPackage(rt.PkgPath())
+		pkg := r.GetPackage(pkgPath)
 		for i := 0; i < n; i++ {
 			f := rt.Field(i)
 			ft := types.Typ[types.UnsafePointer] //r.ToType(f.Type)
@@ -609,7 +625,7 @@ func (r *TypesLoader) ToType(rt reflect.Type) types.Type {
 		}
 	} else if kind == reflect.Interface {
 		n := rt.NumMethod()
-		pkg := r.GetPackage(rt.PkgPath())
+		pkg := r.GetPackage(pkgPath)
 		recv := types.NewVar(token.NoPos, pkg, "", typ)
 		for i := 0; i < n; i++ {
 			im := rt.Method(i)

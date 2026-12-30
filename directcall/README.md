@@ -32,4 +32,9 @@ Direct-call adapters are intentionally not generated for `log` and
 `log/slog`. These packages use `runtime.Caller` internally to determine the
 source location of a log call. A direct-call adapter changes that call stack,
 so `Llongfile` and `Lshortfile` can report the adapter file instead of the
-user's source file. They therefore remain on the source implementation.
+user's source file. Go 1.26 and later use compiled bindings with interpreter
+frame hooks. Earlier Go versions use source-loaded packages. Each interpreter
+owns its default log and slog configuration. REPL inputs share that configuration
+within a session. The underlying buffer pools are shared implementation caches. The compiled slog implementation includes Go 1.27's
+`encoding.TextAppender` support and valid JSON for out-of-range years on both
+supported Go versions.

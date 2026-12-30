@@ -98,6 +98,35 @@ func addSkipSymbols(cmd *exec.Cmd) {
 	}
 }
 
+func exportLogPackages() error {
+	const hostLog = "github.com/goplus/ixgo/x/log"
+	const hostSlog = hostLog + "/slog"
+	const slogDeps = hostLog + "=log;" +
+		hostLog + "/internal=log/internal;" +
+		hostSlog + "/internal=log/slog/internal;" +
+		hostSlog + "/internal/buffer=log/slog/internal/buffer;" +
+		hostSlog + "/internal/goexperiment=log/slog/internal/goexperiment"
+
+	for _, pkg := range []struct {
+		path string
+		host string
+		opts []string
+	}{
+		{"log", hostLog, []string{"-depmap", hostLog + "/internal=log/internal", "-skip", "OutputAt,OutputWithLogger"}},
+		{"log/slog", hostSlog, []string{"-depmap", slogDeps, "-skip", "Buffer,Defaults,NewBuffer,NewDefaults,LogAt,LogAttrsAt"}},
+	} {
+		args := []string{"-outdir", ".", "-pkgpath", pkg.path, "-addtags", "//go:build go1.26", "-filename", "go126_export"}
+		args = append(args, pkg.opts...)
+		cmd := exec.Command("qexp", append(args, pkg.host)...)
+		cmd.Stderr = os.Stderr
+		cmd.Stdout = os.Stdout
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("export %s: %w", pkg.path, err)
+		}
+	}
+	return nil
+}
+
 func main() {
 	var tags string
 	var name string
@@ -201,19 +230,25 @@ func main() {
 		panic(err)
 	}
 
-	// lazy log
-	cmd = exec.Command("qexp", "-outdir", ".", "-addtags", tags, "-filename", name, "-code")
-	addSkipSymbols(cmd)
-	cmd.Args = append(cmd.Args, "-lazy")
-	cmd.Args = append(cmd.Args, "log")
-	if minorVer >= 21 {
-		cmd.Args = append(cmd.Args, "log/slog", "log/internal", "log/slog/internal", "log/slog/internal/buffer")
-	}
-	cmd.Stderr = os.Stderr
-	cmd.Stdout = os.Stdout
-	err = cmd.Run()
-	if err != nil {
-		panic(err)
+	// Go 1.26 and later share the compiled log and slog registrations.
+	if minorVer >= 26 {
+		if err := exportLogPackages(); err != nil {
+			panic(err)
+		}
+	} else {
+		cmd = exec.Command("qexp", "-outdir", ".", "-addtags", tags, "-filename", name, "-code")
+		addSkipSymbols(cmd)
+		cmd.Args = append(cmd.Args, "-lazy")
+		cmd.Args = append(cmd.Args, "log")
+		if minorVer >= 21 {
+			cmd.Args = append(cmd.Args, "log/slog", "log/internal", "log/slog/internal", "log/slog/internal/buffer")
+		}
+		cmd.Stderr = os.Stderr
+		cmd.Stdout = os.Stdout
+		err = cmd.Run()
+		if err != nil {
+			panic(err)
+		}
 	}
 
 	// generic pkgs

@@ -1,25 +1,35 @@
-// export by github.com/goplus/ixgo/cmd/qexp
-
-//go:build go1.26 && !go1.27
-// +build go1.26,!go1.27
+//go:build go1.26
+// +build go1.26
 
 package buffer
 
 import (
+	q "github.com/goplus/ixgo/x/log/slog"
+
+	"reflect"
+
 	"github.com/goplus/ixgo/reg"
 )
 
+// Bind through x/log/slog, which can access its implementation-only packages.
 func init() {
-	reg.RegisterPackageLazy("log/slog/internal/buffer", func() *reg.Package {
-		return &reg.Package{
-			Name: "buffer",
-			Path: "log/slog/internal/buffer",
-			Deps: map[string]string{
-				"sync": "sync",
-			},
-			Source: source,
-		}
+	reg.RegisterPackage(&reg.Package{
+		Name:     "buffer",
+		Path:     "log/slog/internal/buffer",
+		HostPath: "github.com/goplus/ixgo/x/log/slog/internal/buffer",
+		Deps: map[string]string{
+			"sync": "sync",
+		},
+		Interfaces: map[string]reflect.Type{},
+		NamedTypes: map[string]reflect.Type{
+			"Buffer": reflect.TypeOf((*q.Buffer)(nil)).Elem(),
+		},
+		AliasTypes: map[string]reflect.Type{},
+		Vars:       map[string]reflect.Value{},
+		Funcs: map[string]reflect.Value{
+			"New": reflect.ValueOf(q.NewBuffer),
+		},
+		TypedConsts:   map[string]reg.TypedConst{},
+		UntypedConsts: map[string]reg.UntypedConst{},
 	})
 }
-
-var source = "package buffer\n\nimport \"sync\"\n\ntype Buffer []byte\n\nvar bufPool = sync.Pool{\n\tNew: func() any {\n\t\tb := make([]byte, 0, 1024)\n\t\treturn (*Buffer)(&b)\n\t},\n}\n\nfunc New() *Buffer {\n\treturn bufPool.Get().(*Buffer)\n}\n\nfunc (b *Buffer) Free() {\n\n\tconst maxBufferSize = 16 << 10\n\tif cap(*b) <= maxBufferSize {\n\t\t*b = (*b)[:0]\n\t\tbufPool.Put(b)\n\t}\n}\n\nfunc (b *Buffer) Reset() {\n\tb.SetLen(0)\n}\n\nfunc (b *Buffer) Write(p []byte) (int, error) {\n\t*b = append(*b, p...)\n\treturn len(p), nil\n}\n\nfunc (b *Buffer) WriteString(s string) (int, error) {\n\t*b = append(*b, s...)\n\treturn len(s), nil\n}\n\nfunc (b *Buffer) WriteByte(c byte) error {\n\t*b = append(*b, c)\n\treturn nil\n}\n\nfunc (b *Buffer) String() string {\n\treturn string(*b)\n}\n\nfunc (b *Buffer) Len() int {\n\treturn len(*b)\n}\n\nfunc (b *Buffer) SetLen(n int) {\n\t*b = (*b)[:n]\n}\n"

@@ -314,7 +314,10 @@ func (b *compilation) global(g *ssa.Global) (any, bool) {
 		panic(fmt.Errorf("stack: external %s has type %s; want %s", g, v.Type(), b.runtimeType(g.Type())))
 	}
 	if pkg, ok := b.compiler.ctx.Loader.Installed(g.Pkg.Pkg.Path()); !v.IsValid() && ok {
-		v = pkg.Vars[g.Name()]
+		v = hostbind.LocalGlobal(b.runtime, pkg, g.Name())
+		if !v.IsValid() {
+			v = pkg.Vars[g.Name()]
+		}
 	}
 	if !v.IsValid() {
 		if link := b.links.Global(g); link != nil {

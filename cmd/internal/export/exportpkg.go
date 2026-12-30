@@ -116,8 +116,13 @@ func exportPkg(pkg *Package, sname string, id string, tagList []string, fname st
 	if flagDirectCallsOnly {
 		tmpl = template_directcall
 	}
+	var hostPath string
 	if flagCustomPkg != "" {
-		pkg.Path = path.Clean(flagCustomPkg)
+		customPath := path.Clean(flagCustomPkg)
+		if customPath != pkg.Path && len(pkg.Source) == 0 {
+			hostPath = fmt.Sprintf("\n\t\tHostPath: %q,", pkg.Path)
+		}
+		pkg.Path = customPath
 		pkg.Name = path.Base(pkg.Path)
 	}
 	if flagExportLazy && !flagDirectCallsOnly {
@@ -167,6 +172,7 @@ func exportPkg(pkg *Package, sname string, id string, tagList []string, fname st
 	r := strings.NewReplacer("$PKGNAME", pkg.Name,
 		"$IMPORTS", strings.Join(imports, "\n"),
 		"$PKGPATH", pkg.Path,
+		"$HOSTPATH", hostPath,
 		"$DEPS", joinList(pkg.Deps),
 		"$NAMEDTYPES", joinList(pkg.NamedTypes),
 		"$INTERFACES", joinList(pkg.Interfaces),
@@ -207,7 +213,7 @@ import (
 func init() {$INIT
 	reg.RegisterPackage(&reg.Package {
 		Name: "$PKGNAME",
-		Path: "$PKGPATH",
+		Path: "$PKGPATH",$HOSTPATH
 		Deps: map[string]string{$DEPS},
 		Interfaces: map[string]reflect.Type{$INTERFACES},
 		NamedTypes: map[string]reflect.Type{$NAMEDTYPES},
@@ -255,7 +261,7 @@ var $TYPESNAME []byte
 func init() {$INIT
 	reg.RegisterPackage(&reg.Package {
 		Name: "$PKGNAME",
-		Path: "$PKGPATH",
+		Path: "$PKGPATH",$HOSTPATH
 		Deps: map[string]string{$DEPS},
 		Interfaces: map[string]reflect.Type{$INTERFACES},
 		NamedTypes: map[string]reflect.Type{$NAMEDTYPES},
@@ -284,7 +290,7 @@ import (
 func init() {$INIT
 	reg.RegisterPackage(&reg.Package {
 		Name: "$PKGNAME",
-		Path: "$PKGPATH",
+		Path: "$PKGPATH",$HOSTPATH
 		Deps: map[string]string{$DEPS},$EXT
 	})$DIRECTCALLS
 }
@@ -305,7 +311,7 @@ import (
 func init() {$INIT
 	reg.RegisterPackage(&reg.Package {
 		Name: "$PKGNAME",
-		Path: "$PKGPATH",
+		Path: "$PKGPATH",$HOSTPATH
 		Deps: map[string]string{$DEPS},
 		Interfaces: map[string]reflect.Type{$INTERFACES},
 		NamedTypes: map[string]reflect.Type{$NAMEDTYPES},
@@ -336,7 +342,7 @@ import (
 func init() {$INIT
 	reg.RegisterPackage(&reg.Package {
 		Name: "$PKGNAME",
-		Path: "$PKGPATH",
+		Path: "$PKGPATH",$HOSTPATH
 		Deps: map[string]string{$DEPS},
 		Source: source,$EXT
 	})$DIRECTCALLS

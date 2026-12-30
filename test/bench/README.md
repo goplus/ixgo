@@ -4,6 +4,7 @@ This directory contains the shared stack/bytecode benchmarks.
 
 - `perf_test.go`: Numeric, Host, HostPlain, Tick, Leaves, Copies, and Composite workloads.
 - `compare_test.go`: load, compile, startup, and run comparison cases.
+- `logging_test.go`: one interpreted call per operation, covering source-enabled log/text and slog/JSON output, discarded log output, and filtered slog calls. Run with `go test -run ^$ -bench ^BenchmarkLogging -benchmem -count=5 ./test/bench`.
 - `calls_test.go`: frame call, execution description, and stack compile benchmarks.
 - `workloads_test.go`: shared sources and compile helpers.
 

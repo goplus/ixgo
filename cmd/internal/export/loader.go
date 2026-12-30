@@ -392,8 +392,27 @@ func (p *Program) ExportPkg(path string, sname string) (*Package, error) {
 	pkgName := pkg.Name()
 	e := &Package{Name: pkgName, Path: pkgPath}
 	pkgName = sname
+	depMap := make(map[string]string)
+	for _, entry := range strings.Split(flagDepMap, ";") {
+		if entry == "" {
+			continue
+		}
+		host, target, ok := strings.Cut(entry, "=")
+		if !ok || host == "" || target == "" {
+			return nil, fmt.Errorf("invalid dependency mapping %q: want host=target", entry)
+		}
+		depMap[host] = target
+	}
+	deps := make(map[string]string)
 	for _, v := range pkg.Imports() {
-		e.Deps = append(e.Deps, fmt.Sprintf("%q: %q", v.Path(), v.Name()))
+		dep := v.Path()
+		if target := depMap[dep]; target != "" {
+			dep = target
+		}
+		deps[dep] = v.Name()
+	}
+	for dep, name := range deps {
+		e.Deps = append(e.Deps, fmt.Sprintf("%q: %q", dep, name))
 	}
 	if flagExportCode {
 		if err := p.ExportSource(e, info); err != nil {

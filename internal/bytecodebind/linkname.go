@@ -8,6 +8,7 @@ import (
 	bc "github.com/goplus/ixgo/internal/bytecode"
 	"github.com/goplus/ixgo/internal/hostbind"
 	"github.com/goplus/ixgo/internal/interp"
+	"github.com/goplus/ixgo/reg"
 )
 
 func bindLinks(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex, rt runtimeType, opts Options) (Options, error) {
@@ -110,7 +111,7 @@ func bindLinks(p *bc.Program, funcs []*interp.Function, dec *bc.TypeIndex, rt ru
 	return opts, nil
 }
 
-func bindGlobals(p *bc.Program, rt runtimeType, opts Options) (map[string]interp.Value, error) {
+func bindGlobals(i *interp.Interp, p *bc.Program, rt runtimeType, opts Options) (map[string]interp.Value, error) {
 	defs := make(map[string]bc.Global, len(p.Globals))
 	values := make(map[string]interp.Value, len(p.Globals))
 	active := make(map[string]bool)
@@ -139,6 +140,14 @@ func bindGlobals(p *bc.Program, rt runtimeType, opts Options) (map[string]interp
 		var addr reflect.Value
 		if opts.ResolveGlobal != nil {
 			addr, _ = opts.ResolveGlobal(name)
+		}
+		if !addr.IsValid() && g.Host {
+			if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
+				path, key := name[:dot], name[dot+1:]
+				if pkg, ok := reg.LookupPackage(path); ok {
+					addr = hostbind.LocalGlobal(i, pkg, key)
+				}
+			}
 		}
 		if !addr.IsValid() {
 			switch {

@@ -76,10 +76,7 @@ func callers(fr *interp.Frame, skip int, pcs []uintptr) int {
 	}
 	filtered := stackPC[:0]
 	for _, pc := range stackPC {
-		if f, _, ok := fr.Function.Interp.FindFunctionByPC(pc); ok && isWrapper(f.Metadata.Name) {
-			continue
-		}
-		if f, _, ok := fr.Function.Interp.FindFunctionByPC(pc); ok && f.Metadata.RuntimeName != f.Metadata.Name && f.Metadata.InterfaceThunk {
+		if f, _, ok := fr.Function.Interp.FindFunctionByPC(pc); ok && f.IsCallerWrapper() {
 			continue
 		}
 		filtered = append(filtered, pc)
@@ -100,10 +97,6 @@ func funcForPC(fr *interp.Frame, pc uintptr) *runtime.Func {
 		return f
 	}
 	return runtime.FuncForPC(pc)
-}
-
-func isWrapper(name string) bool {
-	return strings.HasSuffix(name, "$bound") || strings.HasSuffix(name, "$thunk")
 }
 
 func extractGoroutine() (string, bool) {

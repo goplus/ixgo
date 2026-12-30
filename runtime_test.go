@@ -8,6 +8,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/pkg/log"
+	xlog "github.com/goplus/ixgo/x/log"
 	"github.com/visualfc/gid"
 )
 
@@ -705,6 +706,55 @@ func captureLog(t *testing.T, fn func()) string {
 	defer log.SetOutput(old)
 	fn()
 	return output.String()
+}
+
+func TestLogCallerDepth(t *testing.T) {
+	var output bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&output)
+	xlog.SetOutput(&output)
+	defer log.SetOutput(old)
+	defer xlog.SetOutput(old)
+	func() {
+		ctx := ixgo.NewContext(ixgo.SupportMultipleInterp)
+		i, err := ctx.LoadInterp("testdata/log_caller.go", `package main
+import "log"
+func Run() {
+	l := log.New(log.Writer(), "custom: ", log.Llongfile)
+	l.Println("custom")
+	log.SetFlags(log.Llongfile)
+	log.Println("long")
+	log.SetFlags(log.Lshortfile)
+	log.Println("short")
+	log.Output(1, "output")
+}
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer i.UnsafeRelease()
+		if _, err = i.RunFunc("Run"); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("log output = %q, want 4 lines", output.String())
+	}
+	for _, line := range lines {
+		if !strings.Contains(line, "log_caller.go:") {
+			t.Fatalf("log line = %q, want source file", line)
+		}
+	}
+	if !strings.Contains(lines[0], "log_caller.go:5:") || !strings.Contains(lines[1], "log_caller.go:7:") || !strings.Contains(lines[2], "log_caller.go:9:") || !strings.Contains(lines[3], "log_caller.go:10:") {
+		t.Fatalf("log output = %q, want caller lines", output.String())
+	}
+	if !strings.Contains(lines[1], "testdata/log_caller.go:7:") {
+		t.Fatalf("long file log line = %q, want directory", lines[1])
+	}
+	if strings.Contains(lines[2], "/") {
+		t.Fatalf("short file log line = %q, want basename", lines[2])
+	}
 }
 
 func TestTracing(t *testing.T) {
