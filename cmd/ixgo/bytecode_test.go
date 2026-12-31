@@ -80,7 +80,7 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 		if err := os.WriteFile(src, []byte(source.code), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if source.name == "main.xgo" && !load.SupportGop {
+		if source.name == "main.xgo" && !load.SupportXGo {
 			for _, sub := range []string{"run", "build"} {
 				for _, input := range []string{src, dir} {
 					if got := check(2, ixgo, sub, input); !strings.Contains(got, "XGo source is not supported") {

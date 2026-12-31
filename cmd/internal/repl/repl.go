@@ -26,6 +26,7 @@ import (
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/cmd/internal/base"
 	"github.com/goplus/ixgo/cmd/internal/flags"
+	"github.com/goplus/ixgo/cmd/internal/load"
 	ixgoversion "github.com/goplus/ixgo/cmd/internal/version"
 	"github.com/goplus/ixgo/internal/buildtag"
 	"github.com/goplus/ixgo/repl"
@@ -50,6 +51,9 @@ var (
 func init() {
 	Cmd.Run = runCmd
 	flags.AddBackendFlag(flag)
+	if load.SupportXGo {
+		flag.BoolVar(&flagGoPlus, "xgo", true, "support XGo mode")
+	}
 	flag.BoolVar(&flagGoOnly, "go", false, "use Go mode only")
 	flag.BoolVar(&flagDumpInstr, "dump", false, "dump SSA instruction code")
 	flag.BoolVar(&flagTrace, "trace", false, "trace interpreter code")
@@ -84,8 +88,6 @@ Use ?pkg.symbol to dump pkg symbol information
 Use help to show help information
 Use exit or Ctrl-D to exit`
 
-var gopVersion string
-
 func welcomeGo() string {
 	var ext string
 	if buildtag.LLGo {
@@ -105,7 +107,7 @@ func runCmd(cmd *base.Command, args []string) {
 	var help string
 	welcome := welcomeGo()
 	if flagGoPlus {
-		welcome += " (XGo version " + gopVersion + ")"
+		welcome += " (XGo version " + load.XGoVersion() + ")"
 		help = helpGop
 	} else {
 		help = helpGo

@@ -26,9 +26,12 @@ import (
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
 	_ "github.com/goplus/ixgo/xgobuild/pkg"
+	"github.com/goplus/xgo/env"
 )
 
-const SupportGop = true
+const SupportXGo = true
+
+func XGoVersion() string { return env.Version() }
 
 func prepareXGo(ctx *ixgo.Context, path string, isDir bool) error {
 	if !isDir {

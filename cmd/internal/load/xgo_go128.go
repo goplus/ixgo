@@ -9,7 +9,9 @@ import (
 	"github.com/goplus/ixgo"
 )
 
-const SupportGop = false
+const SupportXGo = false
+
+func XGoVersion() string { return "" }
 
 func prepareXGo(*ixgo.Context, string, bool) error {
 	return errors.New("XGo source is not supported by this build of ixgo")
