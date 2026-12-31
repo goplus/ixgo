@@ -149,7 +149,10 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	c.Instructions = make([]interp.Instruction, 0, instructionCap)
 	c.Blocks = make([]interp.PC, 0, len(fn.Blocks))
 	positions = make([]token.Pos, 0, instructionCap)
-	instructions = make([]ssa.Instruction, 0, instructionCap)
+	needInstructions := options.Layout != nil || options.GC || options.EntryAfter != nil
+	if needInstructions {
+		instructions = make([]ssa.Instruction, 0, instructionCap)
+	}
 	var memoPCs map[ssa.Instruction]int
 	if options.Memo != nil && !options.Trace && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil && options.Enter == nil && options.Leave == nil {
 		memoPCs = make(map[ssa.Instruction]int)
@@ -217,7 +220,7 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 					pos = fn.Syntax().End()
 				}
 				positions = append(positions, pos)
-				if options.Layout != nil || options.GC || options.EntryAfter != nil {
+				if needInstructions {
 					instructions = append(instructions, instr)
 				}
 			}
