@@ -45,18 +45,22 @@ func importsUnsafe(file *ast.File) bool {
 // Other subtrees remain shared. The result is private only for mutations by
 // Rewrite; it is not a general-purpose AST clone.
 func Isolate(file *ast.File) *ast.File {
-	if !importsUnsafe(file) {
-		return file
+	hasUnsafe := importsUnsafe(file)
+	candidate := func(n ast.Node) bool {
+		if r, ok := n.(*ast.RangeStmt); ok {
+			return blankRangeOperand(r.Key) != r.Key || blankRangeOperand(r.Value) != r.Value
+		}
+		return hasUnsafe && unsafeLayoutCall(n)
 	}
 	// Only candidate files need
 	// traversal stacks and a replacement table.
 	for n := range ast.Preorder(file) {
-		if !unsafeLayoutCall(n) {
+		if !candidate(n) {
 			continue
 		}
 		paths := make(map[ast.Node]ast.Node)
 		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
-			if unsafeLayoutCall(n) {
+			if candidate(n) {
 				paths[n] = nil
 				for i := len(stack) - 1; i >= 0; i-- {
 					if _, marked := paths[stack[i]]; marked {
@@ -67,9 +71,32 @@ func Isolate(file *ast.File) *ast.File {
 			}
 			return true
 		})
-		return copyLayoutPath(file, paths).(*ast.File)
+		isolated := copyLayoutPath(file, paths).(*ast.File)
+		normalizeBlankRangeOperands(isolated)
+		return isolated
 	}
 	return file
+}
+
+// normalizeBlankRangeOperands removes parentheses around blank range operands.
+// x/tools/go/ssa expects the identifier node itself when lowering an omitted
+// range value.
+func normalizeBlankRangeOperands(file *ast.File) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		if r, ok := n.(*ast.RangeStmt); ok {
+			r.Key = blankRangeOperand(r.Key)
+			r.Value = blankRangeOperand(r.Value)
+		}
+		return true
+	})
+}
+
+// SSA recognizes only bare blank identifiers as omitted range operands.
+func blankRangeOperand(e ast.Expr) ast.Expr {
+	if id, ok := ast.Unparen(e).(*ast.Ident); ok && id.Name == "_" {
+		return id
+	}
+	return e
 }
 
 func unsafeLayoutCall(n ast.Node) bool {
@@ -146,12 +173,18 @@ func Rewrite(files []*ast.File, info *types.Info) {
 		return
 	}
 	for _, file := range files {
-		if !importsUnsafe(file) {
-			continue
-		}
+		hasUnsafe := importsUnsafe(file)
 		ast.Inspect(file, func(node ast.Node) bool {
+			if r, ok := node.(*ast.RangeStmt); ok {
+				if key := blankRangeOperand(r.Key); key != r.Key {
+					r.Key = key
+				}
+				if value := blankRangeOperand(r.Value); value != r.Value {
+					r.Value = value
+				}
+			}
 			call, ok := node.(*ast.CallExpr)
-			if !ok || len(call.Args) != 1 || info.Types[call].Value != nil {
+			if !hasUnsafe || !ok || len(call.Args) != 1 || info.Types[call].Value != nil {
 				return true
 			}
 			var id *ast.Ident
