@@ -75,6 +75,37 @@ jobs:
     - name: Test pkg patch
       run: go test -v ./test/patch/...
 
+  Test-Go128-Core:
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: 'off'
+    steps:
+    - uses: actions/checkout@v6
+
+    - uses: actions/setup-go@v6
+      with:
+        go-version: '1.28.0-rc.1'
+
+    - name: Test interpreter core
+      run: go test -race . ./backend/stack ./backend/bytecode/... ./internal/... ./transform/... ./load/... ./memo ./reg
+
+    - name: Test backend runtime
+      run: go test ./backend/runtime
+
+    - name: Test Go CLI
+      run: go test ./cmd/ixgo
+
+    - name: Install ixgo
+      run: go install ./cmd/ixgo
+
+    - name: Test $GOROOT/test with stack
+      id: stack-suite
+      run: go run ./cmd/ixgotest -backend=stack
+
+    - name: Test $GOROOT/test with bytecode
+      if: ${{ !cancelled() && steps.stack-suite.outcome != 'skipped' }}
+      run: go run ./cmd/ixgotest -backend=bytecode
+
   Test-Bytecode:
     runs-on: ubuntu-latest
     steps:

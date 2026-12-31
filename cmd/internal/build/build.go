@@ -36,7 +36,7 @@ import (
 // Cmd - ixgo build
 var Cmd = &base.Command{
 	UsageLine: "ixgo build [build flags] [-o program.ixbc [-compact]] [package]",
-	Short:     "compile a Go/XGo package",
+	Short:     "compile a source package",
 }
 
 var (
@@ -93,14 +93,11 @@ func buildCmd(cmd *base.Command, args []string) {
 		os.Exit(2)
 	}
 	var pkg *ssa.Package
+	if err := load.PrepareSource(ctx, path, isDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if isDir {
-		if load.SupportGop && load.IsGopProject(path) {
-			err := load.BuildGopDir(ctx, path)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-		}
 		pkg, err = ctx.LoadDir(path, false)
 	} else {
 		pkg, err = ctx.LoadFile(path, nil)

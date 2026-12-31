@@ -38,7 +38,7 @@ import (
 // Cmd - ixgo run
 var Cmd = &base.Command{
 	UsageLine: "ixgo run [build flags] [package or .ixbc file] [arguments...]",
-	Short:     "run a Go/XGo package or bytecode file",
+	Short:     "run a source package or bytecode file",
 }
 
 var (
@@ -93,14 +93,11 @@ func runCmd(cmd *base.Command, args []string) {
 	ctx.RunContext = context.TODO()
 	var pkg *ssa.Package
 	var input string
+	if err := load.PrepareSource(ctx, path, isDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if isDir {
-		if load.SupportGop && load.IsGopProject(path) {
-			err := load.BuildGopDir(ctx, path)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-		}
 		pkg, err = ctx.LoadDir(path, false)
 		input = path
 	} else {

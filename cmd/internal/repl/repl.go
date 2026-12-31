@@ -50,7 +50,6 @@ var (
 func init() {
 	Cmd.Run = runCmd
 	flags.AddBackendFlag(flag)
-	flag.BoolVar(&flagGoPlus, "xgo", true, "support XGo mode")
 	flag.BoolVar(&flagGoOnly, "go", false, "use Go mode only")
 	flag.BoolVar(&flagDumpInstr, "dump", false, "dump SSA instruction code")
 	flag.BoolVar(&flagTrace, "trace", false, "trace interpreter code")
@@ -85,10 +84,7 @@ Use ?pkg.symbol to dump pkg symbol information
 Use help to show help information
 Use exit or Ctrl-D to exit`
 
-var (
-	gopVersion    string
-	supportGoplus bool
-)
+var gopVersion string
 
 func welcomeGo() string {
 	var ext string
@@ -108,7 +104,7 @@ func runCmd(cmd *base.Command, args []string) {
 	}
 	var help string
 	welcome := welcomeGo()
-	if supportGoplus && flagGoPlus {
+	if flagGoPlus {
 		welcome += " (XGo version " + gopVersion + ")"
 		help = helpGop
 	} else {
@@ -155,7 +151,7 @@ func runCmd(cmd *base.Command, args []string) {
 	ctx.Backend = flags.Backend
 	r = repl.NewREPLContext(ctx)
 	r.SetUI(ui)
-	if supportGoplus && flagGoPlus {
+	if flagGoPlus {
 		r.SetFileName("main.xgo")
 	}
 	for {

@@ -1,3 +1,6 @@
+//go:build !go1.28
+// +build !go1.28
+
 /*
  * Copyright (c) 2022 The GoPlus Authors (goplus.org). All rights reserved.
  *
@@ -21,6 +24,6 @@ import (
 )
 
 func init() {
-	supportGoplus = true
+	flag.BoolVar(&flagGoPlus, "xgo", true, "support XGo mode")
 	gopVersion = env.Version()
 }
