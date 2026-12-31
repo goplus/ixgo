@@ -221,6 +221,9 @@ func NewContext(ctx *ixgo.Context) *Context {
 		ctx = ixgo.NewContext(0)
 	}
 	ctx.Mode |= ixgo.CheckGopOverloadFunc
+	if ctx.Mode&StaticLoad != 0 {
+		ctx.LoadAllAutoPatches()
+	}
 	c := &Context{Context: ctx, FileSet: token.NewFileSet(), Loader: ctx.Loader,
 		pkgs: make(map[string]*types.Package)}
 	if ctx.Mode&StaticLoad == 0 {
