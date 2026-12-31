@@ -8,6 +8,29 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// YieldNeedsRecover reports whether this synthetic loop body or a nested loop
+// body calls recover in the enclosing source function.
+func YieldNeedsRecover(fn *ssa.Function) bool {
+	if fn.Synthetic != "range-over-func yield" {
+		return false
+	}
+	for _, block := range fn.Blocks {
+		for _, instr := range block.Instrs {
+			if call, ok := instr.(*ssa.Call); ok {
+				if b, ok := call.Call.Value.(*ssa.Builtin); ok && b.Name() == "recover" {
+					return true
+				}
+			}
+		}
+	}
+	for _, child := range fn.AnonFuncs {
+		if YieldNeedsRecover(child) {
+			return true
+		}
+	}
+	return false
+}
+
 // SkipArrayRangeDeref identifies an unused SSA dereference in a range operand.
 func SkipArrayRangeDeref(load *ssa.UnOp) bool {
 	return skipUnusedArrayDeref(load) && !arrayPointerOperandHasEffectAfter(load.X, load.Pos(), nil)

@@ -14,17 +14,18 @@ Individual adapters can be enabled instead, for example:
 import _ "github.com/goplus/ixgo/directcall/strings"
 ```
 
-The generated files are kept for Go 1.25, 1.26, and 1.27. Regenerate one
+The generated files are kept for Go 1.25 through 1.28. Regenerate one
 version from the repository root with:
 
 ```sh
 go run ./directcall/gen.go 1.25
 go run ./directcall/gen.go 1.26
 go run ./directcall/gen.go 1.27
+GOTOOLCHAIN=go1.28rc1 go run ./directcall/gen.go 1.28
 ```
 
-The generator expects the matching toolchains at `~/golang/go1.25`,
-`~/golang/go1.26`, and `~/golang/go1.27`.
+The generator uses the running toolchain when its Go version matches the
+requested version. Otherwise it looks under `~/golang/go<version>`.
 
 ## Excluded packages
 

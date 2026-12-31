@@ -15,7 +15,7 @@ func conversions(condition bool):
 	*int32Sink = 2:int32
 	*uint8Sink = 2:uint8
 	*float32Sink = 2.9:float32
-	t16 = convert string <- int16 (-7:int16)                         string
+	t16 = convert string <- rune (-7:rune)                           string
 	*stringSink = t16
 	return
 

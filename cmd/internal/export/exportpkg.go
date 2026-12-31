@@ -133,6 +133,10 @@ func exportPkg(pkg *Package, sname string, id string, tagList []string, fname st
 		tmpl = strings.Replace(tmpl, "})", "}\n\t})", 1)
 	}
 
+	if flagArchSIMD && flagDirectCallsOnly && pkg.Path == "simd" {
+		tmpl = strings.Replace(tmpl, "func init() {", "func init() {\n defer registerBridgeMethods()", 1)
+	}
+
 	var ext string
 	if !flagDirectCallsOnly && len(pkg.Alias) != 0 && flagExportAlias {
 		imports = append(imports, `"github.com/goplus/ixgo/alias"`)

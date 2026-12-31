@@ -1,0 +1,40 @@
+// export by github.com/goplus/ixgo/cmd/qexp
+
+//go:build go1.28
+// +build go1.28
+
+package coverage
+
+import (
+	q "runtime/coverage"
+
+	"reflect"
+
+	"github.com/goplus/ixgo/reg"
+)
+
+func init() {
+	reg.RegisterPackageLazy("runtime/coverage", func() *reg.Package {
+		return &reg.Package{
+			Name: "coverage",
+			Path: "runtime/coverage",
+			Deps: map[string]string{
+				"internal/coverage/cfile": "cfile",
+				"io":                      "io",
+			},
+			Interfaces: map[string]reflect.Type{},
+			NamedTypes: map[string]reflect.Type{},
+			AliasTypes: map[string]reflect.Type{},
+			Vars:       map[string]reflect.Value{},
+			Funcs: map[string]reflect.Value{
+				"ClearCounters":    reflect.ValueOf(q.ClearCounters),
+				"WriteCounters":    reflect.ValueOf(q.WriteCounters),
+				"WriteCountersDir": reflect.ValueOf(q.WriteCountersDir),
+				"WriteMeta":        reflect.ValueOf(q.WriteMeta),
+				"WriteMetaDir":     reflect.ValueOf(q.WriteMetaDir),
+			},
+			TypedConsts:   map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{},
+		}
+	})
+}

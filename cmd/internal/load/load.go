@@ -19,6 +19,9 @@ package load
 import (
 	"os"
 	"path/filepath"
+	"slices"
+
+	"github.com/goplus/ixgo"
 )
 
 // IsDir checks a target path is dir or not.
@@ -28,6 +31,14 @@ func IsDir(target string) (bool, error) {
 		return false, err
 	}
 	return fi.IsDir(), nil
+}
+
+func PrepareSource(ctx *ixgo.Context, path string, isDir bool) error {
+	exts := []string{".xgo", ".gop", ".gox"}
+	if (isDir && ContainsExt(path, exts...)) || (!isDir && slices.Contains(exts, filepath.Ext(path))) {
+		return prepareXGo(ctx, path, isDir)
+	}
+	return nil
 }
 
 func ContainsExt(srcDir string, exts ...string) bool {

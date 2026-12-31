@@ -35,6 +35,7 @@ var (
 	flagCustomPkg       string
 	flagDepMap          string
 	flagBuildContext    string
+	flagArchSIMD        bool
 	flagCustomTags      string
 	flagBuildTags       string
 	flagExportFileName  string
@@ -80,6 +81,7 @@ func init() {
 	flag.StringVar(&flagExportDir, "outdir", "", "set export out dir")
 	flag.StringVar(&flagCustomPkg, "pkgpath", "", "set custom pkg path")
 	flag.StringVar(&flagDepMap, "depmap", "", "map registered dependency paths (host=target pairs separated by semicolons)")
+	flag.BoolVar(&flagArchSIMD, "archsimd-variants", false, "generate simd/archsimd bindings for each architecture API")
 	flag.StringVar(&flagBuildContext, "contexts", "", "set custom build contexts goos_goarch list. eg \"drawin_amd64 darwin_arm64\"")
 	flag.StringVar(&flagCustomTags, "addtags", "", "add custom tags, split by ;")
 	flag.StringVar(&flagBuildTags, "tags", "", "a comma-separated list of build tags")
@@ -219,6 +221,37 @@ func isSkipPkg(pkg string) bool {
 
 func Export(pkgs []string, ctxList []*build.Context) error {
 	log.Println("process", pkgs)
+	if flagArchSIMD {
+		var common []string
+		for _, pkg := range pkgs {
+			if pkg != "simd/archsimd" {
+				common = append(common, pkg)
+				continue
+			}
+			for _, target := range []struct{ os, arch, suffix, tags string }{
+				{"linux", "amd64", "amd64", "amd64"},
+				{"linux", "arm64", "arm64", "arm64"},
+				{"js", "wasm", "wasmx", "wasm wasm32"},
+				{"linux", "386", "other", "!amd64,!arm64,!wasm,!wasm32"},
+			} {
+				ctx := build.Default
+				ctx.GOOS, ctx.GOARCH = target.os, target.arch
+				ctx.BuildTags = strings.Split(flagBuildTags, ",")
+				prog := NewProgram(&ctx)
+				if err := prog.Load([]string{pkg}); err != nil {
+					return err
+				}
+				_, err := exportNamed(prog, pkg, flagExportFileName+"_"+target.suffix, append(customTags(), "// +build "+target.tags))
+				if err != nil {
+					return err
+				}
+			}
+		}
+		pkgs = common
+		if len(pkgs) == 0 {
+			return nil
+		}
+	}
 	if len(ctxList) == 0 {
 		return ExportPkgs(pkgs, nil)
 	}
@@ -261,6 +294,23 @@ func ExportPkgs(pkgs []string, ctx *build.Context) error {
 }
 
 func ExportPkg(prog *Program, pkg string, ctx *build.Context) (string, error) {
+	var fname string
+	if ctx != nil {
+		fname = flagExportFileName + "_" + ctx.GOOS + "_" + ctx.GOARCH
+	} else {
+		fname = flagExportFileName
+	}
+	return exportNamed(prog, pkg, fname, customTags())
+}
+
+func customTags() []string {
+	if flagCustomTags == "" {
+		return nil
+	}
+	return strings.Split(flagCustomTags, ";")
+}
+
+func exportNamed(prog *Program, pkg, fname string, tags []string) (string, error) {
 	if flagDirectCallsOnly && flagDirectCalls == "" {
 		return "", errors.New("-directcalls-only requires -directcalls")
 	}
@@ -273,16 +323,6 @@ func ExportPkg(prog *Program, pkg string, ctx *build.Context) (string, error) {
 	e, err := prog.ExportPkg(pkg, "q")
 	if err != nil {
 		return "", err
-	}
-	var tags []string
-	if flagCustomTags != "" {
-		tags = strings.Split(flagCustomTags, ";")
-	}
-	var fname string
-	if ctx != nil {
-		fname = flagExportFileName + "_" + ctx.GOOS + "_" + ctx.GOARCH
-	} else {
-		fname = flagExportFileName
 	}
 	data, err := exportPkg(e, "q", "", tags, fname)
 	if err != nil {

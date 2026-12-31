@@ -138,7 +138,9 @@ func BindBuiltinCall(name string, source obj.Source, argc int, async bool, inter
 		minArgs, maxArgs, results = 2, 2, 1
 	case "recover":
 		results, allowsAsync = 1, true
-	case "ssa:deferstack":
+	case "ixgo:recoverAt":
+		minArgs, maxArgs, results = 1, 1, 1
+	case "ssa:deferstack", "ixgo:recoverToken":
 		results = 1
 	case "ssa:wrapnilchk":
 		minArgs, maxArgs, results = 3, 3, 1
@@ -179,6 +181,10 @@ func (b *BuiltinCall) run(fr *interp.Frame, args []interp.Value, regs []obj.Regi
 	case "print", "println":
 		fr.Print(b.name == "println", b.interfaceArgs, args, regs)
 		return nil
+	case "ixgo:recoverAt":
+		return fr.RecoverAt(builtinArg(args, regs, 0))
+	case "ixgo:recoverToken":
+		return fr.RecoverToken()
 	case "recover":
 		return fr.Recover()
 	case "ssa:deferstack":

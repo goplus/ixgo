@@ -13,6 +13,29 @@ import (
 	"testing"
 )
 
+func TestParenthesizedBlankRangeOperands(t *testing.T) {
+	const src = `package p; func f(a [2]int) { for (_), (( _ )) = range a {} }`
+	original, err := parser.ParseFile(token.NewFileSet(), "p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt := func(f *ast.File) *ast.RangeStmt {
+		return f.Decls[0].(*ast.FuncDecl).Body.List[0].(*ast.RangeStmt)
+	}
+	file := Isolate(original)
+	Rewrite([]*ast.File{file}, &types.Info{})
+	for _, e := range []ast.Expr{stmt(file).Key, stmt(file).Value} {
+		if id, ok := e.(*ast.Ident); !ok || id.Name != "_" {
+			t.Fatalf("rewritten operand = %T", e)
+		}
+	}
+	for _, e := range []ast.Expr{stmt(original).Key, stmt(original).Value} {
+		if _, ok := e.(*ast.ParenExpr); !ok {
+			t.Fatalf("caller operand = %T", e)
+		}
+	}
+}
+
 func TestExternalLayoutPaths(t *testing.T) {
 	const src = `package main
 

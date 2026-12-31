@@ -33,7 +33,6 @@ import (
 	_ "github.com/goplus/ixgo/directcall"
 	_ "github.com/goplus/ixgo/memo"
 	_ "github.com/goplus/ixgo/pkg"
-	_ "github.com/goplus/ixgo/xgobuild/pkg"
 )
 
 func mainUsage() {

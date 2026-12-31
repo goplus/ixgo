@@ -75,6 +75,37 @@ jobs:
     - name: Test pkg patch
       run: go test -v ./test/patch/...
 
+  Test-Go128-Core:
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: 'off'
+    steps:
+    - uses: actions/checkout@v6
+
+    - uses: actions/setup-go@v6
+      with:
+        go-version: '1.28.0-rc.1'
+
+    - name: Test interpreter core
+      run: go test -race . ./backend/stack ./backend/bytecode/... ./internal/... ./transform/... ./load/... ./memo ./reg
+
+    - name: Test backend runtime
+      run: go test ./backend/runtime
+
+    - name: Test Go CLI
+      run: go test ./cmd/ixgo
+
+    - name: Install ixgo
+      run: go install ./cmd/ixgo
+
+    - name: Test $GOROOT/test with stack
+      id: stack-suite
+      run: go run ./cmd/ixgotest -backend=stack
+
+    - name: Test $GOROOT/test with bytecode
+      if: ${{ !cancelled() && steps.stack-suite.outcome != 'skipped' }}
+      run: go run ./cmd/ixgotest -backend=bytecode
+
   Test-Bytecode:
     runs-on: ubuntu-latest
     steps:
@@ -123,7 +154,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
-        go-tag: [go1.26.8, go1.27.1]
+        go-tag: [go1.26.8, go1.27.1, go1.28rc1]
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v6
@@ -134,7 +165,7 @@ jobs:
         go-version: '1.27.x'
 
     - name: Install iface_patch
-      run: go install github.com/goplus/reflectx/cmd/iface_patch@v1.8.6
+      run: go install github.com/goplus/reflectx/cmd/iface_patch@latest
 
     - name: Clone Go ${{ matrix.go-tag }}
       run: git clone --depth 1 --branch ${{ matrix.go-tag }} https://github.com/golang/go.git "$HOME/${{ matrix.go-tag }}"
@@ -152,7 +183,9 @@ jobs:
         export GOROOT="$HOME/${{ matrix.go-tag }}"
         export PATH="$GOROOT/bin:$PATH"
         go test -v -race -tags goplus.ifacefuncval .
-        go test -v -race -tags goplus.ifacefuncval ./xgobuild
+        if [[ "${{ matrix.go-tag }}" != go1.28rc1 ]]; then
+          go test -v -race -tags goplus.ifacefuncval ./xgobuild
+        fi
         go test -v -race -tags goplus.ifacefuncval ./transform/...
         go install -tags goplus.ifacefuncval -v ./cmd/ixgo
         ixgo test -v ./cmd/ixgotest/_data/iter

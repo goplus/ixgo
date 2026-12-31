@@ -9,7 +9,7 @@ var float64Sink float64
 var stringSink string
 
 func conversions(condition bool) {
-	signed, unsigned := int16(-7), uint16(255)
+	signed, unsigned := rune(-7), uint16(255)
 	float32Value, float64Value := float32(1.25), float64(2.9)
 	if condition {
 		signed, unsigned = -7, 255
@@ -27,7 +27,7 @@ func conversions(condition bool) {
 	int32Sink = int32(float64Value)
 	uint8Sink = uint8(float64Value)
 	float32Sink = float32(float64Value)
-	stringSink = string(signed)
+	stringSink = string(rune(signed))
 }
 
 func rejected(condition bool) {

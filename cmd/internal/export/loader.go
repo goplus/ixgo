@@ -489,7 +489,12 @@ func (p *Program) ExportPkg(path string, sname string) (*Package, error) {
 			if types.IsInterface(t.Type()) {
 				e.Interfaces = append(e.Interfaces, fmt.Sprintf("%q : reflect.TypeOf((*%v.%v)(nil)).Elem()", typeName, pkgName, typeName))
 			} else {
-				e.NamedTypes = append(e.NamedTypes, fmt.Sprintf("%q : reflect.TypeOf((*%v.%v)(nil)).Elem()", typeName, pkgName, typeName))
+				entry := fmt.Sprintf("%q : reflect.TypeOf((*%v.%v)(nil)).Elem()", typeName, pkgName, typeName)
+				e.NamedTypes = append(e.NamedTypes, entry)
+				// The compiler specializes portable SIMD types to differently named bridge types.
+				if pkgPath == "simd" {
+					e.AliasTypes = append(e.AliasTypes, entry)
+				}
 			}
 			if named, ok := t.Type().(*types.Named); ok {
 				if alias, ok := ma.aliasNamed(named, pkg); ok {

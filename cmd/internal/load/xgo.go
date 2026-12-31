@@ -1,3 +1,6 @@
+//go:build !go1.28
+// +build !go1.28
+
 /*
  * Copyright (c) 2022 The GoPlus Authors (goplus.org). All rights reserved.
  *
@@ -22,20 +25,21 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
+	_ "github.com/goplus/ixgo/xgobuild/pkg"
+	"github.com/goplus/xgo/env"
 )
 
-const (
-	SupportGop = true
-)
+const SupportXGo = true
 
-func BuildGopDir(ctx *ixgo.Context, path string) error {
+func XGoVersion() string { return env.Version() }
+
+func prepareXGo(ctx *ixgo.Context, path string, isDir bool) error {
+	if !isDir {
+		return nil
+	}
 	data, err := xgobuild.BuildDir(ctx, path)
 	if err != nil {
 		return err
 	}
 	return ioutil.WriteFile(filepath.Join(path, "xgo_autogen.go"), data, 0666)
-}
-
-func IsGopProject(dir string) bool {
-	return ContainsExt(dir, ".xgo", ".gop", ".gox")
 }

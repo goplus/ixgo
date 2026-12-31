@@ -1,0 +1,47 @@
+// export by github.com/goplus/ixgo/cmd/qexp
+
+//go:build go1.28
+// +build go1.28
+
+package fnv
+
+import (
+	q "hash/fnv"
+
+	"github.com/goplus/ixgo/reg"
+)
+
+func init() {
+	reg.RegisterDirectCalls("hash/fnv", map[string]reg.DirectCallAdapter{
+		"New128":  func_New128,
+		"New128a": func_New128a,
+		"New32":   func_New32,
+		"New32a":  func_New32a,
+		"New64":   func_New64,
+		"New64a":  func_New64a,
+	})
+}
+
+func func_New128(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New128())
+}
+
+func func_New128a(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New128a())
+}
+
+func func_New32(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New32())
+}
+
+func func_New32a(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New32a())
+}
+
+func func_New64(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New64())
+}
+
+func func_New64a(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.New64a())
+}

@@ -31,6 +31,7 @@ import (
 
 	"github.com/goplus/ixgo/internal/interp"
 	"github.com/goplus/ixgo/internal/obj"
+	"github.com/goplus/ixgo/internal/ssarules"
 	"github.com/goplus/ixgo/internal/ssatrace"
 	"golang.org/x/tools/go/ssa"
 )
@@ -92,6 +93,7 @@ type compiler struct {
 	registers    map[ssa.Value]register
 	extracts     map[*ssa.Extract]bool
 	elidedTuples []register
+	recoverToken register
 	childCache   bool
 	memoBound    bool
 	shortCalls   []shortCallSite
@@ -129,6 +131,12 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	}
 	for _, v := range fn.FreeVars {
 		c.reg(v)
+	}
+	c.recoverToken = -1
+	if ssarules.YieldNeedsRecover(fn) {
+		c.recoverToken = register(len(c.Stack))
+		c.Env++
+		c.Stack = append(c.Stack, nil)
 	}
 	var positions []token.Pos
 	var instructions []ssa.Instruction
@@ -594,8 +602,21 @@ func (c *compiler) lower(instr ssa.Instruction) (interp.Instruction, error) {
 		}
 		typ := c.options.Type(instr.Type())
 		result, captures := c.reg(instr), c.regs(instr.Bindings)
+		yield := ssarules.YieldNeedsRecover(instr.Fn.(*ssa.Function))
+		parentToken := c.recoverToken
+		size := len(captures)
+		if yield {
+			size++
+		}
 		return func(fr *frame) {
-			env := make([]value, len(captures))
+			env := make([]value, size)
+			if yield {
+				if parentToken >= 0 {
+					env[len(captures)] = fr.Get(parentToken)
+				} else {
+					env[len(captures)] = fr.RecoverToken()
+				}
+			}
 			for j, r := range captures {
 				env[j] = fr.Get(r)
 			}
@@ -776,6 +797,10 @@ func (c *compiler) lowerCall(instr *ssa.Call, roots []register) (interp.Instruct
 	result := c.reg(instr)
 	if builtin, ok := call.Value.(*ssa.Builtin); ok {
 		switch builtin.Name() {
+		case "recover":
+			if token := c.recoverToken; token >= 0 {
+				return func(fr *frame) { fr.Set(result, fr.RecoverAt(fr.Get(token))) }, nil
+			}
 		case "Sizeof", "Alignof", "Offsetof":
 			return c.layoutBuiltin(builtin.Name(), result, instr.Pos(), call.Args)
 		}

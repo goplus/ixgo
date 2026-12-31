@@ -1,0 +1,58 @@
+// export by github.com/goplus/ixgo/cmd/qexp
+
+//go:build go1.28
+// +build go1.28
+
+package gif
+
+import (
+	q "image/gif"
+
+	"go/constant"
+	"reflect"
+
+	"github.com/goplus/ixgo/reg"
+)
+
+func init() {
+	reg.RegisterPackageLazy("image/gif", func() *reg.Package {
+		return &reg.Package{
+			Name: "gif",
+			Path: "image/gif",
+			Deps: map[string]string{
+				"bufio":               "bufio",
+				"bytes":               "bytes",
+				"compress/lzw":        "lzw",
+				"errors":              "errors",
+				"fmt":                 "fmt",
+				"image":               "image",
+				"image/color":         "color",
+				"image/color/palette": "palette",
+				"image/draw":          "draw",
+				"internal/byteorder":  "byteorder",
+				"io":                  "io",
+				"math/bits":           "bits",
+			},
+			Interfaces: map[string]reflect.Type{},
+			NamedTypes: map[string]reflect.Type{
+				"GIF":     reflect.TypeOf((*q.GIF)(nil)).Elem(),
+				"Options": reflect.TypeOf((*q.Options)(nil)).Elem(),
+			},
+			AliasTypes: map[string]reflect.Type{},
+			Vars:       map[string]reflect.Value{},
+			Funcs: map[string]reflect.Value{
+				"Decode":       reflect.ValueOf(q.Decode),
+				"DecodeAll":    reflect.ValueOf(q.DecodeAll),
+				"DecodeConfig": reflect.ValueOf(q.DecodeConfig),
+				"Encode":       reflect.ValueOf(q.Encode),
+				"EncodeAll":    reflect.ValueOf(q.EncodeAll),
+			},
+			TypedConsts: map[string]reg.TypedConst{},
+			UntypedConsts: map[string]reg.UntypedConst{
+				"DisposalBackground": {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DisposalBackground))},
+				"DisposalNone":       {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DisposalNone))},
+				"DisposalPrevious":   {Typ: "untyped int", Value: constant.MakeInt64(int64(q.DisposalPrevious))},
+			},
+		}
+	})
+}

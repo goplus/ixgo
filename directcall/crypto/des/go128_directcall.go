@@ -1,0 +1,27 @@
+// export by github.com/goplus/ixgo/cmd/qexp
+
+//go:build go1.28
+// +build go1.28
+
+package des
+
+import (
+	q "crypto/des"
+
+	"github.com/goplus/ixgo/reg"
+)
+
+func init() {
+	reg.RegisterDirectCalls("crypto/des", map[string]reg.DirectCallAdapter{
+		"(*KeySizeError).Error": method_ptr_KeySizeError_Error,
+		"(KeySizeError).Error":  method_KeySizeError_Error,
+	})
+}
+
+func method_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult(q.KeySizeError.Error(reg.DirectCallArg[q.KeySizeError](ctx, 0)))
+}
+
+func method_ptr_KeySizeError_Error(ctx reg.DirectCallContext) {
+	ctx.SetResult((*q.KeySizeError).Error(reg.DirectCallArg[*q.KeySizeError](ctx, 0)))
+}

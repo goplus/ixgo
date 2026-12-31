@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goplus/ixgo/cmd/internal/load"
 )
 
 func TestBytecodeCLI(t *testing.T) {
@@ -77,6 +79,16 @@ func main() { fmt.Println(os.Args[1]); os.Exit(7) }
 		src := filepath.Join(dir, source.name)
 		if err := os.WriteFile(src, []byte(source.code), 0600); err != nil {
 			t.Fatal(err)
+		}
+		if source.name == "main.xgo" && !load.SupportXGo {
+			for _, sub := range []string{"run", "build"} {
+				for _, input := range []string{src, dir} {
+					if got := check(2, ixgo, sub, input); !strings.Contains(got, "XGo source is not supported") {
+						t.Fatalf("%s %s: %s", sub, input, got)
+					}
+				}
+			}
+			continue
 		}
 		for _, format := range [][]string{nil, {"-compact"}} {
 			path := filepath.Join(dir, "program.ixbc")

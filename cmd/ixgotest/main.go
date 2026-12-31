@@ -97,6 +97,16 @@ func init() {
 		if ver >= 27 {
 			gorootTestSkips["genmeth1.go"] = "buld ssa package error: assertion failed"
 		}
+		if ver >= 28 {
+			gorootTestSkips["abi/method_wrapper_notinheap.go"] = "requires compiler-generated not-in-heap method wrappers"
+			gorootTestSkips["fixedbugs/issue83465.go"] = "requires native goroutine stack addresses and allocator span placement"
+			gorootTestSkips["fixedbugs/issue83504.go"] = "tests gc-specific escape analysis for multi-assignment"
+			gorootTestSkips["fixedbugs/notinheap-splitstore.go"] = "requires compiler and GC not-in-heap pointer metadata"
+		}
+		if ver >= 28 && os.Getenv("GOEXPERIMENT") != "simd" {
+			gorootTestSkips["fixedbugs/issue81571.go"] = "requires GOEXPERIMENT=simd"
+			gorootTestSkips["fixedbugs/issue83803.go"] = "requires GOEXPERIMENT=simd"
+		}
 	case ver == 16:
 		gorootTestSkips["fixedbugs/issue7740.go"] = "BUG, const float"
 	case ver == 15:
@@ -194,7 +204,10 @@ type runfile struct {
 // $GOROOT/test/*.go runs
 func getGorootTestRuns() (dir string, run []runfile, runoutput []string) {
 	dir = filepath.Join(build.Default.GOROOT, "test")
-	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
 		if info.IsDir() {
 			if path == dir {
 				return nil
@@ -216,24 +229,37 @@ func getGorootTestRuns() (dir string, run []runfile, runoutput []string) {
 		}
 		data, err := ioutil.ReadFile(path)
 		if err != nil {
-			fmt.Printf("read %v error: %v\n", path, err)
-			return nil
+			return err
 		}
 		lines := strings.Split(string(data), "\n")
 		if len(lines) > 0 {
 			line := strings.TrimSpace(lines[0])
-			if line == "// run" || line == "// run -gcflags=-G=3" {
+			if line != "// run" && line != "// run -gcflags=-G=3" && line != "// runoutput" {
+				return nil
+			}
+			match, err := build.Default.MatchFile(filepath.Dir(path), info.Name())
+			if err != nil {
+				return err
+			}
+			if !match {
+				fmt.Println("Skip:", path, "build constraints")
+				return nil
+			}
+			if line != "// runoutput" {
 				rf := runfile{filePath: path}
 				if s, err := os.Stat(path[:len(path)-3] + ".out"); err == nil && !s.IsDir() {
 					rf.checkOut = true
 				}
 				run = append(run, rf)
-			} else if line == "// runoutput" {
+			} else {
 				runoutput = append(runoutput, path)
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		panic(err)
+	}
 	return
 }
 
@@ -242,7 +268,7 @@ func execRunoutput(input string) (string, error) {
 	cmd.Dir = filepath.Dir(filepath.Dir(input))
 	data, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %s", err, data)
 	}
 	fileName := filepath.Join(os.TempDir(), "tmp.go")
 	err = ioutil.WriteFile(fileName, data, 0666)
@@ -283,6 +309,7 @@ func main() {
 		file, err := execRunoutput(input)
 		if err != nil {
 			fmt.Printf("go run %v error, %v\n", input, err)
+			failures = append(failures, input)
 			continue
 		}
 		if !runCommand(*backend, file, false) {
