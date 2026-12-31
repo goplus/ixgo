@@ -32,8 +32,15 @@ func main() {
 	var name string
 	var fname string
 	switch ver {
+	case "go1.28":
+		tags = "//+build go1.28"
+		name = "go128_export"
+		fname = "go128_pkgs.go"
+	case "go1.27":
+		log.Println("syscall/js shares its Go 1.26 registration")
+		return
 	case "go1.26":
-		tags = "//+build go1.26"
+		tags = "//+build go1.26,!go1.28"
 		name = "go126_export"
 		fname = "go126_pkgs.go"
 	case "go1.25":

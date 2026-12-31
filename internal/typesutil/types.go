@@ -17,7 +17,6 @@
 package typesutil
 
 import (
-	"go/token"
 	"go/types"
 	"unsafe"
 )
@@ -28,19 +27,9 @@ import (
 // (parent) and contained (children) scopes. Objects may be inserted
 // and looked up by name. The zero value for Scope is a ready-to-use
 // empty scope.
-type Scope struct {
-	parent   *Scope
-	children []*Scope
-	number   int                     // parent.children[number-1] is this scope; 0 if there is no parent
-	elems    map[string]types.Object // lazily allocated
-	pos, end token.Pos               // scope extent; may be invalid
-	comment  string                  // for debugging only
-	isFunc   bool                    // set if this is a function scope (internal use only)
-}
-
 // ScopeDelete deletes an object from specified scope by its name.
 func ScopeDelete(s *types.Scope, name string) types.Object {
-	elems := (*Scope)(unsafe.Pointer(s)).elems
+	elems := (*Scope)(unsafe.Pointer(s)).elements()
 	if o, ok := elems[name]; ok {
 		delete(elems, name)
 		return o

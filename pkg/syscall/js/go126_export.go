@@ -1,7 +1,7 @@
 // export by github.com/goplus/ixgo/cmd/qexp
 
-//go:build go1.26 && js
-// +build go1.26,js
+//go:build go1.26 && !go1.28 && js
+// +build go1.26,!go1.28,js
 
 package js
 
