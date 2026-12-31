@@ -36,6 +36,9 @@ func NewImporter(ctx *Context) *Importer {
 }
 
 func (i *Importer) Import(path string) (ret *types.Package, err error) {
+	if i.ctx.autoPatches != nil {
+		i.ctx.loadAutoPatch(path)
+	}
 	if pkg, ok := i.pkgs[path]; ok {
 		return pkg, nil
 	}

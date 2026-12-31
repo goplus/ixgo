@@ -111,6 +111,9 @@ type Context struct {
 	Builder       *SSABuilder               // ssa builder
 	evalMode      bool                      // eval mode
 	loadPkgMu     sync.Mutex                // load pkg mutex
+	autoPatches   map[string][]interface{}  // unparsed process-wide source patches
+	autoLoaded    map[string]bool           // patches loaded into source packages
+	autoPatchMu   sync.Mutex                // protects autoPatches
 	MethodChecker MethodChecker             // method checker
 }
 
@@ -218,14 +221,14 @@ func NewContext(mode Mode) *Context {
 	ctx.Builder = NewSSABuilder(ctx)
 
 	if mode&DisableAutoLoadPatchs == 0 {
+		ctx.autoPatches = make(map[string][]interface{})
+		ctx.autoLoaded = make(map[string]bool)
 		reg.RangePatches(func(path string, srcs []interface{}) {
-			for _, src := range srcs {
-				err := ctx.RegisterPatch(path, src)
-				if err != nil {
-					log.Printf("import patch %v failed: %v\n", path, err)
-				}
-			}
+			ctx.autoPatches[path] = srcs
 		})
+		// Patches are parsed when their package is imported. Consumers that
+		// need eager loading, such as xgobuild, load them through Import.
+		// Imported packages trigger parsing on demand.
 	}
 	if mode&OptionLoadRutimeImethod != 0 {
 		ctx.MethodChecker = runtimeChecker
@@ -374,6 +377,34 @@ func (ctx *Context) NestedMap() map[*types.Named]int {
 }
 
 func (ctx *Context) RegisterPatch(pkg string, src interface{}) error {
+	return ctx.registerPatch(pkg, src)
+}
+
+// LoadAllAutoPatches eagerly parses all registered source patches.
+// It is used by static loaders that cannot import packages dynamically.
+func (ctx *Context) LoadAllAutoPatches() {
+	for pkg := range ctx.autoPatches {
+		ctx.loadAutoPatch(pkg)
+	}
+}
+
+func (ctx *Context) loadAutoPatch(pkg string) {
+	ctx.autoPatchMu.Lock()
+	if ctx.autoLoaded[pkg] {
+		ctx.autoPatchMu.Unlock()
+		return
+	}
+	srcs := ctx.autoPatches[pkg]
+	ctx.autoLoaded[pkg] = true
+	ctx.autoPatchMu.Unlock()
+	for _, src := range srcs {
+		if err := ctx.registerPatch(pkg, src); err != nil {
+			log.Printf("import patch %v failed: %v\n", pkg, err)
+		}
+	}
+}
+
+func (ctx *Context) registerPatch(pkg string, src interface{}) error {
 	// Patch files are type-checked by go/types without building a separate
 	// object graph when a context is created.
 	file, err := ctx.parseFile(pkg+"_patch.go", src, parser.ParseComments|parser.SkipObjectResolution)
