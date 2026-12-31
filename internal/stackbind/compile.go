@@ -142,6 +142,14 @@ func CompileBody(target *interp.Function, fn *ssa.Function, options Options) err
 	var instructions []ssa.Instruction
 	var returns []int
 	var traceInstructions []string
+	instructionCap := 0
+	for _, block := range fn.Blocks {
+		instructionCap += len(block.Instrs)
+	}
+	c.Instructions = make([]interp.Instruction, 0, instructionCap)
+	c.Blocks = make([]interp.PC, 0, len(fn.Blocks))
+	positions = make([]token.Pos, 0, instructionCap)
+	instructions = make([]ssa.Instruction, 0, instructionCap)
 	var memoPCs map[ssa.Instruction]int
 	if options.Memo != nil && !options.Trace && options.Tracker == nil && options.Observe == nil && options.Debug == nil && options.EvalCall == nil && options.Enter == nil && options.Leave == nil {
 		memoPCs = make(map[ssa.Instruction]int)
