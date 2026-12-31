@@ -4763,6 +4763,66 @@ func TestInterpRecoverFixtures(t *testing.T) {
 	}
 }
 
+func TestRangeFuncYieldRecover(t *testing.T) {
+	src := `package main
+
+import "runtime"
+
+func grow(n int) {
+	var buf [1024]byte
+	if n > 0 { grow(n-1) }
+	runtime.KeepAlive(&buf)
+}
+
+func once(yield func() bool) { yield() }
+
+func afterGC(yield func() bool) {
+	grow(256)
+	runtime.GC()
+	yield()
+}
+
+func worker(yield func() bool) {
+	done := make(chan bool)
+	go func() { done <- yield() }()
+	<-done
+}
+
+func duringPanic(yield func() bool) {
+	defer func() { if recover() != "iterator" { panic("lost iterator panic") } }()
+	defer yield()
+	panic("iterator")
+}
+
+func helper() any {
+	for range once { return recover() }
+	return nil
+}
+
+func main() {
+	defer func() {
+		for range duringPanic {
+			if recover() != nil { panic("recovered while iterator was panicking") }
+		}
+		for range worker {
+			if recover() != nil { panic("recovered on another goroutine") }
+		}
+		for range once {
+			if helper() != nil { panic("recovered in helper") }
+			if func() any { return recover() }() != nil { panic("recovered in closure") }
+			for range afterGC {
+				if recover() != "outer" || recover() != nil { panic("nested recover") }
+			}
+		}
+	}()
+	panic("outer")
+}
+`
+	if _, err := ixgo.RunFile("main.go", src, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRangeFuncYieldDefer(t *testing.T) {
 	src := `package main
 

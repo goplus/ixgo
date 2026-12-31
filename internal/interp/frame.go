@@ -367,12 +367,37 @@ func (fr *Frame) runDeferList(d *Defer) {
 // for an outer panic.
 func (fr *Frame) RecoverDeferred() { fr.Recover() }
 
-// Recover returns the active panic value in the current frame.
-func (fr *Frame) Recover() Value {
+// RecoverToken identifies the panic a direct recover in this frame may consume.
+func (fr *Frame) RecoverToken() *Panic {
 	if fr.Function.Interp.config.DisableRecover || fr.Panic.active() || fr.Caller == nil || !fr.Caller.Panic.active() {
 		return nil
 	}
-	p := fr.Caller.Panic
+	return fr.Caller.Panic
+}
+
+// RecoverAt consumes the captured panic only if it is current on this goroutine.
+func (fr *Frame) RecoverAt(token Value) Value {
+	p, _ := token.(*Panic)
+	if p != nil {
+		for f := fr; f != nil; f = f.Caller {
+			if current := f.Panic; current.active() {
+				if current == p {
+					return p.recoverValue()
+				}
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// Recover returns the active panic value in the current frame.
+func (fr *Frame) Recover() Value { return fr.RecoverToken().recoverValue() }
+
+func (p *Panic) recoverValue() Value {
+	if p == nil {
+		return nil
+	}
 	switch p.Value.(type) {
 	case goexitSignal, exitPanic:
 		return nil

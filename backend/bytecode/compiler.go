@@ -381,6 +381,7 @@ type functionCompiler struct {
 	extracts        map[*ssa.Extract]bool
 	sourceInstrs    []ssa.Instruction
 	collectSource   bool
+	recoverToken    obj.Register
 	deferredResults []*ssa.Alloc
 	err             error
 }
@@ -446,6 +447,12 @@ func (f *functionCompiler) compile() error {
 	}
 	for _, v := range fn.FreeVars {
 		f.reg(v)
+	}
+	f.recoverToken = -1
+	if ssarules.YieldNeedsRecover(fn) {
+		f.recoverToken = obj.Register(len(f.code.Stack))
+		f.code.Env++
+		f.code.Stack = append(f.code.Stack, bc.Value{Kind: bc.ValueNil})
 	}
 	if outerDefers && !hasRunDefers && f.code.Results != 0 {
 		// Synthetic RunDefers must reload named results that user defers can change.
@@ -745,6 +752,16 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 		for _, b := range v.Bindings {
 			a.Registers = append(a.Registers, f.reg(b))
 		}
+		if ssarules.YieldNeedsRecover(v.Fn.(*ssa.Function)) {
+			token := f.recoverToken
+			if token < 0 {
+				token = obj.Register(len(f.code.Stack))
+				f.code.Stack = append(f.code.Stack, bc.Value{Kind: bc.ValueNil})
+				call := bc.CallAux{Kind: obj.CallKind(2), Name: "ixgo:recoverToken", Target: -1, DeferStack: -1}
+				f.appendSynthetic(bc.Instruction{Op: obj.OpCall, Result: token, RuntimeResult: token, RuntimeBound: true, Source: d.Source, Aux: bc.PackAux(bc.Aux{Kind: bc.AuxBuiltinCall, Call: call})}, v.Pos())
+			}
+			a.Registers = append(a.Registers, token)
+		}
 		return true
 	case *ssa.Call:
 		call, op = &v.Call, obj.OpCall
@@ -791,6 +808,10 @@ func (f *functionCompiler) lowerCall(in ssa.Instruction, d *bc.Instruction, a *b
 	if b, ok := call.Value.(*ssa.Builtin); ok {
 		ca.Kind = obj.CallKind(2)
 		ca.Name = b.Name()
+		if op == obj.OpCall && ca.Name == "recover" && f.recoverToken >= 0 {
+			ca.Name = "ixgo:recoverAt"
+			ca.Arguments = []obj.Register{f.recoverToken}
+		}
 		a.Kind, a.Call = bc.AuxBuiltinCall, ca
 		a.InterfaceArgs = builtinInterfaceArgs(b.Name(), call.Args)
 		return true
