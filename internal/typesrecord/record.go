@@ -701,6 +701,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 	pathPrefixes := methodPathPrefixes{typ: typ}
 	numMethods := len(methods)
 	ms := make([]reflectx.Method, numMethods)
+	var binds []reflectx.MethodBind
 	// Only the struct case of reflectx.setupMethodTables applies to promoted
 	// methods: a struct containing just one pointer needs a distinct wrapper.
 	onePtr := typ.Kind() == reflect.Struct && typ.NumField() == 1 && typ.Field(0).Type.Kind() == reflect.Ptr
@@ -734,6 +735,13 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 				onePtr:   onePtr,
 			}
 			if r.isNativeMethodReceiver(rtyp, rt) {
+				if reflectx.SupportMethodBind && rt.Kind() != reflect.Interface {
+					if binds == nil {
+						binds = make([]reflectx.MethodBind, numMethods)
+					}
+					// The last selection index identifies the method, not a field.
+					binds[i] = reflectx.MethodBind{Receiver: rt, Index: idx[:len(idx)-1], Indirect: indirect}
+				}
 				actual, ok := mfnMap.Load(key)
 				if !ok {
 					v := &mfnValue{
@@ -772,7 +780,12 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		ms[i].Local = local
 	}
 	rctxMethodMu.Lock()
-	err := r.Context.SetRawMethods(typ, ms)
+	var err error
+	if reflectx.SupportMethodBind && binds != nil {
+		err = r.Context.SetRawMethodsEx(typ, ms, binds)
+	} else {
+		err = r.Context.SetRawMethods(typ, ms)
+	}
 	rctxMethodMu.Unlock()
 	if err != nil {
 		log.Fatalf("SetRawMethods %v err, %v\n", typ, err)
