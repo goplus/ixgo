@@ -10,6 +10,8 @@ github.com/goplus/reflectx v1.8.7 h1:/s0qTp3ifJ05DzeessDj470yt0fq7MSuz29/gAV83zE
 github.com/goplus/reflectx v1.8.7/go.mod h1:EXX8KSPTmnb2W1PfyVkDC0Qwet0lYX2h2/S06Vhwrhw=
 github.com/goplus/reflectx v1.8.8-0.20270101141646-3114e0e24919 h1:nq6t4uiCPZO7zbOVTzewqTaTPF8gfsoUogWiTvritww=
 github.com/goplus/reflectx v1.8.8-0.20270101141646-3114e0e24919/go.mod h1:EXX8KSPTmnb2W1PfyVkDC0Qwet0lYX2h2/S06Vhwrhw=
+github.com/goplus/reflectx v1.8.8-0.20270102134524-3a91c125a16a h1:qHSYNmZXWqPgZh7eCPnXq/bLR7aLZGomjMSArYASlQc=
+github.com/goplus/reflectx v1.8.8-0.20270102134524-3a91c125a16a/go.mod h1:EXX8KSPTmnb2W1PfyVkDC0Qwet0lYX2h2/S06Vhwrhw=
 github.com/goplus/xgo v1.8.0 h1:lXHs6Nz62XW2SY9qQxEQkvDuXp4GQ4ImnId63aP5QRQ=
 github.com/goplus/xgo v1.8.0/go.mod h1:V7u8JrO69w3ybeeCcI//NL1LG1oZV/ZA1DCbweT4JXc=
 github.com/mattn/go-runewidth v0.0.3 h1:a+kO+98RDGEfo6asOGMmpodZq4FNtnGP54yps8BzLR4=
