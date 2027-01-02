@@ -4245,6 +4245,35 @@ func main() {}
 	callPromotedString(t, "trailing", objB, os.FileMode(22).String())
 }
 
+func TestPromotedMethodNativeReadCloser(t *testing.T) {
+	const src = `package main
+import "bytes"
+type Wrapper struct {
+	bytes.Buffer
+	Closed bool
+}
+func (w *Wrapper) Close() error { w.Closed = true; return nil }
+func New() any {
+	w := new(Wrapper)
+	w.WriteString("hybrid")
+	return w
+}
+func main() {}`
+	interp, obj := loadPromotedWrapper(t, src)
+	defer interp.UnsafeRelease()
+	rc := obj.(io.ReadCloser)
+	data, err := io.ReadAll(rc)
+	if err != nil || string(data) != "hybrid" {
+		t.Fatalf("ReadAll = %q, %v", data, err)
+	}
+	if err := rc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.ValueOf(obj).Elem().FieldByName("Closed").Bool() {
+		t.Fatal("interpreted Close did not update the receiver")
+	}
+}
+
 // Receiver layouts coexist in one interpreter: the single-pointer wrapper
 // needs its own interface adapter, while trailing-field variants can share one.
 func TestPromotedMethodReceiverStorage(t *testing.T) {
