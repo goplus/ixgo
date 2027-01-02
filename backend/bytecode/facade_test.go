@@ -341,6 +341,51 @@ func Run() int { v:=struct{N}{21}; return call(v)+call(&v) }`
 	}
 }
 
+func TestNormalizedGenericHostNameCollision(t *testing.T) {
+	type Host struct{ Hidden int }
+	for _, pkg := range []*reg.Package{
+		{Name: "mixed", Path: "example.org/bytecode/localgeneric",
+			NamedTypes: map[string]reflect.Type{"Host": reflect.TypeOf(Host{})},
+			Source: `package mixed
+ type Host struct{ Hidden int }
+ func Value() int {
+  type Host[T any] struct{ A, B T }
+  return Host[int]{1, 41}.B + 1
+ }`},
+		{Name: "mixed", Path: "example.org/bytecode/packagegeneric",
+			Vars: map[string]reflect.Value{"Other": reflect.ValueOf(new(Host))},
+			Source: `package mixed
+ type Host[T any] struct{ A, B T }
+ func Value() int { return Host[int]{1, 41}.B + 1 }`},
+	} {
+		reg.RegisterPackage(pkg)
+		imp := `import mixed "` + pkg.Path + `"`
+		t.Run(pkg.Path+"/source", func(t *testing.T) {
+			ctx := ixgo.NewContext(0)
+			ctx.Backend = "bytecode"
+			i, err := ctx.LoadInterp("main.go", "package main\n"+imp+"\nfunc Run() int { return mixed.Value() }")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.UnsafeRelease()
+			if got, err := i.RunFunc("Run"); err != nil || got != 42 {
+				t.Fatalf("Run = %v, %v; want 42", got, err)
+			}
+		})
+		t.Run(pkg.Path+"/repl", func(t *testing.T) {
+			ctx := ixgo.NewContext(0)
+			ctx.Backend = "bytecode"
+			r := ixgo.NewRepl(ctx)
+			if _, _, err := r.Eval(imp); err != nil {
+				t.Fatal(err)
+			}
+			if _, got, err := r.Eval("mixed.Value()"); err != nil || len(got) != 1 || got[0].Value != 42 {
+				t.Fatalf("Eval = %v, %v; want 42", got, err)
+			}
+		})
+	}
+}
+
 type indirectHostReceiver int
 
 func (r *indirectHostReceiver) Value() int { return int(*r) }

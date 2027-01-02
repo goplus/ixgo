@@ -127,13 +127,21 @@ func (c *Compiler) linkTypes(p *Program, dec *bc.TypeIndex, enc *bc.TypeEncoder,
 				continue
 			}
 			id := bc.TypeID(index + 1)
-			if rt, ok := loader.LookupReflect(enc.Type(id)); ok {
-				decoded, err := dec.Type(id)
-				if err != nil {
-					return nil, err
-				}
-				native[decoded] = rt
+			src := enc.Type(id)
+			rt, ok := loader.LookupReflect(src)
+			if !ok {
+				continue
 			}
+			// LookupReflect can match by name alone. Only transfer a binding
+			// that maps back to this source type.
+			if original, ok := loader.LookupTypes(rt); !ok || !types.Identical(original, src) {
+				continue
+			}
+			decoded, err := dec.Type(id)
+			if err != nil {
+				return nil, err
+			}
+			native[decoded] = rt
 		}
 		lookup = func(t types.Type) (reflect.Type, bool) {
 			if rt := native[t]; rt != nil {
