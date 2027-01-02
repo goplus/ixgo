@@ -719,7 +719,7 @@ func (r *TypesRecord) setMethods(typ reflect.Type, methods []*types.Selection) {
 		idx := methods[i].Index()
 		var mid int
 		local := false
-		if r.CheckXGo && IsXGoOverloadFunc(sig) {
+		if r.CheckXGo && typesutil.IsXGoOverloadFunc(sig) {
 			mid = -1
 		} else if len(idx) > 1 {
 			indirect := methods[i].Indirect()
@@ -789,25 +789,6 @@ func toReflectChanDir(d types.ChanDir) reflect.ChanDir {
 		return reflect.RecvDir
 	}
 	return 0
-}
-
-const (
-	overloadArgs = "__xgo_overload_args__"
-)
-
-func IsXGoOverloadFunc(sig *types.Signature) bool {
-	if sig.Params().Len() == 1 {
-		if param := sig.Params().At(0); param.Name() == overloadArgs {
-			if typ, ok := param.Type().(*types.Interface); ok && typ.NumExplicitMethods() == 1 {
-				if sig, ok := typ.ExplicitMethod(0).Type().(*types.Signature); ok {
-					if recv := sig.Recv(); recv != nil {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
 
 // BindType records a runtime type resolved by the bytecode linker.

@@ -50,3 +50,20 @@ func SetVarType(obj *types.Var, typ types.Type) {
 }
 
 // -----------------------------------------------------------------------------
+
+const overloadArgs = "__xgo_overload_args__"
+
+// IsXGoOverloadFunc reports whether sig carries XGo compile-time overload metadata.
+func IsXGoOverloadFunc(sig *types.Signature) bool {
+	if sig.Params().Len() != 1 {
+		return false
+	}
+	param := sig.Params().At(0)
+	iface, ok := param.Type().(*types.Interface)
+	if param.Name() != overloadArgs || !ok || iface.NumExplicitMethods() != 1 {
+		return false
+	}
+	marker := iface.ExplicitMethod(0)
+	recv := marker.Signature().Recv()
+	return marker.Name() == "_" && recv != nil && !types.IsInterface(recv.Type())
+}

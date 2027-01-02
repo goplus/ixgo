@@ -26,6 +26,7 @@ import (
 	"github.com/goplus/ixgo/internal/ssalink"
 	"github.com/goplus/ixgo/internal/ssarules"
 	"github.com/goplus/ixgo/internal/ssatrace"
+	"github.com/goplus/ixgo/internal/typesutil"
 	"github.com/goplus/ixgo/load"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
@@ -100,27 +101,64 @@ func (c *Compiler) Load(r io.Reader, validate bool) (*interp.Interp, error) {
 
 // Link binds a decoded bytecode program to the compiler context.
 // Call RunInit before running package code.
-func (c *Compiler) Link(p *Program) (*interp.Interp, error) { return c.linkWithOptions(p, nil) }
+func (c *Compiler) Link(p *Program) (*interp.Interp, error) { return c.linkWithOptions(p, nil, nil) }
 
-func (c *Compiler) linkWithOptions(p *Program, configure func(*bytecodebind.Options)) (*interp.Interp, error) {
+func (c *Compiler) linkWithOptions(p *Program, enc *bc.TypeEncoder, configure func(*bytecodebind.Options)) (*interp.Interp, error) {
 	dec, err := bc.ValidateTypes(p)
 	if err != nil {
 		return nil, err
 	}
-	return c.linkTypes(p, &dec.TypeIndex, configure)
+	return c.linkTypes(p, &dec.TypeIndex, enc, configure)
 }
 
-func (c *Compiler) linkTypes(p *Program, dec *bc.TypeIndex, configure func(*bytecodebind.Options)) (*interp.Interp, error) {
+func (c *Compiler) linkTypes(p *Program, dec *bc.TypeIndex, enc *bc.TypeEncoder, configure func(*bytecodebind.Options)) (*interp.Interp, error) {
 	mode := ixgo.Mode(p.Mode)
 	if mode&ixgo.DisableRecover != c.ctx.Mode&ixgo.DisableRecover || p.GC != (c.ctx.Mode&ixgo.ExperimentalSupportGC != 0) {
 		return nil, fmt.Errorf("bytecode: incompatible structural mode")
 	}
 	ctx := c.ctx
 	loader := ctx.Loader
+	lookup := loader.LookupReflect
+	if enc != nil {
+		// Normalization replaces source types but preserves their bytecode IDs.
+		native := make(map[types.Type]reflect.Type)
+		for index, node := range p.Types.Types {
+			if node.Kind != bc.TypeNamed {
+				continue
+			}
+			id := bc.TypeID(index + 1)
+			src := enc.Type(id)
+			rt, ok := loader.LookupReflect(src)
+			if !ok {
+				continue
+			}
+			// LookupReflect can match by name alone. Only transfer a binding
+			// that maps back to this source type.
+			if original, ok := loader.LookupTypes(rt); !ok || !types.Identical(original, src) {
+				continue
+			}
+			decoded, err := dec.Type(id)
+			if err != nil {
+				return nil, err
+			}
+			native[decoded] = rt
+		}
+		lookup = func(t types.Type) (reflect.Type, bool) {
+			if rt := native[t]; rt != nil {
+				return rt, true
+			}
+			if ptr, ok := t.(*types.Pointer); ok {
+				if rt := native[ptr.Elem()]; rt != nil {
+					return reflect.PointerTo(rt), true
+				}
+			}
+			return loader.LookupReflect(t)
+		}
+	}
 	return bytecodelink.Bind(p, dec, bytecodelink.Host{
 		Config:    c.Config,
 		Import:    func(path string) error { _, err := loader.Import(path); return err },
-		Installed: loader.Installed, ReflectType: loader.LookupReflect,
+		Installed: loader.Installed, ReflectType: lookup,
 		External: func(name string) (reflect.Value, bool) {
 			if c.ResolveHost != nil {
 				if v, ok := c.ResolveHost(name); ok {
@@ -161,10 +199,12 @@ type sourceCompiler struct {
 	trace          bool
 }
 
-func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) { return c.lowerWithLayout(pkg, nil) }
+func (c *Compiler) lower(pkg *ssa.Package) (*bc.Program, error) {
+	return c.lowerWithLayout(pkg, bc.NewTypeEncoder(), nil)
+}
 
-func (c *Compiler) lowerWithLayout(pkg *ssa.Package, layout func(int, *functionCompiler)) (*bc.Program, error) {
-	p, err := c.lowerSource(pkg, bc.NewTypeEncoder(), layout, nil, nil)
+func (c *Compiler) lowerWithLayout(pkg *ssa.Package, enc *bc.TypeEncoder, layout func(int, *functionCompiler)) (*bc.Program, error) {
+	p, err := c.lowerSource(pkg, enc, layout, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +369,7 @@ func (s *sourceCompiler) methods(t types.Type) {
 	for n := 0; n < set.Len(); n++ {
 		sel := set.At(n)
 		obj := sel.Obj().(*types.Func)
-		if obj.Signature().TypeParams().Len() != 0 {
+		if obj.Signature().TypeParams().Len() != 0 || typesutil.IsXGoOverloadFunc(obj.Signature()) {
 			continue
 		}
 		if !obj.Exported() && len(sel.Index()) > 1 {

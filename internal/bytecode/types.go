@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/goplus/ixgo/internal/typesutil"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -247,7 +248,7 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			for i := 0; i < t.NumMethods(); i++ {
 				m := t.Method(i)
 				// A generic method is instantiated at its use site and has no runtime method entry.
-				if m.Signature().TypeParams().Len() == 0 {
+				if m.Signature().TypeParams().Len() == 0 && !typesutil.IsXGoOverloadFunc(m.Signature()) {
 					n.Methods = append(n.Methods, e.method(m))
 				} else {
 					e.needsDecodedGraph = true
@@ -261,7 +262,12 @@ func (e *TypeEncoder) Add(t types.Type) TypeID {
 			}
 			n.Kind, n.Implicit = TypeInterface, t.IsImplicit()
 			for i := 0; i < t.NumExplicitMethods(); i++ {
-				n.Methods = append(n.Methods, e.method(t.ExplicitMethod(i)))
+				m := t.ExplicitMethod(i)
+				if typesutil.IsXGoOverloadFunc(m.Signature()) {
+					e.needsDecodedGraph = true
+					continue
+				}
+				n.Methods = append(n.Methods, e.method(m))
 			}
 			for i := 0; i < t.NumEmbeddeds(); i++ {
 				n.Embeddeds = append(n.Embeddeds, e.Add(t.EmbeddedType(i)))
