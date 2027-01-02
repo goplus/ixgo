@@ -94,7 +94,8 @@ func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config int
 	captures := make(map[int]map[int][]bc.TypeID)
 	var callbacks callbackSources
 	bound := make(map[*interp.Function]bytecodeexec.Code)
-	p, err := c.lowerWithLayout(pkg, func(index int, f *functionCompiler) {
+	enc := bc.NewTypeEncoder()
+	p, err := c.lowerWithLayout(pkg, enc, func(index int, f *functionCompiler) {
 		source[index] = f.fn
 		callbacks.collect(index, f)
 		if f.fn.Pkg != pkg || (f.fn.Name() != "main" && f.fn.Name() != "init") {
@@ -126,7 +127,7 @@ func runREPL(ctx *ixgo.Context, pkg *ssa.Package, prev *replRevision, config int
 	if err != nil {
 		return nil, nil, err
 	}
-	i, err := c.linkWithOptions(p, func(o *bytecodebind.Options) {
+	i, err := c.linkWithOptions(p, enc, func(o *bytecodebind.Options) {
 		callbacks.bind(c, o)
 		o.SourceFileSet = pkg.Prog.Fset
 		o.ReuseNamedType = func(t *types.Named) reflect.Type {

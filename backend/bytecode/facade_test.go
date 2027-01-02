@@ -341,6 +341,41 @@ func Run() int { v:=struct{N}{21}; return call(v)+call(&v) }`
 	}
 }
 
+type indirectHostReceiver int
+
+func (r *indirectHostReceiver) Value() int { return int(*r) }
+
+func TestXGoOverloadPreservesIndirectHostType(t *testing.T) {
+	reg.RegisterPackage(&reg.Package{
+		Name: "factory", Path: "example.org/bytecode/indirectfactory",
+		Funcs: map[string]reflect.Value{
+			"NewReceiver": reflect.ValueOf(func() *indirectHostReceiver { v := indirectHostReceiver(42); return &v }),
+		},
+	})
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+import "example.org/bytecode/indirectfactory"
+type Game struct{}
+func Run() int { return factory.NewReceiver().Value() }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Filtering this placeholder forces a decoded graph during source compilation.
+	addOverloadMethod(pkg.Pkg.Scope().Lookup("Game").Type().(*types.Named), "Move")
+	i, err := bytecode.NewCompiler(ctx).Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := i.RunFunc("Run"); err != nil || got != 42 {
+		t.Fatalf("Run() = %v, %v; want 42, nil", got, err)
+	}
+}
+
 func TestExternalMethodFromIndirectHostType(t *testing.T) {
 	// The factory exposes a host type without importing its declaring package into SSA.
 	reg.RegisterPackage(&reg.Package{

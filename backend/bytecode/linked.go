@@ -68,9 +68,9 @@ func (c *Compiler) compileLinked(pkg *ssa.Package, configure func(*bytecodebind.
 		if err := bc.Validate(p); err != nil {
 			return nil, err
 		}
-		i, err = c.linkTypes(p, index, configureSource)
+		i, err = c.linkTypes(p, index, nil, configureSource)
 	} else {
-		i, err = c.linkWithOptions(p, configureSource)
+		i, err = c.linkWithOptions(p, enc, configureSource)
 	}
 	if err != nil {
 		return nil, err
