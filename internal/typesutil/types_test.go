@@ -47,3 +47,20 @@ func TestScopeDelete(t *testing.T) {
 		t.Errorf("ScopeDelete should not remove other objects from the scope")
 	}
 }
+
+func TestIsXGoOverloadFunc(t *testing.T) {
+	pkg := types.NewPackage("p", "p")
+	recv := types.NewVar(token.NoPos, pkg, "r", types.Typ[types.Int])
+	methSig := types.NewSignatureType(recv, nil, nil, nil, nil, false)
+	meth := types.NewFunc(token.NoPos, nil, "_", methSig)
+	iface := types.NewInterfaceType([]*types.Func{meth}, nil)
+	iface.Complete()
+	param := types.NewVar(token.NoPos, pkg, overloadArgs, iface)
+	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(param), nil, false)
+	if !IsXGoOverloadFunc(sig) {
+		t.Fatal("IsXGoOverloadFunc")
+	}
+	if IsXGoOverloadFunc(types.NewSignatureType(nil, nil, nil, nil, nil, false)) {
+		t.Fatal("empty signature")
+	}
+}

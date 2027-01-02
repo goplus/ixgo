@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	bc "github.com/goplus/ixgo/internal/bytecode"
+	"github.com/goplus/ixgo/internal/typesutil"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -21,6 +22,9 @@ func (s *sourceCompiler) lowerPackageMembers(pkg *ssa.Package, record bool) {
 		member := pkg.Members[name]
 		out := bc.Member{Package: pkg.Pkg.Path(), Name: name}
 		if fn, ok := member.(*ssa.Function); ok {
+			if typesutil.IsXGoOverloadFunc(fn.Signature) {
+				continue
+			}
 			if fn.TypeParams().Len() == 0 || len(fn.TypeArgs()) != 0 {
 				if len(fn.Blocks) != 0 {
 					s.body(fn)
@@ -46,6 +50,9 @@ func (s *sourceCompiler) lowerPackageMembers(pkg *ssa.Package, record bool) {
 			out.Value = m.Value.Value.ExactString()
 		case *ssa.Type:
 			t := m.Type()
+			if sig, ok := t.(*types.Signature); ok && typesutil.IsXGoOverloadFunc(sig) {
+				continue
+			}
 			if g, ok := t.(interface {
 				TypeParams() *types.TypeParamList
 				TypeArgs() *types.TypeList

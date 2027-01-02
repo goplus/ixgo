@@ -26,6 +26,7 @@ import (
 	"github.com/goplus/ixgo/internal/ssalink"
 	"github.com/goplus/ixgo/internal/ssarules"
 	"github.com/goplus/ixgo/internal/ssatrace"
+	"github.com/goplus/ixgo/internal/typesutil"
 	"github.com/goplus/ixgo/load"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
@@ -329,7 +330,7 @@ func (s *sourceCompiler) methods(t types.Type) {
 	for n := 0; n < set.Len(); n++ {
 		sel := set.At(n)
 		obj := sel.Obj().(*types.Func)
-		if obj.Signature().TypeParams().Len() != 0 {
+		if obj.Signature().TypeParams().Len() != 0 || typesutil.IsXGoOverloadFunc(obj.Signature()) {
 			continue
 		}
 		if !obj.Exported() && len(sel.Index()) > 1 {

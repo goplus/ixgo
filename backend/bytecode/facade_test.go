@@ -2,6 +2,8 @@ package bytecode_test
 
 import (
 	"bytes"
+	"go/token"
+	"go/types"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/goplus/ixgo/backend/bytecode"
 	_ "github.com/goplus/ixgo/pkg/strings"
 	"github.com/goplus/ixgo/reg"
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestBytecodeFacade(t *testing.T) {
@@ -22,6 +25,124 @@ func main() {}`)
 	}
 	if v, err := i.RunFunc("answer"); err != nil || v != 42 {
 		t.Fatalf("answer = %v, %v", v, err)
+	}
+}
+
+type overloadMetadata struct{}
+
+func (m overloadMetadata) Underlying() types.Type { return m }
+func (overloadMetadata) String() string           { return "overload metadata" }
+
+func addOverloadMethod(recv *types.Named, name string) {
+	pkg := recv.Obj().Pkg()
+	// The synthetic interface method carries a non-Go type as its receiver.
+	markerRecv := types.NewVar(token.NoPos, nil, "", overloadMetadata{})
+	markerSig := types.NewSignatureType(markerRecv, nil, nil, nil, nil, false)
+	marker := types.NewFunc(token.NoPos, nil, "_", markerSig)
+	iface := types.NewInterfaceType([]*types.Func{marker}, nil)
+	param := types.NewVar(token.NoPos, pkg, "__xgo_overload_args__", iface)
+	methodRecv := types.NewVar(token.NoPos, pkg, "recv", recv)
+	sig := types.NewSignatureType(methodRecv, nil, nil, types.NewTuple(param), nil, false)
+	recv.AddMethod(types.NewFunc(token.NoPos, pkg, name, sig))
+}
+
+func TestXGoOverloadBytecode(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("game.go", `package main
+ type Game struct{}
+ func (Game) Move__0(n int) int { return n+1 }
+ type Player struct{ Game }
+ func call(m interface{ Move__0(int) int }) int { return m.Move__0(41) }
+ func play() int { return call(Player{}) }
+ func player() any { return Player{} }
+ func Placeholder()
+ func main() {}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	game := pkg.Pkg.Scope().Lookup("Game").Type().(*types.Named)
+	addOverloadMethod(game, "Move")
+	pkg.Func("Placeholder").Signature = types.NewSignatureType(nil, nil, nil, game.Method(1).Signature().Params(), nil, false)
+	c := bytecode.NewCompiler(ctx)
+	check := func(t *testing.T, i *ixgo.Interp, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer i.UnsafeRelease()
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		v, err := i.RunFunc("player")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := reflect.TypeOf(v).MethodByName("Move"); ok {
+			t.Fatal("overload placeholder visible at runtime")
+		}
+		if got, err := i.RunFunc("play"); err != nil || got != 42 {
+			t.Fatalf("play = %v, %v; want 42", got, err)
+		}
+	}
+	t.Run("source", func(t *testing.T) { i, err := c.Compile(pkg); check(t, i, err) })
+	t.Run("artifact", func(t *testing.T) {
+		p, err := bytecode.ExportBytecode(c, pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := bytecode.MarshalBytecode(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i, err := bytecode.NewCompiler(ixgo.NewContext(0)).Load(bytes.NewReader(data), true)
+		check(t, i, err)
+	})
+}
+
+func TestXGoOverloadTypeMember(t *testing.T) {
+	tp := types.NewPackage("main", "main")
+	concrete := types.NewNamed(types.NewTypeName(token.NoPos, tp, "Choice__0", nil), types.Typ[types.Int], nil)
+	tp.Scope().Insert(concrete.Obj())
+	addOverloadMethod(concrete, "Choice")
+	sig := types.NewSignatureType(nil, nil, nil, concrete.Method(0).Signature().Params(), nil, false)
+	tp.Scope().Insert(types.NewTypeName(token.NoPos, tp, "Choice", sig))
+	prog := ssa.NewProgram(token.NewFileSet(), 0)
+	pkg := prog.CreatePackage(tp, nil, nil, false)
+	artifact, err := bytecode.ExportBytecode(bytecode.NewCompiler(ixgo.NewContext(0)), pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(artifact.Members) != 1 || artifact.Members[0].Name != "Choice__0" {
+		t.Fatalf("members = %v; want only Choice__0", artifact.Members)
+	}
+}
+
+func TestGoInterfaceParameterIsNotXGoOverload(t *testing.T) {
+	ctx := ixgo.NewContext(0)
+	pkg, err := ctx.LoadFile("main.go", `package main
+ type Value struct{}
+ func (Value) M() {}
+ type Caller interface { Call(__xgo_overload_args__ interface{ M() }) int }
+ func (Value) Call(__xgo_overload_args__ interface{ M() }) int { return 42 }
+ func F(__xgo_overload_args__ interface{ M() }) int { return 42 }
+ func Run() int { var c Caller = Value{}; return c.Call(Value{}) }
+ func main() {}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := bytecode.NewCompiler(ctx).Compile(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.UnsafeRelease()
+	for _, name := range []string{"F", "Run"} {
+		var args []any
+		if name == "F" {
+			args = []any{nil}
+		}
+		if got, err := i.RunFunc(name, args...); err != nil || got != 42 {
+			t.Fatalf("%s = %v, %v; want 42", name, got, err)
+		}
 	}
 }
 
